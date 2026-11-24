@@ -1,6 +1,7 @@
 /* Routes: the list by domain, the dialog to add or change one, the history of applies. */
 import { t, tp, fmtDate } from '/base/i18n.js';
 import { h, icon, api, field, switchField, segmented, formValues, showErrors, clearErrors, openDialog, confirmDialog, toast, emptyState, errorText, ApiError, badge, notice } from '/base/base.js';
+import { importDialog } from './import.js';
 import { hostOf, loadAll, kindIcon, targetText, pendingBar, getStatus, stateBadge, codeText, when } from './common.js';
 
 let filter = 'all';
@@ -114,7 +115,8 @@ export async function routesPage(pages) {
 
   return {
     title: t('routes.title'), sub: t('routes.sub'),
-    actions: domains.length ? [h('button', { class: 'btn primary', type: 'button', onclick: () => editRoute(null) }, icon('plus'), t('route.new'))] : [],
+    actions: [h('button', { class: 'btn ghost', type: 'button', onclick: () => importDialog(refresh) }, icon('download'), t('import.title')),
+      ...(domains.length ? [h('button', { class: 'btn primary', type: 'button', onclick: () => editRoute(null) }, icon('plus'), t('route.new'))] : [])],
     body: h('div', { class: 'page stack l' }, routes.length ? filterBar : null, empty || (filtered.length ? listing : emptyState({ icon: 'search', title: t('routes.none.title'), text: t('routes.none.text') })), historySection()),
   };
 }

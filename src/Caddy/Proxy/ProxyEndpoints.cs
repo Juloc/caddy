@@ -123,7 +123,7 @@ internal static class ProxyEndpoints
         var plan = v.OneOf("certPlan", body.CertPlan, ["single", "wildcard"]);
         var challenge = body.Challenge is null && plan == "single" ? "http" : v.OneOf("challenge", body.Challenge, ["http", "dns"]);
         var domain = new DomainData(id, name, plan, body.CoverApex ?? true, challenge, body.DnsProviderId, body.Enabled ?? true);
-        if (v.Ok) ProxyValidator.CheckDomain(domain, [.. (await store.ProvidersPageAsync(new PageRequest(PageRequest.MaxLimit, null), ct)).Items.Select(p => new ProviderData(p.Id, p.Kind, p.Label, p.CustomerNumber, p.Endpoint, true))], v);
+        if (v.Ok) ProxyValidator.CheckDomain(domain, [.. (await store.ProvidersPageAsync(new PageRequest(PageRequest.MaxLimit, null), ct)).Items.Select(p => new ProviderData(p.Id, p.Kind, p.Label, p.CustomerNumber, p.Endpoint, p.HasSecret))], v);
         return v.Error is { } e ? (null, e) : (domain, null);
     }
 

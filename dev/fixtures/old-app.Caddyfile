@@ -1,0 +1,35 @@
+# Development only: what the old app would have generated for the made-up fixture (dev/fixtures/old-app.sql), in its own style.
+# It is the REFERENCE of scripts/compare-routes.sh. Nothing here is real. The routes that are protected, are a mini-site or a custom text are not in it:
+# they are the ones the import does not switch on (the script checks that the candidate does not serve them).
+{
+	local_certs
+	auto_https disable_redirects
+}
+
+app.example.com {
+	@api path /api /api/*
+	handle @api {
+		reverse_proxy upstream-b:9000 {
+			header_up Host {host}
+		}
+	}
+	handle {
+		reverse_proxy http://upstream-a:9000
+	}
+}
+
+old.example.com {
+	redir https://example.net/new permanent
+}
+
+hello.example.com {
+	respond "hello from the old app" 200
+}
+
+plain.example.org {
+	reverse_proxy https://upstream-a:9443 {
+		transport http {
+			tls_insecure_skip_verify
+		}
+	}
+}
