@@ -17,6 +17,7 @@ public class EndpointTests
         // only so that the parameters of the handlers are known as services: nothing is resolved, no request is made
         builder.Services.AddSingleton<ProxyStore>(_ => null!);
         builder.Services.AddSingleton<ProviderTester>(_ => null!);
+        builder.Services.AddSingleton<CustomRouteChecker>(_ => null!);
         builder.Services.AddSingleton<CertificateService>(_ => null!);
         builder.Services.AddSingleton<RevisionStore>(_ => null!);
         builder.Services.AddSingleton<ApplyEngine>(_ => null!);

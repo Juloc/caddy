@@ -95,6 +95,30 @@ echo "      history: $(api GET /api/revisions | field '[r["kind"]+"/"+r["state"]
 
 api PUT /api/instance-settings/acme.issuer '{"value":"internal"}' >/dev/null; api DELETE /api/instance-settings/acme.directory >/dev/null
 api POST /api/proxy/apply '{}' >/dev/null
+echo "== custom routes: free Caddy text that cannot reach outside its route"
+D=$(api GET /api/domains | field 'd["items"][0]["id"]')
+custom() { api POST /api/routes "$(python3 -c 'import json,sys; print(json.dumps({"domainId":sys.argv[1],"label":sys.argv[2],"kind":"custom","customText":sys.argv[3]}))' "$D" "$1" "$2")"; }
+good=$(custom cust $'header X-Custom yes\nrespond "custom ok" 200')
+echo "$good" | field 'd["kind"]' | grep -q custom && pass "a plain text is accepted and stored as what Caddy made of it" || fail "good custom text: $good"
+for case in "second site|respond ok\n}\n}\nhttps://other.invalid {\nroute {\nrespond bad|custom.outside" \
+            "import|import /etc/hostname|custom.import" \
+            "env placeholder|respond {env.HOME}|custom.placeholder" \
+            "dollar placeholder|respond {\$HOME}|custom.placeholder" \
+            "file_server|file_server|custom.handler" \
+            "unix upstream|reverse_proxy unix//run/caddy-admin/admin.sock|custom.upstream" \
+            "file matcher|@f file /etc/passwd\nhandle @f {\nrespond x\n}|custom.matcher" \
+            "syntax error|bogus_directive foo|custom.syntax" \
+            "global option|respond ok\n}\n}\n{\nadmin off\n}\nhttps://x.invalid {\nroute {|custom.syntax"; do
+  IFS='|' read -r name text want <<<"$case"
+  out=$(custom "bad-${name// /-}" "$(printf '%b' "$text")")
+  echo "$out" | grep -q "\"fields\":{\"customText\":\"$want\"}" && pass "refused ($name): $want" || fail "custom '$name' not refused as $want: $(echo "$out" | head -c 200)"
+done
+rc=$(api POST /api/proxy/apply '{}')
+echo "      apply: $(echo "$rc" | field 'd["state"]')"
+[ "$(echo "$rc" | field 'd["state"]')" = "applied" ] && pass "applied with the custom route in the document" || fail "apply with custom: $rc"
+curl -sk --resolve cust.example.com:18443:127.0.0.1 https://cust.example.com:18443/ -D - | tr -d '\r' | grep -iE "^x-custom|custom ok" | tr '\n' ' ' | grep -q "custom ok" && pass "the custom route answers through the proxy" || fail "custom route answer"
+pv=$(api POST /api/proxy/preview); echo "      warnings: $(echo "$pv" | field '[w["code"] for w in d["warnings"]]')"
+
 echo "== the app is down: Caddy keeps serving"
 docker compose stop app >/dev/null 2>&1
 via_proxy app.example.com / | grep -q '^stub' && via_proxy hello.example.com / | grep -q hello && pass "with the app stopped, the proxy still answers" || fail "proxy needs the app"

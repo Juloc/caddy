@@ -1,0 +1,166 @@
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Base.Core;
+
+namespace Caddy.Proxy;
+
+/// <summary>
+/// Free Caddy text for one route that cannot reach outside its route (ARCHITECTURE.md, section 2, "Custom routes"). The text is never pasted into the
+/// document: it is wrapped, adapted by Caddy itself, the result is checked by allow-lists, and only the inner routes are embedded, as data.
+/// The checks here are pure (the adapter's answers are passed in), so they can be tested with recorded answers.
+/// </summary>
+public static partial class CustomRoutes
+{
+    /// <summary>The usual per-route directives. Anything else needs the owner's setting <c>proxy.customHandlers</c>.</summary>
+    public static readonly string[] Handlers = ["reverse_proxy", "static_response", "headers", "rewrite", "encode", "request_body", "subroute", "vars", "error"];
+    /// <summary>The matchers of a route. The <c>file</c> matcher is not among them (it would look at the proxy's files).</summary>
+    public static readonly string[] Matchers = ["path", "path_regexp", "method", "header", "header_regexp", "query", "host", "protocol", "remote_ip", "client_ip", "not"];
+    private static readonly string[] ResponseMatchers = ["status_code", "headers"];
+
+    public const string Host = "route.invalid";
+
+    /// <summary>The one-site mini Caddyfile the text is put into: a fixed host, no global options, no other site.</summary>
+    public static string Wrap(string text) => $"https://{Host} {{\n\troute {{\n{text}\n\t}}\n}}\n";
+
+    [GeneratedRegex(@"(^|[\s{;])import($|\s)", RegexOptions.IgnoreCase | RegexOptions.Multiline)] private static partial Regex ImportRx();
+
+    /// <summary>Refusals by text, before Caddy sees anything: <c>import</c> (adapt would read files inside the proxy's container), <c>{$NAME}</c> (replaced by the proxy's environment while adapting), <c>{env.</c> and <c>{file.</c>.</summary>
+    public static Error? Refuse(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return Fail("custom.empty", "The text is empty.");
+        if (text.Length > ProxyValidator.MaxCustom) return Fail("custom.too_long", "The text is too long.");
+        if (text.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t'))) return Fail("custom.control", "The text contains control characters.");
+        if (ImportRx().IsMatch(text)) return Fail("custom.import", "import is not allowed in a custom route.");
+        if (HasPlaceholder(text)) return Fail("custom.placeholder", "Environment and file placeholders are not allowed.");
+        return null;
+    }
+
+    private static bool HasPlaceholder(string s) =>
+        s.Contains("{$", StringComparison.Ordinal) || s.Contains("{env.", StringComparison.OrdinalIgnoreCase) || s.Contains("{file.", StringComparison.OrdinalIgnoreCase)
+        || s.Contains("{ env.", StringComparison.OrdinalIgnoreCase) || s.Contains("{ file.", StringComparison.OrdinalIgnoreCase);
+
+    private static Error Fail(string code, string detail) => new(ErrorKind.Invalid, code, detail, new Dictionary<string, string> { ["customText"] = code });
+
+    /// <summary>
+    /// The adapted result of the real text against the adapted result of an empty text: they must be equal everywhere except inside the one inner list of
+    /// handlers (an allow-list of the envelope, not a list of forbidden parts). Then the inner routes are walked for handlers, matchers, upstreams and
+    /// placeholders. Returns the routes to embed.
+    /// </summary>
+    public static Result<JsonArray> Inspect(JsonNode empty, JsonNode real, IReadOnlyCollection<string> extraHandlers)
+    {
+        var inner = Inner(real);
+        if (inner is null || Inner(empty) is null || !SameOutsideTheText(empty, real)) return Fail("custom.outside", "The text reaches outside its route.");
+        var allowed = new HashSet<string>(Handlers.Concat(extraHandlers), StringComparer.Ordinal);
+        var routes = inner["routes"] as JsonArray ?? [];
+        if (Walk(routes, allowed) is { } problem) return problem;
+        return routes.DeepClone().AsArray();
+    }
+
+    /// <summary>server.routes[0].handle[0] (subroute).routes[0].handle[0] (subroute): its "routes" holds what the text made. Null when the shape is not exactly this.</summary>
+    private static JsonObject? Inner(JsonNode doc)
+    {
+        try
+        {
+            var servers = doc["apps"]?["http"]?["servers"]?.AsObject();
+            if (servers is not { Count: 1 }) return null;
+            var routes = servers.Single().Value?["routes"]?.AsArray();
+            if (routes is not { Count: 1 }) return null;
+            var outer = routes[0]?["handle"]?.AsArray();
+            if (outer is not { Count: 1 } || outer[0]?["handler"]?.GetValue<string>() != "subroute") return null;
+            var middle = outer[0]!["routes"]?.AsArray();
+            if (middle is not { Count: 1 }) return null;
+            var handle = middle[0]?["handle"]?.AsArray();
+            if (handle is not { Count: 1 } || handle[0]?["handler"]?.GetValue<string>() != "subroute") return null;
+            return handle[0]!.AsObject();
+        }
+        catch (Exception e) when (e is InvalidOperationException or FormatException) { return null; }
+    }
+
+    private static bool SameOutsideTheText(JsonNode empty, JsonNode real)
+    {
+        var a = empty.DeepClone(); var b = real.DeepClone();
+        Inner(a)!.Remove("routes"); Inner(b)!.Remove("routes");
+        // the inner subroute may carry nothing but its routes: any other key next to them is outside the text's place
+        return Canonical.Write(a) == Canonical.Write(b);
+    }
+
+    private static Error? Walk(JsonNode? node, HashSet<string> allowed)
+    {
+        switch (node)
+        {
+            case JsonObject o:
+                foreach (var (key, value) in o)
+                {
+                    if (HasPlaceholder(key)) return Fail("custom.placeholder", "Environment and file placeholders are not allowed.");
+                    if (key == "match") { if (CheckMatch(value) is { } m) return m; }
+                    if (key == "handler" && value is JsonValue hv && hv.TryGetValue<string>(out var name) && !allowed.Contains(name)) return Fail("custom.handler", name);
+                    if (key == "dynamic_upstreams") return Fail("custom.upstream", "dynamic upstreams");
+                    if (key == "transport" && value is JsonObject tr && tr["protocol"]?.GetValue<string>() is { } proto && proto != "http") return Fail("custom.transport", proto);
+                    if (key == "upstreams" && value is JsonArray ups)
+                        foreach (var u in ups) if (u?["dial"]?.GetValue<string>() is { } dial && !PlainDial(dial)) return Fail("custom.upstream", dial);
+                    if (Walk(value, allowed) is { } inner) return inner;
+                }
+                return null;
+            case JsonArray a:
+                foreach (var item in a) if (Walk(item, allowed) is { } inner) return inner;
+                return null;
+            case JsonValue v when v.TryGetValue<string>(out var s):
+                return HasPlaceholder(s) ? Fail("custom.placeholder", "Environment and file placeholders are not allowed.") : null;
+            default: return null;
+        }
+    }
+
+    /// <summary>A matcher set is a list of objects whose keys are matcher names; a response matcher (of handle_response) is one object.</summary>
+    private static Error? CheckMatch(JsonNode? match)
+    {
+        switch (match)
+        {
+            case JsonArray sets:
+                foreach (var set in sets.OfType<JsonObject>()) if (CheckMatcherKeys(set) is { } e) return e;
+                return null;
+            case JsonObject response:
+                foreach (var (key, _) in response) if (!ResponseMatchers.Contains(key)) return Fail("custom.matcher", key);
+                return null;
+            default: return null;
+        }
+    }
+
+    private static Error? CheckMatcherKeys(JsonObject set)
+    {
+        foreach (var (key, value) in set)
+        {
+            if (!Matchers.Contains(key)) return Fail("custom.matcher", key);
+            if (key == "not")
+                foreach (var inner in value is JsonArray arr ? arr : [value]) if (inner is JsonObject o && CheckMatcherKeys(o) is { } e) return e;
+        }
+        return null;
+    }
+
+    /// <summary>Host and port only: a unix socket (a route to the admin socket would publish the admin API), a file descriptor, a placeholder or a scheme is refused.</summary>
+    public static bool PlainDial(string dial) =>
+        dial.Length is > 0 and <= 300 && !dial.Contains('{') && !dial.Contains("://") && !dial.StartsWith("unix", StringComparison.OrdinalIgnoreCase) && !dial.StartsWith("fd", StringComparison.OrdinalIgnoreCase)
+        && !dial.StartsWith('/') && Regex.IsMatch(dial, @"^(tcp/)?(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9._-]+)(:[0-9]{1,5}(-[0-9]{1,5})?)?$");
+}
+
+/// <summary>Runs the whole check of a custom text: refusals by text, Caddy's adapter for the wrap and for an empty wrap, then the pure inspection.</summary>
+public sealed class CustomRouteChecker(IProxyGateway gateway, Base.Web.Settings.SettingsStore settings)
+{
+    public async Task<Result<JsonArray>> CheckAsync(string? text, CancellationToken ct)
+    {
+        if (CustomRoutes.Refuse(text) is { } refused) return refused;
+        var real = await gateway.AdaptAsync(CustomRoutes.Wrap(text!), ct);
+        if (!real.Ok) return real.Error!.Code == "custom.syntax"
+            ? new Error(ErrorKind.Invalid, "custom.syntax", real.Error.Message, new Dictionary<string, string> { ["customText"] = "custom.syntax" })
+            : real.Error;
+        var empty = await gateway.AdaptAsync(CustomRoutes.Wrap(""), ct);
+        if (!empty.Ok) return empty.Error!;
+        if (Result(real.Value) is not { } realDoc || Result(empty.Value) is not { } emptyDoc) return new Error(ErrorKind.Failed, "custom.unreadable", "The adapter's answer could not be read.");
+        var extra = (await settings.GetInstanceAsync(ct)).TryGetValue(ProxySettingRules.CustomHandlers, out var json) ? System.Text.Json.JsonSerializer.Deserialize<string[]>(json) ?? [] : [];
+        return CustomRoutes.Inspect(emptyDoc, realDoc, extra);
+    }
+
+    private static JsonNode? Result(string body)
+    {
+        try { return JsonNode.Parse(body)?["result"]; } catch (System.Text.Json.JsonException) { return null; }
+    }
+}

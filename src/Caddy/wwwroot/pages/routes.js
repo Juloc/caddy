@@ -1,10 +1,12 @@
 /* Routes: the list by domain, the dialog to add or change one, the history of applies. */
 import { t, tp, fmtDate } from '/base/i18n.js';
-import { h, icon, api, field, switchField, segmented, formValues, showErrors, clearErrors, openDialog, confirmDialog, toast, emptyState, errorText, ApiError, badge } from '/base/base.js';
+import { h, icon, api, field, switchField, segmented, formValues, showErrors, clearErrors, openDialog, confirmDialog, toast, emptyState, errorText, ApiError, badge, notice } from '/base/base.js';
 import { hostOf, loadAll, kindIcon, targetText, pendingBar, getStatus, stateBadge, codeText, when } from './common.js';
 
 let filter = 'all';
-const KINDS = ['proxy', 'redirect', 'answer'];
+const KINDS = ['proxy', 'redirect', 'answer', 'custom'];
+// what the server says in words about a refused text (the code says what, the message says which)
+const DETAILED = new Set(['custom.syntax', 'custom.handler', 'custom.matcher', 'custom.upstream', 'custom.transport']);
 
 export async function routesPage(pages) {
   const [domains, routes, status] = await Promise.all([loadAll('/api/domains'), loadAll('/api/routes'), getStatus()]);
@@ -56,6 +58,9 @@ export async function routesPage(pages) {
       answer: h('div', { class: 'stack s' },
         field({ label: t('route.answerStatus'), name: 'answerStatus', type: 'number', value: initial.answerStatus ?? 200, inputmode: 'numeric', min: 100, max: 599 }),
         field({ label: t('route.answerBody'), name: 'answerBody', type: 'textarea', value: initial.answerBody || '', rows: 3, maxlength: 4096 })),
+      custom: h('div', { class: 'stack s' },
+        notice(t('route.customWarning'), 'warn'),
+        field({ label: t('route.customText'), name: 'customText', type: 'textarea', value: initial.customText || '', rows: 8, maxlength: 16384, hint: t('route.customTextHint'), spellcheck: 'false', autocapitalize: 'none' })),
     };
     function showKind(k) { for (const [name, el] of Object.entries(groups)) el.hidden = name !== k; }
     kinds.append(...Object.values(groups));
@@ -76,7 +81,14 @@ export async function routesPage(pages) {
       const v = formValues(form);
       const body = { ...v, upstreamPort: v.upstreamPort ? Number(v.upstreamPort) : null, answerStatus: v.answerStatus ? Number(v.answerStatus) : null };
       try { if (route) await api('PUT', '/api/routes/' + route.id, body); else await api('POST', '/api/routes', body); }
-      catch (e) { if (!(e instanceof ApiError)) throw e; showErrors(form, e); return false; }
+      catch (e) {
+        if (!(e instanceof ApiError)) throw e;
+        showErrors(form, e);
+        // Caddy's own words (the line of a syntax error, the name of a handler that is not allowed) belong under the text
+        const shown = form.querySelector('.field[data-field="customText"] .field-error span');
+        if (shown && DETAILED.has(e.code) && e.message) shown.textContent += ' ' + e.message;
+        return false;
+      }
       toast(t('route.saved'), { kind: 'ok' });
       refresh();
     };
