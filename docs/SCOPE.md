@@ -31,7 +31,7 @@ One milestone is open at a time. Each ends in something that runs against the te
 
 | # | Milestone | Done when |
 |---|---|---|
-| 1 | **Core: domains, routes, certificates** | A domain with its certificate plan (wildcard or single name, DNS challenge through the provider module that exists today). Routes of three kinds: reverse proxy, redirect, fixed answer; a path prefix where needed. Every change goes **preview with diff, validate, apply in one step, verify, roll back by itself when the verify fails**. A list of what was applied, with "back to this one". The routes and domains of the old app can be read in (read-only) and look the same afterwards. |
+| 1 | **Core: domains, routes, certificates** | A domain with its certificate plan (wildcard or single name, DNS challenge through the provider module that exists today). One list of all certificates with what they cover and **when they run out**, and a clear warning in the app before one does. Routes of four kinds: reverse proxy, redirect, fixed answer, **serve a folder** (Caddy's own file server on a folder of the sites volume; this is how a mini-site works, see below); a path prefix where needed. Per route the certificate is inherited from the domain, the wildcard, or one of its own. Every change goes **preview with diff, validate, apply in one step, verify, roll back by itself when the verify fails**. A list of what was applied, with "back to this one". The routes and domains of the old app can be read in (read-only) and look the same afterwards. |
 | 2 | **Access protection for routes** | A route can require a sign-in before it. Groups say who may pass. A person signs in with **an account of this app or with the hub** (both, so protected routes stay reachable when the hub is down). Sessions as in the base; sign-out everywhere ends them. |
 | 3 | **DNS and DDNS** | Records at the DNS provider can be listed and changed; a DDNS job keeps a name on the current public address; every connection has an explicit test. Provider secrets are stored encrypted. |
 | 4 | **Protection** | Bot detection, risk rating and blocks for addresses, limits against floods, with the **two existing Caddy modules kept as they are** (not rewritten). A block can be set by hand, expires, and says why it exists. |
@@ -63,11 +63,11 @@ They come on top of the rulebook of the base (`base/RULES.md`) and the working r
 
 ## Out of scope for 1.0
 
-Said out loud so that "too much" does not come back: served mini-sites (static sites hosted by the app), health checks of upstreams with their own pages, notifications (later through the hub's push), a page for scheduled jobs, backups beyond what the base gives, hand-written raw Caddy configuration per route, separate interfaces for the local network and the internet, more roles than the base has, the import of the very old SQLite data, a design system of its own, rewriting Caddy or its two modules, more than one proxy server, changing how the family signs in.
+Said out loud so that "too much" does not come back: an upload, editor or builder for mini-sites (the route kind "serve a folder" delivers the files; they are put there with the hub's Files app or by SFTP), health checks of upstreams with their own pages, notifications (later through the hub's push), a page for scheduled jobs, backups beyond what the base gives, hand-written raw Caddy configuration per route, separate interfaces for the local network and the internet, more roles than the base has, the import of the very old SQLite data, a design system of its own, rewriting Caddy or its two modules, more than one proxy server, changing how the family signs in.
 
 ## Open questions (each with a proposal; they do not block milestone 1)
 
-1. **Mini-sites:** the old installation serves at least one. Proposal: not a feature of 1.0; before the switch that one site becomes a fixed-answer route or a tiny container of its own.
+1. **Mini-sites: decided 2026-11-24.** No project of its own and no upload or editor here: the fourth route kind "serve a folder" in milestone 1, files managed with the hub's Files app. An own app (`pages`) only if more is wanted than serving files (templates, forms, a builder): then it goes into [IDEAS.md](IDEAS.md) first. Limits to know: the folder must be reachable for the hub's file access on the machine that runs the proxy; without the hub, files are uploaded by SFTP.
 2. **Raw routes:** if the old installation has hand-written ones, the import lists them and we decide one by one. Proposal: no raw editor in 1.0.
 3. **Roles:** proposal: the two of the base (administrator, viewer); no editor.
 4. **Old statistics:** proposal: start fresh; the old app stays readable for a while after the switch.
@@ -84,4 +84,5 @@ Scope first (this page), then the design in `docs/ARCHITECTURE.md` (the data in 
 - **The way:** a new app next to the old one; switch only with his yes; data taken over; the old one stays as the way back.
 - **In version 1.0, besides the core:** access protection for routes, bot protection and address blocks, statistics, DNS and DDNS. That is why 1.0 has six milestones and a long "out of scope".
 - **Who signs in at a protected route:** both, an account of this app and the hub.
+- **Certificates and wildcard** (asked again on 2026-11-24): in milestone 1, with a certificate list and expiry warnings. **Mini-sites:** as the route kind "serve a folder", proposed by the orchestrator and not objected to; the look of the app follows the base, which is being moved closer to the hub's look first.
 - Earlier (2026-11-23): the app is called `caddy`; Caddy stays the engine and is not rebuilt; it keeps statistics, bot detection, flood protection, certificates and DDNS.
