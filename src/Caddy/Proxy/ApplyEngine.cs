@@ -1,0 +1,237 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using Base.Core;
+
+namespace Caddy.Proxy;
+
+[JsonConverter(typeof(CamelEnumConverter<ApplyState>))]
+public enum ApplyState { Applied, NoChanges, Rejected, RolledBack, Failed, Unknown }
+
+/// <summary>How an apply ended. An error before anything was recorded (busy, no answer, drift to confirm, stale preview) is a plain <see cref="Error"/> instead.</summary>
+public sealed record ApplyOutcome(ApplyState State, Guid? RevisionId, string? ErrorCode, string? Detail, IReadOnlyList<string> PendingHosts, IReadOnlyList<RevisionStep> Steps);
+
+public sealed record ApplyRequest(Guid? ActorId, string ActorName, string Reason = "", string? ExpectDigest = null, bool AcceptDrift = false, bool Force = false,
+    Snapshot? Snapshot = null, string Kind = "apply", Guid? RestoredFrom = null, Func<CancellationToken, Task>? AfterSealed = null);
+
+/// <summary>
+/// The steps of an apply (ARCHITECTURE.md, section 2): lock and read live, build, record, load, verify, seal, roll back. The only code that changes the proxy.
+/// Every step is recorded; every failure is a state with a code, never an exception. "Nothing changed" means the proxy still serves what it served before.
+/// </summary>
+public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISnapshotSource snapshots, IProxySettingsSource settingsSource, ISecretFiles secrets, IRevisionStore revisions, TimeProvider? clock = null)
+{
+    public const int MaxProbedRoutes = 20;
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+
+    /// <summary>How long and how often the live config is read again after a load that gave no answer. Replaced in tests.</summary>
+    public TimeSpan UnknownWindow { get; init; } = TimeSpan.FromSeconds(30);
+    public TimeSpan UnknownInterval { get; init; } = TimeSpan.FromSeconds(1);
+    public Func<TimeSpan, CancellationToken, Task> Delay { get; init; } = Task.Delay;
+
+    private sealed class Steps
+    {
+        public readonly List<RevisionStep> List = [];
+        private readonly TimeProvider _clock;
+        public Steps(TimeProvider clock) => _clock = clock;
+        public void Add(string name, string state, JsonNode? detail = null) => List.Add(new(List.Count + 1, name, state, detail, _clock.GetUtcNow()));
+    }
+
+    private static JsonObject Detail(params (string, object?)[] pairs)
+    {
+        var o = new JsonObject();
+        foreach (var (k, v) in pairs) o[k] = v is null ? null : JsonValue.Create(v);
+        return o;
+    }
+
+    /// <summary>The proxy is right and the record is behind, or the proxy was never read: bring the record up to date. Called at start and at the start of every apply.</summary>
+    public async Task ReconcileAsync(string liveJson, CancellationToken ct)
+    {
+        if (IsEmpty(liveJson)) return;
+        var digest = Canonical.Digest(Canonical.Normalize(liveJson));
+        var live = await revisions.LiveAsync(ct);
+        if (live.Digest == digest) return;
+        if (await revisions.FindUnfinishedAsync(digest, ct) is { } unfinished)
+        {
+            await revisions.SealAppliedAsync(unfinished.Id, digest, ct);
+            return;
+        }
+        if (live.RevisionId is null) await revisions.AdoptAsync(await snapshots.ReadAsync(ct), Canonical.Normalize(liveJson), digest, ct);
+    }
+
+    private static bool IsEmpty(string json) => string.IsNullOrWhiteSpace(json) || json.Trim() == "null";
+
+    public async Task<Result<ApplyOutcome>> ApplyAsync(ApplyRequest req, CancellationToken ct)
+    {
+        await using var held = await applyLock.TryAcquireAsync(ct);
+        if (held is null) return Error.Conflict("apply.busy", "Another apply is running.");
+        var steps = new Steps(_clock);
+        steps.Add("lock", "ok");
+
+        // 0 read live, compare with the record
+        var read = await gateway.ReadConfigAsync(ct);
+        if (!read.Ok) return new Error(ErrorKind.Failed, "proxy.unreachable", "The proxy does not answer.");
+        var liveJson = read.Value;
+        var liveEmpty = IsEmpty(liveJson);
+        var liveCanonical = liveEmpty ? "null" : Canonical.Normalize(liveJson);
+        var liveDigest = Canonical.Digest(liveCanonical);
+        await ReconcileAsync(liveJson, ct);
+        var recorded = await revisions.LiveAsync(ct);
+        var drift = !liveEmpty && recorded.Digest is not null && recorded.Digest != liveDigest;
+        steps.Add("read_live", "ok", Detail(("digest", liveDigest), ("drift", drift)));
+        if (drift && !req.AcceptDrift) return Error.Conflict("apply.drift", "The running configuration is not the one this app applied last.");
+
+        // 1 build
+        var data = req.Snapshot ?? await snapshots.ReadAsync(ct);
+        var settings = await settingsSource.ReadAsync(ct);
+        var built = ConfigBuilder.Build(data, settings);
+        if (!built.Ok)
+        {
+            steps.Add("build", "failed", Detail(("code", built.Error!.Code)));
+            var rejected = await revisions.InsertAsync(new(req.ActorId, req.ActorName, req.Reason, req.Kind, req.RestoredFrom, data, null, "", "rejected", "build.invalid", JsonSerializer.Serialize(built.Error.Fields)), ct);
+            await revisions.AddStepsAsync(rejected.Id, steps.List, ct);
+            return built.Error;
+        }
+        var candidate = built.Value;
+        steps.Add("build", "ok", Detail(("digest", candidate.Digest)));
+        if (req.ExpectDigest is not null && req.ExpectDigest != candidate.Digest) return Error.Conflict("apply.changed_since_preview", "The data changed after the preview.");
+        // the secret files come first: a changed secret does not change the document, but the module reads its files only when a load happens
+        var written = await secrets.SyncAsync(data, settings, ct);
+        if (!written.Ok)
+        {
+            steps.Add("secrets", "failed", Detail(("code", written.Error!.Code)));
+            var refused = await revisions.InsertAsync(new(req.ActorId, req.ActorName, req.Reason, req.Kind, req.RestoredFrom, data, candidate.Json, candidate.Digest, "rejected", written.Error.Code, written.Error.Message), ct);
+            await revisions.AddStepsAsync(refused.Id, steps.List, ct);
+            return new ApplyOutcome(ApplyState.Rejected, refused.Id, written.Error.Code, written.Error.Message, [], steps.List);
+        }
+        steps.Add("secrets", "ok", Detail(("changed", written.Value)));
+        if (candidate.Digest == liveDigest && !req.Force && !written.Value) return new ApplyOutcome(ApplyState.NoChanges, null, null, null, [], steps.List);
+
+        // 2 record
+        var revision = await revisions.InsertAsync(new(req.ActorId, req.ActorName, req.Reason, req.Kind, req.RestoredFrom, data, candidate.Json, candidate.Digest, "applying", null, null), ct);
+        steps.Add("record", "ok");
+        async Task<ApplyOutcome> End(ApplyState state, string? code, string? detail, IReadOnlyList<string>? pending = null)
+        {
+            await revisions.AddStepsAsync(revision.Id, steps.List, CancellationToken.None);
+            return new ApplyOutcome(state, revision.Id, code, detail, pending ?? [], steps.List);
+        }
+        async Task Finish(string state, string? code, string? detail) => await revisions.SetStateAsync(revision.Id, state, code, detail, CancellationToken.None);
+
+        // 3 load
+        var load = await gateway.LoadAsync(candidate.Json, req.Force || written.Value, ct);
+        if (load.Outcome == LoadOutcome.Rejected)
+        {
+            steps.Add("load", "failed", Detail(("message", load.Message)));
+            await Finish("rejected", "proxy.rejected", load.Message);
+            return await End(ApplyState.Rejected, "proxy.rejected", load.Message);
+        }
+        if (load.Outcome == LoadOutcome.Unknown)
+        {
+            // 3b: the call timed out or the socket dropped: look again, never assume
+            var seen = await WaitForOutcomeAsync(candidate.Digest, liveDigest, ct);
+            steps.Add("load", seen == Seen.Candidate ? "ok" : "failed", Detail(("outcome", seen.ToString())));
+            if (seen == Seen.Old) { await Finish("rejected", "proxy.rejected", "The load was not applied."); return await End(ApplyState.Rejected, "proxy.rejected", "The load did not take effect."); }
+            if (seen == Seen.Nothing) { await Finish("unknown", "proxy.unknown", "The live configuration could not be read."); return await End(ApplyState.Unknown, "proxy.unknown", "The live configuration is not known."); }
+        }
+        else steps.Add("load", "ok");
+
+        // 4 verify
+        var problem = await VerifyAsync(candidate, data, settings, ct);
+        if (problem.Failure is null)
+        {
+            steps.Add("verify", "ok", Detail(("pending", problem.Pending.Count)));
+            // 5 seal
+            try
+            {
+                await revisions.SealAppliedAsync(revision.Id, candidate.Digest, CancellationToken.None);
+                steps.Add("seal", "ok");
+                if (req.AfterSealed is { } after) await after(CancellationToken.None);
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                // the proxy is right and the record is behind: the next start or apply reads the live config and finishes this revision (section 2, step 5)
+                steps.Add("seal", "failed", Detail(("message", e.Message)));
+            }
+            return await End(ApplyState.Applied, null, null, problem.Pending);
+        }
+        steps.Add("verify", "failed", Detail(("code", problem.Failure.Value.Code), ("detail", problem.Failure.Value.Detail)));
+
+        // 6 roll back to exactly what ran before
+        var back = liveEmpty ? Canonical.Write(new JsonObject { ["admin"] = new JsonObject { ["listen"] = settings.AdminListen } }) : liveCanonical;
+        var backDigest = liveEmpty ? Canonical.Digest(back) : liveDigest;
+        var restore = await gateway.LoadAsync(back, false, ct);
+        var restored = restore.Outcome == LoadOutcome.Loaded
+            && await gateway.ReadConfigAsync(ct) is { Ok: true } again && !IsEmpty(again.Value) && Canonical.Digest(Canonical.Normalize(again.Value)) == backDigest
+            && await gateway.CanaryAsync(settings, ct);
+        if (restored)
+        {
+            steps.Add("rollback", "ok");
+            await Finish("rolled_back", problem.Failure.Value.Code, problem.Failure.Value.Detail);
+            return await End(ApplyState.RolledBack, problem.Failure.Value.Code, problem.Failure.Value.Detail);
+        }
+        steps.Add("rollback", "failed", Detail(("message", restore.Message)));
+        await Finish("failed", "rollback.failed", problem.Failure.Value.Detail);
+        return await End(ApplyState.Failed, "rollback.failed", problem.Failure.Value.Detail);
+    }
+
+    private enum Seen { Candidate, Old, Nothing }
+
+    private async Task<Seen> WaitForOutcomeAsync(string candidateDigest, string oldDigest, CancellationToken ct)
+    {
+        var end = _clock.GetUtcNow() + UnknownWindow;
+        while (true)
+        {
+            var read = await gateway.ReadConfigAsync(ct);
+            if (read.Ok)
+            {
+                var digest = Canonical.Digest(IsEmpty(read.Value) ? "null" : Canonical.Normalize(read.Value));
+                if (digest == candidateDigest) return Seen.Candidate;
+                if (digest == oldDigest) return Seen.Old;
+            }
+            if (_clock.GetUtcNow() >= end) return Seen.Nothing;
+            await Delay(UnknownInterval, ct);
+        }
+    }
+
+    private sealed record VerifyResult((string Code, string Detail)? Failure, IReadOnlyList<string> Pending);
+
+    /// <summary>
+    /// (a) the live config is the candidate, (b) the canary answers, (c) redirect and fixed-answer routes answer as built, when a handshake was possible.
+    /// A certificate that is still being ordered is "pending" and never causes a rollback; a stopped upstream is not a configuration error either.
+    /// </summary>
+    private async Task<VerifyResult> VerifyAsync(ProxyConfig candidate, Snapshot data, ProxySettings settings, CancellationToken ct)
+    {
+        var read = await gateway.ReadConfigAsync(ct);
+        if (!read.Ok || IsEmpty(read.Value) || Canonical.Digest(Canonical.Normalize(read.Value)) != candidate.Digest)
+            return new(("verify.config_differs", "The proxy does not run the configuration that was loaded."), []);
+        if (!await gateway.CanaryAsync(settings, ct))
+            return new(("verify.canary", "The proxy does not answer its canary."), []);
+        if (settings.CanaryHost is { Length: > 0 } own)
+        {
+            var health = await gateway.ProbeAsync(settings, own, "/api/health", ct);
+            if (health.Handshake && health.Status != 200) return new(("verify.own_host", own), []);
+        }
+
+        var domains = data.Domains.ToDictionary(d => d.Id);
+        var pending = new List<string>();
+        foreach (var r in data.Routes.Where(r => r.Enabled && r.Kind is RouteKinds.Redirect or RouteKinds.Answer && domains.TryGetValue(r.DomainId, out var d) && d.Enabled).Take(MaxProbedRoutes))
+        {
+            var d = domains[r.DomainId];
+            var host = ProxyValidator.IsWildcardLabel(r.Label) ? ProxyValidator.HostOf(d, r with { Label = r.Label.Replace("*", "probe") }) : ProxyValidator.HostOf(d, r);
+            var path = r.PathPrefix;
+            var probe = await gateway.ProbeAsync(settings, host, path, ct);
+            if (!probe.Handshake) { pending.Add(host); continue; }
+            if (r.Kind == RouteKinds.Answer)
+            {
+                if (probe.Status != r.AnswerStatus) return new(("verify.route", $"{host}: status {probe.Status}, expected {r.AnswerStatus}"), pending);
+            }
+            else
+            {
+                var expectedStatus = r.RedirectPermanent ? 301 : 302;
+                var expectedLocation = r.RedirectTarget!.Replace("{uri}", path, StringComparison.Ordinal);
+                if (probe.Status != expectedStatus || probe.Location != expectedLocation)
+                    return new(("verify.route", $"{host}: {probe.Status} {probe.Location}, expected {expectedStatus} {expectedLocation}"), pending);
+            }
+        }
+        return new(null, pending);
+    }
+}

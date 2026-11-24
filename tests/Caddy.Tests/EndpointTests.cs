@@ -1,0 +1,49 @@
+using Base.Accounts;
+using Base.Web.Auth;
+using Caddy.Proxy;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Caddy.Tests;
+
+/// <summary>SEC-03: every endpoint that changes something declares the role it needs; the guard checks it before any handler runs.</summary>
+public class EndpointTests
+{
+    private static List<RouteEndpoint> Endpoints()
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+        // only so that the parameters of the handlers are known as services: nothing is resolved, no request is made
+        builder.Services.AddSingleton<ProxyStore>(_ => null!);
+        builder.Services.AddSingleton<RevisionStore>(_ => null!);
+        builder.Services.AddSingleton<ApplyEngine>(_ => null!);
+        builder.Services.AddSingleton<IProxyGateway>(_ => null!);
+        builder.Services.AddSingleton<IProxySettingsSource>(_ => null!);
+        var app = builder.Build();
+        app.MapProxyData();
+        app.MapProxyApply();
+        return [.. ((IEndpointRouteBuilder)app).DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>()];
+    }
+
+    [Fact]
+    public void Every_endpoint_that_changes_something_demands_the_administrator()
+    {
+        var all = Endpoints();
+        Assert.True(all.Count >= 19);
+        foreach (var e in all)
+        {
+            var methods = e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods;
+            var role = e.Metadata.GetMetadata<RoleRequirement>()?.Role;
+            var name = $"{string.Join(",", methods)} {e.RoutePattern.RawText}";
+            if (methods.Contains("GET")) continue;                         // reading needs a session, which the guard checks for every path under /api
+            Assert.True(role == Roles.Admin, $"{name} must demand the role admin");
+        }
+    }
+
+    [Fact]
+    public void Everything_lives_under_api_so_the_guard_covers_it()
+    {
+        Assert.All(Endpoints(), e => Assert.StartsWith("/api/", e.RoutePattern.RawText));
+    }
+}

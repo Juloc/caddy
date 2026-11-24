@@ -1,0 +1,105 @@
+using System.Text.Json.Serialization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Caddy.Proxy;
+
+/// <summary>One change in plain words: a stable code (the browser turns it into a sentence in the person's language), what it is about, and which fields changed.</summary>
+public sealed record Change(string Code, string Subject, IReadOnlyList<string> Fields);
+
+public sealed record Warning(string Code, string Subject);
+
+[JsonConverter(typeof(CamelEnumConverter<DiffOp>))]
+public enum DiffOp { Same, Added, Removed }
+public sealed record DiffLine(DiffOp Op, string Text);
+
+/// <summary>The change list (derived from the data, not from the JSON), the warnings and the line diff of two documents (ARCHITECTURE.md, section 2, "Draft, preview, apply").</summary>
+public static class Changes
+{
+    public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    public static IReadOnlyList<Change> Compute(Snapshot? before, Snapshot after)
+    {
+        before ??= new Snapshot([], [], []);
+        var list = new List<Change>();
+        var oldDomains = before.Domains.ToDictionary(d => d.Id);
+        var newDomains = after.Domains.ToDictionary(d => d.Id);
+
+        foreach (var d in after.Domains)
+            if (!oldDomains.TryGetValue(d.Id, out var o)) list.Add(new("domain.added", d.Name, []));
+            else if (Differing(o, d) is { Count: > 0 } f) list.Add(new("domain.changed", d.Name, f));
+        foreach (var d in before.Domains.Where(d => !newDomains.ContainsKey(d.Id))) list.Add(new("domain.removed", d.Name, []));
+
+        string Label(RouteData r, Dictionary<Guid, DomainData> domains) =>
+            (domains.TryGetValue(r.DomainId, out var d) ? ProxyValidator.HostOf(d, r) : "?") + (r.PathPrefix == "/" ? "" : r.PathPrefix);
+
+        var oldRoutes = before.Routes.ToDictionary(r => r.Id);
+        var newRoutes = after.Routes.ToDictionary(r => r.Id);
+        foreach (var r in after.Routes)
+            if (!oldRoutes.TryGetValue(r.Id, out var o)) { if (r.Enabled) list.Add(new("route.added", Label(r, newDomains), [])); }
+            else if (Differing(o, r) is { Count: > 0 } f)
+            {
+                if (o.Enabled && !r.Enabled) list.Add(new("route.disabled", Label(o, oldDomains), []));
+                else if (!o.Enabled && r.Enabled) list.Add(new("route.enabled", Label(r, newDomains), []));
+                else if (r.Enabled) list.Add(new("route.changed", Label(r, newDomains), f.Where(x => x != "enabled").ToArray()));
+            }
+        foreach (var r in before.Routes.Where(r => r.Enabled && !newRoutes.ContainsKey(r.Id))) list.Add(new("route.removed", Label(r, oldDomains), []));
+
+        var oldProviders = before.Providers.ToDictionary(p => p.Id);
+        foreach (var p in after.Providers)
+            if (!oldProviders.TryGetValue(p.Id, out var o)) list.Add(new("provider.added", p.Label, []));
+            else if (Differing(o, p) is { Count: > 0 } f) list.Add(new("provider.changed", p.Label, f));
+        foreach (var p in before.Providers.Where(p => after.Providers.All(n => n.Id != p.Id))) list.Add(new("provider.removed", p.Label, []));
+        return list;
+    }
+
+    public static IReadOnlyList<Warning> Warnings(Snapshot? before, Snapshot after)
+    {
+        var old = before is null ? [] : ConfigBuilder.ManagedNames(before);
+        return [.. ConfigBuilder.ManagedNames(after).Except(old).Order(StringComparer.Ordinal).Select(n => new Warning("cert.new", n))];
+    }
+
+    private static List<string> Differing<T>(T a, T b)
+    {
+        var x = JsonSerializer.SerializeToNode(a, Json)!.AsObject();
+        var y = JsonSerializer.SerializeToNode(b, Json)!.AsObject();
+        return [.. y.Select(p => p.Key).Where(k => x[k]?.ToJsonString() != y[k]?.ToJsonString())];
+    }
+
+    /// <summary>A line diff with the common start and end cut off first; very large differences are summarised.</summary>
+    public static IReadOnlyList<DiffLine> LineDiff(string before, string after, int context = 3, int maxCells = 4_000_000)
+    {
+        var a = before.Split('\n'); var b = after.Split('\n');
+        int start = 0; while (start < a.Length && start < b.Length && a[start] == b[start]) start++;
+        int ea = a.Length, eb = b.Length; while (ea > start && eb > start && a[ea - 1] == b[eb - 1]) { ea--; eb--; }
+        var result = new List<DiffLine>();
+        foreach (var line in a.Skip(Math.Max(0, start - context)).Take(Math.Min(context, start))) result.Add(new(DiffOp.Same, line));
+        int n = ea - start, m = eb - start;
+        if ((long)n * m > maxCells)
+        {
+            result.AddRange(a.Skip(start).Take(n).Select(l => new DiffLine(DiffOp.Removed, l)));
+            result.AddRange(b.Skip(start).Take(m).Select(l => new DiffLine(DiffOp.Added, l)));
+        }
+        else
+        {
+            var lcs = new int[n + 1, m + 1];
+            for (int i = n - 1; i >= 0; i--)
+                for (int j = m - 1; j >= 0; j--)
+                    lcs[i, j] = a[start + i] == b[start + j] ? lcs[i + 1, j + 1] + 1 : Math.Max(lcs[i + 1, j], lcs[i, j + 1]);
+            int p = 0, q = 0;
+            while (p < n && q < m)
+            {
+                if (a[start + p] == b[start + q]) { result.Add(new(DiffOp.Same, a[start + p])); p++; q++; }
+                else if (lcs[p + 1, q] >= lcs[p, q + 1]) result.Add(new(DiffOp.Removed, a[start + p++]));
+                else result.Add(new(DiffOp.Added, b[start + q++]));
+            }
+            while (p < n) result.Add(new(DiffOp.Removed, a[start + p++]));
+            while (q < m) result.Add(new(DiffOp.Added, b[start + q++]));
+        }
+        foreach (var line in a.Skip(ea).Take(context)) result.Add(new(DiffOp.Same, line));
+        return result;
+    }
+
+    /// <summary>The canonical document, written with line breaks, for the diff (the order of keys is already fixed).</summary>
+    public static string Pretty(string canonical) => JsonNode.Parse(canonical)!.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+}

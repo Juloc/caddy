@@ -7,8 +7,8 @@ namespace Caddy.Proxy;
 public static class ProxySettingRules
 {
     public const string AdminSocket = "proxy.adminSocket", ProbeAddress = "proxy.probeAddress", CanaryHost = "proxy.canaryHost", CanaryPort = "proxy.canaryPort",
-        CustomHandlers = "proxy.customHandlers", AcmeIssuer = "acme.issuer", AcmeEmail = "acme.email", AcmeStaging = "acme.staging",
-        CertWarnDays = "cert.warnDays", CertCriticalDays = "cert.criticalDays";
+        CustomHandlers = "proxy.customHandlers", AcmeIssuer = "acme.issuer", AcmeEmail = "acme.email", AcmeStaging = "acme.staging", AcmeDirectory = "acme.directory",
+        SecretDirectory = "proxy.secretDirectory", CertWarnDays = "cert.warnDays", CertCriticalDays = "cert.criticalDays";
 
     public const string DefaultAdminSocket = "/run/caddy-admin/admin.sock", DefaultProbeAddress = "caddy:443";
     public const int DefaultCanaryPort = 18999, DefaultWarnDays = 21, DefaultCriticalDays = 7;
@@ -18,11 +18,14 @@ public static class ProxySettingRules
         SettingRule.Text(AdminSocket, SettingScope.Instance, 200),
         SettingRule.Text(ProbeAddress, SettingScope.Instance, 200),
         SettingRule.Text(CanaryHost, SettingScope.Instance, 253),
+        SettingRule.Text(SecretDirectory, SettingScope.Instance, 200),
         SettingRule.Int(CanaryPort, SettingScope.Instance, 1024, 65535),
         SettingRule.TextList(CustomHandlers, SettingScope.Instance, 50, 60, s => s.All(c => char.IsAsciiLetterOrDigit(c) || c == '_')),
         SettingRule.OneOf(AcmeIssuer, SettingScope.Instance, "acme", "internal"),
         SettingRule.Text(AcmeEmail, SettingScope.Instance, 200),
         SettingRule.Bool(AcmeStaging, SettingScope.Instance),
+        // a directory URL that replaces the authority; used in development to point at a harmless local address
+        new SettingRule(AcmeDirectory, SettingScope.Instance, v => v.ValueKind == JsonValueKind.String && v.GetString() is { } s && (s.Length == 0 || s.Length <= 200 && Uri.TryCreate(s, UriKind.Absolute, out var u) && u.Scheme is "http" or "https" && !s.Any(c => char.IsControl(c) || c is '{' or '}')) ? JsonSerializer.Serialize(s) : null),
         SettingRule.Int(CertWarnDays, SettingScope.Instance, 2, 90),
         SettingRule.Int(CertCriticalDays, SettingScope.Instance, 1, 60),
     ];
@@ -35,6 +38,11 @@ public static class ProxySettingRules
             AcmeIssuer: Str(AcmeIssuer) ?? "acme",
             AcmeEmail: Str(AcmeEmail) is { Length: > 0 } e ? e : null,
             AcmeStaging: stored.TryGetValue(AcmeStaging, out var s) && s == "true",
-            CanaryPort: stored.TryGetValue(CanaryPort, out var p) && int.TryParse(p, out var port) ? port : DefaultCanaryPort);
+            CanaryPort: stored.TryGetValue(CanaryPort, out var p) && int.TryParse(p, out var port) ? port : DefaultCanaryPort,
+            AdminSocket: Str(AdminSocket) is { Length: > 0 } a ? a : DefaultAdminSocket,
+            ProbeAddress: Str(ProbeAddress) is { Length: > 0 } pa ? pa : DefaultProbeAddress,
+            CanaryHost: Str(CanaryHost) is { Length: > 0 } ch ? ch : null,
+            SecretDirectory: Str(SecretDirectory) is { Length: > 0 } sd ? sd : "/run/caddy-secrets",
+            AcmeDirectory: Str(AcmeDirectory) is { Length: > 0 } ad ? ad : null);
     }
 }
