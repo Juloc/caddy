@@ -3,6 +3,7 @@
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
     <RootNamespace>Caddy.Tests</RootNamespace>
+    <NoWarn>$(NoWarn);xUnit1051</NoWarn>   <!-- the tests do not cancel -->
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="xunit.v3" />

@@ -66,6 +66,11 @@ services:
       default:
         aliases: [stub, upstream-a, upstream-b]
 
+  # the database of the test setup, reachable from this machine for the database tests (scripts/test.sh); 127.0.0.1 only
+  db:
+    ports:
+      - "127.0.0.1:15432:5432"
+
   # the app gets the shared group and the shared volumes
   app:
     group_add: ["1900"]

@@ -10,6 +10,7 @@ import { routesPage } from '/pages/routes.js';
 import { domainsPage } from '/pages/domains.js';
 import { applyPage } from '/pages/apply.js';
 import { settingsPage } from '/pages/settings.js';
+import { gatePage, deniedPage } from '/pages/gate.js';
 import { certificateBanner } from '/pages/certificates.js';
 import { getStatus } from '/pages/common.js';
 
@@ -47,5 +48,8 @@ function run(me) {
     '/domains': () => domainsPage(pages),
     '/routes/apply': () => applyPage(pages),
     '/settings': () => settingsPage(me),
+    // where a protected host sends a person to sign in, and where a ticket that did not work ends up
+    '/gate/:data': (p) => gatePage(p),
+    '/gate-denied/:code': (p) => deniedPage(p),
   }, frame));
 }

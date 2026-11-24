@@ -61,12 +61,12 @@ public static class ImportMapper
             if (prefix.Length > 1) prefix = prefix.TrimEnd('/');
             var cert = r.CertificateMode switch { "wildcard" => "wildcard", "individual" => "own", _ => "inherit" };
             var note = "";
-            var enabled = r.Enabled;
-            if (r.AccessGroupId is not null) { enabled = false; note = $"was protected by the group '{r.AccessGroupName}'"; notes.Add(new("route.was_protected", r.Host, r.AccessGroupName)); }
+            var enabled = r.Enabled; var protectedRoute = false;
+            if (r.AccessGroupId is not null) { enabled = false; protectedRoute = true; note = $"was protected by the group '{r.AccessGroupName}'"; notes.Add(new("route.was_protected", r.Host, r.AccessGroupName)); }
             if ((Str(cfg["healthPath"]) ?? "").Length > 0) notes.Add(new("route.health_dropped", r.Host));
 
             RouteData? route = null;
-            var baseRoute = new RouteData(r.Id, Guid.Empty, label, prefix, "", r.SortOrder, enabled, cert, null, null, false, false, false, null, false, null, null, null, null, note);
+            var baseRoute = new RouteData(r.Id, Guid.Empty, label, prefix, "", r.SortOrder, enabled, cert, null, null, false, false, false, null, false, null, null, null, null, note, protectedRoute);
             switch (r.Kind)
             {
                 case "proxy":

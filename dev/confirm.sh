@@ -177,6 +177,27 @@ note "unescaped body gives: $raw   escaped body gives: $esc   Location gives: $l
 [ "$esc" = '{env.PROBE_VALUE}' ] && pass "G2 a backslash before the brace keeps it literal (the builder escapes every brace)" || fail "G2 escaped body gave '$esc'"
 echo "$loc" | grep -q 'probe-value' && fail "G3 Location replaced an escaped placeholder" || pass "G3 an escaped brace in a Location header stays literal; {http.request.uri} still works"
 
+echo "== H. the gate's building blocks (milestone 2)"
+docker run --rm -u 0 -v caddy-confirm-secrets:/s alpine:3.22 sh -c 'printf "file-secret-value" > /s/GATE_PROBE; chown 1900:1900 /s/GATE_PROBE; chmod 440 /s/GATE_PROBE'
+cat > $W/h.json <<'JSON'
+{"admin":{"listen":"unix//run/caddy-admin/admin.sock|0660"},
+ "apps":{"http":{"servers":{"canary":{"listen":["127.0.0.1:8081"],"routes":[
+  {"match":[{"path":["/secret"]}],"handle":[{"handler":"static_response","headers":{"X-From-File":["{file./run/caddy-ui-secrets/GATE_PROBE}"]},"body":"x"}]},
+  {"match":[{"path":["/cookie"]}],"handle":[
+     {"handler":"headers","request":{"replace":{"Cookie":[{"search_regexp":"(?:^|;\\s*)__Host-gate(?:-nonce)?=[^;]*","replace":""}]}}},
+     {"handler":"static_response","body":"[{http.request.header.Cookie}]"}]},
+  {"match":[{"path":["/strip"]}],"handle":[
+     {"handler":"headers","request":{"delete":["Remote-User","X-Gate-Secret"]}},
+     {"handler":"static_response","body":"[{http.request.header.Remote-User}|{http.request.header.X-Gate-Secret}]"}]}]}}}}}
+JSON
+api POST /load $W/h.json >/dev/null; note "load: HTTP $(status)"
+v=$(inner -sD - -o /dev/null http://127.0.0.1:8081/secret | tr -d '\r' | grep -i '^x-from-file' | cut -d' ' -f2-)
+[ "$v" = "file-secret-value" ] && pass "H1 {file./path} reads a file of the secret volume into a header at request time" || fail "H1 file placeholder gave '$v'"
+c=$(inner -H 'Cookie: a=1; __Host-gate=SECRETTOKEN; b=2; __Host-gate-nonce=NNN' http://127.0.0.1:8081/cookie)
+echo "$c" | grep -q "SECRETTOKEN\|NNN" && fail "H2 the gate cookies were not removed: $c" || pass "H2 a search/replace on Cookie removes the gate's cookies and keeps the others: $c"
+s=$(inner -H 'Remote-User: forged' -H 'X-Gate-Secret: forged' http://127.0.0.1:8081/strip)
+[ "$s" = "[|]" ] && pass "H3 a client-sent Remote-User and X-Gate-Secret can be deleted before any handler" || fail "H3 headers not stripped: $s"
+
 echo
 if [ $fails = 0 ]; then echo "ALL CONFIRMED"; else echo "$fails CLAIM(S) NOT CONFIRMED"; fi
 exit $fails

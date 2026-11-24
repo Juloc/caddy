@@ -93,12 +93,12 @@ public sealed class ImportService(NpgsqlDataSource db)
             var clash = r.Enabled ? await Scalar<Guid?>(conn, tx, "select id from routes where domain_id = $1 and label = $2 and path_prefix = $3 and enabled and id <> coalesce($4, '00000000-0000-0000-0000-000000000000'::uuid)", ct, domainId, r.Label, r.PathPrefix, mapped) : null;
             var subject = $"{r.Label}{(r.Label.Length > 0 ? "." : "")}{(plan.Domains.First(d => d.OldId == pr.OldDomainId).Name)}{(r.PathPrefix == "/" ? "" : r.PathPrefix)}";
             if (clash is not null) { skipped.Add(new("route.exists", subject)); continue; }
-            var args = new object?[] { r.Label, r.PathPrefix, r.Kind, r.Position, r.Enabled, r.CertSource, r.UpstreamHost, r.UpstreamPort, r.UpstreamTls, r.UpstreamTlsSkipVerify, r.PreserveHost, r.RedirectTarget, r.RedirectPermanent, r.CustomText, r.CustomAdapted?.ToJsonString(), r.AnswerStatus, r.AnswerBody, r.Note };
+            var args = new object?[] { r.Label, r.PathPrefix, r.Kind, r.Position, r.Enabled, r.CertSource, r.UpstreamHost, r.UpstreamPort, r.UpstreamTls, r.UpstreamTlsSkipVerify, r.PreserveHost, r.RedirectTarget, r.RedirectPermanent, r.CustomText, r.CustomAdapted?.ToJsonString(), r.AnswerStatus, r.AnswerBody, r.Note, r.Protected };
             if (mapped is { } existing)
             {
                 actions.Add(new("route.update", subject));
                 if (!dryRun) await conn.ExecAsync(tx,
-                    "update routes set domain_id = $2, label = $3, path_prefix = $4, kind = $5, position = $6, enabled = $7, cert_source = $8, upstream_host = $9, upstream_port = $10, upstream_tls = $11, upstream_tls_skip_verify = $12, preserve_host = $13, redirect_target = $14, redirect_permanent = $15, custom_text = $16, custom_adapted = $17::text::jsonb, answer_status = $18, answer_body = $19, note = $20, updated_at = now() where id = $1",
+                    "update routes set domain_id = $2, label = $3, path_prefix = $4, kind = $5, position = $6, enabled = $7, cert_source = $8, upstream_host = $9, upstream_port = $10, upstream_tls = $11, upstream_tls_skip_verify = $12, preserve_host = $13, redirect_target = $14, redirect_permanent = $15, custom_text = $16, custom_adapted = $17::text::jsonb, answer_status = $18, answer_body = $19, note = $20, protected = $21, updated_at = now() where id = $1",
                     ct, [existing, domainId, .. args]);
                 continue;
             }
@@ -107,7 +107,7 @@ public sealed class ImportService(NpgsqlDataSource db)
             if (!dryRun)
             {
                 await conn.ExecAsync(tx,
-                    "insert into routes (id, domain_id, label, path_prefix, kind, position, enabled, cert_source, upstream_host, upstream_port, upstream_tls, upstream_tls_skip_verify, preserve_host, redirect_target, redirect_permanent, custom_text, custom_adapted, answer_status, answer_body, note) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::text::jsonb, $18, $19, $20)",
+                    "insert into routes (id, domain_id, label, path_prefix, kind, position, enabled, cert_source, upstream_host, upstream_port, upstream_tls, upstream_tls_skip_verify, preserve_host, redirect_target, redirect_permanent, custom_text, custom_adapted, answer_status, answer_body, note, protected) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::text::jsonb, $18, $19, $20, $21)",
                     ct, [id, domainId, .. args]);
                 await Remember(Route, pr.OldId, id);
             }
