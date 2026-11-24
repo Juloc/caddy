@@ -1,0 +1,196 @@
+using System.Text.Json;
+using Base.Accounts;
+using Base.Core;
+using Base.Data;
+using Base.Web.Settings;
+using Npgsql;
+
+namespace Caddy.Proxy;
+
+public sealed class SnapshotSource(ProxyStore store) : ISnapshotSource
+{
+    public Task<Snapshot> ReadAsync(CancellationToken ct) => store.SnapshotAsync(ct);
+}
+
+public sealed class ProxySettingsSource(SettingsStore store) : IProxySettingsSource
+{
+    public async Task<ProxySettings> ReadAsync(CancellationToken ct) => ProxySettingRules.Read(await store.GetInstanceAsync(ct));
+}
+
+/// <summary>One apply at a time: an in-process lock first, then a PostgreSQL advisory lock held on its own connection until the apply ends.</summary>
+public sealed class PgApplyLock(NpgsqlDataSource db) : IApplyLock
+{
+    private const long Key = 0x43414444_59415031;   // "CADDYAP1"
+    private static readonly SemaphoreSlim Local = new(1, 1);
+
+    public async Task<IAsyncDisposable?> TryAcquireAsync(CancellationToken ct)
+    {
+        if (!await Local.WaitAsync(0, ct)) return null;
+        NpgsqlConnection? conn = null;
+        try
+        {
+            conn = await db.OpenConnectionAsync(ct);
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = "select pg_try_advisory_lock($1)";
+            cmd.Parameters.Add(new NpgsqlParameter { Value = Key });
+            if (await cmd.ExecuteScalarAsync(ct) is true) return new Held(conn);
+            await conn.DisposeAsync(); Local.Release();
+            return null;
+        }
+        catch { if (conn is not null) await conn.DisposeAsync(); Local.Release(); throw; }
+    }
+
+    private sealed class Held(NpgsqlConnection conn) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            try { await using var cmd = conn.CreateCommand(); cmd.CommandText = "select pg_advisory_unlock($1)"; cmd.Parameters.Add(new NpgsqlParameter { Value = Key }); await cmd.ExecuteScalarAsync(); }
+            finally { await conn.DisposeAsync(); Local.Release(); }
+        }
+    }
+}
+
+/// <summary>
+/// The secret files of the DNS module (section 5): the only place a provider secret exists unencrypted. Written by temp file and rename, mode 0440, in the
+/// directory the proxy mounts read-only. Files of providers that are gone are removed.
+/// </summary>
+public sealed class SecretFiles(ProxyStore store) : ISecretFiles
+{
+    public async Task<Result<bool>> SyncAsync(Snapshot data, ProxySettings settings, CancellationToken ct)
+    {
+        var dir = settings.SecretDirectory;
+        var changed = false;
+        try
+        {
+            Directory.CreateDirectory(dir);
+            var wanted = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var provider in data.Providers.Where(p => data.Domains.Any(d => d.Enabled && d.DnsProviderId == p.Id)))
+            {
+                if (await store.SecretAsync(provider.Id, ct) is not { } secret) return new Error(ErrorKind.Failed, "secrets.unreadable", $"The secret of provider '{provider.Label}' cannot be read.");
+                changed |= Write(dir, ConfigBuilder.SecretName(provider.Id, "KEY"), secret.ApiKey, wanted);
+                changed |= Write(dir, ConfigBuilder.SecretName(provider.Id, "PASS"), secret.ApiPassword, wanted);
+            }
+            foreach (var old in Directory.EnumerateFiles(dir, "DNSP_*").Where(f => !wanted.Contains(Path.GetFileName(f)))) { File.Delete(old); changed = true; }
+            return changed;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return new Error(ErrorKind.Failed, "secrets.write_failed", e.Message);
+        }
+    }
+
+    private static bool Write(string dir, string name, string value, HashSet<string> wanted)
+    {
+        wanted.Add(name);
+        var path = Path.Combine(dir, name);
+        if (File.Exists(path) && File.ReadAllText(path) == value) return false;
+        var temp = path + ".tmp";
+        var mode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead;   // 0640 while it is written, 0440 when it is in place
+        var options = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write };
+        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = mode;
+        using (var fs = new FileStream(temp, options)) fs.Write(System.Text.Encoding.UTF8.GetBytes(value));
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temp, UnixFileMode.UserRead | UnixFileMode.GroupRead);
+        File.Move(temp, path, overwrite: true);
+        return true;
+    }
+}
+
+/// <summary>The history in plain SQL (ARCHITECTURE.md, section 1). History survives the deletion of a person: the name is kept next to the id.</summary>
+public sealed class RevisionStore(NpgsqlDataSource db) : IRevisionStore
+{
+    public const int KeepConfigs = 100;
+    private const string Columns = "id, created_at, actor_id, actor_name, reason, kind, restored_from, state, error_code, error_detail, digest, applied_at";
+
+    private static Revision Read(NpgsqlDataReader r) => new(r.GetGuid(0), r.Time(1), r.IsDBNull(2) ? null : r.GetGuid(2), r.GetString(3), r.GetString(4), r.GetString(5),
+        r.IsDBNull(6) ? null : r.GetGuid(6), r.GetString(7), r.TextOrNull(8), r.TextOrNull(9), r.GetString(10), r.IsDBNull(11) ? null : r.Time(11));
+
+    public async Task<Revision> InsertAsync(NewRevision n, CancellationToken ct)
+    {
+        var id = Ids.New();
+        return (await db.FirstAsync(
+            $"insert into revisions (id, actor_id, actor_name, reason, kind, restored_from, data, config, digest, state, error_code, error_detail) values ($1, $2, $3, $4, $5, $6, $7::text::jsonb, $8::text::jsonb, $9, $10, $11, $12) returning {Columns}",
+            Read, ct, id, n.ActorId, n.ActorName, n.Reason, n.Kind, n.RestoredFrom, JsonSerializer.Serialize(n.Data, Changes.Json), n.ConfigJson, n.Digest, n.State, n.ErrorCode, n.ErrorDetail))!;
+    }
+
+    public async Task AddStepsAsync(Guid revisionId, IReadOnlyList<RevisionStep> steps, CancellationToken ct)
+    {
+        foreach (var s in steps)
+            await db.ExecAsync("insert into revision_steps (revision_id, seq, name, state, detail, at) values ($1, $2, $3, $4, $5::text::jsonb, $6) on conflict (revision_id, seq) do update set state = excluded.state, detail = excluded.detail",
+                ct, revisionId, s.Seq, s.Name, s.State, s.Detail?.ToJsonString() ?? "{}", s.At);
+    }
+
+    public Task SetStateAsync(Guid revisionId, string state, string? errorCode, string? errorDetail, CancellationToken ct) =>
+        db.ExecAsync("update revisions set state = $2, error_code = $3, error_detail = $4 where id = $1", ct, revisionId, state, errorCode, errorDetail);
+
+    public async Task SealAppliedAsync(Guid revisionId, string digest, CancellationToken ct)
+    {
+        await db.InTransactionAsync(async (conn, tx) =>
+        {
+            await conn.ExecAsync(tx, "update revisions set state = 'applied', applied_at = now(), error_code = null, error_detail = null where id = $1", ct, revisionId);
+            await conn.ExecAsync(tx, "update proxy_state set live_revision_id = $1, live_digest = $2, checked_at = now() where id = 1", ct, revisionId, digest);
+            // the body of the sent config is kept for the newest revisions only: their data and steps stay
+            await conn.ExecAsync(tx, "update revisions set config = null where config is not null and id not in (select id from revisions order by id desc limit $1)", ct, KeepConfigs);
+        }, ct);
+    }
+
+    public async Task<LiveState> LiveAsync(CancellationToken ct) =>
+        await db.FirstAsync("select live_revision_id, live_digest from proxy_state where id = 1", r => new LiveState(r.IsDBNull(0) ? null : r.GetGuid(0), r.TextOrNull(1)), ct) ?? new LiveState(null, null);
+
+    public async Task<Snapshot?> DataAsync(Guid revisionId, CancellationToken ct) =>
+        await db.ScalarAsync<string>("select data::text from revisions where id = $1", ct, revisionId) is { } json ? JsonSerializer.Deserialize<Snapshot>(json, Changes.Json) : null;
+
+    public Task<Revision?> FindUnfinishedAsync(string digest, CancellationToken ct) =>
+        db.FirstAsync($"select {Columns} from revisions where digest = $1 and state in ('applying', 'unknown') order by id desc limit 1", Read, ct, digest);
+
+    public async Task AdoptAsync(Snapshot data, string configJson, string digest, CancellationToken ct)
+    {
+        var rev = await InsertAsync(new(null, "app", "first read of the running proxy", "adopt", null, data, configJson, digest, "applying", null, null), ct);
+        await SealAppliedAsync(rev.Id, digest, ct);
+    }
+
+    // ---------- reading for the interface
+
+    public async Task<Page<Revision>> ListAsync(PageRequest page, CancellationToken ct)
+    {
+        Guid? after = Cursor.TryDecode(page.Cursor, out var id) ? id : null;
+        var rows = await db.QueryAsync($"select {Columns} from revisions where $1::uuid is null or id < $1 order by id desc limit $2", Read, ct, after, page.Limit + 1);
+        return Page<Revision>.From(rows, page.Limit, r => Cursor.Encode(r.Id));
+    }
+
+    public Task<Revision?> FindAsync(Guid id, CancellationToken ct) => db.FirstAsync($"select {Columns} from revisions where id = $1", Read, ct, id);
+
+    public Task<List<RevisionStep>> StepsAsync(Guid id, CancellationToken ct) =>
+        db.QueryAsync("select seq, name, state, detail::text, at from revision_steps where revision_id = $1 order by seq",
+            r => new RevisionStep(r.GetInt32(0), r.GetString(1), r.GetString(2), System.Text.Json.Nodes.JsonNode.Parse(r.GetString(3)), r.Time(4)), ct, id);
+
+    public Task<string?> ConfigAsync(Guid id, CancellationToken ct) => db.ScalarAsync<string>("select config::text from revisions where id = $1", ct, id);
+
+    /// <summary>The data of the live revision (what the proxy is meant to run), or null when nothing was applied yet.</summary>
+    public async Task<Snapshot?> LiveDataAsync(CancellationToken ct) => (await LiveAsync(ct)).RevisionId is { } id ? await DataAsync(id, ct) : null;
+
+    /// <summary>
+    /// "Back to this one": replaces the wanted state by the data of an older revision, in one transaction. Providers are not part of the data (their secrets are
+    /// not stored there): one that is gone cannot be brought back.
+    /// </summary>
+    public async Task<Result> RestoreDataAsync(Snapshot data, CancellationToken ct)
+    {
+        var existing = (await db.QueryAsync("select id from dns_providers", r => r.GetGuid(0), ct)).ToHashSet();
+        if (data.Domains.Any(d => d.DnsProviderId is { } p && !existing.Contains(p))) return Error.Conflict("back_to.provider_missing", "A DNS provider of that revision no longer exists.");
+        await db.InTransactionAsync(async (conn, tx) =>
+        {
+            await conn.ExecAsync(tx, "delete from routes", ct);
+            await conn.ExecAsync(tx, "delete from domains", ct);
+            foreach (var d in data.Domains)
+                await conn.ExecAsync(tx, "insert into domains (id, name, cert_plan, cover_apex, challenge, dns_provider_id, enabled) values ($1, $2, $3, $4, $5, $6, $7)", ct, d.Id, d.Name, d.CertPlan, d.CoverApex, d.Challenge, d.DnsProviderId, d.Enabled);
+            foreach (var r in data.Routes)
+                await conn.ExecAsync(tx,
+                    """
+                    insert into routes (id, domain_id, label, path_prefix, kind, position, enabled, cert_source, upstream_host, upstream_port, upstream_tls, upstream_tls_skip_verify,
+                                        preserve_host, redirect_target, redirect_permanent, custom_text, custom_adapted, answer_status, answer_body, note)
+                    values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::text::jsonb, $18, $19, $20)
+                    """, ct, r.Id, r.DomainId, r.Label, r.PathPrefix, r.Kind, r.Position, r.Enabled, r.CertSource, r.UpstreamHost, r.UpstreamPort, r.UpstreamTls,
+                    r.UpstreamTlsSkipVerify, r.PreserveHost, r.RedirectTarget, r.RedirectPermanent, r.CustomText, r.CustomAdapted?.ToJsonString(), r.AnswerStatus, r.AnswerBody, r.Note);
+        }, ct);
+        return Result.Success;
+    }
+}

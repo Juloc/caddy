@@ -8,6 +8,9 @@
     <EmbeddedResource Include="Migrations\*.sql" LogicalName="migrations/app/%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Caddy.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\base\src\Base.Web\Base.Web.csproj" />
   </ItemGroup>
 </Project>

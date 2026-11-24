@@ -22,12 +22,22 @@ builder.AddBase(new BaseAppOptions("caddy", "Caddy", typeof(Program).Assembly)
     Settings = ProxySettingRules.All,
 });
 builder.Services.AddSingleton<ProxyStore>();
+builder.Services.AddSingleton<RevisionStore>();
+builder.Services.AddSingleton<IRevisionStore>(sp => sp.GetRequiredService<RevisionStore>());
+builder.Services.AddSingleton<ISnapshotSource, SnapshotSource>();
+builder.Services.AddSingleton<IProxySettingsSource, ProxySettingsSource>();
+builder.Services.AddSingleton<ISecretFiles, SecretFiles>();
+builder.Services.AddSingleton<IApplyLock, PgApplyLock>();
+builder.Services.AddSingleton<IProxyGateway, ProxyGateway>();
+builder.Services.AddSingleton<ApplyEngine>();
+builder.Services.AddHostedService<ProxyBackground>();
 
 var app = builder.Build();
 await app.StartBaseAsync();
 app.UseBase();
 app.MapBase();
 app.MapProxyData();
+app.MapProxyApply();
 app.Run();
 return 0;
 

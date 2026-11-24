@@ -23,15 +23,7 @@ public static class ConfigBuilder
         var domains = data.Domains.Where(d => d.Enabled).ToDictionary(d => d.Id);
         var routes = data.Routes.Where(r => r.Enabled && domains.ContainsKey(r.DomainId)).Select(r => (Route: r, Domain: domains[r.DomainId])).ToList();
 
-        // names that need an explicit certificate, per domain
-        var managed = new Dictionary<Guid, SortedSet<string>>();
-        foreach (var d in domains.Values)
-        {
-            var names = managed[d.Id] = new SortedSet<string>(StringComparer.Ordinal);
-            if (d.CertPlan == "wildcard") { names.Add("*." + d.Name); if (d.CoverApex) names.Add(d.Name); }
-        }
-        foreach (var (r, d) in routes)
-            if (ProxyValidator.ResolveCertificate(d, r).OwnName is { } own) managed[d.Id].Add(own);
+        var managed = Managed(domains, routes);
 
         var root = new JsonObject
         {
@@ -45,6 +37,28 @@ public static class ConfigBuilder
         };
         var json = Canonical.Write(root);
         return new ProxyConfig(json, Canonical.Digest(json));
+    }
+
+    /// <summary>The names that need an explicit certificate, per domain: the plan's wildcard and what a route asks for on its own.</summary>
+    private static Dictionary<Guid, SortedSet<string>> Managed(Dictionary<Guid, DomainData> domains, List<(RouteData Route, DomainData Domain)> routes)
+    {
+        var managed = new Dictionary<Guid, SortedSet<string>>();
+        foreach (var d in domains.Values)
+        {
+            var names = managed[d.Id] = new SortedSet<string>(StringComparer.Ordinal);
+            if (d.CertPlan == "wildcard") { names.Add("*." + d.Name); if (d.CoverApex) names.Add(d.Name); }
+        }
+        foreach (var (r, d) in routes)
+            if (ProxyValidator.ResolveCertificate(d, r).OwnName is { } own) managed[d.Id].Add(own);
+        return managed;
+    }
+
+    /// <summary>Every name that gets an explicit certificate, for the warnings and the certificate list.</summary>
+    public static IReadOnlyList<string> ManagedNames(Snapshot data)
+    {
+        var domains = data.Domains.Where(d => d.Enabled).ToDictionary(d => d.Id);
+        var routes = data.Routes.Where(r => r.Enabled && domains.ContainsKey(r.DomainId)).Select(r => (Route: r, Domain: domains[r.DomainId])).ToList();
+        return [.. Managed(domains, routes).Values.SelectMany(x => x).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
     }
 
     // ---------- http
@@ -176,7 +190,8 @@ public static class ConfigBuilder
         if (settings.AcmeIssuer == "internal") return new JsonObject { ["module"] = "internal" };
         var issuer = new JsonObject { ["module"] = "acme" };
         if (!string.IsNullOrEmpty(settings.AcmeEmail)) issuer["email"] = settings.AcmeEmail;
-        if (settings.AcmeStaging) issuer["ca"] = StagingCa;
+        if (!string.IsNullOrEmpty(settings.AcmeDirectory)) issuer["ca"] = settings.AcmeDirectory;   // development: a harmless local address instead of an authority
+        else if (settings.AcmeStaging) issuer["ca"] = StagingCa;
         if (dns is not null)
         {
             // the secrets are not in the document: the module reads the files named by the placeholders (section 5)
