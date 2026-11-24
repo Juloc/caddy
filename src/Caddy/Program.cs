@@ -22,6 +22,7 @@ builder.AddBase(new BaseAppOptions("caddy", "Caddy", typeof(Program).Assembly)
     Settings = ProxySettingRules.All,
 });
 builder.Services.AddSingleton<ProxyStore>();
+builder.Services.AddSingleton<ProviderTester>();
 builder.Services.AddSingleton<RevisionStore>();
 builder.Services.AddSingleton<IRevisionStore>(sp => sp.GetRequiredService<RevisionStore>());
 builder.Services.AddSingleton<ISnapshotSource, SnapshotSource>();
