@@ -1,0 +1,79 @@
+# Development only (never shipped): the test Caddy next to the app (ARCHITECTURE.md, section 8). Use it as
+#
+#   docker compose -f docker-compose.yml -f dev/test-caddy.yml up -d --build
+#
+# Nothing in here talks to a real certificate authority, a real DNS provider or the real proxy. All ports are on 127.0.0.1.
+services:
+  # Lays out the shared volumes for the fixed users (caddy 1900, group caddyshare 1900; ARCHITECTURE.md, section 3).
+  caddy-init:
+    image: alpine:3.22
+    user: "0:0"
+    restart: "no"
+    entrypoint:
+      - sh
+      - -c
+      - |
+        set -e
+        for d in admin config data secrets logs; do mkdir -p /v/$$d; chown 1900:1900 /v/$$d; chmod 2770 /v/$$d; done
+    volumes:
+      - admin:/v/admin
+      - config:/v/config
+      - data:/v/data
+      - secrets:/v/secrets
+      - logs:/v/logs
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+
+  caddy-test:
+    build:
+      context: .
+      dockerfile: caddy/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      caddy-init:
+        condition: service_completed_successfully
+    environment:
+      CADDY_ADMIN: "unix//run/caddy-admin/admin.sock|0660"
+    command: ["run", "--resume"]
+    volumes:
+      - admin:/run/caddy-admin
+      - config:/config
+      - data:/data
+      - secrets:/run/caddy-ui-secrets:ro
+      - logs:/var/log/caddy
+    ports:
+      - "127.0.0.1:18443:443"
+      - "127.0.0.1:18080:80"
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 0
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+
+  fake-dns:
+    build: {context: ., dockerfile: dev/Dockerfile.tools}
+    command: ["/usr/bin/fake-dns"]
+    restart: unless-stopped
+
+  stub-upstream:
+    build: {context: ., dockerfile: dev/Dockerfile.tools}
+    command: ["/usr/bin/stub-upstream"]
+    restart: unless-stopped
+    networks:
+      default:
+        aliases: [stub, upstream-a, upstream-b]
+
+  # the app gets the shared group and the shared volumes
+  app:
+    group_add: ["1900"]
+    volumes:
+      - admin:/run/caddy-admin
+      - secrets:/run/caddy-secrets
+      - logs:/var/log/caddy:ro
+
+volumes:
+  admin:
+  config:
+  data:
+  secrets:
+  logs:
