@@ -27,7 +27,7 @@ Updated 2026-11-24 by the project's own chat (design written). Every session upd
 
 ## Not decided yet (ask the owner when you get there; proposals are in the scope)
 
-Raw routes, roles, old statistics, warnings, the hub's card. Where the one existing mini-site lives at the switch (the project `pages` or a tiny container).
+Old statistics, warnings, the hub's card (raw routes and roles are decided: route kind `custom`, one administrator). Where the one existing mini-site lives at the switch (the project `pages` or a tiny container).
 
 ## Who does what
 
