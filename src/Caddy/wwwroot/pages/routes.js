@@ -37,6 +37,7 @@ export async function routesPage(pages) {
         h('span', { class: 'row-title', text: hostOf(d.name, r.label) + (r.pathPrefix === '/' ? '' : r.pathPrefix) }),
         h('span', { class: 'row-sub', text: targetText(r) })),
       h('span', { class: 'row-end' },
+        r.protected ? h('span', { class: 'chip on', title: t('route.protectedHint') }, icon('lock'), t('route.protectedChip')) : null,
         pending.has(r.id) ? badge(t('route.pending'), 'accent') : null,
         h('label', { class: 'switch compact' }, toggle, h('span', { class: 'switch-track' })))));
   }
@@ -75,6 +76,7 @@ export async function routesPage(pages) {
       kindSeg, kinds,
       field({ label: t('route.certSource'), name: 'certSource', type: 'select', value: initial.certSource,
         options: [['inherit', t('route.cert.inherit')], ['wildcard', t('route.cert.wildcard')], ['own', t('route.cert.own')]], hint: t('route.certSourceHint') }),
+      switchField({ label: t('route.protected'), hint: t('route.protectedHint'), name: 'protected', checked: !!initial.protected }),
       switchField({ label: t('route.enabled'), name: 'enabled', checked: initial.enabled }));
 
     const save = async () => {
@@ -106,7 +108,7 @@ export async function routesPage(pages) {
   }
 
   const filterBar = segmented({ name: 'filter', label: t('route.filter'), value: filter, onchange: (v) => { filter = v; refresh(); },
-    options: [['all', t('route.filter.all')], ['on', t('route.filter.on')], ['off', t('route.filter.off')]] });
+    options: [['all', t('route.filter.all')], ['protected', t('route.filter.protected')], ['off', t('route.filter.off')]] });
 
   const empty = !routes.length
     ? emptyState({ icon: 'globe', title: t('routes.empty.title'), text: domains.length ? t('routes.empty.text') : t('routes.empty.noDomain'),

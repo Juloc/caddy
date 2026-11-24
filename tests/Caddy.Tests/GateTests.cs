@@ -1,0 +1,314 @@
+using System.Security.Cryptography;
+using Base.Accounts;
+using Base.Core;
+using Base.Data;
+using Caddy.Gate;
+using Caddy.Proxy;
+using Microsoft.AspNetCore.Http;
+
+namespace Caddy.Tests;
+
+/// <summary>The pure rules of the gate (TEST-01, SEC): return paths, hosts, the comparison of the secret, the cookie.</summary>
+public class GateRuleTests
+{
+    [Theory]
+    [InlineData("/", "/")] [InlineData("/a/b?c=d#e", "/a/b?c=d#e")] [InlineData("/x%20y", "/x%20y")]
+    [InlineData(null, "/")] [InlineData("", "/")] [InlineData("a", "/")] [InlineData("//evil.example", "/")] [InlineData("/\\evil.example", "/")] [InlineData("\\\\evil.example", "/")]
+    [InlineData("https://evil.example/", "/")] [InlineData("/a\\b", "/")] [InlineData("/a\nb", "/")] [InlineData("/a\rb", "/")] [InlineData("/a\U00000000b", "/")] [InlineData("/a\U00002028b", "/")]
+    public void A_return_path_is_a_plain_path_of_the_same_host_or_it_is_the_root(string? input, string expected) => Assert.Equal(expected, GateRules.SafeReturn(input));
+
+    [Fact]
+    public void A_very_long_return_path_is_the_root() => Assert.Equal("/", GateRules.SafeReturn("/" + new string('a', 2000)));
+
+    [Theory]
+    [InlineData("App.Example.com", "app.example.com", null)] [InlineData("app.example.com:443", "app.example.com", 443)] [InlineData("app.example.com.:18443", "app.example.com", 18443)]
+    public void An_authority_is_split_into_host_and_port(string input, string host, int? port) => Assert.Equal((host, port), GateRules.SplitAuthority(input));
+
+    [Theory]
+    [InlineData(null)] [InlineData("")] [InlineData("a b")] [InlineData("a/b")] [InlineData("a:0")] [InlineData("a:99999")] [InlineData("a:x")] [InlineData("evil.example@a")] [InlineData("[::1]:80")] [InlineData("{env.X}")]
+    public void Anything_that_is_not_a_host_with_a_port_is_refused(string? input) => Assert.Null(GateRules.SplitAuthority(input));
+
+    [Theory]
+    [InlineData("app.example.com", "app.example.com", true)] [InlineData("APP.example.com", "app.EXAMPLE.com", true)] [InlineData("*.example.com", "app.example.com", true)]
+    [InlineData("*.example.com", "a.b.example.com", false)] [InlineData("*.example.com", "example.com", false)] [InlineData("app.example.com", "other.example.com", false)] [InlineData("app.example.com", "xapp.example.com", false)]
+    public void A_host_matches_a_route_by_name_and_a_wildcard_matches_one_label(string pattern, string host, bool match) => Assert.Equal(match, GateRules.HostMatches(pattern, host));
+
+    [Fact]
+    public void Only_the_public_port_or_none_is_accepted()
+    {
+        Assert.True(GateRules.PortAllowed(null, 443)); Assert.True(GateRules.PortAllowed(443, 443)); Assert.True(GateRules.PortAllowed(18443, 18443));
+        Assert.False(GateRules.PortAllowed(8443, 443)); Assert.False(GateRules.PortAllowed(443, 18443));
+    }
+
+    [Fact]
+    public void The_secret_is_compared_whole_and_a_missing_one_never_matches()
+    {
+        Assert.True(GateRules.SecretEquals("abc", "abc"));
+        Assert.False(GateRules.SecretEquals("abd", "abc")); Assert.False(GateRules.SecretEquals("ab", "abc")); Assert.False(GateRules.SecretEquals("abcd", "abc")); Assert.False(GateRules.SecretEquals("", "abc")); Assert.False(GateRules.SecretEquals(null, "abc"));
+    }
+
+    [Fact]
+    public void The_gate_cookie_is_host_only_secure_http_only_and_lax()
+    {
+        var ctx = new DefaultHttpContext();
+        GateEndpoints.SetCookie(ctx, GateRules.SessionCookie, "value", GateRules.SessionLifetime);
+        var cookie = ctx.Response.Headers.SetCookie.ToString().ToLowerInvariant();
+        Assert.StartsWith("__host-gate=value", cookie);
+        Assert.Contains("secure", cookie); Assert.Contains("httponly", cookie); Assert.Contains("samesite=lax", cookie); Assert.Contains("path=/", cookie);
+        Assert.DoesNotContain("domain=", cookie);   // a __Host- cookie has none, so no other host can read it
+        Assert.Contains("max-age=43200", cookie);
+    }
+
+    [Fact]
+    public void Nothing_that_is_a_secret_goes_into_the_configuration()
+    {
+        var d = new DomainData(Guid.NewGuid(), "example.com", "single", true, "http", null, true);
+        var r = new RouteData(Guid.NewGuid(), d.Id, "p", "/", "proxy", 0, true, "inherit", "up", 9000, false, false, false, null, false, null, null, null, null, Protected: true);
+        var built = ConfigBuilder.Build(new Snapshot([], [d], [r]), new ProxySettings(AppUrl: "https://a.example.com"));
+        Assert.True(built.Ok);
+        Assert.Contains("{file./run/caddy-ui-secrets/GATE_SECRET}", built.Value.Json);   // the proxy reads the file at every request
+    }
+}
+
+/// <summary>The gate against a real database: what each wrong case answers, the single use of a ticket, its binding, and that a gate session ends with the base session.</summary>
+public sealed class GateFlowTests : IClassFixture<TestDb>
+{
+    private readonly TestDb _t;
+    private readonly ManualTime _clock = new(DateTimeOffset.UtcNow);
+    private GateService _gate = null!;
+    private readonly FakeSettings _settings = new();
+    private const string Host = "p.example.com", Origin = "https://a.example.com";
+    private Guid _user, _session, _route, _other;
+    private SecretBox _box = null!;
+
+    public GateFlowTests(TestDb t) { _t = t; }
+
+    private sealed class FakeSettings : IProxySettingsSource
+    {
+        public ProxySettings Value = new(AppUrl: Origin);
+        public Task<ProxySettings> ReadAsync(CancellationToken ct) => Task.FromResult(Value);
+    }
+
+    private async Task<(Guid User, Guid Session)> Person(string name, string role = "admin", string state = "active")
+    {
+        var user = Ids.New(); var session = Ids.New();
+        await _t.Db.ExecAsync("insert into users (id, name, password_hash, totp_secret, totp_confirmed, roles, state) values ($1, $2, 'x', 'x', true, $3, $4)", default, user, name, new[] { role }, state);
+        await _t.Db.ExecAsync("insert into sessions (id, hash, user_id, created_at, last_seen, rotated_at) values ($1, $2, $3, now(), now(), now())", default, session, Ids.Token(8), user);
+        return (user, session);
+    }
+
+    private async Task<GateService> Setup()
+    {
+        _t.SkipIfMissing();
+        // every test starts from nothing (the schema is shared by the tests of this class, which run one after another)
+        await _t.Db.ExecAsync("truncate gate_handoffs, gate_sessions, routes, domains, sessions, users, gate_secret cascade", default);
+        _box = new SecretBox(Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)));
+        _gate = new GateService(_t.Db, _box, _settings, _clock);
+        (_user, _session) = await Person("owner" + Ids.Token(4));
+        var domain = Ids.New();
+        await _t.Db.ExecAsync("insert into domains (id, name, cert_plan, challenge) values ($1, 'example.com', 'single', 'http')", default, domain);
+        _route = Ids.New(); _other = Ids.New();
+        await _t.Db.ExecAsync("insert into routes (id, domain_id, label, kind, upstream_host, upstream_port, protected) values ($1, $2, 'p', 'proxy', 'up', 9000, true)", default, _route, domain);
+        await _t.Db.ExecAsync("insert into routes (id, domain_id, label, kind, upstream_host, upstream_port, protected) values ($1, $2, 'open', 'proxy', 'up', 9000, false)", default, _other, domain);
+        return _gate;
+    }
+
+    private async Task<string> Passed(string host = Host)
+    {
+        var nonce = Ids.Token(32);
+        var t = await _gate.IssueTicketAsync(_user, _session, host, "/deep?x=1", nonce, default);
+        Assert.True(t.Ok);
+        var token = System.Web.HttpUtility.ParseQueryString(new Uri(t.Value.Url).Query)["t"]!;
+        var a = await _gate.AcceptAsync(token, host, nonce, default);
+        Assert.True(a.Ok); Assert.Equal("/deep?x=1", a.Value.ReturnPath);
+        return a.Value.SessionToken;
+    }
+
+    private static string? Code(GateDecision d) => (d as GateDecision.Closed)?.Code;
+
+    [Fact]
+    public async Task Without_a_gate_session_the_browser_is_sent_to_sign_in_at_the_app_with_a_safe_return_path()
+    {
+        await Setup();
+        var d = await _gate.CheckAsync(_route.ToString(), Host, "//evil.example/x", null, default);
+        var si = Assert.IsType<GateDecision.SignIn>(d);
+        Assert.StartsWith(Origin + "/#/gate/", si.Location);
+        var packed = System.Text.Json.JsonDocument.Parse(System.Buffers.Text.Base64Url.DecodeFromChars(si.Location[(Origin + "/#/gate/").Length..])).RootElement;
+        Assert.Equal((Host, "/", si.Nonce), (packed.GetProperty("host").GetString(), packed.GetProperty("ret").GetString(), packed.GetProperty("n").GetString()));   // '//evil' became '/'
+        Assert.True(si.Nonce.Length >= 40);
+        var ok = Assert.IsType<GateDecision.SignIn>(await _gate.CheckAsync(_route.ToString(), Host, "/a/b?c=1", "not-a-session", default));
+        var packed2 = System.Text.Json.JsonDocument.Parse(System.Buffers.Text.Base64Url.DecodeFromChars(ok.Location[(Origin + "/#/gate/").Length..])).RootElement;
+        Assert.Equal("/a/b?c=1", packed2.GetProperty("ret").GetString());
+    }
+
+    [Fact]
+    public async Task Every_wrong_request_is_closed_with_its_own_code_and_never_lets_anybody_in()
+    {
+        await Setup();
+        var token = await Passed();
+        Assert.IsType<GateDecision.Allow>(await _gate.CheckAsync(_route.ToString(), Host, "/", token, default));
+        Assert.Equal("gate.bad_request", Code(await _gate.CheckAsync("not-a-guid", Host, "/", token, default)));
+        Assert.Equal("gate.bad_request", Code(await _gate.CheckAsync(null, Host, "/", token, default)));
+        Assert.Equal("gate.bad_request", Code(await _gate.CheckAsync(_route.ToString(), null, "/", token, default)));
+        Assert.Equal("gate.bad_request", Code(await _gate.CheckAsync(_route.ToString(), "a b", "/", token, default)));
+        Assert.Equal("gate.not_protected", Code(await _gate.CheckAsync(Guid.NewGuid().ToString(), Host, "/", token, default)));          // no such route
+        Assert.Equal("gate.not_protected", Code(await _gate.CheckAsync(_other.ToString(), "open.example.com", "/", token, default)));    // a route that is not protected
+        Assert.Equal("gate.not_protected", Code(await _gate.CheckAsync(_route.ToString(), "other.example.com", "/", token, default)));   // the route of another host
+        Assert.Equal("gate.not_protected", Code(await _gate.CheckAsync(_route.ToString(), Host + ":8443", "/", token, default)));        // another port than the public one
+        _settings.Value = new ProxySettings();
+        Assert.Equal("gate.not_configured", Code(await _gate.CheckAsync(_route.ToString(), Host, "/", token, default)));                 // no address to sign in at
+    }
+
+    [Fact]
+    public async Task A_gate_session_belongs_to_its_host_and_is_not_valid_for_another()
+    {
+        await Setup();
+        var domain = await _t.Db.ScalarAsync<Guid>("select id from domains limit 1", default);
+        var second = Ids.New();
+        await _t.Db.ExecAsync("insert into routes (id, domain_id, label, kind, upstream_host, upstream_port, protected) values ($1, $2, 'q', 'proxy', 'up', 9000, true)", default, second, domain);
+        var token = await Passed();
+        Assert.IsType<GateDecision.SignIn>(await _gate.CheckAsync(second.ToString(), "q.example.com", "/", token, default));
+    }
+
+    [Fact]
+    public async Task A_gate_session_runs_out_after_twelve_hours()
+    {
+        await Setup();
+        var token = await Passed();
+        _clock.Advance(TimeSpan.FromHours(11));
+        Assert.IsType<GateDecision.Allow>(await _gate.CheckAsync(_route.ToString(), Host, "/", token, default));
+        _clock.Advance(TimeSpan.FromHours(2));
+        Assert.IsType<GateDecision.SignIn>(await _gate.CheckAsync(_route.ToString(), Host, "/", token, default));
+    }
+
+    [Fact]
+    public async Task A_gate_session_ends_with_the_base_session_with_a_block_and_with_the_loss_of_the_role()
+    {
+        await Setup();
+        var token = await Passed();
+        await _t.Db.ExecAsync("update users set state = 'blocked' where id = $1", default, _user);
+        Assert.IsType<GateDecision.SignIn>(await _gate.CheckAsync(_route.ToString(), Host, "/", token, default));
+        await _t.Db.ExecAsync("update users set state = 'active', roles = '{member}' where id = $1", default, _user);
+        Assert.IsType<GateDecision.SignIn>(await _gate.CheckAsync(_route.ToString(), Host, "/", token, default));
+        await _t.Db.ExecAsync("update users set roles = '{admin}' where id = $1", default, _user);
+        Assert.IsType<GateDecision.Allow>(await _gate.CheckAsync(_route.ToString(), Host, "/", token, default));
+        // sign-out of the app deletes the base session: the gate session goes in the same moment (cascade)
+        await _t.Db.ExecAsync("delete from sessions where id = $1", default, _session);
+        Assert.Equal(0, await _t.Db.ScalarAsync<long>("select count(*) from gate_sessions", default));
+        Assert.IsType<GateDecision.SignIn>(await _gate.CheckAsync(_route.ToString(), Host, "/", token, default));
+    }
+
+    [Fact]
+    public async Task A_base_session_that_is_idle_for_too_long_no_longer_opens_the_gate()
+    {
+        await Setup();
+        var token = await Passed();
+        await _t.Db.ExecAsync("update sessions set last_seen = now() - interval '31 days' where id = $1", default, _session);
+        Assert.IsType<GateDecision.SignIn>(await _gate.CheckAsync(_route.ToString(), Host, "/", token, default));
+    }
+
+    [Fact]
+    public async Task A_ticket_is_made_only_for_a_protected_host_of_this_installation_never_for_an_arbitrary_one()
+    {
+        await Setup();
+        foreach (var host in new[] { "evil.example.net", "open.example.com", "a.b.example.com", "p.example.com:8443", "", "p.example.com/x" })
+            Assert.False((await _gate.IssueTicketAsync(_user, _session, host, "/", Ids.Token(32), default)).Ok, host);
+        Assert.False((await _gate.IssueTicketAsync(_user, _session, Host, "/", "short", default)).Ok);   // a nonce is required
+        var ok = await _gate.IssueTicketAsync(_user, _session, Host, "https://evil.example/", Ids.Token(32), default);
+        Assert.True(ok.Ok);
+        Assert.StartsWith("https://p.example.com/__gate/accept?t=", ok.Value.Url);
+        Assert.EndsWith("&return=%2F", ok.Value.Url);   // a return path that is not a path of this host became the root
+    }
+
+    [Fact]
+    public async Task A_ticket_works_once()
+    {
+        await Setup();
+        var nonce = Ids.Token(32);
+        var url = (await _gate.IssueTicketAsync(_user, _session, Host, "/", nonce, default)).Value.Url;
+        var token = System.Web.HttpUtility.ParseQueryString(new Uri(url).Query)["t"]!;
+        Assert.True((await _gate.AcceptAsync(token, Host, nonce, default)).Ok);
+        var again = await _gate.AcceptAsync(token, Host, nonce, default);
+        Assert.False(again.Ok); Assert.Equal("gate.ticket_invalid", again.Error!.Code);
+        Assert.Equal(1, await _t.Db.ScalarAsync<long>("select count(*) from gate_sessions", default));
+    }
+
+    [Fact]
+    public async Task A_ticket_that_is_planted_in_a_browser_that_does_not_hold_its_nonce_is_refused_and_is_spent()
+    {
+        await Setup();
+        var url = (await _gate.IssueTicketAsync(_user, _session, Host, "/", Ids.Token(32), default)).Value.Url;
+        var token = System.Web.HttpUtility.ParseQueryString(new Uri(url).Query)["t"]!;
+        var foreign = await _gate.AcceptAsync(token, Host, Ids.Token(32), default);   // the victim's browser has another nonce
+        Assert.Equal("gate.ticket_foreign", foreign.Error!.Code);
+        Assert.False((await _gate.AcceptAsync(token, Host, Ids.Token(32), default)).Ok);
+        Assert.False((await _gate.AcceptAsync(token, Host, null, default)).Ok);
+        Assert.Equal(0, await _t.Db.ScalarAsync<long>("select count(*) from gate_sessions", default));
+    }
+
+    [Fact]
+    public async Task A_ticket_is_bound_to_its_host_and_runs_out_after_sixty_seconds()
+    {
+        await Setup();
+        var domain = await _t.Db.ScalarAsync<Guid>("select id from domains limit 1", default);
+        await _t.Db.ExecAsync("insert into routes (id, domain_id, label, kind, upstream_host, upstream_port, protected) values ($1, $2, 'q', 'proxy', 'up', 9000, true)", default, Ids.New(), domain);
+        var nonce = Ids.Token(32);
+        string Token(string url) => System.Web.HttpUtility.ParseQueryString(new Uri(url).Query)["t"]!;
+        var t1 = Token((await _gate.IssueTicketAsync(_user, _session, Host, "/", nonce, default)).Value.Url);
+        Assert.False((await _gate.AcceptAsync(t1, "q.example.com", nonce, default)).Ok);   // made for p, offered at q
+        var t2 = Token((await _gate.IssueTicketAsync(_user, _session, Host, "/", nonce, default)).Value.Url);
+        _clock.Advance(TimeSpan.FromSeconds(61));
+        Assert.False((await _gate.AcceptAsync(t2, Host, nonce, default)).Ok);
+        var t3 = Token((await _gate.IssueTicketAsync(_user, _session, Host, "/", nonce, default)).Value.Url);
+        _clock.Advance(TimeSpan.FromSeconds(59));
+        Assert.True((await _gate.AcceptAsync(t3, Host, nonce, default)).Ok);
+    }
+
+    [Fact]
+    public async Task A_ticket_of_a_session_that_ended_or_of_a_person_who_is_not_an_administrator_is_refused()
+    {
+        await Setup();
+        var nonce = Ids.Token(32);
+        string Token(string url) => System.Web.HttpUtility.ParseQueryString(new Uri(url).Query)["t"]!;
+        var (member, memberSession) = await Person("member" + Ids.Token(4), "member");
+        var asMember = Token((await _gate.IssueTicketAsync(member, memberSession, Host, "/", nonce, default)).Value.Url);
+        Assert.Equal("gate.not_allowed", (await _gate.AcceptAsync(asMember, Host, nonce, default)).Error!.Code);
+        var t = Token((await _gate.IssueTicketAsync(_user, _session, Host, "/", nonce, default)).Value.Url);
+        await _t.Db.ExecAsync("delete from sessions where id = $1", default, _session);   // signed out before the ticket was used (the ticket goes with it)
+        Assert.False((await _gate.AcceptAsync(t, Host, nonce, default)).Ok);
+    }
+
+    [Fact]
+    public async Task The_gate_secret_is_made_once_kept_encrypted_and_only_the_proxy_with_it_passes_the_door()
+    {
+        await Setup();
+        var secret = await _gate.SecretAsync(default);
+        Assert.True(secret.Length >= 40);
+        var stored = await _t.Db.ScalarAsync<byte[]>("select secret_box from gate_secret where id = 1", default);
+        Assert.DoesNotContain(secret, System.Text.Encoding.UTF8.GetString(stored!));   // not readable in the database
+        Assert.Equal(secret, await new GateService(_t.Db, _box, _settings, _clock).SecretAsync(default));   // a second process reads the same one, it is not made again
+        Assert.Equal(1, await _t.Db.ScalarAsync<long>("select count(*) from gate_secret", default));
+
+        static DefaultHttpContext With(string? header) { var c = new DefaultHttpContext(); if (header is not null) c.Request.Headers["X-Gate-Secret"] = header; return c; }
+        Assert.True(await _gate.DoorAsync(With(secret)));
+        Assert.False(await _gate.DoorAsync(With(null)));
+        Assert.False(await _gate.DoorAsync(With("")));
+        Assert.False(await _gate.DoorAsync(With(secret + "x")));
+        Assert.False(await _gate.DoorAsync(With(secret[..^1])));
+    }
+
+    [Fact]
+    public async Task The_answers_never_contain_the_secret_or_a_token()
+    {
+        await Setup();
+        var secret = await _gate.SecretAsync(default);
+        var nonce = Ids.Token(32);
+        var ticket = await _gate.IssueTicketAsync(_user, _session, Host, "/", nonce, default);
+        Assert.DoesNotContain(secret, ticket.Value.Url);
+        var token = System.Web.HttpUtility.ParseQueryString(new Uri(ticket.Value.Url).Query)["t"]!;
+        Assert.Equal(0, await _t.Db.ScalarAsync<long>("select count(*) from gate_handoffs where token_hash = $1", default, System.Text.Encoding.UTF8.GetBytes(token)));   // only the hash is stored
+        Assert.False((await _gate.AcceptAsync("x", Host, nonce, default)).Ok);
+        var si = Assert.IsType<GateDecision.SignIn>(await _gate.CheckAsync(_route.ToString(), Host, "/", null, default));
+        Assert.DoesNotContain(secret, si.Location);
+    }
+}

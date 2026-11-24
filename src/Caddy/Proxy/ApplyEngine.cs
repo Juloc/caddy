@@ -213,14 +213,20 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
 
         var domains = data.Domains.ToDictionary(d => d.Id);
         var pending = new List<string>();
-        foreach (var r in data.Routes.Where(r => r.Enabled && r.Kind is RouteKinds.Redirect or RouteKinds.Answer && domains.TryGetValue(r.DomainId, out var d) && d.Enabled).Take(MaxProbedRoutes))
+        foreach (var r in data.Routes.Where(r => r.Enabled && (r.Kind is RouteKinds.Redirect or RouteKinds.Answer || r.Protected) && domains.TryGetValue(r.DomainId, out var d) && d.Enabled).Take(MaxProbedRoutes))
         {
             var d = domains[r.DomainId];
             var host = ProxyValidator.IsWildcardLabel(r.Label) ? ProxyValidator.HostOf(d, r with { Label = r.Label.Replace("*", "probe") }) : ProxyValidator.HostOf(d, r);
             var path = r.PathPrefix;
             var probe = await gateway.ProbeAsync(settings, host, path, ct);
             if (!probe.Handshake) { pending.Add(host); continue; }
-            if (r.Kind == RouteKinds.Answer)
+            if (r.Protected)
+            {
+                // without a gate session a protected route sends the browser to sign in at the app, whatever it is behind
+                if (probe.Status != 302 || probe.Location is not { } to || settings.AppUrl is null || !to.StartsWith(settings.AppUrl + "/#/gate", StringComparison.Ordinal))
+                    return new(("verify.route", $"{host}: protected, but {probe.Status} {probe.Location}"), pending);
+            }
+            else if (r.Kind == RouteKinds.Answer)
             {
                 if (probe.Status != r.AnswerStatus) return new(("verify.route", $"{host}: status {probe.Status}, expected {r.AnswerStatus}"), pending);
             }

@@ -54,7 +54,7 @@ public sealed class PgApplyLock(NpgsqlDataSource db) : IApplyLock
 /// The secret files of the DNS module (section 5): the only place a provider secret exists unencrypted. Written by temp file and rename, mode 0440, in the
 /// directory the proxy mounts read-only. Files of providers that are gone are removed.
 /// </summary>
-public sealed class SecretFiles(ProxyStore store) : ISecretFiles
+public sealed class SecretFiles(ProxyStore store, Caddy.Gate.GateService gate) : ISecretFiles
 {
     public async Task<Result<bool>> SyncAsync(Snapshot data, ProxySettings settings, CancellationToken ct)
     {
@@ -70,7 +70,10 @@ public sealed class SecretFiles(ProxyStore store) : ISecretFiles
                 changed |= Write(dir, ConfigBuilder.SecretName(provider.Id, "KEY"), secret.ApiKey, wanted);
                 changed |= Write(dir, ConfigBuilder.SecretName(provider.Id, "PASS"), secret.ApiPassword, wanted);
             }
-            foreach (var old in Directory.EnumerateFiles(dir, "DNSP_*").Where(f => !wanted.Contains(Path.GetFileName(f)))) { File.Delete(old); changed = true; }
+            // the gate's secret, only while some protected route is switched on (then the proxy reads it at every request)
+            var domainsOn = data.Domains.Where(d => d.Enabled).Select(d => d.Id).ToHashSet();
+            if (data.Routes.Any(r => r.Enabled && r.Protected && domainsOn.Contains(r.DomainId))) changed |= Write(dir, "GATE_SECRET", await gate.SecretAsync(ct), wanted);
+            foreach (var old in Directory.EnumerateFiles(dir).Where(f => (Path.GetFileName(f).StartsWith("DNSP_") || Path.GetFileName(f) == "GATE_SECRET") && !wanted.Contains(Path.GetFileName(f)))) { File.Delete(old); changed = true; }
             return changed;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -186,10 +189,10 @@ public sealed class RevisionStore(NpgsqlDataSource db) : IRevisionStore
                 await conn.ExecAsync(tx,
                     """
                     insert into routes (id, domain_id, label, path_prefix, kind, position, enabled, cert_source, upstream_host, upstream_port, upstream_tls, upstream_tls_skip_verify,
-                                        preserve_host, redirect_target, redirect_permanent, custom_text, custom_adapted, answer_status, answer_body, note)
-                    values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::text::jsonb, $18, $19, $20)
+                                        preserve_host, redirect_target, redirect_permanent, custom_text, custom_adapted, answer_status, answer_body, note, protected, access_group_id)
+                    values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::text::jsonb, $18, $19, $20, $21, $22)
                     """, ct, r.Id, r.DomainId, r.Label, r.PathPrefix, r.Kind, r.Position, r.Enabled, r.CertSource, r.UpstreamHost, r.UpstreamPort, r.UpstreamTls,
-                    r.UpstreamTlsSkipVerify, r.PreserveHost, r.RedirectTarget, r.RedirectPermanent, r.CustomText, r.CustomAdapted?.ToJsonString(), r.AnswerStatus, r.AnswerBody, r.Note);
+                    r.UpstreamTlsSkipVerify, r.PreserveHost, r.RedirectTarget, r.RedirectPermanent, r.CustomText, r.CustomAdapted?.ToJsonString(), r.AnswerStatus, r.AnswerBody, r.Note, r.Protected, r.AccessGroupId);
         }, ct);
         return Result.Success;
     }

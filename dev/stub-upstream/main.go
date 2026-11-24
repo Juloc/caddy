@@ -13,7 +13,8 @@ func main() {
 			fmt.Fprint(w, "ok")
 			return
 		}
-		fmt.Fprintf(w, "stub host=%s path=%s\n", r.Host, r.URL.Path)
+		// the headers the gate cares about are shown, so a test can see what reaches an upstream
+		fmt.Fprintf(w, "stub host=%s path=%s\nremote-user=%q gate-secret=%q cookie=%q\n", r.Host, r.URL.Path, r.Header.Get("Remote-User"), r.Header.Get("X-Gate-Secret"), r.Header.Get("Cookie"))
 	})
 	log.Fatal(http.ListenAndServe(":9000", nil))
 }

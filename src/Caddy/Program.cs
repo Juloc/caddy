@@ -3,6 +3,7 @@ using Base.Core;
 using Base.Data;
 using Base.Web;
 using Base.Web.Settings;
+using Caddy.Gate;
 using Caddy.Import;
 using Caddy.Proxy;
 
@@ -21,9 +22,13 @@ builder.AddBase(new BaseAppOptions("caddy", "Caddy", typeof(Program).Assembly)
     Roles = [new AppRole("admin", new Localized("Administrator", "Administration"))],
     Migrations = [MigrationSet.FromAssembly(typeof(Program).Assembly, "app")],
     Settings = ProxySettingRules.All,
+    // the gate is the one own door: the proxy proves itself with the gate secret, the session cookie never counts there (SEC-07)
+    Doors = [GateEndpoints.Door],
 });
 builder.Services.AddSingleton<ProxyStore>();
 builder.Services.AddSingleton<ProviderTester>();
+builder.Services.AddSingleton<GateService>();
+builder.Services.AddSingleton<ISettingsReader, SettingsReader>();
 builder.Services.AddSingleton<ImportService>();
 builder.Services.AddSingleton<CustomRouteChecker>();
 builder.Services.AddSingleton<ICertificateProbe, TlsCertificateProbe>();
@@ -46,6 +51,7 @@ app.MapBase();
 app.MapProxyData();
 app.MapProxyApply();
 app.MapImport();
+app.MapGate();
 app.Run();
 return 0;
 

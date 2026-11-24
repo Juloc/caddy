@@ -10,7 +10,7 @@ public sealed record DomainRequest(string? Name, string? CertPlan, bool? CoverAp
 public sealed record RouteRequest(
     Guid? DomainId, string? Label, string? PathPrefix, string? Kind, int? Position, bool? Enabled, string? CertSource,
     string? UpstreamHost, int? UpstreamPort, bool? UpstreamTls, bool? UpstreamTlsSkipVerify, bool? PreserveHost,
-    string? RedirectTarget, bool? RedirectPermanent, string? CustomText, int? AnswerStatus, string? AnswerBody, string? Note);
+    string? RedirectTarget, bool? RedirectPermanent, string? CustomText, int? AnswerStatus, string? AnswerBody, string? Note, bool? Protected = null);
 
 /// <summary>
 /// Domains, DNS providers and routes: the pattern of every endpoint (who asks, check the input with a <see cref="Validator"/>, call the store, answer with the value
@@ -139,7 +139,7 @@ internal static class ProxyEndpoints
             kind == RouteKinds.Redirect ? b.RedirectTarget?.Trim() : null, kind == RouteKinds.Redirect && (b.RedirectPermanent ?? false),
             kind == RouteKinds.Custom ? b.CustomText : null, null,
             kind == RouteKinds.Answer ? b.AnswerStatus : null, kind == RouteKinds.Answer ? b.AnswerBody ?? "" : null,
-            v.OptionalText("note", b.Note, 500));
+            v.OptionalText("note", b.Note, 500), b.Protected ?? false);
         // a custom text is checked by Caddy's own adapter and then by the allow-lists; only an adapted text is stored (the builder never sees a raw one)
         if (kind == RouteKinds.Custom && v.Ok)
         {

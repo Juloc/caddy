@@ -19,6 +19,14 @@ public static class ConfigBuilder
     public static Result<ProxyConfig> Build(Snapshot data, ProxySettings settings)
     {
         if (ProxyValidator.Validate(data) is { } error) return error;
+        // a protected route needs the address people sign in at: without it the gate could only send them nowhere
+        var enabledDomains = data.Domains.Where(d => d.Enabled).Select(d => d.Id).ToHashSet();
+        if (string.IsNullOrEmpty(settings.AppUrl) && data.Routes.Where(r => r.Enabled && r.Protected && enabledDomains.Contains(r.DomainId)).ToList() is { Count: > 0 } open)
+        {
+            var v = new Base.Core.Validator();
+            foreach (var r in open) v.Fail($"routes.{r.Id:N}.protected", "gate.not_configured");
+            return v.Error!;
+        }
 
         var domains = data.Domains.Where(d => d.Enabled).ToDictionary(d => d.Id);
         var routes = data.Routes.Where(r => r.Enabled && domains.ContainsKey(r.DomainId)).Select(r => (Route: r, Domain: domains[r.DomainId])).ToList();
@@ -74,7 +82,12 @@ public static class ConfigBuilder
             .ThenBy(x => x.Route.Id);
 
         var list = new JsonArray();
-        foreach (var (r, _, host) in ordered) list.Add(RouteJson(r, host));
+        // first of all, for every host and every route: a client cannot bring the headers the gate speaks in (they would reach an upstream as if the proxy had set them),
+        // and the doors of the gate are not reachable from outside at all (the secret is the second line, not the only one)
+        list.Add(new JsonObject { ["handle"] = new JsonArray(new JsonObject { ["handler"] = "headers", ["request"] = new JsonObject { ["delete"] = new JsonArray(GateHeaders.Select(h => (JsonNode)h).ToArray()) } }) });
+        list.Add(new JsonObject { ["match"] = new JsonArray(new JsonObject { ["path"] = new JsonArray("/api/gate", "/api/gate/*") }), ["handle"] = new JsonArray(Static(404, "Not found")), ["terminal"] = true });
+        foreach (var host in ordered.Where(x => x.Route.Protected).Select(x => x.Host).Distinct(StringComparer.Ordinal)) foreach (var gateRoute in GateRoutes(host, settings)) list.Add(gateRoute);
+        foreach (var (r, _, host) in ordered) list.Add(RouteJson(r, host, settings));
         list.Add(new JsonObject { ["handle"] = new JsonArray(Static(404, "Not found")) });   // a host nobody owns
 
         return new JsonObject
@@ -98,17 +111,88 @@ public static class ConfigBuilder
         };
     }
 
-    private static JsonObject RouteJson(RouteData r, string host)
+    private static readonly string[] GateHeaders = ["Remote-User", "X-Gate-Secret", "X-Gate-Host", "X-Gate-Client"];
+
+    /// <summary>The secret of the gate as the proxy reads it: from the file the app writes next to the DNS secrets, at every request. It is not in the document.</summary>
+    public static string GateSecretPlaceholder(ProxySettings s) => "{file." + s.ProxySecretDirectory + "/GATE_SECRET}";
+
+    private static JsonObject ToApp(ProxySettings s, string uri) => new()
+    {
+        ["handler"] = "reverse_proxy",
+        ["upstreams"] = new JsonArray(new JsonObject { ["dial"] = s.AppUpstream }),
+        ["rewrite"] = new JsonObject { ["method"] = "GET", ["uri"] = uri },
+        ["headers"] = new JsonObject
+        {
+            ["request"] = new JsonObject
+            {
+                ["set"] = new JsonObject
+                {
+                    ["Host"] = new JsonArray("{http.reverse_proxy.upstream.hostport}"),
+                    ["X-Gate-Secret"] = new JsonArray(GateSecretPlaceholder(s)),
+                    ["X-Gate-Host"] = new JsonArray("{http.request.hostport}"),
+                    ["X-Gate-Client"] = new JsonArray("{http.request.remote.host}"),
+                    ["X-Forwarded-Uri"] = new JsonArray("{http.request.uri}"),
+                },
+            },
+        },
+    };
+
+    /// <summary>The two doors on a protected host: where the ticket is handed over, and where the gate session ends.</summary>
+    private static IEnumerable<JsonObject> GateRoutes(string host, ProxySettings s)
+    {
+        yield return new JsonObject
+        {
+            ["match"] = new JsonArray(new JsonObject { ["host"] = new JsonArray(host), ["path"] = new JsonArray("/__gate/accept") }),
+            ["handle"] = new JsonArray(ToApp(s, "/api/gate/accept?{http.request.uri.query}")), ["terminal"] = true,
+        };
+        yield return new JsonObject
+        {
+            ["match"] = new JsonArray(new JsonObject { ["host"] = new JsonArray(host), ["path"] = new JsonArray("/__gate/out") }),
+            ["handle"] = new JsonArray(ToApp(s, "/api/gate/out")), ["terminal"] = true,
+        };
+    }
+
+    /// <summary>
+    /// What a protected route asks first: the app's gate (the shape Caddy's forward_auth makes, confirmed with /adapt). A 2xx answer lets the request on and the
+    /// upstream gets Remote-User from the answer; any other answer (the redirect to the sign-in) goes to the browser instead. Then the gate's cookies are taken out
+    /// of the request, so they never reach the upstream.
+    /// </summary>
+    private static JsonArray GateHandlers(RouteData r, ProxySettings s)
+    {
+        var check = ToApp(s, "/api/gate/check?route=" + r.Id.ToString("D"));
+        check["handle_response"] = new JsonArray(new JsonObject
+        {
+            ["match"] = new JsonObject { ["status_code"] = new JsonArray(2) },
+            ["routes"] = new JsonArray(
+                new JsonObject { ["handle"] = new JsonArray(new JsonObject { ["handler"] = "vars" }) },
+                new JsonObject { ["handle"] = new JsonArray(new JsonObject { ["handler"] = "headers", ["request"] = new JsonObject { ["delete"] = new JsonArray("Remote-User") } }) },
+                new JsonObject
+                {
+                    ["handle"] = new JsonArray(new JsonObject { ["handler"] = "headers", ["request"] = new JsonObject { ["set"] = new JsonObject { ["Remote-User"] = new JsonArray("{http.reverse_proxy.header.Remote-User}") } } }),
+                    ["match"] = new JsonArray(new JsonObject { ["not"] = new JsonArray(new JsonObject { ["vars"] = new JsonObject { ["{http.reverse_proxy.header.Remote-User}"] = new JsonArray("") } }) }),
+                }),
+        });
+        var dropCookies = new JsonObject
+        {
+            ["handler"] = "headers",
+            ["request"] = new JsonObject { ["replace"] = new JsonObject { ["Cookie"] = new JsonArray(new JsonObject { ["search_regexp"] = @"(?:^|;\s*)__Host-gate(?:-nonce)?=[^;]*", ["replace"] = "" }) } },
+        };
+        return new JsonArray(check, dropCookies);
+    }
+
+    private static JsonObject RouteJson(RouteData r, string host, ProxySettings settings)
     {
         var matcher = new JsonObject { ["host"] = new JsonArray(host) };
         if (r.PathPrefix != "/") matcher["path"] = new JsonArray(r.PathPrefix, r.PathPrefix + "/*");
         return new JsonObject
         {
             ["match"] = new JsonArray(matcher),
-            ["handle"] = Handlers(r),
+            ["handle"] = r.Protected ? Concat(GateHandlers(r, settings), Handlers(r)) : Handlers(r),
             ["terminal"] = true,
         };
     }
+
+    private static JsonArray Concat(JsonArray a, JsonArray b) { var all = new JsonArray(); foreach (var x in a.ToList()) { a.Remove(x); all.Add(x); } foreach (var x in b.ToList()) { b.Remove(x); all.Add(x); } return all; }
 
     private static JsonArray Handlers(RouteData r) => r.Kind switch
     {

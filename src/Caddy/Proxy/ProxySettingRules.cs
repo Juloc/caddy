@@ -8,7 +8,7 @@ public static class ProxySettingRules
 {
     public const string AdminSocket = "proxy.adminSocket", ProbeAddress = "proxy.probeAddress", CanaryHost = "proxy.canaryHost", CanaryPort = "proxy.canaryPort",
         CustomHandlers = "proxy.customHandlers", AcmeIssuer = "acme.issuer", AcmeEmail = "acme.email", AcmeStaging = "acme.staging", AcmeDirectory = "acme.directory",
-        SecretDirectory = "proxy.secretDirectory", CertWarnDays = "cert.warnDays", CertCriticalDays = "cert.criticalDays";
+        SecretDirectory = "proxy.secretDirectory", GateAppUrl = "gate.appUrl", GateAppUpstream = "gate.appUpstream", GatePublicPort = "gate.publicPort", CertWarnDays = "cert.warnDays", CertCriticalDays = "cert.criticalDays";
 
     public const string DefaultAdminSocket = "/run/caddy-admin/admin.sock", DefaultProbeAddress = "caddy:443";
     public const int DefaultCanaryPort = 18999, DefaultWarnDays = 21, DefaultCriticalDays = 7;
@@ -24,6 +24,10 @@ public static class ProxySettingRules
         SettingRule.OneOf(AcmeIssuer, SettingScope.Instance, "acme", "internal"),
         SettingRule.Text(AcmeEmail, SettingScope.Instance, 200),
         SettingRule.Bool(AcmeStaging, SettingScope.Instance),
+        // the address people sign in at (the app itself, reached through the proxy): https://..., no path
+        new SettingRule(GateAppUrl, SettingScope.Instance, v => v.ValueKind == JsonValueKind.String && v.GetString() is { } s && (s.Length == 0 || s.Length <= 200 && Uri.TryCreate(s, UriKind.Absolute, out var u) && u.Scheme is "http" or "https" && u.AbsolutePath == "/" && string.IsNullOrEmpty(u.Query) && string.IsNullOrEmpty(u.Fragment) && !s.Any(c => char.IsControl(c) || c is '{' or '}' or '\\' or ' ')) ? JsonSerializer.Serialize(s.TrimEnd('/')) : null),
+        SettingRule.Text(GateAppUpstream, SettingScope.Instance, 200),
+        SettingRule.Int(GatePublicPort, SettingScope.Instance, 1, 65535),
         // a directory URL that replaces the authority; used in development to point at a harmless local address
         new SettingRule(AcmeDirectory, SettingScope.Instance, v => v.ValueKind == JsonValueKind.String && v.GetString() is { } s && (s.Length == 0 || s.Length <= 200 && Uri.TryCreate(s, UriKind.Absolute, out var u) && u.Scheme is "http" or "https" && !s.Any(c => char.IsControl(c) || c is '{' or '}')) ? JsonSerializer.Serialize(s) : null),
         SettingRule.Int(CertWarnDays, SettingScope.Instance, 2, 90),
@@ -45,6 +49,9 @@ public static class ProxySettingRules
             SecretDirectory: Str(SecretDirectory) is { Length: > 0 } sd ? sd : "/run/caddy-secrets",
             AcmeDirectory: Str(AcmeDirectory) is { Length: > 0 } ad ? ad : null,
             WarnDays: stored.TryGetValue(CertWarnDays, out var w) && int.TryParse(w, out var wd) ? wd : DefaultWarnDays,
-            CriticalDays: stored.TryGetValue(CertCriticalDays, out var c) && int.TryParse(c, out var cd) ? cd : DefaultCriticalDays);
+            CriticalDays: stored.TryGetValue(CertCriticalDays, out var c) && int.TryParse(c, out var cd) ? cd : DefaultCriticalDays,
+            AppUrl: Str(GateAppUrl) is { Length: > 0 } au ? au : null,
+            AppUpstream: Str(GateAppUpstream) is { Length: > 0 } up ? up : "app:8080",
+            PublicPort: stored.TryGetValue(GatePublicPort, out var gp) && int.TryParse(gp, out var gpp) ? gpp : 443);
     }
 }

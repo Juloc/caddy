@@ -1,0 +1,60 @@
+using System.Security.Cryptography;
+using System.Text;
+
+namespace Caddy.Gate;
+
+/// <summary>The pure rules of the gate (ARCHITECTURE.md, section 4): which return paths and hosts are safe, how secrets are compared.</summary>
+public static class GateRules
+{
+    public const string SessionCookie = "__Host-gate", NonceCookie = "__Host-gate-nonce";
+    public static readonly TimeSpan HandoffLifetime = TimeSpan.FromSeconds(60), SessionLifetime = TimeSpan.FromHours(12), NonceLifetime = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// The path to continue to after the sign-in. It must be a plain path of this host: it starts with one '/', not with '//' or '/\', has no
+    /// control character and no backslash, and is not longer than 2000. Anything else becomes '/'.
+    /// </summary>
+    public static string SafeReturn(string? path)
+    {
+        if (string.IsNullOrEmpty(path) || path.Length > 2000 || path[0] != '/') return "/";
+        if (path.Length > 1 && (path[1] == '/' || path[1] == '\\')) return "/";
+        return path.Any(c => char.IsControl(c) || c == '\\' || c == '\u2028' || c == '\u2029') ? "/" : path;
+    }
+
+    /// <summary>"Host:443" to ("host", 443); the port is null when there is none. Null when it is not a host name with an optional port.</summary>
+    public static (string Host, int? Port)? SplitAuthority(string? authority)
+    {
+        if (string.IsNullOrWhiteSpace(authority) || authority.Length > 260) return null;
+        var s = authority.Trim().ToLowerInvariant();
+        int? port = null;
+        var colon = s.LastIndexOf(':');
+        if (colon >= 0)
+        {
+            if (!int.TryParse(s[(colon + 1)..], out var p) || p is < 1 or > 65535) return null;
+            port = p; s = s[..colon];
+        }
+        if (s.EndsWith('.')) s = s[..^1];
+        return Caddy.Proxy.ProxyValidator.IsUpstreamHost(s) && !s.Contains(':') ? (s, port) : null;
+    }
+
+    /// <summary>Does a route's host (possibly "*.example.com") match this host? A wildcard matches one label.</summary>
+    public static bool HostMatches(string pattern, string host)
+    {
+        pattern = pattern.ToLowerInvariant(); host = host.ToLowerInvariant();
+        if (!pattern.StartsWith("*.", StringComparison.Ordinal)) return pattern == host;
+        var rest = pattern[1..];
+        return host.EndsWith(rest, StringComparison.Ordinal) && host.Length > rest.Length && !host[..^rest.Length].Contains('.');
+    }
+
+    /// <summary>The port a visitor reaches the proxy on: 443 unless the installation says otherwise (a test setup does).</summary>
+    public static bool PortAllowed(int? port, int publicPort) => port is null || port == publicPort;
+
+    /// <summary>What the sign-in page needs to ask for a ticket, as one URL-safe segment: the host (with its port), the path to come back to and the nonce.</summary>
+    public static string Pack(string host, string returnPath, string nonce) =>
+        System.Buffers.Text.Base64Url.EncodeToString(Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(new { host, ret = returnPath, n = nonce })));
+
+    public static byte[] Hash(string token) => SHA256.HashData(Encoding.UTF8.GetBytes(token));
+
+    /// <summary>A comparison that takes the same time wherever the texts differ: both are hashed first, so the length does not leak either.</summary>
+    public static bool SecretEquals(string? presented, string expected) =>
+        presented is not null && CryptographicOperations.FixedTimeEquals(Hash(presented), Hash(expected));
+}
