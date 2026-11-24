@@ -8,7 +8,7 @@ namespace Caddy.Proxy;
 public sealed record ApplyRequestBody(string? Expect, bool? AcceptDrift, string? Reason);
 public sealed record BackToBody(bool? AcceptDrift, string? Reason);
 
-public sealed record ProxyStatus(bool Reachable, Guid? LiveRevisionId, DateTimeOffset? AppliedAt, int PendingChanges, bool Drift, string Banner);
+public sealed record ProxyStatus(bool Reachable, Guid? LiveRevisionId, DateTimeOffset? AppliedAt, int PendingChanges, bool Drift, string Banner, IReadOnlyList<Change> Changes);
 public sealed record PreviewResult(string Digest, IReadOnlyList<Change> Changes, IReadOnlyList<Warning> Warnings, IReadOnlyList<DiffLine> Diff, bool Drift, bool LiveReadable);
 public sealed record RevisionView(Revision Revision, IReadOnlyList<RevisionStep> Steps);
 
@@ -31,7 +31,8 @@ internal static class ProxyApplyEndpoints
             var latest = (await revisions.ListAsync(new PageRequest(1, null), ct)).Items.FirstOrDefault();
             var banner = latest?.State switch { "failed" => "failed", "unknown" => "unknown", _ => "none" };
             var applied = live.RevisionId is { } id ? (await revisions.FindAsync(id, ct))?.AppliedAt : null;
-            return new ProxyStatus(read.Ok, live.RevisionId, applied, Changes.Compute(liveData, current).Count, drift, banner);
+            var changes = Changes.Compute(liveData, current);
+            return new ProxyStatus(read.Ok, live.RevisionId, applied, changes.Count, drift, banner, changes);
         });
 
         app.MapPost("/api/proxy/preview", async (ProxyStore data, RevisionStore revisions, IProxyGateway gateway, IProxySettingsSource settingsSource, HttpContext ctx) =>

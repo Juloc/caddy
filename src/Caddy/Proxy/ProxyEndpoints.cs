@@ -56,6 +56,9 @@ internal static class ProxyEndpoints
             return result.Ok ? (result.Value ? Results.NoContent() : Error.NotFound().ToHttp()) : result.Error!.ToHttp();
         }).RequireRole(Roles.Admin);
 
+        app.MapPost("/api/dns-providers/{id:guid}/test", async (Guid id, ProviderTester tester, HttpContext ctx) =>
+            await tester.TestAsync(id, ctx.RequestAborted) is { } result ? Results.Ok(result) : Error.NotFound().ToHttp()).RequireRole(Roles.Admin);
+
         // ---------- domains
         app.MapGet("/api/domains", async (int? limit, string? cursor, ProxyStore store, HttpContext ctx) =>
             await store.DomainsPageAsync(PageRequest.From(limit, cursor), ctx.RequestAborted));

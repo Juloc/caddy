@@ -1,13 +1,34 @@
-/* The app's own styles. The look comes from /base/base.css; here stands only what is special to this app.
- * The colour of the app is this ONE variable (COLOR-01): an angle on the colour wheel, 0 to 360. */
+/* The app's own styles. The look comes from /base/base.css; here stands only what is special to this app, made of its tokens (COLOR-01).
+ * The colour of the app is this ONE variable: an angle on the colour wheel, 0 to 360. */
 :root { --accent-hue: 168; }
 
-/* the round button in front of an entry: ticks it off */
-.tick { display: grid; place-items: center; width: var(--touch); height: var(--touch); margin-left: calc(var(--s2) * -1); flex: none; border: 0; background: none; border-radius: var(--r-full); color: var(--text-2); }
-.tick:hover { background: var(--surface-2); }
-.tick .icon { width: 24px; height: 24px; }
-.tick[aria-pressed="true"] { color: var(--accent); }
-.row.item { padding-block: 0; }
-.row.item .row-main { align-self: stretch; justify-content: center; padding-block: var(--s2); text-decoration: none; color: inherit; }
-.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); }
-.toolbar .field { flex: 1 1 240px; }
+/* a row whose main part is a button (opens the edit dialog) or the whole row is one */
+.row-button { background: none; border: 0; padding: 0; margin: 0; text-align: left; color: inherit; font: inherit; cursor: pointer; align-self: stretch; justify-content: center; min-height: var(--touch); }
+.row-button:focus-visible, .row-button-wide:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.row-button-wide { width: 100%; text-align: left; color: inherit; font: inherit; cursor: pointer; }
+.row.off .row-title, .row.off .row-sub { color: var(--text-2); }
+.row.off .row-lead { background: var(--surface-3); color: var(--text-2); }
+.switch.compact { min-height: 0; }
+.switch.compact .switch-track { transform: scale(0.8); transform-origin: right center; }
+
+.grid2 { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
+@media (min-width: 600px) { .grid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* the plain-words list of changes and the steps of an apply */
+.changes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
+.changes li { display: flex; align-items: flex-start; gap: var(--s2); }
+.changes .icon { flex: none; width: 18px; height: 18px; margin-top: 2px; color: var(--warn); }
+.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s1); }
+.step { display: flex; align-items: center; gap: var(--s2); }
+.step .icon { width: 20px; height: 20px; flex: none; }
+.step.ok .icon { color: var(--ok); }
+.step.failed .icon { color: var(--danger); }
+.step.skipped { color: var(--text-2); }
+
+/* the diff of two configurations: added and removed lines in the soft state colours */
+.diff { margin: var(--s3) 0 0; max-height: 60vh; overflow: auto; font: var(--text-s)/1.5 var(--font-mono); white-space: pre; border-radius: var(--r-m); background: var(--surface-1); padding: var(--s3); }
+.diff-line { display: block; }
+.diff-line.added { background: var(--ok-soft); color: var(--on-ok-soft); }
+.diff-line.removed { background: var(--danger-soft); color: var(--on-danger-soft); }
+details.card > summary { cursor: pointer; font-weight: 600; }
+.pre { white-space: pre-wrap; overflow-wrap: anywhere; }
