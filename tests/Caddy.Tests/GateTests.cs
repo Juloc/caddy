@@ -133,11 +133,11 @@ public sealed class GateFlowTests : IClassFixture<TestDb>
         var d = await _gate.CheckAsync(_route.ToString(), Host, "//evil.example/x", null, default);
         var si = Assert.IsType<GateDecision.SignIn>(d);
         Assert.StartsWith(Origin + "/#/gate/", si.Location);
-        var packed = System.Text.Json.JsonDocument.Parse(System.Buffers.Text.Base64Url.DecodeFromChars(si.Location[(Origin + "/#/gate/").Length..])).RootElement;
+        var packed = System.Text.Json.JsonDocument.Parse(System.Buffers.Text.Base64Url.DecodeFromChars(si.Location.AsSpan((Origin + "/#/gate/").Length))).RootElement;
         Assert.Equal((Host, "/", si.Nonce), (packed.GetProperty("host").GetString(), packed.GetProperty("ret").GetString(), packed.GetProperty("n").GetString()));   // '//evil' became '/'
         Assert.True(si.Nonce.Length >= 40);
         var ok = Assert.IsType<GateDecision.SignIn>(await _gate.CheckAsync(_route.ToString(), Host, "/a/b?c=1", "not-a-session", default));
-        var packed2 = System.Text.Json.JsonDocument.Parse(System.Buffers.Text.Base64Url.DecodeFromChars(ok.Location[(Origin + "/#/gate/").Length..])).RootElement;
+        var packed2 = System.Text.Json.JsonDocument.Parse(System.Buffers.Text.Base64Url.DecodeFromChars(ok.Location.AsSpan((Origin + "/#/gate/").Length))).RootElement;
         Assert.Equal("/a/b?c=1", packed2.GetProperty("ret").GetString());
     }
 

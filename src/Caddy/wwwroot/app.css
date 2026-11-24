@@ -40,3 +40,6 @@ details.card > summary { cursor: pointer; font-weight: 600; }
 
 /* the text of a custom route: a fixed-width field */
 .field[data-field="customText"] textarea { font-family: var(--font-mono); font-size: var(--text-s); }
+
+/* on a phone the chip of a protected route is the lock alone: the name of the host needs the room */
+@media (max-width: 520px) { .chip-text { display: none; } .row-end .chip { padding-inline: var(--s2); } }

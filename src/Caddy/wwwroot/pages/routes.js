@@ -37,7 +37,7 @@ export async function routesPage(pages) {
         h('span', { class: 'row-title', text: hostOf(d.name, r.label) + (r.pathPrefix === '/' ? '' : r.pathPrefix) }),
         h('span', { class: 'row-sub', text: targetText(r) })),
       h('span', { class: 'row-end' },
-        r.protected ? h('span', { class: 'chip on', title: t('route.protectedHint') }, icon('lock'), t('route.protectedChip')) : null,
+        r.protected ? h('span', { class: 'chip on', title: t('route.protectedHint'), 'aria-label': t('route.protectedChip') }, icon('lock'), h('span', { class: 'chip-text', text: t('route.protectedChip') })) : null,
         pending.has(r.id) ? badge(t('route.pending'), 'accent') : null,
         h('label', { class: 'switch compact' }, toggle, h('span', { class: 'switch-track' })))));
   }
