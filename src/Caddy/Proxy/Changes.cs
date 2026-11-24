@@ -56,7 +56,13 @@ public static class Changes
     public static IReadOnlyList<Warning> Warnings(Snapshot? before, Snapshot after)
     {
         var old = before is null ? [] : ConfigBuilder.ManagedNames(before);
-        return [.. ConfigBuilder.ManagedNames(after).Except(old).Order(StringComparer.Ordinal).Select(n => new Warning("cert.new", n))];
+        var list = ConfigBuilder.ManagedNames(after).Except(old).Order(StringComparer.Ordinal).Select(n => new Warning("cert.new", n)).ToList();
+        // a custom route is free text: it is checked, but what it does inside its own route is the administrator's to judge
+        var domains = after.Domains.ToDictionary(d => d.Id);
+        var oldRoutes = (before?.Routes ?? []).ToDictionary(r => r.Id);
+        foreach (var r in after.Routes.Where(r => r.Enabled && r.Kind == RouteKinds.Custom && domains.TryGetValue(r.DomainId, out var d) && d.Enabled))
+            if (!oldRoutes.TryGetValue(r.Id, out var o) || o.CustomText != r.CustomText || !o.Enabled) list.Add(new("route.custom", ProxyValidator.HostOf(domains[r.DomainId], r)));
+        return list;
     }
 
     private static List<string> Differing<T>(T a, T b)

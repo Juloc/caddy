@@ -90,15 +90,15 @@ internal static class ProxyEndpoints
         app.MapGet("/api/routes/{id:guid}", async (Guid id, ProxyStore store, HttpContext ctx) =>
             await store.FindRouteAsync(id, ctx.RequestAborted) is { } r ? Results.Ok(r) : Error.NotFound().ToHttp());
 
-        app.MapPost("/api/routes", async (RouteRequest body, ProxyStore store, HttpContext ctx) =>
+        app.MapPost("/api/routes", async (RouteRequest body, ProxyStore store, CustomRouteChecker checker, HttpContext ctx) =>
         {
-            var (route, error) = await CheckRoute(Guid.Empty, body, store, ctx.RequestAborted);
+            var (route, error) = await CheckRoute(Guid.Empty, body, store, checker, ctx.RequestAborted);
             return error is not null ? error.ToHttp() : (await store.CreateRouteAsync(route!, ctx.RequestAborted)).ToHttp(Results.Ok);
         }).RequireRole(Roles.Admin);
 
-        app.MapPut("/api/routes/{id:guid}", async (Guid id, RouteRequest body, ProxyStore store, HttpContext ctx) =>
+        app.MapPut("/api/routes/{id:guid}", async (Guid id, RouteRequest body, ProxyStore store, CustomRouteChecker checker, HttpContext ctx) =>
         {
-            var (route, error) = await CheckRoute(id, body, store, ctx.RequestAborted);
+            var (route, error) = await CheckRoute(id, body, store, checker, ctx.RequestAborted);
             if (error is not null) return error.ToHttp();
             var result = await store.UpdateRouteAsync(route!, ctx.RequestAborted);
             return result.Ok ? (result.Value is { } r ? Results.Ok(r) : Error.NotFound().ToHttp()) : result.Error!.ToHttp();
@@ -127,7 +127,7 @@ internal static class ProxyEndpoints
         return v.Error is { } e ? (null, e) : (domain, null);
     }
 
-    private static async Task<(RouteData?, Error?)> CheckRoute(Guid id, RouteRequest b, ProxyStore store, CancellationToken ct)
+    private static async Task<(RouteData?, Error?)> CheckRoute(Guid id, RouteRequest b, ProxyStore store, CustomRouteChecker checker, CancellationToken ct)
     {
         var v = new Validator();
         var domain = b.DomainId is { } did ? await store.FindDomainAsync(did, ct) : null;
@@ -140,6 +140,13 @@ internal static class ProxyEndpoints
             kind == RouteKinds.Custom ? b.CustomText : null, null,
             kind == RouteKinds.Answer ? b.AnswerStatus : null, kind == RouteKinds.Answer ? b.AnswerBody ?? "" : null,
             v.OptionalText("note", b.Note, 500));
+        // a custom text is checked by Caddy's own adapter and then by the allow-lists; only an adapted text is stored (the builder never sees a raw one)
+        if (kind == RouteKinds.Custom && v.Ok)
+        {
+            var adapted = await checker.CheckAsync(route.CustomText, ct);
+            if (!adapted.Ok) return (null, adapted.Error);
+            route = route with { CustomAdapted = adapted.Value };
+        }
         if (kind != RouteKinds.Custom || v.Ok) ProxyValidator.CheckRoute(route, domain, v);
         return v.Error is { } e ? (null, e) : (route, null);
     }
