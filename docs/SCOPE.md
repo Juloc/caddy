@@ -1,0 +1,87 @@
+# Scope: what we build now
+
+One page, to keep us on track. **This file says what we build right now and wins whenever a wish and this page disagree.** A new idea goes into [IDEAS.md](IDEAS.md), not into code. Agreed with the owner on 2026-11-24 (asked one by one; his answers are at the end).
+
+Status: **scope agreed, nothing built.** The repository holds only the start project of the base. The next step is the design in `docs/ARCHITECTURE.md`; no feature code before it.
+
+## What this app is
+
+`caddy` manages a Caddy reverse proxy: domains, routes and certificates, who may pass a route, what is blocked, and what hits the proxy. Caddy itself stays the engine; this app writes its configuration and reads its logs. It replaces the owner's existing proxy interface (an older app of his own, called "the old app" below).
+
+## Goal
+
+**From the phone or the desktop, opened through the hub with one sign-in, I add a route, get its certificate, protect it and see what hits it, in an app that looks and works like the rest of the family, shows only what I use, and never breaks the running proxy.**
+
+The four things the old app does badly, in the owner's words, are the aims of version 1.0:
+
+1. **Look and phone:** it looks unlike everything else and is tedious on a phone. Here: the look of the base, phone first.
+2. **Its own sign-in:** an extra account and an extra login. Here: the base's accounts and "Sign in with the hub".
+3. **Too much, hard to overview:** too many pages and options for what is actually done. Here: every page has to earn its place (the list under "Out of scope" is part of the goal, not a leftover).
+4. **Load and reliability:** statistics cost CPU, applying a change feels unsafe, errors are hard to read. Here: a measured budget, and an apply that cannot leave the proxy broken.
+
+## The way
+
+- **A new app next to the old one**, built on the base, developed and tried only against **its own test Caddy** on the development machine.
+- The old app keeps running the real proxy until this one can do everything in "Version 1.0" below.
+- **The switch happens only with the owner's yes**, takes the existing data over (domains, routes, access groups, blocks; read-only from the old database) and keeps the old app as the way back until the owner says it can go.
+
+## Version 1.0: the app that replaces the old one
+
+One milestone is open at a time. Each ends in something that runs against the test Caddy and can be shown.
+
+| # | Milestone | Done when |
+|---|---|---|
+| 1 | **Core: domains, routes, certificates** | A domain with its certificate plan (wildcard or single name, DNS challenge through the provider module that exists today). Routes of three kinds: reverse proxy, redirect, fixed answer; a path prefix where needed. Every change goes **preview with diff, validate, apply in one step, verify, roll back by itself when the verify fails**. A list of what was applied, with "back to this one". The routes and domains of the old app can be read in (read-only) and look the same afterwards. |
+| 2 | **Access protection for routes** | A route can require a sign-in before it. Groups say who may pass. A person signs in with **an account of this app or with the hub** (both, so protected routes stay reachable when the hub is down). Sessions as in the base; sign-out everywhere ends them. |
+| 3 | **DNS and DDNS** | Records at the DNS provider can be listed and changed; a DDNS job keeps a name on the current public address; every connection has an explicit test. Provider secrets are stored encrypted. |
+| 4 | **Protection** | Bot detection, risk rating and blocks for addresses, limits against floods, with the **two existing Caddy modules kept as they are** (not rewritten). A block can be set by hand, expires, and says why it exists. |
+| 5 | **Statistics** | Requests, page views, traffic, error rate and a live log, per host and period. Within the CPU budget below, with the page closed and open. |
+| 6 | **The switch** | Everything of the old installation is taken over and compared (same hosts answer the same way on the test Caddy). The way back is written down **and tried once**. Then the owner's yes. |
+
+### Done for 1.0 when all of this works, on the phone and on the desktop
+
+1. Opened through the hub, I am signed in at once; without the hub I sign in with my own account and second factor.
+2. I add a route with its certificate in under a minute and see the diff before it is applied.
+3. A wrong change never reaches the running proxy: it fails at validate, or is rolled back after a failed verify, and the message says what was wrong in plain words.
+4. I protect a route with a sign-in and decide who may pass.
+5. I block an address or see why it was blocked, and unblock it.
+6. I see what hits a host today: requests, errors, the slowest, the loudest clients.
+7. A DNS record and a DDNS job can be set and tested.
+8. The navigation has **at most six entries** (proposal: Overview, Routes, Domains and certificates, Access, Protection, Statistics; settings in the person menu).
+
+## Rules that are special to this app
+
+They come on top of the rulebook of the base (`base/RULES.md`) and the working rules in [CLAUDE.md](../CLAUDE.md).
+
+1. **The proxy in front of everything is production.** Nothing is applied without validate. A failed apply rolls back by itself. If this app is down, Caddy keeps serving its last good configuration.
+2. **Development never touches the real proxy.** Only the test Caddy until milestone 6. Reading the old installation is allowed (read-only) once the owner has said yes to it.
+3. **No Docker socket, no shell on the host.** The app talks to Caddy through the ways the design names, nothing else.
+4. **Secrets** (provider credentials, proxy secrets) are encrypted at rest, never logged, never in the repository, never in an example with a real value.
+5. **A budget for load:** with the interface closed the app is close to idle; reading logs is bounded (a slow or huge log never grows memory without limit). The numbers are fixed in the design and measured before milestone 5 is called done.
+6. **Less is a feature.** A new page or option needs a line in this file first.
+7. **Nothing private in the repository:** no real domain, address, host name or account, also not in screenshots, tests or imported sample data. Examples use `example.com`.
+
+## Out of scope for 1.0
+
+Said out loud so that "too much" does not come back: served mini-sites (static sites hosted by the app), health checks of upstreams with their own pages, notifications (later through the hub's push), a page for scheduled jobs, backups beyond what the base gives, hand-written raw Caddy configuration per route, separate interfaces for the local network and the internet, more roles than the base has, the import of the very old SQLite data, a design system of its own, rewriting Caddy or its two modules, more than one proxy server, changing how the family signs in.
+
+## Open questions (each with a proposal; they do not block milestone 1)
+
+1. **Mini-sites:** the old installation serves at least one. Proposal: not a feature of 1.0; before the switch that one site becomes a fixed-answer route or a tiny container of its own.
+2. **Raw routes:** if the old installation has hand-written ones, the import lists them and we decide one by one. Proposal: no raw editor in 1.0.
+3. **Roles:** proposal: the two of the base (administrator, viewer); no editor.
+4. **Old statistics:** proposal: start fresh; the old app stays readable for a while after the switch.
+5. **Warnings** (a certificate about to expire, a failed apply, an attack): proposal: shown in the app in 1.0, as push through the hub later.
+6. **The hub's view:** proposal: the app describes itself through the base's contract (`/api/about`); a card in the hub is the hub's work, later.
+
+## How we work here
+
+Scope first (this page), then the design in `docs/ARCHITECTURE.md` (the data in plain SQL, how a configuration is built, validated, applied and rolled back, how a protected route asks for a sign-in, what is read from the logs and how it is bounded, what is taken from the old app and what is not). Then one milestone at a time. Tests only for what is security-critical or pure logic; everything else is checked by running it against the test Caddy, on a phone-sized and a wide window. Docs change with behaviour, in the same commit.
+
+## Decisions of the owner (2026-11-24, asked one by one)
+
+- **What is wrong with the old app:** all four (look and phone, its own sign-in, too much, load and reliability). They are the aims above.
+- **The way:** a new app next to the old one; switch only with his yes; data taken over; the old one stays as the way back.
+- **In version 1.0, besides the core:** access protection for routes, bot protection and address blocks, statistics, DNS and DDNS. That is why 1.0 has six milestones and a long "out of scope".
+- **Who signs in at a protected route:** both, an account of this app and the hub.
+- Earlier (2026-11-23): the app is called `caddy`; Caddy stays the engine and is not rebuilt; it keeps statistics, bot detection, flood protection, certificates and DDNS.
