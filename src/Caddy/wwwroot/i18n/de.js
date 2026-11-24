@@ -1,6 +1,7 @@
 /* German texts of this app. One entry per line; en.js has the same keys (I18N-01). */
 export default {
   'nav.items': 'Merkliste',
+  'items.sub': 'Eine kleine Liste für alles, was du nicht vergessen willst.',
   'items.title': 'Merkliste',
   'items.new': 'Neuer Eintrag',
   'items.add': 'Hinzufügen',
