@@ -1,5 +1,6 @@
 using Base.Accounts;
 using Base.Web.Auth;
+using Caddy.Import;
 using Caddy.Proxy;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -17,6 +18,7 @@ public class EndpointTests
         // only so that the parameters of the handlers are known as services: nothing is resolved, no request is made
         builder.Services.AddSingleton<ProxyStore>(_ => null!);
         builder.Services.AddSingleton<ProviderTester>(_ => null!);
+        builder.Services.AddSingleton<Caddy.Import.ImportService>(_ => null!);
         builder.Services.AddSingleton<CustomRouteChecker>(_ => null!);
         builder.Services.AddSingleton<CertificateService>(_ => null!);
         builder.Services.AddSingleton<RevisionStore>(_ => null!);
@@ -26,6 +28,7 @@ public class EndpointTests
         var app = builder.Build();
         app.MapProxyData();
         app.MapProxyApply();
+        app.MapImport();
         return [.. ((IEndpointRouteBuilder)app).DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>()];
     }
 
@@ -33,7 +36,7 @@ public class EndpointTests
     public void Every_endpoint_that_changes_something_demands_the_administrator()
     {
         var all = Endpoints();
-        Assert.True(all.Count >= 22);
+        Assert.True(all.Count >= 24);
         foreach (var e in all)
         {
             var methods = e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods;

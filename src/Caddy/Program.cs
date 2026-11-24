@@ -3,6 +3,7 @@ using Base.Core;
 using Base.Data;
 using Base.Web;
 using Base.Web.Settings;
+using Caddy.Import;
 using Caddy.Proxy;
 
 // The health check of the container: dotnet Caddy.dll health
@@ -23,6 +24,7 @@ builder.AddBase(new BaseAppOptions("caddy", "Caddy", typeof(Program).Assembly)
 });
 builder.Services.AddSingleton<ProxyStore>();
 builder.Services.AddSingleton<ProviderTester>();
+builder.Services.AddSingleton<ImportService>();
 builder.Services.AddSingleton<CustomRouteChecker>();
 builder.Services.AddSingleton<ICertificateProbe, TlsCertificateProbe>();
 builder.Services.AddSingleton<CertificateService>();
@@ -43,6 +45,7 @@ app.UseBase();
 app.MapBase();
 app.MapProxyData();
 app.MapProxyApply();
+app.MapImport();
 app.Run();
 return 0;
 

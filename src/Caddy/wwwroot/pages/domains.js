@@ -74,7 +74,7 @@ export async function domainsPage(pages) {
       h('button', { class: 'row-main row-button', type: 'button', onclick: () => editProvider(p) },
         h('span', { class: 'row-title', text: p.label }),
         h('span', { class: 'row-sub', text: t('provider.customer', { number: p.customerNumber }) })),
-      h('span', { class: 'row-end' }, h('button', { class: 'btn outline', type: 'button', onclick: test }, icon('refresh'), t('provider.test')))));
+      h('span', { class: 'row-end' }, p.hasSecret ? null : badge(t('provider.noSecret'), 'warn'), h('button', { class: 'btn outline', type: 'button', onclick: test }, icon('refresh'), t('provider.test')))));
   }
 
   function editProvider(provider) {

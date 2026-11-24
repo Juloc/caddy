@@ -7,7 +7,7 @@ using Npgsql;
 namespace Caddy.Proxy;
 
 /// <summary>A provider as the interface sees it: never the secret.</summary>
-public sealed record ProviderView(Guid Id, string Kind, string Label, string CustomerNumber, string Endpoint, DateTimeOffset CreatedAt);
+public sealed record ProviderView(Guid Id, string Kind, string Label, string CustomerNumber, string Endpoint, DateTimeOffset CreatedAt, bool HasSecret);
 
 /// <summary>
 /// The data of the installation in plain SQL: providers, domains, routes (ARCHITECTURE.md, section 1). Nothing here talks to Caddy; an edit changes the
@@ -18,8 +18,8 @@ public sealed class ProxyStore(NpgsqlDataSource db, SecretBox box)
 {
     // ---------- providers
 
-    private const string ProviderColumns = "id, kind, label, customer_number, endpoint, created_at";
-    private static ProviderView ReadProvider(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.Time(5));
+    private const string ProviderColumns = "id, kind, label, customer_number, endpoint, created_at, length(secret_box) > 0";
+    private static ProviderView ReadProvider(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.Time(5), r.GetBoolean(6));
 
     public Task<List<ProviderView>> ProvidersAsync(CancellationToken ct = default) =>
         db.QueryAsync($"select {ProviderColumns} from dns_providers order by label", ReadProvider, ct);
