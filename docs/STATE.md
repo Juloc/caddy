@@ -1,11 +1,12 @@
 # State: where caddy stands (hand-over page)
 
-Updated 2026-11-24 by the orchestrator. Every session updates this page at the end of its work.
+Updated 2026-11-24 by the project's own chat (design written). Every session updates this page at the end of its work.
 
 ## Where we are
 
 - **Scope agreed** with the owner: [SCOPE.md](SCOPE.md). **Nothing is built.** The repository is the start project of the base 0.2.1 (the example feature "things to remember" is still in `src/Caddy/Items/`); it is local only, there is no GitHub repository yet.
-- **Next step: `docs/ARCHITECTURE.md`.** No feature code before the owner has seen it.
+- **Design proposed, waiting for the owner:** [ARCHITECTURE.md](ARCHITECTURE.md) answers the eight points, details milestone 1 and ends with seven questions (each with a proposal). No feature code before the owner has seen it and answered at least questions 1 and 4. The old app was read from a shallow clone in the scratchpad (nothing of it is in this repository).
+- **Next step:** the owner's answers; then, after the base sync (new look), milestone 1 as described in "Milestone 1 in detail".
 - **The look is changing:** the base's UI kit is being reworked (0.3.x: closer to the hub's look, dark mode with the depth and fine borders of the owner's media app, compact rows, capsule groups, chips, a floating action bar). When the owner has approved it, this repository gets it with the base's `scripts/sync-base.sh`. Do not design pages against the old look, and do not build the clickable prototype before the sync.
 
 ## What the design must answer (from the scope)

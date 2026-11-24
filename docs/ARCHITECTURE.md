@@ -1,0 +1,416 @@
+# Architecture
+
+Status: **proposed, waiting for the owner.** Nothing in here is built. It answers the eight points of [STATE.md](STATE.md) in that order, then lists milestone 1 in detail and the open questions.
+
+How to read it:
+
+- **"Read in its code"** marks a statement about the old app (the owner's repository `caddy-ui`, MIT, read as a shallow clone). Everything else is a proposal for this app.
+- **"To confirm"** marks a statement about Caddy's behaviour that I know from its documentation and source but have not yet seen run. It is confirmed against the test Caddy while milestone 1 is built, before anything depends on it.
+- Examples use `example.com`, documentation address ranges and made-up names only (SEC-06).
+
+## 0. In one page
+
+| | Old app (read in its code) | This app |
+|---|---|---|
+| Talks to Caddy by | a text fragment (a Caddyfile) on a shared volume plus the `caddy` program started inside the app's container (`validate`, `reload`); the admin port of Caddy open on the Docker network with allowed origins | **Caddy's admin API only**, on a unix socket in a volume shared with Caddy; the config is JSON built by typed code |
+| Validate | `caddy validate` on a file, twice | our own checks, then Caddy's own validation inside `POST /load` (it provisions everything first; a failure leaves the running config untouched) |
+| Rollback | restore the file, reload | load the stored previous JSON, verify again |
+| Sign-in for a route | own portal, own accounts per group, cookie per group | the accounts of this app and the hub; one gate cookie per protected host |
+| Statistics | every request into PostgreSQL (partitions, sessions, page loads, risk), polled every second | counters per hour read from the log in bounded steps every 10 s; no raw requests stored |
+| Pages | about 35 | six entries in the navigation |
+
+Four principles that decide the rest:
+
+1. **The database holds what the owner wants; Caddy holds what runs.** An edit changes the database only (a "draft"). Only an apply changes Caddy.
+2. **One door to Caddy.** All writes go through one class (`ProxyGateway`) that owns the lock, the steps and the rollback. No page, no worker and no other code talks to Caddy.
+3. **Caddy never depends on the app to keep serving.** It holds its config in memory and in its own autosave file (section 2).
+4. **Failure is a state with a plain sentence**, not an exception: every step of an apply ends as a `Result` with an error code that has a German and an English text (CODE-04, I18N-02).
+
+## 1. The data in plain SQL
+
+PostgreSQL, numbered scripts in `src/Caddy/Migrations/` (DATA-02), ids are UUID v7 from `Ids.New()`. Everything here belongs to the installation, not to one person, so there is no `user_id` column (DATA-03 applies to rows that belong to a person). Who may change what is decided by the role at the endpoint (SEC-03): writes need `admin`, reads need any signed-in role. A row that remembers *who* did something keeps `actor_id uuid references users on delete set null` plus `actor_name text`, so history survives the deletion of a person (AUTH-12 is about rows that *belong* to a person).
+
+Secrets (provider credentials) are stored with the base's `SecretBox` (AUTH-06's encryption, key outside the database) and are never returned by any endpoint.
+
+### Milestone 1
+
+```sql
+create table dns_providers (               -- who can be asked to answer an ACME DNS challenge (and, in milestone 3, to list/change records)
+  id uuid primary key,
+  kind text not null check (kind in ('netcup')),   -- the one provider whose Caddy module exists today
+  label text not null unique,
+  customer_number text not null,                   -- not secret
+  endpoint text not null default '',               -- empty = the module's default; set in tests to a fake provider
+  secret_box bytea not null,                       -- SecretBox: {"api_key": "...", "api_password": "..."}
+  created_at timestamptz not null default now()
+);
+
+create table domains (
+  id uuid primary key,
+  name text not null unique check (name = lower(name)),   -- 'example.com', validated as a DNS name
+  cert_plan text not null check (cert_plan in ('wildcard','single')),
+  cover_apex boolean not null default true,        -- wildcard plan: the same plan also covers 'example.com' itself
+  challenge text not null default 'http' check (challenge in ('http','dns')),
+  dns_provider_id uuid references dns_providers on delete restrict,
+  enabled boolean not null default true,
+  created_at timestamptz not null default now(),
+  check (cert_plan <> 'wildcard' or (challenge = 'dns' and dns_provider_id is not null)),   -- a wildcard can only be proven by DNS
+  check (challenge <> 'dns' or dns_provider_id is not null)
+);
+
+create table routes (
+  id uuid primary key,
+  domain_id uuid not null references domains on delete restrict,
+  label text not null default '',                  -- the part before the domain: '' = the domain itself, 'app', '*', '*.os' (a wildcard is a whole leading label only)
+  path_prefix text not null default '/',           -- '/' or '/api'; no '..', no line breaks
+  kind text not null check (kind in ('proxy','redirect','answer')),
+  position integer not null default 0,             -- order among routes of the same host (longest prefix wins anyway; position breaks ties)
+  enabled boolean not null default true,
+  cert_source text not null default 'inherit' check (cert_source in ('inherit','wildcard','own')),
+  -- proxy
+  upstream_host text, upstream_port integer check (upstream_port between 1 and 65535),
+  upstream_tls boolean not null default false, upstream_tls_skip_verify boolean not null default false,
+  preserve_host boolean not null default false,
+  -- redirect
+  redirect_target text, redirect_permanent boolean not null default false,
+  -- fixed answer
+  answer_status integer check (answer_status between 100 and 599), answer_body text,
+  access_group_id uuid,                            -- milestone 2: references access_groups on delete restrict (added by that migration)
+  made_by text,                                    -- milestone 7: null = by hand, else the app of the family that asked
+  note text not null default '',
+  created_at timestamptz not null default now(), updated_at timestamptz not null default now(),
+  check (kind <> 'proxy' or (upstream_host is not null and upstream_port is not null)),
+  check (kind <> 'redirect' or redirect_target is not null),
+  check (kind <> 'answer' or answer_status is not null)
+);
+create unique index routes_target_uq on routes (domain_id, label, path_prefix) where enabled;   -- one live route per host and prefix
+
+create table revisions (                           -- what was applied, or tried
+  id uuid primary key,                             -- v7: sorts by time
+  created_at timestamptz not null default now(),
+  actor_id uuid references users on delete set null, actor_name text not null,
+  reason text not null default '',
+  kind text not null check (kind in ('apply','back_to','adopt')),   -- 'back_to' = restored an older revision, 'adopt' = first read of a running proxy
+  restored_from uuid references revisions,
+  data jsonb not null,                             -- the wanted state at that moment: providers (without secrets), domains, routes
+  config jsonb,                                    -- the exact JSON sent to Caddy (null after the 100 newest: only the data remains)
+  digest text not null,                            -- SHA-256 of the canonical config
+  state text not null check (state in ('applying','applied','rejected','rolled_back','failed','unknown')),
+  error_code text, error_detail text,
+  applied_at timestamptz
+);
+create table revision_steps (                      -- the steps of one apply, in order
+  revision_id uuid not null references revisions on delete cascade,
+  seq integer not null, name text not null, state text not null check (state in ('ok','failed','skipped')),
+  detail jsonb not null default '{}', at timestamptz not null default now(),
+  primary key (revision_id, seq)
+);
+create table proxy_state (                         -- exactly one row: which revision is live
+  id integer primary key check (id = 1),
+  live_revision_id uuid references revisions, live_digest text, checked_at timestamptz
+);
+
+create table certificate_checks (                  -- what the proxy really serves, per name (section 8 of milestone 1)
+  subject text primary key,                        -- 'example.com', '*.example.com', 'app.example.com'
+  probed_host text not null,                       -- the name sent as SNI
+  issuer text, not_before timestamptz, not_after timestamptz, names text[] not null default '{}',
+  error text, checked_at timestamptz not null
+);
+```
+
+Settings (OPS-03, each with a `SettingRule`, instance scope): `proxy.adminSocket` (path of the admin socket), `proxy.probeAddress` (where the proxy's HTTPS port is reached from the app, e.g. `caddy:443`), `acme.email`, `acme.staging` (bool), `cert.warnDays` (21), `cert.criticalDays` (7).
+
+### Later milestones (columns named now so the design is one design)
+
+```sql
+-- 2: access
+create table access_groups (id uuid primary key, name text not null unique, created_at timestamptz not null default now());
+create table access_group_members (group_id uuid references access_groups on delete cascade, user_id uuid references users on delete cascade, primary key (group_id, user_id));
+create table gate_sessions (                       -- one row per device that passed a protected host
+  token_hash bytea primary key,                    -- SHA-256 of the cookie value (AUTH-03 style)
+  user_id uuid not null references users on delete cascade,
+  base_session_id uuid not null references sessions on delete cascade,   -- sign-out of the app (or of the hub) ends this too
+  host text not null, created_at timestamptz not null default now(), expires_at timestamptz not null, last_seen_at timestamptz not null
+);
+create table gate_handoffs (token_hash bytea primary key, user_id uuid not null references users on delete cascade, base_session_id uuid not null, host text not null, return_path text not null, expires_at timestamptz not null, used_at timestamptz);
+
+-- 3: DNS and DDNS (records are not stored: they are read live from the provider, so there is nothing to keep in sync)
+create table ddns_jobs (id uuid primary key, domain_id uuid not null references domains on delete cascade, provider_id uuid not null references dns_providers on delete restrict,
+  label text not null, record_type text not null check (record_type in ('A','AAAA')), address_source text not null check (address_source in ('public','static')), static_value text,
+  interval_seconds integer not null default 300 check (interval_seconds >= 60), enabled boolean not null default true,
+  last_value text, last_run_at timestamptz, last_status text, last_error text);
+
+-- 4: protection
+create table blocks (id uuid primary key, address inet not null, reason text not null, source text not null check (source in ('manual','auto','import')),
+  created_at timestamptz not null default now(), expires_at timestamptz not null, released_at timestamptz, actor_id uuid references users on delete set null, actor_name text);
+create table security_events (id bigserial primary key, at timestamptz not null, kind text not null, address inet, host text, reason text);   -- read from the guard's event log, 90 days
+
+-- 5: statistics (section 6)
+create table stat_hourly (bucket timestamptz not null, host text not null, requests bigint not null, pageviews bigint not null, bytes bigint not null,
+  s2xx bigint not null, s3xx bigint not null, s4xx bigint not null, s5xx bigint not null, latency_hist integer[] not null,
+  primary key (bucket, host));
+create table stat_clients (day date not null, host text not null, client text not null, requests bigint not null, errors bigint not null, bytes bigint not null, primary key (day, host, client));
+create table stat_slow (day date not null, host text not null, path text not null, status integer not null, duration_ms integer not null, at timestamptz not null);   -- the 20 slowest per host and day
+create table log_checkpoints (source text primary key, head_hash bytea not null, byte_offset bigint not null, updated_at timestamptz not null);
+
+-- 7: apps of the family (first: pages)
+create table app_clients (id uuid primary key, app text not null unique, key_hash bytea not null, created_at timestamptz not null default now(), revoked_at timestamptz);
+create table app_grants (id uuid primary key, client_id uuid not null references app_clients on delete cascade, domain_id uuid not null references domains on delete cascade,
+  name_pattern text not null,                      -- 'site-*' style, validated: a whole label with at most one '*'
+  upstream_host text not null, upstream_port integer not null,   -- the only address the app may point a route to: its own
+  access_group_id uuid, public boolean not null, max_routes integer not null default 50);
+```
+
+## 2. Building, showing, applying, verifying and rolling back
+
+### The pure part: data to config
+
+`ConfigBuilder.Build(snapshot) -> Result<ProxyConfig>` is a pure function (no clock, no database, no network). It returns the canonical JSON (keys sorted, arrays in a fixed order) and its SHA-256. Same data, same bytes, always. This is the part with unit tests (TEST-01).
+
+Why JSON and not a Caddyfile (the old app wrote a Caddyfile with a 860-line string builder, read in its code): values are put into typed JSON nodes, so there is no quoting to get wrong and no line injection to defend against; the order of routes is ours and not decided by Caddy's directive order; what is live can be read back and compared byte for byte. The price: the preview shows JSON, which is harder to read than a Caddyfile. The preview therefore leads with a plain-words change list (derived from the data: "route `app.example.com` added", "certificate of `example.com` changes from single to wildcard") and keeps the JSON diff behind "details".
+
+The document has these parts (the exact keys are fixed against the test Caddy while milestone 1 is built, by loading the result and, for the shapes I am unsure of, comparing with `POST /adapt` of the equivalent Caddyfile, which the test Caddy answers):
+
+- `admin.listen` = the socket. **It must always be in the document**: a config loaded without an `admin` block resets Caddy's admin address to its default and the app would lock itself out (to confirm).
+- `apps.http.servers.main`: listens on `:443` (and `:80`, where Caddy's automatic redirect to HTTPS stays on); `routes` = first one route without a matcher that holds the guard module (milestone 4; one shared limiter instead of one per route), then one route per live app route, `terminal: true`, matched by `host` and, if the prefix is not `/`, `path`. Kind `proxy` = `reverse_proxy`, `redirect` = `static_response` with `Location`, `answer` = `static_response`. Last, a route that answers 404 for hosts nobody owns. Routes with a group get the gate first (section 4).
+- `apps.tls`: `certificates.automate` lists the names the domain plans need (`*.example.com` and, with `cover_apex`, `example.com`); `automation.policies` carry the issuer (ACME, the email and the staging flag from the settings) and, for DNS challenges, `challenges.dns.provider` = the `netcup` module (section 5). Routes whose certificate comes from a wildcard are listed in the server's `automatic_https.skip_certificates`, otherwise Caddy would order a single certificate for them as well (to confirm). A route with `cert_source = 'own'` gets its own automation policy and is not skipped.
+- `logging`: the access log as JSON to a file with rotation, wrapped in a filter that deletes `Authorization`, `Cookie`, `Set-Cookie` and the gate cookie **before** the line is written (the old app cleaned afterwards, read in its code).
+
+Certificate rule per route, so the builder has no guesswork: `inherit` = the plan of the domain decides (wildcard plan: covered by the wildcard; single plan: its own certificate for that host). `wildcard` = must be covered by the domain's wildcard; refused at validation when the plan is `single`. `own` = a single certificate for exactly that host. A wildcard route label such as `*.os` makes the name `*.os.example.com`, and a plan wildcard of `example.com` does not cover it (one label only; read in the old app's wildcard notes), so it needs `own`.
+
+### Draft, preview, apply
+
+Editing a domain or route writes the tables and bumps nothing else: the app shows "3 changes not applied" and the Overview shows the same. **Preview** builds the config from the current data and shows (1) the plain-words list, (2) warnings (a certificate that will be ordered, a route to a name outside any domain, a protected route without members), (3) the JSON diff against the **live** config as read from Caddy, not against the database. **Apply** is one button that runs the steps below. There is no separate "validate" click: validation is the first thing the apply does, and a failed validation changes nothing. (The old app had write modes `disabled`, `shadow`, `active`, read in its code; here the only way to not touch a proxy is not to point the app at one.)
+
+### The steps of an apply
+
+One apply at a time: a PostgreSQL advisory lock (so also with two app processes) plus an in-process lock. Every step is a row in `revision_steps`. "Nothing changed" means the running proxy still serves what it served before.
+
+| # | Step | What can fail | What happens then |
+|---|---|---|---|
+| 0 | **Lock and read live.** Take the lock; `GET /config/` from the admin socket; compare its digest with `proxy_state.live_digest`. | lock taken: "another apply is running". Socket unreachable: "the proxy does not answer". Live differs from the last applied revision (someone changed Caddy by hand, or an earlier DB write was lost). | Nothing changed. The first two stop with their message. A difference shows a warning with the diff and asks once ("apply over it?"); on a yes the difference is recorded in the step. |
+| 1 | **Build.** `ConfigBuilder.Build` from the data, with our own validation: host and path syntax, unique targets, upstream host and port, redirect target is an `http(s)` address or a local path, wildcard rules, DNS provider present for a DNS plan, secret present, no two routes with the same host and prefix, a group with at least one member for a protected route. | any rule. | Nothing changed; the error names the route and the field, all at once (FORM-02). The revision is recorded as `rejected`. |
+| 2 | **Record.** Insert the revision (`applying`, data, config, digest). | database down. | Nothing changed; the apply stops. |
+| 3 | **Load.** `POST /load` with the JSON. Caddy decodes and provisions every module (the DNS module reads its secret files, the guard its limits) *before* it stops the running config; if anything fails, the running config stays (to confirm on the test Caddy with a deliberately broken module config; this is the load-bearing claim of the design). | Caddy answers 4xx/5xx: the message is read (Caddy's error text is kept in `error_detail`, and mapped to a code when it is a known case such as "missing secret file"). | Nothing changed; state `rejected`. |
+| 3b | **Unknown outcome.** The call timed out (30 s) or the socket dropped. | | Read `GET /config/` again for up to 30 s. If it equals the candidate, go on to step 4; if it equals the old one, `rejected`; if it cannot be read, state `unknown`, the Overview shows a red banner "the live configuration is not known", and the next apply starts with step 0. The app never assumes. |
+| 4 | **Verify.** (a) `GET /config/` equals the candidate digest. (b) The **canary**: the route that serves this app's own interface answers 200 on `/api/health` through the proxy, as before. (c) For up to 20 changed routes: a TLS handshake to the proxy's port with the route's host as SNI succeeds (a certificate that is still being ordered is *not* a failure: the route is shown "certificate pending"); `redirect` and `answer` routes also check status and `Location` with a plain request. Proxy routes are **not** checked for the upstream's answer: a stopped upstream is not a configuration error and must not undo the change. | any of a, b, c. | Step 6. |
+| 5 | **Seal.** One transaction: revision `applied`, `proxy_state` updated. Then trigger a certificate check of all names (section 8 of milestone 1). | database down after a successful load. | The proxy is right and the record is behind: at the next start and at the next step 0 the app reads the live config and, if its digest matches a revision in `applying`, marks that one `applied`. |
+| 6 | **Rollback.** `POST /load` with the stored config of the last applied revision, then verify (a) and (b) again. | the rollback load fails, or its verify fails. | The first case: state `rolled_back`, plain message with what failed. The second: state `failed`, a red banner stays on every page, and nothing else is applied until someone looks. Caddy anyway runs *one* complete config, never a half one: that is what the load does. |
+
+What the owner sees after an apply: "Applied" (green), "Applied, certificate pending for 2 names" (amber), "Not applied: Caddy said …" (nothing changed), "Rolled back: the proxy did not answer for `app.example.com`" (back to the previous state), or the red banner. Every one of them is one row of the history with its steps.
+
+**The list of what was applied** is `revisions`, newest first (LIST-01). **Back to this one** loads that revision's `data` as the new wanted state (one transaction replacing the tables; secrets stay as they are, they are not in the snapshot) and runs a normal apply as a new revision with `kind = 'back_to'`. The history only grows; the database and the proxy agree afterwards. Its stored `config` is not replayed blindly, because the builder may have changed since: the data is rebuilt, and the preview shows the difference between the stored and the rebuilt config when they differ. Bodies of revisions beyond the newest 100 are dropped (`config` set to null); their data and steps stay.
+
+**First start against an existing proxy** (the test Caddy at first, the real one at the switch): the app reads `GET /config/` and stores it as revision `adopt` with the state `applied`, so that the first diff is against something real. Importing the old app's routes (section 7) then creates the data; the first apply shows what changes compared with what the old app had generated.
+
+### What Caddy keeps serving when the app is down
+
+Everything it was serving. Caddy keeps its config in memory and, with `persist` on (its default) and started with `caddy run --resume`, in its own autosave file, so it also survives its own restart. Certificate renewal is Caddy's job and needs only the provider secret files (section 5), not the app. Only two things stop while the app is down: statistics (they continue from the saved position when it is back; Caddy's log rotation keeps 10 files of 100 MB so a short outage loses nothing) and **protected routes, which fail closed** (the gate cannot be asked, so nobody passes; this is intended). Unprotected routes are unaffected.
+
+## 3. How the app talks to Caddy
+
+**The admin API, over a unix socket in a volume shared with Caddy, and nothing else.** Caddy starts with `admin unix//run/caddy-admin/admin.sock|0660`; the app mounts that volume. The app's HTTP client connects to the socket (`SocketsHttpHandler.ConnectCallback`, a platform class, no package).
+
+Why this and not the alternatives:
+
+- *Files plus reload* (the old way, read in its code): needs a writable config file in both containers, the `caddy` program inside the app's container to validate and reload, and trust that the root Caddyfile imports the fragment (the old app checks this text before every apply). Three moving parts that must agree; reload by exec is exactly "a shell" in spirit.
+- *Admin on TCP in the Docker network* (what the old setup uses with allowed origins, read in its script): anything on that network can rewrite the proxy. A socket with file permissions needs no origin list and cannot be reached from a container that does not mount the volume.
+- *Docker socket*: forbidden by the scope.
+
+What the app needs from the API: `GET /config/` (what runs), `POST /load` (apply and rollback; validation happens inside it), and `POST /adapt` in development only (to learn the right JSON). It never uses `/stop`, `/config/...` partial edits or `/id/...`.
+
+Two facts about the setup the owner must know: (1) **after the switch the whole Caddy config is this app's**: a hand-written site in Caddy's config that this app does not know would be removed by the next apply (the first apply shows it as a difference; step 0's drift warning exists for that). (2) The real proxy must be started with the socket volume, `--resume`, the two modules and the log and secret volumes: that is a change to the production Compose file and is done once, at the switch, by the orchestrator with the owner's yes (milestone 6).
+
+## 4. A protected route asks for a sign-in
+
+A person can already be signed in to the app (own account with second factor, or the hub); a protected host `H` must not hold a second login system (the old portal had its own accounts per group and a cookie per group, read in its code, which is the "own sign-in" complaint). So: **the sign-in always happens at the app's own address `A`; `H` only gets a ticket.**
+
+Per protected route the config puts, before the handler: a request to the app's gate (`reverse_proxy` to `app:8080`, the same shape the Caddyfile directive `forward_auth` produces; shape to confirm with `/adapt`) with the headers `X-Gate-Secret`, `X-Forwarded-Host`, `X-Forwarded-Uri` and the route id. A 2xx answer lets the request continue (and carries `Remote-User` to the upstream); anything else (a redirect, a 401) is passed to the browser instead.
+
+**The flow**
+
+1. Browser asks `https://H/path`. Caddy calls `GET /api/gate/check?route=<id>` on the app with the secret header and the browser's `Cookie`.
+2. The app finds the cookie `__Host-gate` (a random 256-bit value; the table holds only its SHA-256), joins `gate_sessions` with `users` and the route's group, and checks in one query: not expired, the person is active, the person is a member of the group or an administrator, and for the host `H`. Yes: `200` with `Remote-User`. This is all the proxy checks on every request: one indexed lookup, no cache in 1.0 (measure in milestone 2, the budget is under 2 ms).
+3. No valid cookie: the app answers `302` to `https://A/gate/sign-in?host=H&return=/path`. (`return` must start with `/` and not with `//` or contain `\`; read in the old code as `SafeReturnTo`, kept.)
+4. At `A` the person is signed in or signs in: the page offers "Sign in with the hub" and the own form with second factor, both the base's flows (AUTH-01…14). If `A` already has a session, there is no form.
+5. Signed in: the app checks `H` is a protected host of this installation and the person is in the group (otherwise a page "you are not allowed here", no ticket). It creates a one-time hand-off (256 bits, hash stored, 60 seconds, once, bound to the person, the base session and `H`) and redirects to `https://H/__gate/accept?t=<token>&return=/path`.
+6. Caddy routes `H/__gate/*` to the app (`GET /api/gate/accept`). The app consumes the hand-off, creates the `gate_sessions` row (12 hours absolute like the old portal, read in its code; and never longer than the base session) and answers `302` to the return path with `Set-Cookie: __Host-gate=…; HttpOnly; Secure; SameSite=Lax; Path=/`. Host-only, so one protected host cannot read another's cookie.
+7. The browser repeats step 1 with the cookie and passes.
+
+**Ending a session.** `gate_sessions.base_session_id` references the base's `sessions` with `on delete cascade`: signing out of the app, "sign out everywhere", blocking or deleting the person, and the hub's back-channel logout (AUTH-14) all end the gate sessions in the same moment. Removing a person from a group takes effect at the next request (the join in step 2). `H/__gate/out` ends the one session.
+
+**Safe by default.** `/api/gate/*` is a list of public paths declared once (`BaseAppOptions.PublicPaths`; SEC-03) and each door protects itself: `check` needs `X-Gate-Secret` (a random value made at first start, stored encrypted, written into the config; compared in constant time), `accept` needs the hand-off. The route that serves `A` itself puts a rule *before* its proxy that answers 404 for `/api/gate/check`, so the secret is the second line, not the only one. Failed hand-offs are counted per address (limit as AUTH-05). **If the app is down, the gate cannot answer and the route stays closed.**
+
+**Two deviations to write into `DECISIONS.md` when built:** the gate cookie is `SameSite=Lax`, not `Strict` as AUTH-02 asks for the session cookie, because a link from another site must still reach a protected page (with `Strict` the cookie would be withheld on exactly that first request and every such visit would loop through the sign-in); it is not the app's session cookie and authorises one host only. And a person coming from a link on another site may be asked to sign in at `A` once more, because `A`'s own `Strict` session cookie is not sent in a chain that started cross-site.
+
+**Who counts as a person here.** A group is a set of `users` rows. A person of the hub gets a row only by signing in to this app once (AUTH-13: nobody is created without a sign-in); an administrator then adds them to a group. For people who may pass routes but must not see the app's pages, see question 2 (a role `guest`).
+
+## 5. The two Caddy modules
+
+Both are Go code in the old repository (MIT, read in its code), built into one custom Caddy (`cmd/caddy/main.go` imports the standard modules plus these two; Caddy v2.11.4). **They stay as they are: same code, same options.** What changes is only where they live and how they are configured.
+
+**`caddy_ui_guard`** (module id `http.handlers.caddy_ui_guard`, ~470 lines, read in its code). A request handler. Options: `requests` (default 300) per `window` (default `1m`), `burst`, `block` (how long a client that keeps hitting the limit is blocked, default `15m`), `blocklist_file`, `event_log`, `trusted_proxy[]` (networks whose `X-Forwarded-For` is believed), `allowlist[]` (networks never limited). It keeps a token bucket per client address in memory, answers 429 with `Retry-After` when it is empty and after repeated violations blocks the address for `block`. It re-reads `blocklist_file` when its modification time changes; each line is `address|expiry as RFC 3339|reason`, **exact addresses only** (a network cannot be written there, so the old app never tried; read in its code). It writes a JSON line per event (`blocked`, `rate_limit`) to `event_log`, at most one per address and kind per cooldown. *Important for milestone 4:* the guard is only the limiter and the block list. Bot detection and the risk rating of the old app were **not** in the module: they were .NET code reading ingested requests (`ClientRiskEngine`, versioned rules `risk-v1`, read in its code). Here that part is a small pure function over the per-client counters of section 6 (user agent, request rate, scanner paths, share of 404/401/403) writing `blocks` with source `auto`; it is designed in milestone 4, not now.
+How the app configures it: one `http.handlers.caddy_ui_guard` object at the start of the server's routes, values from settings (`guard.requests`, `guard.window`, `guard.burst`, `guard.block`, `guard.trustedProxy`, `guard.allowlist`), `blocklist_file` and `event_log` in the shared state and log volumes. The app writes the block list (a temporary file, fsync, atomic rename, parse it back; the old app does exactly this, read in its code, and I keep the idea) whenever `blocks` changes; it needs **no apply**, because the module re-reads the file itself.
+
+**`caddynetcp`** (`dns.providers.netcup`, ~400 lines, read in its code). A DNS provider for Caddy's ACME DNS challenge (libdns interface), talking to the provider's HTTP API (login, `infoDnsRecords`, `updateDnsRecords`, logout). It implements **only what ACME needs: add and delete TXT records**; it cannot list or change other records. Options: `customer_number`, `api_key`, `api_password`, `endpoint` (default the provider's), `secret_directory` (default `/run/caddy-ui-secrets`). A value of the form `{env.NAME}` is not taken from the environment but **read from the file `NAME` in `secret_directory`**, which is how the secrets stay out of the config that Caddy keeps in its autosave and returns from the admin API.
+How the app configures it: `challenges.dns.provider = {"name":"netcup","customer_number":"…","api_key":"{env.DNSP_<id>_KEY}","api_password":"{env.DNSP_<id>_PASS}"}`. When a provider is saved, the app decrypts its secret and writes the two files (mode 0400, owner of Caddy's user) into the shared secrets volume, by write-to-temp and rename. **This file is the one place a secret exists unencrypted**; it is mounted read-only into Caddy and not at all anywhere else, and the old app does the same (read in its code: "protected runtime secret directory"). It is an accepted exception to "encrypted at rest" for as long as Caddy has to read the secret by itself to renew; it goes into `DECISIONS.md`. Question 3 offers a tmpfs volume as the stronger variant.
+Milestone 3 (list and change records, DDNS) is **not** done through the module: it calls the provider's API from the app (the old app has a separate .NET adapter for exactly this, read in its code, because the module cannot list), with the same stored secret. A "test connection" button calls login/logout and, for a domain, `infoDnsRecords`.
+
+**Packaging.** The Go source of both modules is copied into this repository under `caddy/` with the MIT notice of the old repository (a `NOTICE` file) and built with `xcaddy` in a `caddy/Dockerfile` (one image, the standard modules plus the two). The old repository is not referenced at build time: it will go away. Go is not part of the app and CODE-02 (packages of the .NET app) does not apply to it; the Go files get their own `go.mod`.
+
+## 6. Statistics: what is read, how it is bounded, the budget
+
+**Where the load came from in the old app (read in its code):** every request became rows in PostgreSQL: raw requests in monthly partitions, navigations, page views, page loads, sessions, anonymous clients, four aggregate tables, plus risk assessments and a lookup of every public address at an outside service; a worker polled the log every second and whenever a batch of 500 was full it came back after 100 ms; the live log polled the database for as long as the page was open; maintenance created partitions and deleted per row. On a busy proxy that is a constant write load for numbers nobody looks at.
+
+**Here: counters, not rows.** The app stores per hour and host a handful of numbers, plus two small top lists. Nothing per request.
+
+*Source.* Caddy writes the access log as JSON lines to a file on a log volume the app mounts **read-only**, rotated by Caddy (100 MB, 10 files, 30 days). The sensitive headers are removed by Caddy before writing (section 2). A second source, the guard's event log, is read the same way into `security_events`.
+
+*The reader* (one background service, one reader per file, `LogReader`):
+
+| What | Number |
+|---|---|
+| Wake-up | every **10 s**. It first compares the file's length with the saved position; no new bytes: nothing else happens (no read, no database call). |
+| Bytes per cycle | at most **8 MiB**. If the limit was reached it continues after **1 s**, never in a tight loop, so catching up uses a bounded share of one core. |
+| Buffer and line | one pooled 64 KiB buffer; a line longer than **64 KiB** is skipped and counted (Caddy's lines are about 1 KB; the old limit was 4 MiB). Only complete lines are used; a partial last line waits for the next cycle. |
+| Parsing | `Utf8JsonReader` on the bytes, reading only: time, host, status, size, duration, method, path, client address, user agent, content type. No document tree per line. |
+| Memory | counters per cycle live in dictionaries capped at **10,000 keys** (hosts × hours, hosts × clients, hosts × paths); beyond that new keys go into an "other" bucket. Working set of the reader stays under **16 MiB**; it does not depend on file size or backlog. |
+| Writes | **one transaction per cycle**: upserts into `stat_hourly`, `stat_clients`, `stat_slow` and the new `log_checkpoints` row **in the same transaction**, so a restart never counts a line twice or loses one. About (hosts × 1–2 hours) + (≤ 200 clients per host) rows per cycle. |
+| Clients | kept as the address, per day and host, only the **200 loudest** per host and day (the rest are folded into "other"), deleted after **30 days**. An address is personal data; counted, not profiled. |
+| Slowest | the 20 slowest per host and day, path cut to its first two segments (so `/item/8f3…` does not create endless keys). |
+| Latency | a fixed histogram of 12 buckets (10 ms … 10 s) per hour and host, so the median and the 95th percentile are computed without storing durations. |
+| Page views | a request counts as one when the method is GET, the status is 2xx or 304, and the response content type is `text/html`. Assets and API calls are only requests. (A simplification of the old rule with its six evidences, read in its code; a single-page app's client-side navigation is invisible, as it was there.) |
+| Retention | hourly 90 days, then a daily roll-up for 2 years; run once a day, deleting by `bucket < …` (no partitions, no per-row cleanup). |
+| Rotation | the checkpoint holds the hash of the file's first 4 KiB plus the byte offset. A shorter file or another hash means rotation: the reader finds the rotated file whose first-4-KiB hash matches, reads it from the offset to its end, then starts the new file at 0. If the rotated file is gone, the gap is counted and shown ("some lines were not counted"), never invented. (The old app uses device and inode through its own system call, read in its code; the hash needs no platform call.) |
+
+*Live log.* Opened only while the page is visible (a server-sent stream; the page closes it when hidden, as the old page did). The server reads the last 200 lines from the end of the file, then follows the file; it sends at most **20 lines per second**, at most **5 streams** at once, each ends after 10 minutes. It reads the file directly and **never queries the database**, so a closed page costs nothing and an open page costs the file reads only.
+
+**CPU budget (the numbers to be measured in milestone 5, with a generator that appends realistic lines to a test log):**
+
+1. **Interface closed, no new log lines: under 0.1 % of one core** averaged over 10 minutes (one `stat` call every 10 s).
+2. **Interface closed, 100 requests per second sustained: under 3 % of one core**, memory under 16 MiB above the idle value.
+3. **Backlog of 1 million lines (about 1 GB):** processed without exceeding 50 % of one core, memory flat; finishes in the time the byte limit implies (8 MiB per 1 s step ≈ 2 minutes per GB).
+4. **Live log open: under 5 % of one core** at 100 requests per second.
+
+*How it is measured.* The reader keeps its own meters (lines, bytes, busy milliseconds, cycles, last offset, lines skipped) and an admin-only `GET /api/stats/reader` shows them; the process's CPU time is read from `/proc/self/stat` twice. The check script runs the generator for a fixed time and prints the CPU share and peak memory (`docker stats` as a second witness). Milestone 5 is not done until these four numbers are on record in `docs/STATE.md`. An administrator can switch the reader off in settings (`stats.enabled`), so the budget has an exit.
+
+## 7. The import from the old app
+
+**What is read.** The old app's PostgreSQL schema (`caddy_ui`, read in its migrations), **read-only**: the import connects with a role that has `SELECT` on the tables below and nothing else, takes the connection string from the administrator in a dialog, **never stores it**, and always starts as a **dry run** that prints what it would create, update or skip. It writes only into this app's tables, in one transaction, idempotent through a table `import_map(old_table, old_id, new_id)` (so a second run updates instead of duplicating). Reading the real installation needs the owner's yes first; until then the import is built and tested against a fixture file of made-up rows (`example.com` names) shaped like the old schema.
+
+| Old (read in its code) | New | Notes |
+|---|---|---|
+| `managed_domains` (`name`, `enabled`, `default_certificate_mode`, `dns_provider_id`, `config_json`: request wildcard / base certificate) | `domains` | `wildcard` mode becomes `cert_plan = wildcard`, `challenge = dns`; `cover_apex` from "request base certificate". A domain with a wildcard mode but no provider is imported as `single` and listed in the report. |
+| `dns_providers` (`provider_type`, `label`, `config_json`: settings and secret references) | `dns_providers` | Customer number and label only. **Secrets are not taken**: the old ones are encrypted with the old app's data-protection keys or are references to its environment. The new app asks for them again, once, and tests the provider at once. |
+| `managed_routes` (`domain_id`, `subdomain`, `host`, `kind`, `enabled`, `sort_order`, `certificate_mode`, `access_group_id`, `config_json`) | `routes` | `kind` `proxy`/`redirect`/`static_response` map to `proxy`/`redirect`/`answer`; `config_json` gives path prefix, upstream, preserve-host, skip-TLS-verify, redirect target and permanence, status and body. `certificate_mode` `inherit`/`wildcard`/`individual` become `inherit`/`wildcard`/`own`. **Not taken, listed in the report:** `static_site` (they become `pages`, scope question 1), `custom` (hand-written snippets: decided one by one, scope question 2), the old per-route health path and interval (health checks are out of scope), routes without a domain (the old app also refused to apply those, read in its contract). |
+| `access_groups` (`name`, `config_json`: look of the old login page) | `access_groups` | Name only; the look is dropped. |
+| `access_credentials` (`group_id`, `username`, `password_hash`, `enabled`) | nothing | **Passwords are not taken.** The old logins belong to a different sign-in; people get accounts of this app (or the hub). The report lists every username per group as "to invite", and groups are filled in as people sign in. |
+| `ip_block_rules` (`address_or_network`, `reason`, `source`, `enabled`, `expires_at`, `released_at`) | `blocks` | Only active, unreleased, unexpired rows with an exact address (the guard cannot take networks); an old row without an expiry gets 30 days. Networks are listed as "not supported". |
+| `ddns_targets` (`domain_id`, `provider_id`, `name`, `record_type`, `interval_seconds`, `address_source`, `static_value`) | `ddns_jobs` | Milestone 3. The old `managed_dns_records` (a cache of what is at the provider) is not taken: records are read live. |
+| `route_revisions`, `apply_operations`, `caddy_snapshots`, all analytics tables, `client_assessments`, `ip_intelligence_*`, `security_events`, users, sessions, notifications, health, jobs, backups, the very old SQLite import tables | nothing | Statistics start fresh (scope question 4). The old history stays readable in the old app. |
+
+**"Looks the same afterwards"** is checked by the comparison in section 8, not by eye.
+
+## 8. The test Caddy
+
+**A development-only Compose service next to the app.** `docker-compose.yml` stays what OPS-01 and OPS-02 demand (one app, one database, one volume, no variables). The test setup is a second file, `dev/test-caddy.yml`, used as `docker compose -f docker-compose.yml -f dev/test-caddy.yml up -d --build`, and never shipped. It adds:
+
+- `caddy-test`: built from `caddy/Dockerfile` (standard modules plus the two), run as `caddy run --resume`, with the admin socket and the secrets and log volumes shared with the app, the HTTPS port published **to 127.0.0.1 only** on a high port (`127.0.0.1:18443`), and `tls internal` (Caddy's own test CA) as the issuer in the development settings, so nothing in development ever talks to a real certificate authority or a real DNS provider.
+- `fake-dns-provider`: a ~60-line program (a second small Go file in `dev/`) that speaks the few calls of the provider's API with the module's `endpoint` option pointed at it, so the DNS-challenge path (the module provisioning, reading its secret files, calling login and the TXT calls) is exercised for real without a real account. It does not prove a real order at the real authority; that is what the first apply at the switch shows, and it is the one thing milestone 1 cannot verify on the development machine (listed in "Not verified" at the end of milestone 1).
+- `stub-upstream`: one tiny HTTP server that answers with its own host name and the request path, standing behind every upstream name the tests use (Docker network aliases), so a proxy route has something to answer.
+
+The app is pointed at it only through settings (`proxy.adminSocket`, `proxy.probeAddress`); the real proxy has no entry anywhere in this repository.
+
+**"The same hosts answer the same way" (milestone 6).** A script `scripts/compare-routes.sh` starts two throw-away Caddy containers on the same network as the stub upstream: **reference** = loaded with the old app's own generated Caddyfile (the one the old app has written for the real proxy; reading it needs the owner's yes, and it is read, never changed) and **candidate** = loaded with the JSON this app builds from the imported data. For every enabled route and for the paths `/`, `<prefix>/x` and an unmatched host it sends the same request to both with the right SNI and `Host` (`curl --resolve` against `127.0.0.1`) and compares status, `Location`, response body and a fixed set of headers (never `Date` or `Server`). Differences are printed per host; the milestone is done when the list is empty or every difference is written down and accepted by the owner. Upstream names from the data are made aliases of the stub by a generated Compose override. Protected routes are compared on the redirect to sign-in (old portal vs gate) and are listed as an *expected* difference, not an error.
+
+## Milestone 1 in detail
+
+Done when (SCOPE): a domain with a certificate plan; a list of all certificates with expiry and a warning; routes of three kinds; the certificate per route; preview with diff, apply in one step, verify, rollback, a list of what was applied with "back to this one"; the old app's routes and domains read in and looking the same.
+
+### Pages (the six entries of the navigation; only these four have content in milestone 1)
+
+The base's look is being reworked; the pages below are described by content and by the parts of the catalogue (`shell()`, `field()`, `openDialog()`, `toast()`, `emptyState()`, `icon()`), and drawn only after the sync of the new base.
+
+| Entry | Content in milestone 1 |
+|---|---|
+| **Overview** | One status line: proxy answers or not, the live revision and when it was applied, "N changes not applied" with a button to the preview, the red banner for an unknown or failed state, the certificates that need attention (warning/critical), the last 5 history rows. Phone: one column of cards. |
+| **Routes** | The list grouped by domain: host + path, kind icon and one-line target, certificate state chip, enabled switch, "pending" mark on rows that differ from live. Add/edit in a dialog (a sheet on the phone): domain, label, path prefix, kind with its fields, certificate source. The **preview and apply** page is reached from here and from the Overview: plain-words changes, warnings, JSON diff under "details", one **Apply** button, then the result with its steps. |
+| **Domains and certificates** | Domains with plan, challenge and provider; add/edit in a dialog; DNS provider add/test inside the same page (a dialog). Below: **the one list of all certificates**: name, covers, issuer, expires (date and "in 19 days"), state chip (ok, warning at 21 days, critical at 7, missing, error), the live probe's time. A banner on every page when any certificate is warning or critical. "Check now" button. |
+| **History** (not an entry of its own) | A section at the bottom of Routes, "Applied changes", with "Back to this one" per row and a detail dialog (steps, error, diff). |
+| Access, Protection, Statistics | present in the navigation as empty states ("comes later") **or left out until their milestone**; proposal: left out, so the navigation never shows a page that does nothing (SCOPE rule 6). |
+| Person menu | settings (the proxy address settings, ACME email, staging, warning days), the base's own entries. |
+| Import | a dialog on the Routes page (administrator): connection string, dry run result, "Import". Removed from the interface after the switch. |
+
+### Endpoints (all under `/api`, behind the guard, SEC-03/04; reads for any role, writes `.RequireRole("admin")`)
+
+```
+GET    /api/domains                      POST /api/domains                 PUT|DELETE /api/domains/{id}
+GET    /api/dns-providers                POST /api/dns-providers           PUT|DELETE /api/dns-providers/{id}      POST /api/dns-providers/{id}/test
+GET    /api/routes?domain=&cursor=       POST /api/routes                  PUT|DELETE /api/routes/{id}
+GET    /api/proxy/status                 (live revision, draft count, banner state)
+POST   /api/proxy/preview                (builds, no side effect; returns changes, warnings, diff)
+POST   /api/proxy/apply                  (the steps of section 2; returns the revision with its steps)
+GET    /api/revisions?cursor=            GET /api/revisions/{id}           POST /api/revisions/{id}/back-to
+GET    /api/certificates                 POST /api/certificates/check
+POST   /api/import/preview               POST /api/import/run
+```
+
+Lists come in pages by cursor (LIST-01); every body goes through a `Validator` (FORM-02); every failure is a `Result`/`Error` with a code, each with a German and an English text (I18N-02). `apply` has no body: it applies what the preview showed (`preview` returns the digest, `apply` takes it as `expect`, and refuses with `changed_since_preview` when the data moved in between).
+
+### Migrations
+
+`002_proxy_core.sql` (providers, domains, routes), `003_revisions.sql` (revisions, steps, proxy_state), `004_certificate_checks.sql`, `005_import_map.sql`. The example's `001_items.sql` stays applied history; the example feature in `src/Caddy/Items/` is removed with its own migration `006_drop_items.sql` (an applied script is never edited, DATA-02). Settings via `SettingRule`s listed in section 1.
+
+### Tests: only what protects or is pure logic (TEST-01)
+
+1. `ConfigBuilder`: same data gives the same bytes and digest; each route kind; path prefix; each certificate rule (inherit/wildcard/own, apex, nested wildcard label); a name the data does not own is refused; the `admin` block is always present; no value from a field can leave its JSON node (a host with quotes, braces or a newline is refused by the validator and cannot change the structure); secrets never appear in the config or in the revision data.
+2. The validator rules of section 2 step 1 (host, path, upstream, redirect target, wildcard label, unique target), each with its error code.
+3. `LineDiff`/plain-words change list on small inputs.
+4. **The apply state machine** against a fake gateway that can fail at each step: rejected load leaves live untouched; verify failure rolls back; rollback failure ends `failed`; unknown outcome ends `unknown` and the next apply re-reads; two applies at once run one (advisory lock); a stale preview digest is refused; drift is detected.
+5. Certificate state from `not_after` and the thresholds (pure).
+6. The secrets: stored only encrypted, never returned, never in a log line, the written secret file has mode 0400 and appears by rename.
+7. HTTP: every new endpoint needs a session and the role it declares (the existing `Every endpoint … declares the role it needs` pattern).
+8. The import mapping on the fixture (each row type, idempotent second run, skipped kinds in the report, no secrets read).
+
+No test for how a page looks.
+
+### How it is verified by running (TEST-02)
+
+`docker compose -f docker-compose.yml -f dev/test-caddy.yml up -d --build`, then in the browser pane at 375 px and wide, light and dark:
+
+1. Fresh setup, sign in. Add a DNS provider (pointed at the fake provider), test it. Add a domain `example.com` with the wildcard plan; preview shows the plain-words list and the JSON; apply; the revision shows all steps green and "certificate pending" turns to ok (issued by the internal CA).
+2. Add one route of each kind with `stub-upstream`; apply; `curl --resolve` against `127.0.0.1:18443` shows the stub's answer, the redirect with its `Location`, the fixed answer.
+3. **Break it on purpose, three ways:** a route to a port the validator accepts but a module config Caddy refuses (a deleted secret file): "not applied, Caddy said …", the old routes still answer. A route whose TLS probe cannot succeed (the test Caddy's listener is made to refuse the new host by a test hook): rolled back, old routes still answer, history says why. Stop the app mid-apply (kill after load): Caddy still serves; on start the app reconciles from `GET /config/`.
+4. Change a route, apply, go "back to this one", check the proxy follows.
+5. Certificates page: the warning thresholds are checked by making the internal CA issue a short-lived certificate (a test setting of the dev CA) and looking at the banner.
+6. Import: the fixture, dry run, run, second run changes nothing, `compare-routes.sh` shows no differences on the fixture.
+7. `docker compose down` of the app only: the test Caddy keeps answering.
+
+**Not verified by this setup** (to be said at every milestone-1 hand-over): a real certificate order at a real authority with a real DNS provider; behaviour of the real proxy's existing hand-written config; the real hub's sign-in (not used in milestone 1).
+
+## What is taken from the old app, and what is left
+
+**Taken (ideas):** routes as data with an immutable revision and a history; preview and diff before apply; one apply at a time; the old rule that a wildcard covers one label only and that a nested wildcard route needs its own plan (its wildcard notes); safe return paths for the sign-in redirect; the block list file written atomically and parsed back; the idea that the proxy fails closed for protected routes; the log reader's good parts (a persisted byte position written in the same transaction as the data, complete lines only, a pooled buffer, a line-length cap, rotation detection by the head of the file); secrets for the DNS module as files named by `{env.NAME}`; an import that is idempotent and starts as a dry run.
+
+**Taken (code), only where clearly better to keep:** the two Go modules unchanged (MIT notice kept in `NOTICE`); nothing of the .NET code, which is Razor Pages, EF Core and a different base, and which the owner's complaints are about. Small pieces I may re-type rather than copy (the safe return path check, the TXT-record matching of the module are already Go and kept).
+
+**Left behind, and why (the owner's four complaints):**
+
+| Complaint | Left behind | Instead |
+|---|---|---|
+| Look and phone | Razor Pages UI, its own design system and about 35 pages | the base's shell and look, phone first, six entries |
+| Own sign-in | its own users, per-group portal accounts and cookies, own second factor, own login protection | the base's accounts and hub sign-in; one gate cookie per host with a ticket from `A` |
+| Too much | write modes (disabled/shadow/active), custom Caddyfile routes, static-site route kind, health checks and their pages, notifications and channels, jobs page, backup page, cut-over page, performance page, setup wizard, a "migration" project for a still older SQLite database | not built (the scope's out-of-scope list); mini-sites go to `pages` |
+| Load and reliability | every request as rows, partitions, sessions and page loads; a worker every second; outside address lookups; a live log polling the database; an apply by text file plus `caddy` exec plus reload plus validate three times; a rollback that restores a file | counters per hour, a bounded reader every 10 s, live log from the file only; one admin API call that validates itself, a verify with a canary, a stored config to roll back to |
+
+## Questions I cannot settle from the code
+
+Each has my proposal; they do not all block milestone 1. The first one does block the import's real run, the second blocks milestone 2.
+
+1. **May I read the real installation, read-only?** I need (a) the old app's PostgreSQL schema `caddy_ui` (SELECT on the tables of section 7), (b) the real Caddy's root Caddyfile and its global options, and (c) a list of sites on the real proxy that exist only as hand-written config and are not made by the old app. Without (b) and (c) I cannot know what the first apply would remove (section 3, fact 1), and `compare-routes.sh` has no reference. *Proposal:* yes, read-only, when milestone 1 is working against the test Caddy, and only the structure plus host names kept out of the repository (everything read goes into the scratchpad or a note outside the repo).
+2. **Who may pass a protected route but not see the app?** Base roles are administrator and viewer, and both can open every page. *Proposal:* a third role `guest`: signs in, passes the groups they belong to, sees no page and no data of the app (the app's own pages answer "not allowed" for them). It needs a line in SCOPE ("more roles than the base has" is out of scope) before it is built.
+3. **The DNS secret file on a shared volume.** Caddy must read the provider secret by itself to renew a certificate. *Proposal:* a normal named volume, mode 0400, as the old app does (accepted exception, written in `DECISIONS.md`). *Stronger alternative:* a tmpfs volume (memory only), rewritten by the app at its start; costs: if Caddy restarts while the app is down, renewal fails until the app is back.
+4. **Who is the owner of Caddy's whole config after the switch?** *Proposal:* this app, completely (section 3). Anything hand-written disappears at the first apply unless it is modelled as a route; the drift warning shows it beforehand. *Alternative:* keep a hand-written Caddyfile for those sites and load only a part through the API (`/config/apps/http/servers/main/routes`), which splits ownership and makes rollback and "what is live" harder; I advise against it.
+5. **Is the first real certificate order tried on the real proxy at the switch, or on a spare name first?** Nothing in development can prove a real DNS order (section 8). *Proposal:* at the switch, the first apply uses the ACME *staging* setting for one throw-away name (`acme.staging`) before the real names; the owner says go.
+6. **The old open questions of the scope** (raw routes, roles, old statistics, warnings, the hub's card): my proposals there are unchanged: no raw editor, the base roles plus `guest` if question 2 is yes, start statistics fresh, warnings shown in the app, the hub card later. They need an answer by milestone 6, not now.
+7. **Page views and "slowest" use only what Caddy's log has** (no per-visitor tracking, no client-side beacon). *Proposal:* accept the simplification of section 6; a beacon is an idea for `IDEAS.md`, not 1.0.
