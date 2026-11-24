@@ -2,11 +2,13 @@
 import { t } from '/base/i18n.js';
 import { h, icon, api, field, passwordField, switchField, formValues, showErrors, clearErrors, openDialog, confirmDialog, toast, emptyState, errorText, ApiError, badge } from '/base/base.js';
 import { loadAll, pendingBar, getStatus } from './common.js';
+import { certificatesSection } from './certificates.js';
 
-export async function domainsPage(pages, extra = []) {
+export async function domainsPage(pages) {
   const [domains, providers, status] = await Promise.all([loadAll('/api/domains'), loadAll('/api/dns-providers'), getStatus()]);
   pendingBar(status.pendingChanges);
   const refresh = () => pages.refresh();
+  const certs = await certificatesSection(refresh);
   const providerName = (id) => (providers.find((p) => p.id === id) || {}).label || '';
 
   /* ----- domains ----- */
@@ -105,7 +107,7 @@ export async function domainsPage(pages, extra = []) {
     body: h('div', { class: 'page stack l' },
       domains.length ? h('section', { class: 'stack s' }, h('h2', { class: 'section-title', text: t('domains.list') }), h('ul', { class: 'list' }, domains.map(domainRow)))
         : emptyState({ icon: 'globe', title: t('domains.empty.title'), text: t('domains.empty.text'), action: { label: t('domains.new'), icon: 'plus', run: () => editDomain(null) } }),
-      ...extra,
+      certs,
       h('section', { class: 'stack s' },
         h('div', { class: 'cluster between' }, h('h2', { class: 'section-title', text: t('providers.title') }), h('button', { class: 'btn ghost', type: 'button', onclick: () => editProvider(null) }, icon('plus'), t('provider.new'))),
         providers.length ? h('ul', { class: 'list' }, providers.map(providerRow)) : h('p', { class: 'muted', text: t('providers.empty') }))),

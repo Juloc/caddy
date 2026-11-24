@@ -23,7 +23,7 @@ public sealed record Snapshot(IReadOnlyList<ProviderData> Providers, IReadOnlyLi
 public sealed record ProxySettings(string AcmeIssuer = "acme", string? AcmeEmail = null, bool AcmeStaging = false, int CanaryPort = 18999,
     string AdminListen = "unix//run/caddy-admin/admin.sock|0660", string LogFile = "/var/log/caddy/access.json",
     // the app's side: where it reaches the proxy and where it writes the secret files (the builder does not look at these)
-    string AdminSocket = "/run/caddy-admin/admin.sock", string ProbeAddress = "caddy:443", string? CanaryHost = null, string SecretDirectory = "/run/caddy-secrets", string? AcmeDirectory = null);
+    string AdminSocket = "/run/caddy-admin/admin.sock", string ProbeAddress = "caddy:443", string? CanaryHost = null, string SecretDirectory = "/run/caddy-secrets", string? AcmeDirectory = null, int WarnDays = 21, int CriticalDays = 7);
 
 /// <summary>The document sent to Caddy, in canonical form (keys sorted, no spaces), and its SHA-256.</summary>
 public sealed record ProxyConfig(string Json, string Digest);

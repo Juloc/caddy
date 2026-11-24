@@ -23,6 +23,9 @@ builder.AddBase(new BaseAppOptions("caddy", "Caddy", typeof(Program).Assembly)
 });
 builder.Services.AddSingleton<ProxyStore>();
 builder.Services.AddSingleton<ProviderTester>();
+builder.Services.AddSingleton<ICertificateProbe, TlsCertificateProbe>();
+builder.Services.AddSingleton<CertificateService>();
+builder.Services.AddHostedService<CertificateBackground>();
 builder.Services.AddSingleton<RevisionStore>();
 builder.Services.AddSingleton<IRevisionStore>(sp => sp.GetRequiredService<RevisionStore>());
 builder.Services.AddSingleton<ISnapshotSource, SnapshotSource>();

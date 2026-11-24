@@ -32,3 +32,8 @@
 .diff-line.removed { background: var(--danger-soft); color: var(--on-danger-soft); }
 details.card > summary { cursor: pointer; font-weight: 600; }
 .pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* the banner of an expiring certificate, under the head of every page */
+.banner:empty { display: none; }
+.banner { padding: var(--s2) var(--s4) 0; }
+.banner-link { display: block; color: inherit; text-decoration: none; }

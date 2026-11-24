@@ -10,6 +10,8 @@ import { routesPage } from '/pages/routes.js';
 import { domainsPage } from '/pages/domains.js';
 import { applyPage } from '/pages/apply.js';
 import { settingsPage } from '/pages/settings.js';
+import { certificateBanner } from '/pages/certificates.js';
+import { getStatus } from '/pages/common.js';
 
 addMessages('de', de);
 addMessages('en', en);
@@ -32,6 +34,12 @@ function run(me) {
     onSignOut: async () => { const r = await api('POST', '/api/auth/logout'); if (r && r.hubLogoutUrl) location.assign(r.hubLogoutUrl); else location.reload(); },
   });
   document.body.append(frame.el);
+  // a certificate about to run out is said on every page (under the head), not only where certificates are listed
+  const banner = h('div', { class: 'banner' });
+  frame.el.querySelector('.shell-main').before(banner);
+  const refreshBanner = async () => { try { banner.replaceChildren(...[certificateBanner(await getStatus())].filter(Boolean)); } catch { banner.replaceChildren(); } };
+  addEventListener('hashchange', refreshBanner);
+  refreshBanner();
   const pages = {};
   Object.assign(pages, router({
     '/': () => overviewPage(pages),
