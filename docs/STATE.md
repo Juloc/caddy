@@ -11,7 +11,7 @@ Updated 2026-11-24 by the project's own chat (design written). Every session upd
 
 ## What the design must answer (from the scope)
 
-1. The data in plain SQL (domains, certificate plans, routes of three kinds, access groups, blocks, DNS records and DDNS jobs, applied revisions, what an app of the family may ask for).
+1. The data in plain SQL (domains, certificate plans, routes of four kinds, access groups, blocks, DNS records and DDNS jobs, applied revisions, what an app of the family may ask for).
 2. How a configuration is built from the data, shown as a diff, validated, applied in one step, verified and rolled back by itself; what Caddy keeps serving when this app is down.
 3. How this app talks to Caddy (admin API, files plus reload, or both) and why; no Docker socket, no shell on the host.
 4. How a protected route asks for a sign-in (own accounts and the hub), and what the proxy checks on every request.
