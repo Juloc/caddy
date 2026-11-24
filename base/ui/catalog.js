@@ -1,6 +1,6 @@
 /* The script of the catalogue page: shows the code of every example (read from the example itself), runs the examples that are
  * JavaScript, and lets one try light, dark and any accent hue. English only: the page is for people who build apps. */
-import { h, icon, hydrateIcons, toast, openDialog, confirmDialog, openMenu, field, passwordField, submit, segmented, theme, ApiError } from './base.js';
+import { h, icon, hydrateIcons, toast, openDialog, confirmDialog, openMenu, floatBar, field, passwordField, submit, segmented, theme, ApiError } from './base.js';
 import { GLYPHS } from './icons.js';
 
 /* ---------- the examples that are JavaScript: the source shown is the function itself ---------- */
@@ -38,6 +38,12 @@ const demos = {
       '-',
       { label: 'Sign out', icon: 'logout', danger: true, run: () => toast('Signed out') },
     ]);
+  },
+  floatBar() {
+    floatBar({
+      text: '3 changes waiting', icon: 'info',
+      actions: [{ label: 'Discard', kind: 'ghost' }, { label: 'Apply changes', kind: 'primary', run: () => { toast('Applied', { kind: 'ok' }); } }],
+    });
   },
   form() {
     // stands in for a request: the server answers with the fields that are wrong
@@ -83,8 +89,8 @@ for (const demo of document.querySelectorAll('.cat-demo')) {
 hydrateIcons();
 
 /* ---------- colours, sizes, icons ---------- */
-const COLOURS = ['bg', 'surface', 'surface-2', 'surface-3', 'text', 'text-2', 'line', 'line-strong', 'accent', 'on-accent', 'accent-soft', 'on-accent-soft',
-  'danger', 'on-danger', 'danger-soft', 'on-danger-soft', 'ok', 'ok-soft', 'on-ok-soft', 'warn', 'warn-soft', 'on-warn-soft'];
+const COLOURS = ['bg', 'surface', 'surface-1', 'surface-2', 'surface-3', 'surface-4', 'text', 'text-2', 'line', 'line-strong', 'accent', 'on-accent', 'accent-soft', 'on-accent-soft',
+  'secondary-soft', 'on-secondary-soft', 'tertiary-soft', 'on-tertiary-soft', 'danger', 'on-danger', 'danger-soft', 'on-danger-soft', 'ok', 'ok-soft', 'on-ok-soft', 'warn', 'warn-soft', 'on-warn-soft'];
 document.getElementById('cat-swatches').append(...COLOURS.map((name) => {
   const chip = h('i');
   chip.style.background = `var(--${name})`;
@@ -96,7 +102,7 @@ for (const s of ['s1', 's2', 's3', 's4', 's5', 's6', 's7']) {
   bar.style.width = `var(--${s})`;
   scale.append(h('div', { class: 'scale-row' }, h('code', { class: 'mono', text: '--' + s }), bar));
 }
-for (const r of ['r-s', 'r-m', 'r-l', 'r-full']) {
+for (const r of ['r-xs', 'r-s', 'r-m', 'r-l', 'r-xl', 'r-full']) {
   const box = h('div', { class: 'radius-box' });
   box.style.borderRadius = `var(--${r})`;
   scale.append(h('div', { class: 'scale-row' }, h('code', { class: 'mono', text: '--' + r }), box));

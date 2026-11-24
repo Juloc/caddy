@@ -1,6 +1,7 @@
 /* English texts of this app. The same keys as de.js, one entry per line (I18N-01). */
 export default {
   'nav.items': 'List',
+  'items.sub': 'A small list for what you do not want to forget.',
   'items.title': 'Things to remember',
   'items.new': 'New entry',
   'items.add': 'Add',
