@@ -43,6 +43,8 @@ public static class ProxySettingRules
             ProbeAddress: Str(ProbeAddress) is { Length: > 0 } pa ? pa : DefaultProbeAddress,
             CanaryHost: Str(CanaryHost) is { Length: > 0 } ch ? ch : null,
             SecretDirectory: Str(SecretDirectory) is { Length: > 0 } sd ? sd : "/run/caddy-secrets",
-            AcmeDirectory: Str(AcmeDirectory) is { Length: > 0 } ad ? ad : null);
+            AcmeDirectory: Str(AcmeDirectory) is { Length: > 0 } ad ? ad : null,
+            WarnDays: stored.TryGetValue(CertWarnDays, out var w) && int.TryParse(w, out var wd) ? wd : DefaultWarnDays,
+            CriticalDays: stored.TryGetValue(CertCriticalDays, out var c) && int.TryParse(c, out var cd) ? cd : DefaultCriticalDays);
     }
 }

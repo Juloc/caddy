@@ -17,6 +17,7 @@ public class EndpointTests
         // only so that the parameters of the handlers are known as services: nothing is resolved, no request is made
         builder.Services.AddSingleton<ProxyStore>(_ => null!);
         builder.Services.AddSingleton<ProviderTester>(_ => null!);
+        builder.Services.AddSingleton<CertificateService>(_ => null!);
         builder.Services.AddSingleton<RevisionStore>(_ => null!);
         builder.Services.AddSingleton<ApplyEngine>(_ => null!);
         builder.Services.AddSingleton<IProxyGateway>(_ => null!);
@@ -31,7 +32,7 @@ public class EndpointTests
     public void Every_endpoint_that_changes_something_demands_the_administrator()
     {
         var all = Endpoints();
-        Assert.True(all.Count >= 20);
+        Assert.True(all.Count >= 22);
         foreach (var e in all)
         {
             var methods = e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods;
