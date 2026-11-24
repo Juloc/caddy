@@ -1,0 +1,199 @@
+using System.Text.Json.Nodes;
+using Base.Accounts;
+using Base.Core;
+using Base.Data;
+using Npgsql;
+
+namespace Caddy.Proxy;
+
+/// <summary>A provider as the interface sees it: never the secret.</summary>
+public sealed record ProviderView(Guid Id, string Kind, string Label, string CustomerNumber, string Endpoint, DateTimeOffset CreatedAt);
+
+/// <summary>
+/// The data of the installation in plain SQL: providers, domains, routes (ARCHITECTURE.md, section 1). Nothing here talks to Caddy; an edit changes the
+/// tables only, and the apply is the one thing that changes the proxy. These rows belong to the installation, not to one person (DATA-03):
+/// who may change them is decided at the endpoint (SEC-03).
+/// </summary>
+public sealed class ProxyStore(NpgsqlDataSource db, SecretBox box)
+{
+    // ---------- providers
+
+    private const string ProviderColumns = "id, kind, label, customer_number, endpoint, created_at";
+    private static ProviderView ReadProvider(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.Time(5));
+
+    public Task<List<ProviderView>> ProvidersAsync(CancellationToken ct = default) =>
+        db.QueryAsync($"select {ProviderColumns} from dns_providers order by label", ReadProvider, ct);
+
+    public async Task<Page<ProviderView>> ProvidersPageAsync(PageRequest page, CancellationToken ct = default)
+    {
+        var after = Cursor.TryDecode(page.Cursor, 1, out var parts) ? parts[0] : null;
+        var rows = await db.QueryAsync($"select {ProviderColumns} from dns_providers where $1::text is null or label > $1 order by label limit $2", ReadProvider, ct, after, page.Limit + 1);
+        return Page<ProviderView>.From(rows, page.Limit, p => Cursor.Encode(p.Label));
+    }
+
+    public Task<ProviderView?> FindProviderAsync(Guid id, CancellationToken ct = default) =>
+        db.FirstAsync($"select {ProviderColumns} from dns_providers where id = $1", ReadProvider, ct, id);
+
+    public async Task<Result<ProviderView>> CreateProviderAsync(string label, string customerNumber, string endpoint, string apiKey, string apiPassword, CancellationToken ct = default)
+    {
+        var id = Ids.New();
+        try
+        {
+            return (await db.FirstAsync($"insert into dns_providers (id, kind, label, customer_number, endpoint, secret_box) values ($1, 'netcup', $2, $3, $4, $5) returning {ProviderColumns}",
+                ReadProvider, ct, id, label, customerNumber, endpoint, box.Encrypt(SecretJson(apiKey, apiPassword), id)))!;
+        }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("provider.label_taken", "A provider with this label exists."); }
+    }
+
+    /// <summary>Changes the visible fields; a new secret only when both parts are given (empty = keep the stored one).</summary>
+    public async Task<Result<ProviderView?>> UpdateProviderAsync(Guid id, string label, string customerNumber, string endpoint, string? apiKey, string? apiPassword, CancellationToken ct = default)
+    {
+        try
+        {
+            if (!string.IsNullOrEmpty(apiKey) && !string.IsNullOrEmpty(apiPassword))
+                return await db.FirstAsync($"update dns_providers set label = $2, customer_number = $3, endpoint = $4, secret_box = $5 where id = $1 returning {ProviderColumns}",
+                    ReadProvider, ct, id, label, customerNumber, endpoint, box.Encrypt(SecretJson(apiKey, apiPassword), id));
+            return await db.FirstAsync($"update dns_providers set label = $2, customer_number = $3, endpoint = $4 where id = $1 returning {ProviderColumns}",
+                ReadProvider, ct, id, label, customerNumber, endpoint);
+        }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("provider.label_taken", "A provider with this label exists."); }
+    }
+
+    public async Task<Result<bool>> DeleteProviderAsync(Guid id, CancellationToken ct = default)
+    {
+        try { return await db.ExecAsync("delete from dns_providers where id = $1", ct, id) == 1; }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.Conflict("provider.in_use", "A domain uses this provider."); }
+    }
+
+    private static string SecretJson(string key, string password) => new JsonObject { ["api_key"] = key, ["api_password"] = password }.ToJsonString();
+
+    /// <summary>The decrypted secret of a provider, for the secret files and the connection test only; null when it cannot be read.</summary>
+    public async Task<(string ApiKey, string ApiPassword)?> SecretAsync(Guid providerId, CancellationToken ct = default)
+    {
+        var sealedValue = await db.ScalarAsync<byte[]>("select secret_box from dns_providers where id = $1", ct, providerId);
+        if (sealedValue is null || box.Decrypt(sealedValue, providerId) is not { } json) return null;
+        var node = JsonNode.Parse(json)!;
+        return ((string)node["api_key"]!, (string)node["api_password"]!);
+    }
+
+    // ---------- domains
+
+    private const string DomainColumns = "id, name, cert_plan, cover_apex, challenge, dns_provider_id, enabled";
+    private static DomainData ReadDomain(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetBoolean(3), r.GetString(4), r.IsDBNull(5) ? null : r.GetGuid(5), r.GetBoolean(6));
+
+    public Task<List<DomainData>> DomainsAsync(CancellationToken ct = default) =>
+        db.QueryAsync($"select {DomainColumns} from domains order by name", ReadDomain, ct);
+
+    public async Task<Page<DomainData>> DomainsPageAsync(PageRequest page, CancellationToken ct = default)
+    {
+        var after = Cursor.TryDecode(page.Cursor, 1, out var parts) ? parts[0] : null;
+        var rows = await db.QueryAsync($"select {DomainColumns} from domains where $1::text is null or name > $1 order by name limit $2", ReadDomain, ct, after, page.Limit + 1);
+        return Page<DomainData>.From(rows, page.Limit, d => Cursor.Encode(d.Name));
+    }
+
+    public Task<DomainData?> FindDomainAsync(Guid id, CancellationToken ct = default) =>
+        db.FirstAsync($"select {DomainColumns} from domains where id = $1", ReadDomain, ct, id);
+
+    public async Task<Result<DomainData>> CreateDomainAsync(DomainData d, CancellationToken ct = default)
+    {
+        var id = Ids.New();
+        try
+        {
+            return (await db.FirstAsync($"insert into domains (id, name, cert_plan, cover_apex, challenge, dns_provider_id, enabled) values ($1, $2, $3, $4, $5, $6, $7) returning {DomainColumns}",
+                ReadDomain, ct, id, d.Name, d.CertPlan, d.CoverApex, d.Challenge, d.DnsProviderId, d.Enabled))!;
+        }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("domain.name_taken", "This domain exists."); }
+    }
+
+    public async Task<Result<DomainData?>> UpdateDomainAsync(DomainData d, CancellationToken ct = default)
+    {
+        try
+        {
+            return await db.FirstAsync($"update domains set name = $2, cert_plan = $3, cover_apex = $4, challenge = $5, dns_provider_id = $6, enabled = $7 where id = $1 returning {DomainColumns}",
+                ReadDomain, ct, d.Id, d.Name, d.CertPlan, d.CoverApex, d.Challenge, d.DnsProviderId, d.Enabled);
+        }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("domain.name_taken", "This domain exists."); }
+    }
+
+    public async Task<Result<bool>> DeleteDomainAsync(Guid id, CancellationToken ct = default)
+    {
+        try { return await db.ExecAsync("delete from domains where id = $1", ct, id) == 1; }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.Conflict("domain.in_use", "Routes use this domain."); }
+    }
+
+    // ---------- routes
+
+    private const string RouteColumns =
+        "id, domain_id, label, path_prefix, kind, position, enabled, cert_source, upstream_host, upstream_port, upstream_tls, upstream_tls_skip_verify, preserve_host, " +
+        "redirect_target, redirect_permanent, custom_text, custom_adapted::text, answer_status, answer_body, note";
+
+    private static RouteData ReadRoute(NpgsqlDataReader r) => new(
+        r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetInt32(5), r.GetBoolean(6), r.GetString(7),
+        r.TextOrNull(8), r.IsDBNull(9) ? null : r.GetInt32(9), r.GetBoolean(10), r.GetBoolean(11), r.GetBoolean(12),
+        r.TextOrNull(13), r.GetBoolean(14), r.TextOrNull(15), r.TextOrNull(16) is { } adapted ? JsonNode.Parse(adapted) : null,
+        r.IsDBNull(17) ? null : r.GetInt32(17), r.TextOrNull(18), r.GetString(19));
+
+    public Task<List<RouteData>> RoutesAsync(CancellationToken ct = default) =>
+        db.QueryAsync($"select {RouteColumns} from routes order by domain_id, label, path_prefix, position, id", ReadRoute, ct);
+
+    public Task<RouteData?> FindRouteAsync(Guid id, CancellationToken ct = default) =>
+        db.FirstAsync($"select {RouteColumns} from routes where id = $1", ReadRoute, ct, id);
+
+    /// <summary>One page of routes, ordered by domain, label and prefix (LIST-01; the cursor is the key of the last row).</summary>
+    public async Task<Page<RouteData>> RoutesPageAsync(Guid? domainId, PageRequest page, CancellationToken ct = default)
+    {
+        string[]? after = Cursor.TryDecode(page.Cursor, 3, out var parts) ? parts : null;
+        var rows = await db.QueryAsync(
+            $"""
+             select {RouteColumns} from routes
+             where ($1::uuid is null or domain_id = $1)
+               and ($2::text is null or (label, path_prefix, id::text) > ($2, $3, $4))
+             order by label, path_prefix, id limit $5
+             """, ReadRoute, ct, domainId, after?[0], after?[1], after?[2], page.Limit + 1);
+        return Page<RouteData>.From(rows, page.Limit, r => Cursor.Encode(r.Label, r.PathPrefix, r.Id.ToString()));
+    }
+
+    public async Task<Result<RouteData>> CreateRouteAsync(RouteData r, CancellationToken ct = default)
+    {
+        try
+        {
+            return (await db.FirstAsync(
+                $"""
+                 insert into routes (id, domain_id, label, path_prefix, kind, position, enabled, cert_source, upstream_host, upstream_port, upstream_tls, upstream_tls_skip_verify,
+                                     preserve_host, redirect_target, redirect_permanent, custom_text, custom_adapted, answer_status, answer_body, note)
+                 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::text::jsonb, $18, $19, $20)
+                 returning {RouteColumns}
+                 """, ReadRoute, ct, Ids.New(), r.DomainId, r.Label, r.PathPrefix, r.Kind, r.Position, r.Enabled, r.CertSource, r.UpstreamHost, r.UpstreamPort, r.UpstreamTls,
+                r.UpstreamTlsSkipVerify, r.PreserveHost, r.RedirectTarget, r.RedirectPermanent, r.CustomText, r.CustomAdapted?.ToJsonString(), r.AnswerStatus, r.AnswerBody, r.Note))!;
+        }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("route.duplicate", "A route for this host and prefix exists."); }
+    }
+
+    public async Task<Result<RouteData?>> UpdateRouteAsync(RouteData r, CancellationToken ct = default)
+    {
+        try
+        {
+            return await db.FirstAsync(
+                $"""
+                 update routes set domain_id = $2, label = $3, path_prefix = $4, kind = $5, position = $6, enabled = $7, cert_source = $8, upstream_host = $9, upstream_port = $10,
+                        upstream_tls = $11, upstream_tls_skip_verify = $12, preserve_host = $13, redirect_target = $14, redirect_permanent = $15, custom_text = $16,
+                        custom_adapted = $17::text::jsonb, answer_status = $18, answer_body = $19, note = $20, updated_at = now()
+                 where id = $1 returning {RouteColumns}
+                 """, ReadRoute, ct, r.Id, r.DomainId, r.Label, r.PathPrefix, r.Kind, r.Position, r.Enabled, r.CertSource, r.UpstreamHost, r.UpstreamPort, r.UpstreamTls,
+                r.UpstreamTlsSkipVerify, r.PreserveHost, r.RedirectTarget, r.RedirectPermanent, r.CustomText, r.CustomAdapted?.ToJsonString(), r.AnswerStatus, r.AnswerBody, r.Note);
+        }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("route.duplicate", "A route for this host and prefix exists."); }
+    }
+
+    public async Task<bool> DeleteRouteAsync(Guid id, CancellationToken ct = default) =>
+        await db.ExecAsync("delete from routes where id = $1", ct, id) == 1;
+
+    // ---------- the wanted state as a whole
+
+    /// <summary>The wanted state: what a revision stores and what the builder reads. Providers show only whether a secret exists.</summary>
+    public async Task<Snapshot> SnapshotAsync(CancellationToken ct = default) => new(
+        (await db.QueryAsync("select id, kind, label, customer_number, endpoint, length(secret_box) > 0 from dns_providers order by label",
+            r => new ProviderData(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetBoolean(5)), ct)),
+        await DomainsAsync(ct),
+        await RoutesAsync(ct));
+}

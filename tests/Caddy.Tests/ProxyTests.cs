@@ -1,0 +1,234 @@
+using System.Text.Json.Nodes;
+using Base.Core;
+using Caddy.Proxy;
+
+namespace Caddy.Tests;
+
+/// <summary>The pure part (TEST-01): data to configuration, and the rules that protect the running proxy from a bad value.</summary>
+public class ProxyTests
+{
+    private static readonly Guid Provider = Guid.Parse("00000000-0000-7000-8000-000000000001");
+    private static readonly Guid Wild = Guid.Parse("00000000-0000-7000-8000-000000000011");
+    private static readonly Guid Single = Guid.Parse("00000000-0000-7000-8000-000000000012");
+    private static int _n;
+
+    private static ProviderData Prov() => new(Provider, "netcup", "main", "12345", "", true);
+    private static DomainData WildcardDomain(bool apex = true) => new(Wild, "example.com", "wildcard", apex, "dns", Provider, true);
+    private static DomainData SingleDomain() => new(Single, "example.org", "single", true, "http", null, true);
+
+    private static RouteData Proxy(DomainData d, string label = "app", string prefix = "/", string host = "upstream-a", int port = 9000, string cert = "inherit") =>
+        Route(d, label, prefix, "proxy", cert) with { UpstreamHost = host, UpstreamPort = port };
+
+    private static RouteData Route(DomainData d, string label, string prefix, string kind, string cert = "inherit") =>
+        new(Guid.Parse($"00000000-0000-7000-8000-{++_n:000000000000}"), d.Id, label, prefix, kind, 0, true, cert, null, null, false, false, false, null, false, null, null, null, null);
+
+    private static Snapshot Snap(DomainData[] d, params RouteData[] r) => new([Prov()], d, r);
+    private static ProxyConfig Build(Snapshot s, ProxySettings? settings = null)
+    {
+        var r = ConfigBuilder.Build(s, settings ?? new ProxySettings());
+        Assert.True(r.Ok, r.Error?.Code + " " + string.Join(",", r.Error?.Fields?.Select(f => f.Key + "=" + f.Value) ?? []));
+        return r.Value;
+    }
+    private static JsonNode Doc(ProxyConfig c) => JsonNode.Parse(c.Json)!;
+    private static JsonArray MainRoutes(ProxyConfig c) => Doc(c)["apps"]!["http"]!["servers"]!["main"]!["routes"]!.AsArray();
+    private static IReadOnlyDictionary<string, string> Fields(Result<ProxyConfig> r) => r.Error!.Fields!;
+
+    [Fact]
+    public void The_same_data_gives_the_same_bytes_in_any_order()
+    {
+        var a = Proxy(WildcardDomain(), "a"); var b = Proxy(WildcardDomain(), "b", "/api"); var c = Route(SingleDomain(), "", "/", "answer") with { AnswerStatus = 200, AnswerBody = "hi" };
+        var one = Build(Snap([WildcardDomain(), SingleDomain()], a, b, c));
+        var two = Build(Snap([SingleDomain(), WildcardDomain()], c, b, a));
+        Assert.Equal(one.Json, two.Json);
+        Assert.Equal(one.Digest, two.Digest);
+        Assert.Equal(64, one.Digest.Length);
+    }
+
+    [Fact]
+    public void The_admin_block_and_the_canary_are_always_there()
+    {
+        var c = Build(Snap([]));
+        Assert.Equal("unix//run/caddy-admin/admin.sock|0660", (string)Doc(c)["admin"]!["listen"]!);
+        var canary = Doc(c)["apps"]!["http"]!["servers"]!["canary"]!;
+        Assert.Equal(":18999", (string)canary["listen"]![0]!);
+        Assert.True((bool)canary["automatic_https"]!["disable"]!);
+        Assert.Equal(404, (int)MainRoutes(c).Last()!["handle"]![0]!["status_code"]!);
+    }
+
+    [Fact]
+    public void Each_kind_becomes_its_handler()
+    {
+        var d = WildcardDomain();
+        var p = Proxy(d, "p") with { UpstreamTls = true, UpstreamTlsSkipVerify = true, PreserveHost = true };
+        var r = Route(d, "r", "/", "redirect") with { RedirectTarget = "https://example.net{uri}", RedirectPermanent = true };
+        var a = Route(d, "a", "/", "answer") with { AnswerStatus = 418, AnswerBody = "short" };
+        var routes = MainRoutes(Build(Snap([d], p, r, a)));
+        var byHost = routes.Take(3).ToDictionary(x => (string)x!["match"]![0]!["host"]![0]!, x => x!["handle"]![0]!);
+        Assert.Equal("reverse_proxy", (string)byHost["p.example.com"]["handler"]!);
+        Assert.Equal("upstream-a:9000", (string)byHost["p.example.com"]["upstreams"]![0]!["dial"]!);
+        Assert.True((bool)byHost["p.example.com"]["transport"]!["tls"]!["insecure_skip_verify"]!);
+        Assert.Equal(301, (int)byHost["r.example.com"]["status_code"]!);
+        Assert.Equal("https://example.net{http.request.uri}", (string)byHost["r.example.com"]["headers"]!["Location"]![0]!);
+        Assert.Equal(418, (int)byHost["a.example.com"]["status_code"]!);
+        Assert.Equal("short", (string)byHost["a.example.com"]["body"]!);
+    }
+
+    [Fact]
+    public void The_longest_prefix_comes_first_and_wildcards_come_last()
+    {
+        var d = WildcardDomain();
+        var routes = MainRoutes(Build(Snap([d], Proxy(d, "*"), Proxy(d, "app", "/"), Proxy(d, "app", "/api"), Proxy(d, "app", "/api/v2"))));
+        var seen = routes.Take(4).Select(x => $"{x!["match"]![0]!["host"]![0]}{x["match"]![0]!["path"]?[0]}").ToArray();
+        Assert.Equal(["app.example.com/api/v2", "app.example.com/api", "app.example.com", "*.example.com"], seen);
+        Assert.Equal("/api/v2/*", (string)routes[0]!["match"]![0]!["path"]![1]!);
+    }
+
+    [Fact]
+    public void Certificates_follow_the_rule_per_route()
+    {
+        var wild = WildcardDomain();
+        var covered = Build(Snap([wild], Proxy(wild, "app")));
+        Assert.Equal(["*.example.com", "example.com"], Doc(covered)["apps"]!["tls"]!["certificates"]!["automate"]!.AsArray().Select(x => (string)x!).ToArray());
+
+        var noApex = Build(Snap([WildcardDomain(false)], Proxy(WildcardDomain(false), "")));   // the apex is not covered: its own single certificate
+        Assert.Contains("example.com", Doc(noApex)["apps"]!["tls"]!["certificates"]!["automate"]!.AsArray().Select(x => (string)x!));
+
+        var nested = ConfigBuilder.Build(Snap([wild], Proxy(wild, "a.b")), new ProxySettings());   // a wildcard covers one label only
+        Assert.False(nested.Ok);
+        Assert.Equal("cert.not_covered", Fields(nested).Single().Value);
+
+        var own = Build(Snap([wild], Proxy(wild, "a.b", cert: "own")));
+        Assert.Contains("a.b.example.com", Doc(own)["apps"]!["tls"]!["certificates"]!["automate"]!.AsArray().Select(x => (string)x!));
+
+        var single = SingleDomain();
+        Assert.Equal("cert.no_wildcard", Fields(ConfigBuilder.Build(Snap([single], Proxy(single, "x", cert: "wildcard")), new ProxySettings())).Single().Value);
+        Assert.Equal("cert.wildcard_needs_dns", Fields(ConfigBuilder.Build(Snap([single], Proxy(single, "*")), new ProxySettings())).Single().Value);
+    }
+
+    [Fact]
+    public void The_dns_policy_names_the_secret_files_and_never_holds_a_secret()
+    {
+        var wild = WildcardDomain();
+        var c = Build(Snap([wild], Proxy(wild)), new ProxySettings(AcmeEmail: "me@example.com", AcmeStaging: true));
+        var policies = Doc(c)["apps"]!["tls"]!["automation"]!["policies"]!.AsArray();
+        Assert.Equal(2, policies.Count);
+        var provider = policies[0]!["issuers"]![0]!["challenges"]!["dns"]!["provider"]!;
+        Assert.Equal("{env.DNSP_00000000000070008000000000000001_KEY}", (string)provider["api_key"]!);
+        Assert.Equal(ConfigBuilder.StagingCa, (string)policies[0]!["issuers"]![0]!["ca"]!);
+        Assert.Equal("me@example.com", (string)policies[0]!["issuers"]![0]!["email"]!);
+        Assert.Contains("\"api_password\":\"{env.DNSP_", c.Json);   // a placeholder of a secret file, never the secret
+        var internalIssuer = Build(Snap([wild], Proxy(wild)), new ProxySettings(AcmeIssuer: "internal"));
+        Assert.DoesNotContain("challenges", internalIssuer.Json);
+    }
+
+    [Fact]
+    public void A_name_the_data_does_not_own_is_refused()
+    {
+        var d = WildcardDomain();
+        var stray = Proxy(d) with { DomainId = Guid.NewGuid() };
+        Assert.False(ConfigBuilder.Build(Snap([d], stray), new ProxySettings()).Ok);
+    }
+
+    [Theory]
+    [InlineData("a\"b")] [InlineData("a b")] [InlineData("a{b}")] [InlineData("a\nb")] [InlineData("UPPER")] [InlineData("a..b")] [InlineData("-a")] [InlineData("*.*")] [InlineData("a*")] [InlineData("a/b")]
+    public void A_label_that_could_change_the_structure_is_refused(string label)
+    {
+        var d = WildcardDomain();
+        var r = ConfigBuilder.Build(Snap([d], Proxy(d, label)), new ProxySettings());
+        Assert.False(r.Ok);
+        Assert.Contains(Fields(r), f => f.Key.EndsWith(".label"));
+    }
+
+    [Theory]
+    [InlineData("unix//run/caddy-admin/admin.sock")] [InlineData("a/b")] [InlineData("a:80")] [InlineData("a b")] [InlineData("{env.X}")] [InlineData("")]
+    public void An_upstream_that_is_not_a_plain_host_is_refused(string host)
+    {
+        var d = WildcardDomain();
+        Assert.False(ConfigBuilder.Build(Snap([d], Proxy(d, host: host)), new ProxySettings()).Ok);
+    }
+
+    [Theory]
+    [InlineData("/api/")] [InlineData("api")] [InlineData("/a/../b")] [InlineData("/a b")] [InlineData("/a//b")] [InlineData("/{x}")]
+    public void A_path_prefix_that_is_not_plain_is_refused(string prefix)
+    {
+        var d = WildcardDomain();
+        Assert.False(ConfigBuilder.Build(Snap([d], Proxy(d, prefix: prefix)), new ProxySettings()).Ok);
+    }
+
+    [Theory]
+    [InlineData("javascript:alert(1)")] [InlineData("//evil.example")] [InlineData("https://a.example/{env.X}")] [InlineData("https://a b")] [InlineData("ftp://a.example")]
+    public void A_redirect_target_must_be_a_local_path_or_an_http_address(string target)
+    {
+        var d = WildcardDomain();
+        Assert.False(ConfigBuilder.Build(Snap([d], Route(d, "r", "/", "redirect") with { RedirectTarget = target }), new ProxySettings()).Ok);
+    }
+
+    [Fact]
+    public void A_fixed_answer_cannot_ask_for_a_placeholder()
+    {
+        var d = WildcardDomain();
+        var c = Build(Snap([d], Route(d, "a", "/", "answer") with { AnswerStatus = 200, AnswerBody = "{env.SECRET} and {\"ok\":true}" }));
+        Assert.Equal("\\{env.SECRET} and \\{\"ok\":true}", (string)MainRoutes(c)[0]!["handle"]![0]!["body"]!);
+    }
+
+    [Fact]
+    public void Two_live_routes_for_one_host_and_prefix_are_refused_but_a_disabled_one_is_fine()
+    {
+        var d = WildcardDomain();
+        var a = Proxy(d, "app"); var b = Proxy(d, "app");
+        Assert.Contains(Fields(ConfigBuilder.Build(Snap([d], a, b), new ProxySettings())), f => f.Value == "route.duplicate");
+        Assert.True(ConfigBuilder.Build(Snap([d], a, b with { Enabled = false }), new ProxySettings()).Ok);
+    }
+
+    [Fact]
+    public void A_wildcard_plan_needs_dns_and_a_provider_with_a_secret()
+    {
+        var bad = new DomainData(Wild, "example.com", "wildcard", true, "http", null, true);
+        var r = ConfigBuilder.Build(Snap([bad]), new ProxySettings());
+        Assert.False(r.Ok);
+        Assert.Equal("domain.wildcard_needs_dns", Fields(r)[$"domains.{Wild:N}.challenge"]);
+        var noSecret = new Snapshot([Prov() with { HasSecret = false }], [WildcardDomain()], []);
+        Assert.Equal("provider.secret_missing", Fields(ConfigBuilder.Build(noSecret, new ProxySettings())).Single().Value);
+    }
+
+    [Fact]
+    public void Every_wrong_field_is_reported_at_once()
+    {
+        var d = WildcardDomain();
+        var r = ConfigBuilder.Build(Snap([d], Proxy(d, "BAD", "nope", port: 70000), Route(d, "r", "/", "redirect")), new ProxySettings());
+        Assert.False(r.Ok);
+        Assert.True(Fields(r).Count >= 4);
+    }
+
+    [Fact]
+    public void A_custom_route_embeds_its_adapted_routes_as_data_inside_the_routes_own_match()
+    {
+        var d = WildcardDomain();
+        var adapted = JsonNode.Parse("""[{"handle":[{"handler":"headers","response":{"set":{"X-A":["1"]}}}]}]""");
+        var custom = Route(d, "c", "/x", "custom") with { CustomText = "header X-A 1", CustomAdapted = adapted };
+        var route = MainRoutes(Build(Snap([d], custom)))[0]!;
+        Assert.Equal("c.example.com", (string)route["match"]![0]!["host"]![0]!);
+        Assert.True((bool)route["terminal"]!);
+        Assert.Equal("subroute", (string)route["handle"]![0]!["handler"]!);
+        Assert.Equal("headers", (string)route["handle"]![0]!["routes"]![0]!["handle"]![0]!["handler"]!);
+        Assert.False(ConfigBuilder.Build(Snap([d], custom with { CustomAdapted = null }), new ProxySettings()).Ok);   // never built without a successful check
+    }
+
+    [Fact]
+    public void The_access_log_is_filtered_at_the_source()
+    {
+        var logs = Doc(Build(Snap([])))["logging"]!["logs"]!["access"]!["encoder"]!["fields"]!;
+        Assert.Equal("delete", (string)logs["request>headers>Cookie"]!["filter"]!);
+        Assert.Equal("delete", (string)logs["request>headers>Authorization"]!["filter"]!);
+        Assert.Equal("delete", (string)logs["resp_headers>Set-Cookie"]!["filter"]!);
+    }
+
+    [Fact]
+    public void A_document_from_caddy_is_brought_into_the_same_form()
+    {
+        var c = Build(Snap([WildcardDomain()], Proxy(WildcardDomain())));
+        var pretty = JsonNode.Parse(c.Json)!.ToJsonString(new() { WriteIndented = true });
+        Assert.Equal(c.Json, Canonical.Normalize(pretty));
+        Assert.Equal("{\"a\":1,\"b\":{\"c\":2,\"d\":3}}", Canonical.Normalize("{\"b\":{\"d\":3,\"c\":2},\"a\":1}"));
+    }
+}
