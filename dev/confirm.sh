@@ -162,6 +162,21 @@ docker logs $C 2>&1 | grep -o '"identifier":"[^"]*"' | sort | uniq -c | sed 's/^
 if docker logs $C 2>&1 | grep -q '"identifier":"app.example.com"'; then fail "F2 skip_certificates did not stop a certificate for app.example.com"; else pass "F2 with skip_certificates a covered name gets no certificate of its own"; fi
 [ $withskip_needed = 1 ] && note "without it Caddy DID order one: skip_certificates is needed" || note "without it Caddy did NOT order one: skip_certificates is not needed on this version"
 
+echo "== G. placeholders in a fixed answer"
+cat > $W/g.json <<'JSON'
+{"admin":{"listen":"unix//run/caddy-admin/admin.sock|0660"},
+ "apps":{"http":{"servers":{"canary":{"listen":["127.0.0.1:8081"],"routes":[
+  {"match":[{"path":["/raw"]}],"handle":[{"handler":"static_response","body":"{env.PROBE_VALUE}"}]},
+  {"match":[{"path":["/esc"]}],"handle":[{"handler":"static_response","body":"\\{env.PROBE_VALUE}"}]},
+  {"match":[{"path":["/loc"]}],"handle":[{"handler":"static_response","status_code":302,"headers":{"Location":["https://example.net\\{env.PROBE_VALUE}{http.request.uri}"]}}]}]}}}}}
+JSON
+api POST /load $W/g.json >/dev/null; note "load: HTTP $(status)"
+raw=$(inner http://127.0.0.1:8081/raw); esc=$(inner http://127.0.0.1:8081/esc); loc=$(inner -D - -o /dev/null "http://127.0.0.1:8081/loc?a=1" | grep -i '^location' | tr -d '\r')
+note "unescaped body gives: $raw   escaped body gives: $esc   Location gives: $loc"
+[ "$raw" = "probe-value-123" ] && pass "G1 an unescaped placeholder in a body is replaced (so stored text must be escaped)" || fail "G1 unescaped body gave '$raw'"
+[ "$esc" = '{env.PROBE_VALUE}' ] && pass "G2 a backslash before the brace keeps it literal (the builder escapes every brace)" || fail "G2 escaped body gave '$esc'"
+echo "$loc" | grep -q 'probe-value' && fail "G3 Location replaced an escaped placeholder" || pass "G3 an escaped brace in a Location header stays literal; {http.request.uri} still works"
+
 echo
 if [ $fails = 0 ]; then echo "ALL CONFIRMED"; else echo "$fails CLAIM(S) NOT CONFIRMED"; fi
 exit $fails
