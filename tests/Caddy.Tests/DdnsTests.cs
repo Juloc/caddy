@@ -13,26 +13,29 @@ public class DdnsLogicTests
 {
     private static readonly DateTimeOffset T0 = new(2026, 11, 25, 12, 0, 0, TimeSpan.Zero);
     private static DdnsDecision D(string? a, string? b, string? last = "203.0.114.1", string? seen = null, DateTimeOffset? seenAt = null, DateTimeOffset[]? changes = null, DateTimeOffset? now = null, bool v6 = false) =>
-        DdnsLogic.Decide(a, b, v6, last, seen, seenAt, changes ?? [], now ?? T0);
+        DdnsLogic.Decide(a, b, v6, last, seen, seenAt, changes ?? [], now ?? T0, allowDocumentation: true);
 
     [Theory]
-    [InlineData("8.8.8.8", true)] [InlineData("93.184.216.34", true)] [InlineData("1.1.1.1", true)]
+    [InlineData("203.0.113.8", true)] [InlineData("198.51.100.34", true)] [InlineData("203.0.113.11", true)]
     [InlineData("10.1.2.3", false)] [InlineData("172.16.0.1", false)] [InlineData("172.31.255.255", false)] [InlineData("172.32.0.1", true)] [InlineData("192.168.1.1", false)] [InlineData("127.0.0.1", false)]
     [InlineData("169.254.1.1", false)] [InlineData("100.64.0.1", false)] [InlineData("100.127.255.255", false)] [InlineData("100.128.0.1", true)] [InlineData("0.0.0.0", false)] [InlineData("224.0.0.1", false)] [InlineData("255.255.255.255", false)]
-    [InlineData("192.0.2.1", false)] [InlineData("198.51.100.7", false)] [InlineData("203.0.113.9", false)]
-    [InlineData("", false)] [InlineData("nope", false)] [InlineData("8.8.8", false)] [InlineData("8.8.8.8.8", false)] [InlineData("8.8.8.256", false)] [InlineData("2001:4860:4860::8888", false)] [InlineData("<html>", false)]
-    public void An_ipv4_address_is_believed_only_when_it_is_global(string text, bool ok) => Assert.Equal(ok, DdnsLogic.IsPlausible(text, v6: false));
+    [InlineData("198.18.0.1", false)] [InlineData("198.19.255.254", false)] [InlineData("198.20.0.1", true)] [InlineData("192.0.0.9", false)] [InlineData("192.88.99.1", false)] [InlineData("192.0.1.1", true)]
+    [InlineData("", false)] [InlineData("nope", false)] [InlineData("8.8.8", false)] [InlineData("8.8.8.8.8", false)] [InlineData("8.8.8.256", false)] [InlineData("2001:db8:4860::8888", false)] [InlineData("<html>", false)]
+    public void An_ipv4_address_is_believed_only_when_it_is_global(string text, bool ok) => Assert.Equal(ok, DdnsLogic.IsPlausible(text, v6: false, allowDocumentation: true));   // documentation addresses stand for public ones here
 
     [Theory]
-    [InlineData("2001:4860:4860::8888", true)] [InlineData("2606:4700:4700::1111", true)]
-    [InlineData("::1", false)] [InlineData("::", false)] [InlineData("fe80::1", false)] [InlineData("fc00::1", false)] [InlineData("fd12:3456::1", false)] [InlineData("ff02::1", false)] [InlineData("2001:db8::1", false)]
-    [InlineData("::ffff:8.8.8.8", false)] [InlineData("8.8.8.8", false)] [InlineData("nope", false)]
-    public void An_ipv6_address_is_believed_only_when_it_is_global(string text, bool ok) => Assert.Equal(ok, DdnsLogic.IsPlausible(text, v6: true));
+    [InlineData("2001:db8:4860::8888", true)] [InlineData("2001:db8:4700::1111", true)]
+    [InlineData("::1", false)] [InlineData("::", false)] [InlineData("fe80::1", false)] [InlineData("fc00::1", false)] [InlineData("fd12:3456::1", false)] [InlineData("ff02::1", false)]
+    [InlineData("2002:cb00:7109::1", false)] [InlineData("2001:0:4136:e378::1", false)] [InlineData("2001:2::1", false)] [InlineData("2001:10::1", false)] [InlineData("2001:1f::1", false)] [InlineData("2001:20::1", false)] [InlineData("2001:2f::1", false)]
+    [InlineData("3fff::1", false)] [InlineData("3fff:fff::1", false)] [InlineData("3fff:1000::1", true)] [InlineData("2001:30::1", true)]
+    [InlineData("::ffff:203.0.113.8", false)] [InlineData("203.0.113.8", false)] [InlineData("nope", false)]
+    public void An_ipv6_address_is_believed_only_when_it_is_global(string text, bool ok) => Assert.Equal(ok, DdnsLogic.IsPlausible(text, v6: true, allowDocumentation: true));
 
     [Fact]
     public void Documentation_addresses_are_believed_only_in_the_development_setup()
     {
-        Assert.False(DdnsLogic.IsPlausible("198.51.100.7", false));
+        foreach (var doc in new[] { "192.0.2.1", "198.51.100.7", "203.0.113.9" }) Assert.False(DdnsLogic.IsPlausible(doc, false), doc);
+        Assert.False(DdnsLogic.IsPlausible("2001:db8::1", true));
         Assert.True(DdnsLogic.IsPlausible("198.51.100.7", false, allowDocumentation: true));
         Assert.True(DdnsLogic.IsPlausible("2001:db8::1", true, allowDocumentation: true));
         Assert.False(DdnsLogic.IsPlausible("10.0.0.1", false, allowDocumentation: true));
@@ -41,49 +44,49 @@ public class DdnsLogicTests
     [Fact]
     public void Two_services_must_agree_and_anything_else_is_uncertain_and_changes_nothing()
     {
-        Assert.Equal(DdnsStep.Uncertain, D("8.8.8.8", "8.8.4.4").Step);       // they disagree
-        Assert.Equal(DdnsStep.Uncertain, D("8.8.8.8", null).Step);            // one is silent
+        Assert.Equal(DdnsStep.Uncertain, D("203.0.113.8", "203.0.113.4").Step);       // they disagree
+        Assert.Equal(DdnsStep.Uncertain, D("203.0.113.8", null).Step);            // one is silent
         Assert.Equal(DdnsStep.Uncertain, D(null, null).Step);
-        Assert.Equal(DdnsStep.Uncertain, D("8.8.8.8", "garbage").Step);
+        Assert.Equal(DdnsStep.Uncertain, D("203.0.113.8", "garbage").Step);
         Assert.Equal(DdnsStep.Uncertain, D("10.0.0.1", "10.0.0.1").Step);      // they agree, but it is a private address
-        Assert.Contains("8.8.8.8", D("8.8.8.8", "8.8.4.4").Detail);            // the answers are said
+        Assert.Contains("203.0.113.8", D("203.0.113.8", "203.0.113.4").Detail);            // the answers are said
     }
 
     [Fact]
     public void The_first_value_of_a_job_is_written_at_once()
     {
-        var d = D("8.8.8.8", "8.8.8.8", last: null);
-        Assert.Equal((DdnsStep.Write, "8.8.8.8"), (d.Step, d.Address));
+        var d = D("203.0.113.8", "203.0.113.8", last: null);
+        Assert.Equal((DdnsStep.Write, "203.0.113.8"), (d.Step, d.Address));
     }
 
     [Fact]
     public void A_steady_address_needs_nothing_and_forgets_a_sighting_of_another()
     {
-        var d = D("8.8.8.8", "8.8.8.8", last: "8.8.8.8", seen: "9.9.9.9", seenAt: T0.AddSeconds(-30));
+        var d = D("203.0.113.8", "203.0.113.8", last: "203.0.113.8", seen: "203.0.113.99", seenAt: T0.AddSeconds(-30));
         Assert.Equal(DdnsStep.Nothing, d.Step); Assert.Null(d.SeenValue);
     }
 
     [Fact]
     public void A_new_address_is_written_only_when_seen_twice_at_least_sixty_seconds_apart()
     {
-        var first = D("8.8.8.8", "8.8.8.8", last: "9.9.9.9");
-        Assert.Equal((DdnsStep.Wait, "8.8.8.8", T0), (first.Step, first.SeenValue, first.SeenAt));
-        var tooSoon = D("8.8.8.8", "8.8.8.8", last: "9.9.9.9", seen: "8.8.8.8", seenAt: T0, now: T0.AddSeconds(59));
+        var first = D("203.0.113.8", "203.0.113.8", last: "203.0.113.99");
+        Assert.Equal((DdnsStep.Wait, "203.0.113.8", T0), (first.Step, first.SeenValue, first.SeenAt));
+        var tooSoon = D("203.0.113.8", "203.0.113.8", last: "203.0.113.99", seen: "203.0.113.8", seenAt: T0, now: T0.AddSeconds(59));
         Assert.Equal((DdnsStep.Wait, T0), (tooSoon.Step, tooSoon.SeenAt));       // the first sight stays the first sight
-        Assert.Equal(DdnsStep.Write, D("8.8.8.8", "8.8.8.8", last: "9.9.9.9", seen: "8.8.8.8", seenAt: T0, now: T0.AddSeconds(60)).Step);
-        var other = D("1.1.1.1", "1.1.1.1", last: "9.9.9.9", seen: "8.8.8.8", seenAt: T0, now: T0.AddMinutes(5));   // another address: the sighting starts again
-        Assert.Equal((DdnsStep.Wait, "1.1.1.1", T0.AddMinutes(5)), (other.Step, other.SeenValue, other.SeenAt));
+        Assert.Equal(DdnsStep.Write, D("203.0.113.8", "203.0.113.8", last: "203.0.113.99", seen: "203.0.113.8", seenAt: T0, now: T0.AddSeconds(60)).Step);
+        var other = D("203.0.113.11", "203.0.113.11", last: "203.0.113.99", seen: "203.0.113.8", seenAt: T0, now: T0.AddMinutes(5));   // another address: the sighting starts again
+        Assert.Equal((DdnsStep.Wait, "203.0.113.11", T0.AddMinutes(5)), (other.Step, other.SeenValue, other.SeenAt));
     }
 
     [Fact]
     public void More_than_six_writes_in_an_hour_is_flapping_and_older_ones_do_not_count()
     {
         var six = Enumerable.Range(1, 6).Select(i => T0.AddMinutes(-i * 5)).ToArray();
-        Assert.Equal(DdnsStep.Flapping, D("8.8.8.8", "8.8.8.8", last: "9.9.9.9", seen: "8.8.8.8", seenAt: T0.AddMinutes(-2), changes: six).Step);
+        Assert.Equal(DdnsStep.Flapping, D("203.0.113.8", "203.0.113.8", last: "203.0.113.99", seen: "203.0.113.8", seenAt: T0.AddMinutes(-2), changes: six).Step);
         var five = six.Take(5).ToArray();
-        Assert.Equal(DdnsStep.Write, D("8.8.8.8", "8.8.8.8", last: "9.9.9.9", seen: "8.8.8.8", seenAt: T0.AddMinutes(-2), changes: five).Step);
+        Assert.Equal(DdnsStep.Write, D("203.0.113.8", "203.0.113.8", last: "203.0.113.99", seen: "203.0.113.8", seenAt: T0.AddMinutes(-2), changes: five).Step);
         var old = Enumerable.Range(1, 6).Select(i => T0.AddMinutes(-60 - i)).ToArray();
-        Assert.Equal(DdnsStep.Write, D("8.8.8.8", "8.8.8.8", last: "9.9.9.9", seen: "8.8.8.8", seenAt: T0.AddMinutes(-2), changes: old).Step);
+        Assert.Equal(DdnsStep.Write, D("203.0.113.8", "203.0.113.8", last: "203.0.113.99", seen: "203.0.113.8", seenAt: T0.AddMinutes(-2), changes: old).Step);
     }
 
     [Theory]
@@ -93,8 +96,8 @@ public class DdnsLogicTests
     [Fact]
     public void The_same_rules_hold_for_ipv6()
     {
-        Assert.Equal(DdnsStep.Write, D("2001:4860:4860::8888", "2001:4860:4860:0:0:0:0:8888", last: null, v6: true).Step);   // the spellings of one address agree
-        Assert.Equal(DdnsStep.Uncertain, D("2001:4860:4860::8888", "2606:4700:4700::1111", v6: true).Step);
+        Assert.Equal(DdnsStep.Write, D("2001:db8:4860::8888", "2001:db8:4860:0:0:0:0:8888", last: null, v6: true).Step);   // the spellings of one address agree
+        Assert.Equal(DdnsStep.Uncertain, D("2001:db8:4860::8888", "2001:db8:4700::1111", v6: true).Step);
     }
 
     [Fact]
@@ -209,14 +212,14 @@ public sealed class DdnsRunnerTests : IClassFixture<TestDb>
     {
         await Setup();
         var job = await Run(await Job("home", "A"));
-        _finder.A = _finder.B = "93.184.216.34";
+        _finder.A = _finder.B = "198.51.100.34";
         job = await Run(job);                                               // first sight
         Assert.Equal("198.51.100.7", job.LastValue); Assert.Equal("198.51.100.7", _dns.Zone.First(z => z.Name == "home").Destination);
         _clock.Advance(TimeSpan.FromSeconds(30)); job = await Run(job);     // too early
         Assert.Equal("198.51.100.7", _dns.Zone.First(z => z.Name == "home").Destination);
         _clock.Advance(TimeSpan.FromSeconds(31)); job = await Run(job);     // the second sight, 61 seconds after the first
-        Assert.Equal(("ok", "93.184.216.34"), (job.State, job.LastValue));
-        Assert.Equal("93.184.216.34", _dns.Zone.First(z => z.Name == "home").Destination);
+        Assert.Equal(("ok", "198.51.100.34"), (job.State, job.LastValue));
+        Assert.Equal("198.51.100.34", _dns.Zone.First(z => z.Name == "home").Destination);
     }
 
     [Fact]
@@ -225,7 +228,7 @@ public sealed class DdnsRunnerTests : IClassFixture<TestDb>
         await Setup();
         var job = await Run(await Job("home", "A"));
         var updates = _dns.Updates;
-        _finder.A = "93.184.216.34"; _finder.B = "8.8.8.8";
+        _finder.A = "198.51.100.34"; _finder.B = "203.0.113.8";
         job = await Run(job);
         Assert.Equal("uncertain", job.State); Assert.Equal("198.51.100.7", job.LastValue); Assert.Equal(updates, _dns.Updates);
         _finder.A = _finder.B = "10.0.0.5";
@@ -239,7 +242,7 @@ public sealed class DdnsRunnerTests : IClassFixture<TestDb>
     {
         await Setup();
         var job = await Run(await Job("home", "A"));
-        var addresses = new[] { "8.8.8.8", "8.8.4.4", "1.1.1.1", "1.0.0.1", "9.9.9.9", "149.112.112.112", "208.67.222.222" };
+        var addresses = new[] { "203.0.113.8", "203.0.113.4", "203.0.113.11", "203.0.113.12", "203.0.113.99", "198.51.100.112", "198.51.100.222" };
         foreach (var a in addresses)
         {
             _finder.A = _finder.B = a;
@@ -319,7 +322,7 @@ public sealed class DdnsRunnerTests : IClassFixture<TestDb>
         Assert.Equal(("create", "198.51.100.7"), (create.Value.Action, create.Value.Address));
         Assert.Equal("refuse", (await _runner.PreviewAsync(_domain, "app", "A", false, default)).Value.Action);
         Assert.Equal("change", (await _runner.PreviewAsync(_domain, "app", "A", true, default)).Value.Action);
-        _finder.B = "8.8.8.8";
+        _finder.B = "203.0.113.8";
         Assert.Equal("uncertain", (await _runner.PreviewAsync(_domain, "home", "A", false, default)).Value.Action);
         Assert.Equal(0, _dns.Updates);                                      // a preview writes nothing
     }
