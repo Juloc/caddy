@@ -583,4 +583,5 @@ export default {
   "field.dns.update_changes_name": "Ein Eintrag behält Name und Typ; wird einer davon geändert, ist es ein neuer Eintrag.",
   "records.result.unknown": "Die Antwort des Anbieters konnte nicht zurückgelesen werden, es ist also nicht bekannt, was er jetzt hält. Sieh in die Liste; diese Änderung lässt sich noch zurücknehmen.",
   "ddns.detail.ddns.services_invalid": "die beiden Adressdienste sind nicht zwei verschiedene Dienste; prüfe die Einstellung",
+  "provider.write.failedClean": "Der Test ist nicht fertig geworden. Es blieb nichts zurück.",
 };

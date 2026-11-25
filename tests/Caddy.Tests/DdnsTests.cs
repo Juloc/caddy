@@ -282,6 +282,16 @@ public sealed class DdnsRunnerTests : IClassFixture<TestDb>
     }
 
     [Fact]
+    public async Task Test_writing_says_so_when_it_may_have_left_its_record_behind()
+    {
+        await Setup();
+        _dns.FailReads = true;                                              // the read after the create fails: nobody knows whether the record is there
+        var r = await _checks.TestWriteAsync(_provider, _domain, null, "owner", default);
+        Assert.False(r.Value.Ok);
+        Assert.StartsWith("_caddy-write-test (", r.Value.Left);
+    }
+
+    [Fact]
     public async Task A_refused_login_stops_the_job_instead_of_trying_again_and_again_and_an_unreachable_provider_backs_off()
     {
         await Setup();
