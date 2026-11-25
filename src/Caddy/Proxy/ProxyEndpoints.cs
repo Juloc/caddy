@@ -24,27 +24,30 @@ internal static class ProxyEndpoints
         app.MapGet("/api/dns-providers", async (int? limit, string? cursor, ProxyStore store, HttpContext ctx) =>
             await store.ProvidersPageAsync(PageRequest.From(limit, cursor), ctx.RequestAborted));
 
-        app.MapPost("/api/dns-providers", async (ProviderRequest body, ProxyStore store, HttpContext ctx) =>
+        app.MapPost("/api/dns-providers", async (ProviderRequest body, ProxyStore store, IProxySettingsSource settings, HttpContext ctx) =>
         {
             var v = new Validator();
             var label = v.Text("label", body.Label, 100);
-            var customer = v.Text("customerNumber", body.CustomerNumber, 50);
-            var endpoint = Endpoint(v, body.Endpoint);
+            var customer = v.Text("customerNumber", body.CustomerNumber, 20); if (!ProxyValidator.IsCustomerNumber(customer)) v.Fail("customerNumber", Validator.NotValid);
+            var endpoint = Endpoint(v, body.Endpoint, await DevSetup(settings, ctx.RequestAborted));
             var key = v.Text("apiKey", body.ApiKey, 200);
             var password = v.Text("apiPassword", body.ApiPassword, 200);
             if (v.Error is { } error) return error.ToHttp();
             return (await store.CreateProviderAsync(label, customer, endpoint, key, password, ctx.RequestAborted)).ToHttp(Results.Ok);
         }).RequireRole(Roles.Admin);
 
-        app.MapPut("/api/dns-providers/{id:guid}", async (Guid id, ProviderRequest body, ProxyStore store, HttpContext ctx) =>
+        app.MapPut("/api/dns-providers/{id:guid}", async (Guid id, ProviderRequest body, ProxyStore store, IProxySettingsSource settings, HttpContext ctx) =>
         {
             var v = new Validator();
             var label = v.Text("label", body.Label, 100);
-            var customer = v.Text("customerNumber", body.CustomerNumber, 50);
-            var endpoint = Endpoint(v, body.Endpoint);
+            var customer = v.Text("customerNumber", body.CustomerNumber, 20); if (!ProxyValidator.IsCustomerNumber(customer)) v.Fail("customerNumber", Validator.NotValid);
+            var endpoint = Endpoint(v, body.Endpoint, await DevSetup(settings, ctx.RequestAborted));
             var key = v.OptionalText("apiKey", body.ApiKey, 200);
             var password = v.OptionalText("apiPassword", body.ApiPassword, 200);
             if ((key.Length == 0) != (password.Length == 0)) v.Fail(key.Length == 0 ? "apiKey" : "apiPassword", Validator.Required);
+            // the stored secret goes with the address it was given for: another address needs both parts again (otherwise "test" would send the old secret to the new place)
+            if (v.Ok && await store.FindProviderAsync(id, ctx.RequestAborted) is { } before && (before.Endpoint != endpoint || before.CustomerNumber != customer) && key.Length == 0)
+            { v.Fail("apiKey", "provider.secret_again"); v.Fail("apiPassword", "provider.secret_again"); }
             if (v.Error is { } error) return error.ToHttp();
             var result = await store.UpdateProviderAsync(id, label, customer, endpoint, key, password, ctx.RequestAborted);
             return result.Ok ? (result.Value is { } p ? Results.Ok(p) : Error.NotFound().ToHttp()) : result.Error!.ToHttp();
@@ -109,10 +112,14 @@ internal static class ProxyEndpoints
     }
 
     /// <summary>The provider's address: empty (the module's own) or an http(s) address. Used in development to point at a fake provider.</summary>
-    private static string Endpoint(Validator v, string? value)
+    /// <summary>Plain http to a provider is only for the development setup: the internal issuer, or an overridden authority (no real one is contacted).</summary>
+    private static async Task<bool> DevSetup(IProxySettingsSource settings, CancellationToken ct) { var s = await settings.ReadAsync(ct); return s.AcmeIssuer == "internal" || !string.IsNullOrEmpty(s.AcmeDirectory); }
+
+    private static string Endpoint(Validator v, string? value, bool internalIssuer)
     {
         var s = v.OptionalText("endpoint", value, 200);
-        if (s.Length > 0 && !(Uri.TryCreate(s, UriKind.Absolute, out var u) && u.Scheme is "http" or "https" && !s.Any(c => c is '{' or '}'))) v.Fail("endpoint", Validator.NotValid);
+        if (!ProxyValidator.IsProviderEndpoint(s)) v.Fail("endpoint", Validator.NotValid);
+        else if (s.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !internalIssuer) v.Fail("endpoint", "provider.endpoint_insecure");   // credentials would travel in the clear
         return s;
     }
 

@@ -17,7 +17,7 @@ public sealed class ProviderTester(ProxyStore store)
         if (await store.FindProviderAsync(id, ct) is not { } provider) return null;
         if (await store.SecretAsync(id, ct) is not { } secret) return new(false, "secrets.unreadable", "The stored secret cannot be read.");
         var endpoint = provider.Endpoint.Length > 0 ? provider.Endpoint : DefaultEndpoint;
-        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+        using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(10) };   // an address that redirects would carry the credentials on
         try
         {
             var login = await Call(http, endpoint, "login", new JsonObject { ["customernumber"] = provider.CustomerNumber, ["apikey"] = secret.ApiKey, ["apipassword"] = secret.ApiPassword }, ct);

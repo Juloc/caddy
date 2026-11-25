@@ -15,18 +15,18 @@ public static class ProxySettingRules
 
     public static IReadOnlyList<SettingRule> All { get; } =
     [
-        SettingRule.Text(AdminSocket, SettingScope.Instance, 200),
+        Checked(AdminSocket, ProxyValidator.IsPlainPath),
         SettingRule.Text(ProbeAddress, SettingScope.Instance, 200),
         SettingRule.Text(CanaryHost, SettingScope.Instance, 253),
-        SettingRule.Text(SecretDirectory, SettingScope.Instance, 200),
+        Checked(SecretDirectory, ProxyValidator.IsPlainPath),
         SettingRule.Int(CanaryPort, SettingScope.Instance, 1024, 65535),
         SettingRule.TextList(CustomHandlers, SettingScope.Instance, 50, 60, s => s.All(c => char.IsAsciiLetterOrDigit(c) || c == '_')),
         SettingRule.OneOf(AcmeIssuer, SettingScope.Instance, "acme", "internal"),
-        SettingRule.Text(AcmeEmail, SettingScope.Instance, 200),
+        Checked(AcmeEmail, v => v.Length == 0 || ProxyValidator.IsEmail(v)),
         SettingRule.Bool(AcmeStaging, SettingScope.Instance),
         // the address people sign in at (the app itself, reached through the proxy): https://..., no path
         new SettingRule(GateAppUrl, SettingScope.Instance, v => v.ValueKind == JsonValueKind.String && v.GetString() is { } s && (s.Length == 0 || s.Length <= 200 && Uri.TryCreate(s, UriKind.Absolute, out var u) && u.Scheme is "http" or "https" && u.AbsolutePath == "/" && string.IsNullOrEmpty(u.Query) && string.IsNullOrEmpty(u.Fragment) && !s.Any(c => char.IsControl(c) || c is '{' or '}' or '\\' or ' ')) ? JsonSerializer.Serialize(s.TrimEnd('/')) : null),
-        SettingRule.Text(GateAppUpstream, SettingScope.Instance, 200),
+        Checked(GateAppUpstream, v => v.Length == 0 || CustomRoutes.PlainDial(v)),
         SettingRule.Int(GatePublicPort, SettingScope.Instance, 1, 65535),
         // a directory URL that replaces the authority; used in development to point at a harmless local address
         new SettingRule(AcmeDirectory, SettingScope.Instance, v => v.ValueKind == JsonValueKind.String && v.GetString() is { } s && (s.Length == 0 || s.Length <= 200 && Uri.TryCreate(s, UriKind.Absolute, out var u) && u.Scheme is "http" or "https" && !s.Any(c => char.IsControl(c) || c is '{' or '}')) ? JsonSerializer.Serialize(s) : null),
@@ -34,19 +34,23 @@ public static class ProxySettingRules
         SettingRule.Int(CertCriticalDays, SettingScope.Instance, 1, 60),
     ];
 
+    /// <summary>A short text that must pass a strict check (the stored value is JSON of a plain string).</summary>
+    private static SettingRule Checked(string key, Func<string, bool> ok) => new(key, SettingScope.Instance, v =>
+        v.ValueKind == JsonValueKind.String && v.GetString() is { Length: <= 200 } s && ok(s.Trim()) ? JsonSerializer.Serialize(s.Trim()) : null);
+
     /// <summary>What the builder needs from the stored values.</summary>
     public static ProxySettings Read(IReadOnlyDictionary<string, string> stored)
     {
         string? Str(string key) => stored.TryGetValue(key, out var j) ? JsonDocument.Parse(j).RootElement.GetString() : null;
         return new ProxySettings(
             AcmeIssuer: Str(AcmeIssuer) ?? "acme",
-            AcmeEmail: Str(AcmeEmail) is { Length: > 0 } e ? e : null,
+            AcmeEmail: Str(AcmeEmail) is { Length: > 0 } e ? e : null,   // checked again by the builder
             AcmeStaging: stored.TryGetValue(AcmeStaging, out var s) && s == "true",
             CanaryPort: stored.TryGetValue(CanaryPort, out var p) && int.TryParse(p, out var port) ? port : DefaultCanaryPort,
-            AdminSocket: Str(AdminSocket) is { Length: > 0 } a ? a : DefaultAdminSocket,
+            AdminSocket: Str(AdminSocket) is { Length: > 0 } a && ProxyValidator.IsPlainPath(a) ? a : DefaultAdminSocket,
             ProbeAddress: Str(ProbeAddress) is { Length: > 0 } pa ? pa : DefaultProbeAddress,
             CanaryHost: Str(CanaryHost) is { Length: > 0 } ch ? ch : null,
-            SecretDirectory: Str(SecretDirectory) is { Length: > 0 } sd ? sd : "/run/caddy-secrets",
+            SecretDirectory: Str(SecretDirectory) is { Length: > 0 } sd && ProxyValidator.IsPlainPath(sd) ? sd : "/run/caddy-secrets",
             AcmeDirectory: Str(AcmeDirectory) is { Length: > 0 } ad ? ad : null,
             WarnDays: stored.TryGetValue(CertWarnDays, out var w) && int.TryParse(w, out var wd) ? wd : DefaultWarnDays,
             CriticalDays: stored.TryGetValue(CertCriticalDays, out var c) && int.TryParse(c, out var cd) ? cd : DefaultCriticalDays,

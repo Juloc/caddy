@@ -233,4 +233,40 @@ public class ProxyTests
         Assert.Equal(c.Json, Canonical.Normalize(pretty));
         Assert.Equal("{\"a\":1,\"b\":{\"c\":2,\"d\":3}}", Canonical.Normalize("{\"b\":{\"d\":3,\"c\":2},\"a\":1}"));
     }
+
+    [Theory]
+    [InlineData("12345", true)] [InlineData("", false)] [InlineData("{env.SECRET}", false)] [InlineData("12a", false)] [InlineData("1 2", false)] [InlineData("123456789012345678901", false)]
+    public void A_customer_number_is_digits_only_because_the_dns_module_expands_placeholders(string value, bool ok) => Assert.Equal(ok, ProxyValidator.IsCustomerNumber(value));
+
+    [Theory]
+    [InlineData("me@example.com", true)] [InlineData("a.b+c@sub.example.org", true)] [InlineData("{env.X}@example.com", false)] [InlineData("me@example.com{x}", false)] [InlineData("me example@example.com", false)] [InlineData("me@@example.com", false)] [InlineData("me@example", false)]
+    public void An_email_is_strict_and_has_no_braces(string value, bool ok) => Assert.Equal(ok, ProxyValidator.IsEmail(value));
+
+    [Theory]
+    [InlineData("/run/caddy-admin/admin.sock", true)] [InlineData("/a/../b", false)] [InlineData("/a/{env.X}", false)] [InlineData("relative/x", false)] [InlineData("/a b", false)] [InlineData("/", false)]
+    public void A_path_setting_is_a_plain_absolute_path(string value, bool ok) => Assert.Equal(ok, ProxyValidator.IsPlainPath(value));
+
+    [Fact]
+    public void Settings_that_caddy_would_expand_or_dial_are_checked_again_by_the_builder()
+    {
+        var d = WildcardDomain();
+        var snap = Snap([d], Proxy(d));
+        Assert.False(ConfigBuilder.Build(snap, new ProxySettings(AcmeEmail: "{env.X}@example.com")).Ok);
+        Assert.False(ConfigBuilder.Build(snap, new ProxySettings(AppUpstream: "unix//run/caddy-admin/admin.sock")).Ok);
+        Assert.False(ConfigBuilder.Build(snap, new ProxySettings(AppUpstream: "{http.request.header.X}:80")).Ok);
+        Assert.True(ConfigBuilder.Build(snap, new ProxySettings(AppUpstream: "app:8080")).Ok);
+    }
+
+    [Fact]
+    public void A_plain_http_provider_address_is_only_allowed_while_the_issuer_is_internal()
+    {
+        var d = WildcardDomain();
+        var snap = new Snapshot([Prov() with { Endpoint = "http://fake-dns:8053/" }], [d], [Proxy(d)]);
+        var real = ConfigBuilder.Build(snap, new ProxySettings());
+        Assert.False(real.Ok); Assert.Equal("provider.endpoint_insecure", real.Error!.Fields!.Single().Value);
+        Assert.True(ConfigBuilder.Build(snap, new ProxySettings(AcmeIssuer: "internal")).Ok);
+        Assert.True(ConfigBuilder.Build(snap, new ProxySettings(AcmeDirectory: "http://localhost:1/directory")).Ok);   // the development override
+        Assert.True(ConfigBuilder.Build(new Snapshot([Prov() with { Endpoint = "https://dns.example.com/api" }], [d], [Proxy(d)]), new ProxySettings()).Ok);
+        Assert.False(ConfigBuilder.Build(new Snapshot([Prov() with { CustomerNumber = "{env.X}" }], [d], [Proxy(d)]), new ProxySettings()).Ok);
+    }
 }

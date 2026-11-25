@@ -28,6 +28,16 @@ public static class ConfigBuilder
             return v.Error!;
         }
 
+        // values Caddy would expand or dial must be plain: the settings are checked again here, whatever stored them
+        if (settings.AcmeEmail is { } mail && !ProxyValidator.IsEmail(mail)) return Error.Invalid("settings.invalid", "The e-mail address is not valid.");
+        if (!CustomRoutes.PlainDial(settings.AppUpstream)) return Error.Invalid("settings.invalid", "The address of the app is not a host and a port.");
+        if (settings.AcmeIssuer == "acme" && string.IsNullOrEmpty(settings.AcmeDirectory))   // a directory override is the development setup, where no authority is contacted
+        {
+            var v = new Base.Core.Validator();
+            var usedProviders = data.Domains.Where(d => d.Enabled && d.Challenge == "dns").Select(d => d.DnsProviderId).ToHashSet();
+            foreach (var p in data.Providers.Where(p => usedProviders.Contains(p.Id) && p.Endpoint.StartsWith("http://", StringComparison.OrdinalIgnoreCase))) v.Fail($"providers.{p.Id:N}.endpoint", "provider.endpoint_insecure");
+            if (v.Error is { } insecure) return insecure;   // credentials would travel in the clear: plain http is only for the internal issuer (development)
+        }
         var domains = data.Domains.Where(d => d.Enabled).ToDictionary(d => d.Id);
         var routes = data.Routes.Where(r => r.Enabled && domains.ContainsKey(r.DomainId)).Select(r => (Route: r, Domain: domains[r.DomainId])).ToList();
 
