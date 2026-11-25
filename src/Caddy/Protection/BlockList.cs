@@ -57,12 +57,13 @@ public static class BlockList
     public static string? Write(string path, IReadOnlyList<BlockLine> lines, DateTimeOffset now)
     {
         var dir = Path.GetDirectoryName(path)!;
-        var temp = path + ".tmp";
+        var temp = path + "." + Guid.NewGuid().ToString("N")[..12] + ".tmp";   // a name of its own: two writers never share a temporary file
+        // two rows for one address are one line, the later end wins
+        lines = [.. lines.GroupBy(l => l.Address).Select(g => g.OrderByDescending(l => l.ExpiresAt).First())];
         var previous = File.Exists(path) ? File.ReadAllBytes(path) : null;
         try
         {
             Directory.CreateDirectory(dir);
-            if (File.Exists(temp)) File.Delete(temp);
             var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
             if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.GroupWrite;
             using (var fs = new FileStream(temp, options)) { fs.Write(Encoding.UTF8.GetBytes(Format(lines))); fs.Flush(flushToDisk: true); }
@@ -70,13 +71,19 @@ public static class BlockList
             File.Move(temp, path, overwrite: true);
             SyncDirectory(dir);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return "write: " + e.GetType().Name; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { try { File.Delete(temp); } catch (IOException) { } return "write: " + e.GetType().Name; }
 
         var back = Parse(File.ReadAllText(path), now);
         var wanted = lines.Where(l => l.ExpiresAt > now).ToDictionary(l => l.Address);
         var same = back.Count == wanted.Count && wanted.All(w => back.TryGetValue(w.Key, out var b) && Math.Abs((b.ExpiresAt - w.Value.ExpiresAt).TotalMilliseconds) < 1);
         if (same) return null;
-        if (previous is not null) File.WriteAllBytes(path, previous); else File.Delete(path);   // what the module reads must be what was meant, or what it read before
+        // what the module reads must be what was meant, or what it read before: put back by a temporary file and a rename, never by writing into the live file
+        if (previous is null) File.Delete(path);
+        else
+        {
+            var back2 = path + "." + Guid.NewGuid().ToString("N")[..12] + ".tmp";
+            File.WriteAllBytes(back2, previous); File.Move(back2, path, overwrite: true);
+        }
         return "parse-back differs";
     }
 }

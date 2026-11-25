@@ -200,6 +200,18 @@ public sealed class BlockListFileTests : IDisposable
     }
 
     [Fact]
+    public void Two_rows_for_one_address_are_one_line_the_later_end_wins_and_writers_do_not_share_a_temporary_file()
+    {
+        Assert.Null(BlockList.Write(File_, [new BlockLine("203.0.113.5", Now.AddHours(1), "short"), new BlockLine("203.0.113.5", Now.AddHours(5), "long"), new BlockLine("203.0.113.6", Now.AddHours(1), "b")], Now));
+        var back = BlockList.Parse(File.ReadAllText(File_), Now);
+        Assert.Equal(2, back.Count); Assert.Equal(Now.AddHours(5), back["203.0.113.5"].ExpiresAt);
+        // concurrent writers: every write ends in a file that reads back as meant, and no temporary file is left
+        Parallel.For(0, 8, i => BlockList.Write(File_, [new BlockLine("203.0.113." + (10 + i), Now.AddHours(1), "r" + i)], Now));
+        Assert.Single(BlockList.Parse(File.ReadAllText(File_), Now));
+        Assert.Empty(Directory.GetFiles(_dir, "*.tmp"));
+    }
+
+    [Fact]
     public void A_file_that_does_not_read_back_as_meant_is_reported_and_the_previous_one_stays()
     {
         Assert.Null(BlockList.Write(File_, [new BlockLine("203.0.113.5", Now.AddHours(1), "a")], Now));
