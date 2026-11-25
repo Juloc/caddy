@@ -13,7 +13,7 @@ public sealed record TrustedView(string Address, string Note, DateTimeOffset Cre
 /// The blocks (ARCHITECTURE.md, section 10): by hand, automatic, imported; release; "never block this address again". The table is the truth; the file of the guard module
 /// is written from it after every change. A block always has an end. The owner's own addresses can never be blocked, nor the one the current session comes from.
 /// </summary>
-public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, TimeProvider clock, ILogger<BlockService> log)
+public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, TimeProvider clock, ILogger<BlockService> log, OwnerAddresses? owners = null)
 {
     public const string DefaultFile = "/run/caddy-guard/blocklist.txt";
     public const int MaxMinutes = 365 * 24 * 60;
@@ -26,6 +26,21 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
     private BlockView Read(NpgsqlDataReader r) => new(r.GetGuid(0), Host(r.GetString(1)), r.GetString(2), r.GetString(3), r.TextOrNull(4), r.GetFieldValue<int[]>(5), r.Time(6), r.Time(7), r.IsDBNull(8) ? null : r.Time(8), r.TextOrNull(9),
         r.IsDBNull(8) && r.Time(7) > clock.GetUtcNow(), r.GetBoolean(10));
     private static string Host(string inet) => inet.Contains('/') ? inet[..inet.IndexOf('/')] : inet;
+
+    /// <summary>
+    /// Why an address must never be blocked, whoever asks (a person, a rule, an import): the owner's own list, the never-block list, an administrator session in the last 30 days (IPv6 by /64)
+    /// or the address a DDNS job keeps. Null when it may be blocked.
+    /// </summary>
+    public async Task<string?> ProtectedReasonAsync(IPAddress ip, ProtectionSettings s, CancellationToken ct)
+    {
+        if (AddressRules.InNetworks(ip, s.Allowlist)) return "block.allowlisted";
+        if (await IsTrustedAsync(ip, ct)) return "block.trusted";
+        if (owners is not null && (await owners.KeysAsync(ct)).Contains(AddressRules.PrefixKey(ip))) return "block.owner";
+        return null;
+    }
+
+    /// <summary>The keys of the owner's own addresses (see <see cref="OwnerAddresses"/>), for callers that check many addresses.</summary>
+    public Task<HashSet<string>> OwnerKeysAsync(CancellationToken ct) => owners is null ? Task.FromResult(new HashSet<string>()) : owners.KeysAsync(ct);
 
     public async Task<ProtectionSettings> SettingsAsync(CancellationToken ct) => ProtectionSettings.Read(await settings.GetInstanceAsync(ct));
 
@@ -56,8 +71,7 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
         else if (minutes < 1 || minutes > MaxMinutes) v.Fail("minutes", Validator.OutOfRange);
         if (v.Error is { } e) return e;
         if (caller is not null && (AddressRules.Normalize(caller.ToString()) ?? caller).Equals(ip)) return Error.Conflict("block.yourself", "This is the address you are using now.");
-        if (AddressRules.InNetworks(ip!, (await SettingsAsync(ct)).Allowlist)) return Error.Conflict("block.allowlisted", "This is one of your own addresses.");
-        if (await IsTrustedAsync(ip!, ct)) return Error.Conflict("block.trusted", "This address is marked as never to be blocked.");
+        if (await ProtectedReasonAsync(ip!, await SettingsAsync(ct), ct) is { } why2) return Error.Conflict(why2, "This address can not be blocked.");
         if (await ActiveFor(ip!, ct) is not null) return Error.Conflict("block.exists", "This address is blocked already.");
         return await InsertAsync(ip!, why, "manual", null, [], clock.GetUtcNow().AddMinutes(minutes!.Value), actorId, actorName, ct);
     }
@@ -76,7 +90,7 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
     public async Task<BlockView?> AutoBlockAsync(RuleHit hit, int minutes, CancellationToken ct)
     {
         if (AddressRules.Normalize(hit.Client) is not { } ip || !AddressRules.IsBlockable(ip)) return null;
-        if (AddressRules.InNetworks(ip, (await SettingsAsync(ct)).Allowlist) || await IsTrustedAsync(ip, ct) || await ActiveFor(ip, ct) is not null) return null;
+        if (await ProtectedReasonAsync(ip, await SettingsAsync(ct), ct) is not null || await ActiveFor(ip, ct) is not null) return null;
         var r = await InsertAsync(ip, RuleSentences.English(hit), "auto", hit.Rule, [hit.A, hit.B], clock.GetUtcNow().AddMinutes(Math.Clamp(minutes, 1, ProtectionSettings.MaxAutoMinutes)), null, "auto", ct);
         return r.Ok ? r.Value : null;
     }
@@ -123,8 +137,9 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
         var now = clock.GetUtcNow();
         var s = await SettingsAsync(ct);
         var trusted = (await TrustedAsync(ct)).Select(t => t.Address).ToHashSet();
+        var ownerKeys = await OwnerKeysAsync(ct);
         var active = (await db.QueryAsync("select address::text, expires_at, reason from blocks where released_at is null and expires_at > $1", r => new BlockLine(Host(r.GetString(0)), r.Time(1), r.GetString(2)), ct, now))
-            .Where(l => AddressRules.Normalize(l.Address) is { } ip && !AddressRules.InNetworks(ip, s.Allowlist) && !trusted.Contains(l.Address)).ToList();
+            .Where(l => AddressRules.Normalize(l.Address) is { } ip && !AddressRules.InNetworks(ip, s.Allowlist) && !trusted.Contains(l.Address) && !ownerKeys.Contains(AddressRules.PrefixKey(ip))).ToList();   // the owner's own addresses are never written, whatever the table says
         var error = BlockList.Write(FilePath, active, now);
         FileError = error;
         if (error is null) { _dirty = false; _nextExpiry = active.Count == 0 ? null : active.Min(l => l.ExpiresAt); }
@@ -143,6 +158,7 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
         var limit = clock.GetUtcNow().AddDays(-90);
         await db.ExecAsync("delete from blocks where coalesce(released_at, expires_at) < $1 and expires_at < $1", ct, limit);
         await db.ExecAsync("delete from security_events where at < $1", ct, limit);
+        if (owners is not null) await owners.CleanupAsync(ct);
     }
 }
 

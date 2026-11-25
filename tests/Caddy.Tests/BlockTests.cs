@@ -244,4 +244,44 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
         await _protection.IngestEventsAsync(default);                                                                                      // nothing is read twice
         Assert.Equal(before, await _t.Db.ScalarAsync<long>("select count(*) from security_events", default));
     }
+
+    private async Task<BlockService> WithOwners(DateTimeOffset? now = null)
+    {
+        var clock = now is null ? _clock : new ManualTime(now.Value);
+        var owners = new OwnerAddresses(_t.Db, clock);
+        _blocks = new BlockService(_t.Db, _settings, clock, NullLogger<BlockService>.Instance, owners) { FilePath = BlockFile };
+        await owners.SeenAsync(IPAddress.Parse("203.0.113.90"), default);
+        await owners.SeenAsync(IPAddress.Parse("2001:db8:0:5:1234::7"), default);
+        return _blocks;
+    }
+
+    [Fact]
+    public async Task An_address_an_administrator_was_seen_at_is_never_blocked_by_anybody_and_never_written()
+    {
+        await Setup(); var b = await WithOwners();
+        Assert.Equal("block.owner", (await b.CreateManualAsync("203.0.113.90", "x", 60, IPAddress.Parse("203.0.113.1"), null, "owner", default)).Error!.Code);
+        Assert.Equal("block.owner", (await b.CreateManualAsync("2001:db8:0:5:ffff::1", "x", 60, IPAddress.Parse("203.0.113.1"), null, "owner", default)).Error!.Code);   // the same /64
+        Assert.True((await b.CreateManualAsync("2001:db8:0:6::1", "x", 60, IPAddress.Parse("203.0.113.1"), null, "owner", default)).Ok);                                   // another /64
+        Assert.Null(await b.AutoBlockAsync(new RuleHit("scanner", "203.0.113.90", 9, 0), 15, default));                                                                 // a rule
+        // a block that was made before the address was seen is not written to the file
+        await _t.Db.ExecAsync("insert into blocks (id, address, reason, source, created_at, expires_at, actor_name) values ($1, '203.0.113.90', 'old', 'manual', now(), now() + interval '1 day', 'x')", default, Guid.NewGuid());
+        await b.SyncFileAsync(default);
+        Assert.DoesNotContain("203.0.113.90", FileText());
+        // the address a DDNS job keeps
+        await _t.Db.ExecAsync("truncate ddns_jobs, domains, dns_providers cascade", default);
+        var provider = Guid.NewGuid(); var domain = Guid.NewGuid();
+        await _t.Db.ExecAsync("insert into dns_providers (id, kind, label, customer_number, endpoint, secret_box) values ($1, 'netcup', 'p', '1', '', $2)", default, provider, Array.Empty<byte>());
+        await _t.Db.ExecAsync("insert into domains (id, name, cert_plan, cover_apex, challenge, dns_provider_id, enabled) values ($1, 'example.com', 'single', true, 'dns', $2, true)", default, domain, provider);
+        await _t.Db.ExecAsync("insert into ddns_jobs (id, domain_id, provider_id, name, record_type, interval_seconds, last_value) values ($1, $2, $3, 'home', 'A', 300, '198.51.100.77')", default, Guid.NewGuid(), domain, provider);
+        Assert.Equal("block.owner", (await b.CreateManualAsync("198.51.100.77", "x", 60, null, null, "owner", default)).Error!.Code);
+    }
+
+    [Fact]
+    public async Task An_address_not_seen_for_thirty_days_may_be_blocked_again()
+    {
+        await Setup(); var b = await WithOwners();
+        var later31 = new ManualTime(_clock.GetUtcNow().AddDays(31));
+        var later = new BlockService(_t.Db, _settings, later31, NullLogger<BlockService>.Instance, new OwnerAddresses(_t.Db, later31)) { FilePath = BlockFile };
+        Assert.True((await later.CreateManualAsync("203.0.113.90", "x", 60, null, null, "owner", default)).Ok);
+    }
 }

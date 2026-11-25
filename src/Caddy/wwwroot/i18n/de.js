@@ -630,4 +630,5 @@ export default {
   "set.statsMaxHint": "Darüber gehen zuerst die ältesten Einzelanfragen, dann werden die Stunden zu Tagen zusammengefasst. Mindestens 64.",
   "err.stats.period": "Diesen Zeitraum gibt es nicht",
   "err.stats.live_busy": "Es sind zu viele Live-Ansichten offen",
+  "err.block.owner": "Diese Adresse wurde zuletzt in deiner Administrator-Sitzung gesehen (oder ein DDNS-Auftrag hält sie). Sie wird nie gesperrt.",
 };

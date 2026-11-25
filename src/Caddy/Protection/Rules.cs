@@ -59,13 +59,36 @@ public static class ProtectionRules
     public static bool IsActive(ClientWindow w, DateTimeOffset now) => w.Minutes.Count > 0 && w.Minutes.Max(m => m.Minute) >= now.ToUnixTimeSeconds() / 60 - ActiveMinutes + 1;
 
     public const int WindowMinutes = 15;
-    public static readonly string[] ScannerPaths = ["/.env", "/.git", "/wp-login.php", "/wp-admin", "/xmlrpc.php", "/phpmyadmin", "/cgi-bin/", "/vendor/phpunit", "/etc/passwd", "/.aws", "/.ds_store", "/server-status", "..%2f", "%2e%2e"];
+    /// <summary>Names a scanner asks for, matched as whole path segments (or consecutive segments): "/.git" is the segment ".git", not ".github" or ".gitignore"; "/.env" is not ".envrc".</summary>
+    public static readonly string[] ScannerPaths = ["/.env", "/.git", "/wp-login.php", "/wp-admin", "/xmlrpc.php", "/phpmyadmin", "/cgi-bin", "/vendor/phpunit", "/etc/passwd", "/.aws", "/.ds_store", "/server-status"];
+    /// <summary>Encoded traversal, matched anywhere (it is not a name).</summary>
+    private static readonly string[] Traversal = ["..%2f", "%2e%2e", "..%5c"];
     public static readonly string[] AttackTools = ["sqlmap", "nikto", "masscan", "zgrab", "nmap", "acunetix", "dirbuster", "gobuster", "wpscan", "nuclei", "havij"];
+
+    private static string[] Segments(string path)
+    {
+        return path.Replace('?', '/').Replace('#', '/').ToLowerInvariant().Split('/', StringSplitOptions.RemoveEmptyEntries);   // the query counts as more segments: a scanner puts its names there too
+    }
+
+    private static bool HasRun(string[] have, string pattern)
+    {
+        var want = pattern.ToLowerInvariant().Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (want.Length == 0) return false;
+        for (var i = 0; i + want.Length <= have.Length; i++)
+        {
+            var all = true;
+            for (var j = 0; j < want.Length && all; j++) all = have[i + j] == want[j];
+            if (all) return true;
+        }
+        return false;
+    }
 
     public static bool IsScannerPath(string path, IReadOnlyList<string>? extra = null)
     {
-        var p = path.ToLowerInvariant();
-        return ScannerPaths.Any(s => p.Contains(s, StringComparison.Ordinal)) || (extra?.Any(s => s.Length > 0 && p.Contains(s.ToLowerInvariant(), StringComparison.Ordinal)) ?? false);
+        var lower = path.ToLowerInvariant();
+        if (Traversal.Any(t => lower.Contains(t, StringComparison.Ordinal))) return true;
+        var segs = Segments(path);
+        return ScannerPaths.Any(p => HasRun(segs, p)) || (extra?.Any(p => p.Length > 0 && HasRun(segs, p)) ?? false);
     }
 
     /// <summary>An empty user agent or one of a short list of attack tools. An ordinary scripting client (curl, a library) is not on it.</summary>

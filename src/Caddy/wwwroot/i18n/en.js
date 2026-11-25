@@ -630,4 +630,5 @@ export default {
   "set.statsMaxHint": "Above it the oldest single requests are dropped first, then the hours are folded into days. At least 64.",
   "err.stats.period": "This period does not exist",
   "err.stats.live_busy": "Too many live views are open",
+  "err.block.owner": "This address was seen in your administrator session lately (or a DDNS job keeps it). It is never blocked.",
 };

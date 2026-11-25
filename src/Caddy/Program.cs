@@ -11,6 +11,8 @@ using Caddy.Proxy;
 
 // The health check of the container: dotnet Caddy.dll health
 if (await BaseApp.RunCommandAsync(args) is { } exitCode) return exitCode;
+// the way out of a lock-out: dotnet Caddy.dll blocks release-all (README)
+if (await Caddy.Protection.BlockCommands.RunAsync(args) is { } blockExit) return blockExit;
 
 var builder = WebApplication.CreateSlimBuilder(args);
 // The one place where the app says what it is (read by /api/about, the sign-in pages and the people management).
@@ -31,6 +33,7 @@ builder.Services.AddSingleton<ProxyStore>();
 builder.Services.AddSingleton<ProviderChecks>();
 builder.Services.AddSingleton<IDnsClient, NetcupClient>();
 builder.Services.AddSingleton<DnsService>();
+builder.Services.AddSingleton<OwnerAddresses>();
 builder.Services.AddSingleton<BlockService>();
 builder.Services.AddSingleton<ProtectionService>();
 builder.Services.AddHostedService<ProtectionBackground>();
@@ -63,6 +66,13 @@ builder.Services.AddHostedService<ProxyBackground>();
 var app = builder.Build();
 await app.StartBaseAsync();
 app.UseBase();
+// the addresses an administrator is seen at are never blocked (review of milestone 4, point 2): noted from a request that already passed the session guard ("base.identity" is the key the base keeps the person under)
+app.Use(async (ctx, next) =>
+{
+    if (ctx.Items["base.identity"] is Base.Accounts.SessionIdentity who && who.Has(Roles.Admin))
+        try { await ctx.RequestServices.GetRequiredService<OwnerAddresses>().SeenAsync(ctx.Connection.RemoteIpAddress, ctx.RequestAborted); } catch (Exception) { /* never fails a request */ }
+    await next();
+});
 app.MapBase();
 app.MapProxyData();
 app.MapProxyApply();

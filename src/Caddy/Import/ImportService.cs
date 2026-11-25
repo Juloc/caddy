@@ -122,7 +122,7 @@ public sealed class ImportService(NpgsqlDataSource db, Caddy.Protection.BlockSer
         {
             var subject = b.Address; var address = Caddy.Protection.AddressRules.Normalize(b.Address)!;
             if (await Mapped(Block, b.OldId) is not null) { actions.Add(new("block.update", subject)); continue; }   // made before: kept as it is (a release here stays released)
-            if (Caddy.Protection.AddressRules.InNetworks(address, prot.Allowlist) || await Scalar<bool>(conn, tx, "select exists (select 1 from block_trusted where address = $1::inet)", ct, subject)) { skipped.Add(new("block.protected", subject)); continue; }
+            if (await blockService.ProtectedReasonAsync(address, prot, ct) is not null) { skipped.Add(new("block.protected", subject)); continue; }
             if (await Scalar<bool>(conn, tx, "select exists (select 1 from blocks where address = $1::inet and released_at is null and expires_at > $2)", ct, subject, now)) { skipped.Add(new("block.exists", subject)); continue; }
             var expires = b.ExpiresAt is { } e ? (e > now.AddDays(365) ? now.AddDays(365) : e) : now.AddDays(30);
             var id = Ids.New();
