@@ -14,6 +14,9 @@ public interface IAddressFinder { Task<AddressAnswers> FindAsync(bool v6, bool a
 /// </summary>
 public sealed class AddressFinder(Caddy.Proxy.IProxySettingsSource settings) : IAddressFinder
 {
+    /// <summary>One limit around a whole question: connecting, the headers and the body. A service that sends its headers and then waits ends here, not at the shutdown.</summary>
+    public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(5);
+
     public static readonly string[] DefaultV4 = ["https://api.ipify.org", "https://ipv4.icanhazip.com"], DefaultV6 = ["https://api64.ipify.org", "https://ipv6.icanhazip.com"];
 
     public async Task<AddressAnswers> FindAsync(bool v6, bool allowPlainHttp, CancellationToken ct)
@@ -21,12 +24,15 @@ public sealed class AddressFinder(Caddy.Proxy.IProxySettingsSource settings) : I
         var s = await settings.ReadAsync(ct);
         var urls = (v6 ? s.DdnsServicesV6 : s.DdnsServicesV4) is { Count: >= 2 } own ? own : (v6 ? DefaultV6 : DefaultV4);
         using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(5) };
-        var answers = await Task.WhenAll(urls.Take(2).Select(u => Ask(http, u, allowPlainHttp, ct)));
+        var answers = await Task.WhenAll(urls.Take(2).Select(u => Ask(http, u, allowPlainHttp, Timeout, ct)));
         return new AddressAnswers(answers[0], answers[1]);
     }
 
-    private static async Task<string?> Ask(HttpClient http, string url, bool allowPlainHttp, CancellationToken ct)
+    private static async Task<string?> Ask(HttpClient http, string url, bool allowPlainHttp, TimeSpan timeout, CancellationToken stop)
     {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        limit.CancelAfter(timeout);
+        var ct = limit.Token;
         if (!(url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || allowPlainHttp && url.StartsWith("http://", StringComparison.OrdinalIgnoreCase))) return null;
         try
         {
@@ -39,6 +45,6 @@ public sealed class AddressFinder(Caddy.Proxy.IProxySettingsSource settings) : I
             var text = Encoding.ASCII.GetString(buffer, 0, read).Trim();
             return IPAddress.TryParse(text, out _) ? text : null;
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException) { return null; }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException) { return null; }
     }
 }
