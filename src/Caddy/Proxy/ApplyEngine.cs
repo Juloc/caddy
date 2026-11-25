@@ -103,8 +103,9 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
             await revisions.AddStepsAsync(refused.Id, steps.List, ct);
             return new ApplyOutcome(ApplyState.Rejected, refused.Id, written.Error.Code, written.Error.Message, [], steps.List);
         }
-        steps.Add("secrets", "ok", Detail(("changed", written.Value)));
-        if (candidate.Digest == liveDigest && !req.Force && !written.Value) return new ApplyOutcome(ApplyState.NoChanges, null, null, null, [], steps.List);
+        var sync = written.Value;
+        steps.Add("secrets", "ok", Detail(("changed", sync.Changed)));
+        if (candidate.Digest == liveDigest && !req.Force && !sync.Changed) return new ApplyOutcome(ApplyState.NoChanges, null, null, null, [], steps.List);
 
         // 2 record
         var revision = await revisions.InsertAsync(new(req.ActorId, req.ActorName, req.Reason, req.Kind, req.RestoredFrom, data, candidate.Json, candidate.Digest, "applying", null, null), ct);
@@ -117,10 +118,11 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
         async Task Finish(string state, string? code, string? detail) => await revisions.SetStateAsync(revision.Id, state, code, detail, CancellationToken.None);
 
         // 3 load
-        var load = await gateway.LoadAsync(candidate.Json, req.Force || written.Value, ct);
+        var load = await gateway.LoadAsync(candidate.Json, req.Force || sync.Changed, ct);
         if (load.Outcome == LoadOutcome.Rejected)
         {
             steps.Add("load", "failed", Detail(("message", load.Message)));
+            await sync.Restore(CancellationToken.None);   // the running configuration names the files it named before
             await Finish("rejected", "proxy.rejected", load.Message);
             return await End(ApplyState.Rejected, "proxy.rejected", load.Message);
         }
@@ -129,7 +131,7 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
             // 3b: the call timed out or the socket dropped: look again, never assume
             var seen = await WaitForOutcomeAsync(candidate.Digest, liveDigest, ct);
             steps.Add("load", seen == Seen.Candidate ? "ok" : "failed", Detail(("outcome", seen.ToString())));
-            if (seen == Seen.Old) { await Finish("rejected", "proxy.rejected", "The load was not applied."); return await End(ApplyState.Rejected, "proxy.rejected", "The load did not take effect."); }
+            if (seen == Seen.Old) { await sync.Restore(CancellationToken.None); await Finish("rejected", "proxy.rejected", "The load was not applied."); return await End(ApplyState.Rejected, "proxy.rejected", "The load did not take effect."); }
             if (seen == Seen.Nothing) { await Finish("unknown", "proxy.unknown", "The live configuration could not be read."); return await End(ApplyState.Unknown, "proxy.unknown", "The live configuration is not known."); }
         }
         else steps.Add("load", "ok");
@@ -144,6 +146,7 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
             {
                 await revisions.SealAppliedAsync(revision.Id, candidate.Digest, CancellationToken.None);
                 steps.Add("seal", "ok");
+                await sync.CommitStale(CancellationToken.None);   // only now are the files nobody names any more deleted
                 if (req.AfterSealed is { } after) await after(CancellationToken.None);
             }
             catch (Exception e) when (e is not OperationCanceledException)
@@ -165,6 +168,7 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
         if (restored)
         {
             steps.Add("rollback", "ok");
+            await sync.Restore(CancellationToken.None);
             await Finish("rolled_back", problem.Failure.Value.Code, problem.Failure.Value.Detail);
             return await End(ApplyState.RolledBack, problem.Failure.Value.Code, problem.Failure.Value.Detail);
         }

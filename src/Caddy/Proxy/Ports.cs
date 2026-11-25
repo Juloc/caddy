@@ -41,7 +41,16 @@ public interface ISnapshotSource { Task<Snapshot> ReadAsync(CancellationToken ct
 public interface IProxySettingsSource { Task<ProxySettings> ReadAsync(CancellationToken ct); }
 
 /// <summary>Writes the provider secrets as files for Caddy's DNS module (it reads them at every load). Returns whether any file changed (then the load must be forced).</summary>
-public interface ISecretFiles { Task<Result<bool>> SyncAsync(Snapshot data, ProxySettings settings, CancellationToken ct); }
+public interface ISecretFiles { Task<Result<SecretSync>> SyncAsync(Snapshot data, ProxySettings settings, CancellationToken ct); }
+
+/// <summary>
+/// What a sync of the secret files did. Before a load files are only added or replaced, so the running configuration never names a file that is gone:
+/// <see cref="Restore"/> puts the previous content back after a rejected or rolled-back apply, <see cref="CommitStale"/> deletes the files nobody names any more, after the seal.
+/// </summary>
+public sealed record SecretSync(bool Changed, Func<CancellationToken, Task> Restore, Func<CancellationToken, Task> CommitStale)
+{
+    public static readonly SecretSync None = new(false, _ => Task.CompletedTask, _ => Task.CompletedTask);
+}
 
 public sealed record RevisionStep(int Seq, string Name, string State, System.Text.Json.Nodes.JsonNode? Detail, DateTimeOffset At);
 

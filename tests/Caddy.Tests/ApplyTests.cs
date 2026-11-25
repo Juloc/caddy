@@ -73,10 +73,11 @@ internal sealed class FakeLock : IApplyLock
 internal sealed class FakeData : ISnapshotSource, IProxySettingsSource, ISecretFiles
 {
     public Snapshot Data = new([], [], []);
-    public bool SecretsChanged; public Error? SecretError;
+    public bool SecretsChanged; public Error? SecretError; public int Restored, Committed;
     public Task<Snapshot> ReadAsync(CancellationToken ct) => Task.FromResult(Data);
     Task<ProxySettings> IProxySettingsSource.ReadAsync(CancellationToken ct) => Task.FromResult(new ProxySettings());
-    public Task<Result<bool>> SyncAsync(Snapshot data, ProxySettings settings, CancellationToken ct) => Task.FromResult(SecretError is { } e ? (Result<bool>)e : SecretsChanged);
+    public Task<Result<SecretSync>> SyncAsync(Snapshot data, ProxySettings settings, CancellationToken ct) =>
+        Task.FromResult(SecretError is { } e ? (Result<SecretSync>)e : new SecretSync(SecretsChanged, _ => { Restored++; return Task.CompletedTask; }, _ => { Committed++; return Task.CompletedTask; }));
 }
 
 /// <summary>The state machine of the apply (TEST-01): what is live after every way a step can fail.</summary>
@@ -320,5 +321,21 @@ public class ApplyTests
         _gw.Running = Canonical.Normalize("""{"admin":{"listen":"x"}}""");
         await _engine.ReconcileAsync(_gw.Running, CancellationToken.None);
         Assert.Single(_rev.Items); Assert.Equal("adopt", _rev.Items[0].Rev.Kind); Assert.Equal(_rev.Items[0].Rev.Id, _rev.LiveId);
+    }
+
+    [Fact]
+    public async Task Secret_files_are_put_back_after_a_rejected_or_rolled_back_apply_and_stale_ones_go_only_after_the_seal()
+    {
+        await Apply();
+        Assert.Equal((0, 1), (_data.Restored, _data.Committed));   // sealed: the stale files are deleted now
+        _data.Data = Snap(Proxy("app"), Proxy("two"));
+        _gw.LoadScript.Enqueue((_, _) => new LoadResult(LoadOutcome.Rejected, "no"));
+        await Apply();
+        Assert.Equal((1, 1), (_data.Restored, _data.Committed));   // rejected: restored, nothing deleted
+        _gw.AfterLoad = g => { if (g.Loads.Count == 3) g.CanaryOk = false; };
+        _gw.LoadScript.Enqueue((g, j) => g.Apply(j));
+        _gw.LoadScript.Enqueue((g, j) => { g.CanaryOk = true; return g.Apply(j); });
+        Assert.Equal(ApplyState.RolledBack, (await Apply()).Value.State);
+        Assert.Equal((2, 1), (_data.Restored, _data.Committed));   // rolled back: restored, nothing deleted
     }
 }
