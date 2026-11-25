@@ -20,7 +20,7 @@ public class ImportTests
         [new OldProvider(P, "netcup", "main", JsonNode.Parse("""{"settings":{"customer_number":"10001"},"secrets":{"api_key":"env:X"}}"""))],
         [new OldDomain(Wild, "example.com", true, "wildcard", P, JsonNode.Parse("""{"certificatePlan":{"wildcard":true,"baseDomain":true}}""")),
          new OldDomain(Ind, "example.org", true, "individual", null, JsonNode.Parse("""{"certificatePlan":{"wildcard":false,"baseDomain":true}}"""))],
-        routes, 3, 1, 2);
+        routes, [new OldBlock(Guid.NewGuid(), "203.0.113.5", "a", null), new OldBlock(Guid.NewGuid(), "203.0.113.6", "b", null), new OldBlock(Guid.NewGuid(), "203.0.113.7", "c", null)], 1, 2);
 
     [Fact]
     public void Providers_and_domains_become_plans_and_no_secret_is_taken()
@@ -38,7 +38,7 @@ public class ImportTests
     [Fact]
     public void A_customer_number_that_is_not_digits_is_not_taken_from_the_old_database()
     {
-        var old = new OldData([new OldProvider(P, "netcup", "main", JsonNode.Parse("""{"settings":{"customer_number":"{env.SECRET}"}}"""))], [], [], 0, 0, 0);
+        var old = new OldData([new OldProvider(P, "netcup", "main", JsonNode.Parse("""{"settings":{"customer_number":"{env.SECRET}"}}"""))], [], [], [], 0, 0);
         var plan = ImportMapper.Map(old);
         Assert.Empty(plan.Providers); Assert.Contains(plan.Skipped, s => s.Code == "provider.no_customer");
     }
@@ -46,7 +46,7 @@ public class ImportTests
     [Fact]
     public void A_wildcard_domain_without_a_provider_becomes_single_and_is_said()
     {
-        var old = new OldData([], [new OldDomain(Wild, "example.com", true, "wildcard", null, JsonNode.Parse("""{"certificatePlan":{"wildcard":true,"baseDomain":true}}"""))], [], 0, 0, 0);
+        var old = new OldData([], [new OldDomain(Wild, "example.com", true, "wildcard", null, JsonNode.Parse("""{"certificatePlan":{"wildcard":true,"baseDomain":true}}"""))], [], [], 0, 0);
         var plan = ImportMapper.Map(old);
         Assert.Equal("single", plan.Domains.Single().CertPlan);
         Assert.Contains(plan.Notes, n => n.Code == "domain.wildcard_without_provider");
@@ -99,7 +99,7 @@ public class ImportTests
             R("health", "proxy", Cfg(upstream: "a:1", health: "/up"))));
         Assert.Equal(new[] { "route.no_domain", "route.static_site", "route.upstream_invalid", "route.kind_unknown", "route.invalid" }.Order().ToArray(), plan.Skipped.Select(x => x.Code).Order().ToArray());
         Assert.Contains(plan.Notes, n => n.Code == "route.health_dropped");
-        Assert.Contains(plan.Notes, n => n.Code == "blocks.later" && n.Detail == "3");
+        Assert.Equal(3, plan.Blocks.Count);
         Assert.Contains(plan.Notes, n => n.Code == "credentials.not_taken" && n.Detail == "2");
         Assert.Single(plan.Routes);
     }
@@ -127,4 +127,19 @@ public class ImportTests
     [Theory]
     [InlineData("")] [InlineData("unix//run/x.sock")] [InlineData("http://a/b")] [InlineData("user@host:80")] [InlineData("a:99999")] [InlineData("{env.X}:80")]
     public void An_upstream_that_is_not_plain_is_not_taken(string input) => Assert.Null(ImportMapper.ParseUpstream(input));
+
+    [Fact]
+    public void Old_blocks_are_taken_only_as_exact_addresses_and_the_rest_is_said()
+    {
+        var at = DateTimeOffset.UtcNow.AddDays(3);
+        var plan = ImportMapper.Map(new OldData([], [], [],
+        [
+            new OldBlock(Guid.NewGuid(), "203.0.113.5", "scanner", at), new OldBlock(Guid.NewGuid(), "198.51.100.9/32", "", null),
+            new OldBlock(Guid.NewGuid(), "198.51.100.0/24", "a network", null), new OldBlock(Guid.NewGuid(), "not an address", "x", null),
+            new OldBlock(Guid.NewGuid(), "203.0.113.5", "twice", null), new OldBlock(Guid.NewGuid(), "0.0.0.0", "never", null),
+        ], 0, 0));
+        Assert.Equal(["203.0.113.5", "198.51.100.9"], plan.Blocks.Select(b => b.Address).ToArray());
+        Assert.Equal(at, plan.Blocks[0].ExpiresAt); Assert.Null(plan.Blocks[1].ExpiresAt);   // the service gives an old block without an end 30 days
+        Assert.Equal(["block.network", "block.invalid", "block.invalid"], plan.Skipped.Select(x => x.Code).ToArray());
+    }
 }

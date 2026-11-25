@@ -7,14 +7,16 @@ namespace Caddy.Import;
 public sealed record OldProvider(Guid Id, string Type, string Label, JsonNode? Config);
 public sealed record OldDomain(Guid Id, string Name, bool Enabled, string DefaultMode, Guid? DnsProviderId, JsonNode? Config);
 public sealed record OldRoute(Guid Id, string Name, Guid? DomainId, string Subdomain, string Host, string Kind, bool Enabled, int SortOrder, string CertificateMode, Guid? AccessGroupId, string? AccessGroupName, JsonNode? Config);
-public sealed record OldData(IReadOnlyList<OldProvider> Providers, IReadOnlyList<OldDomain> Domains, IReadOnlyList<OldRoute> Routes, int Blocks, int Groups, int Credentials);
+public sealed record OldData(IReadOnlyList<OldProvider> Providers, IReadOnlyList<OldDomain> Domains, IReadOnlyList<OldRoute> Routes, IReadOnlyList<OldBlock> Blocks, int Groups, int Credentials);
+public sealed record OldBlock(Guid Id, string Address, string Reason, DateTimeOffset? ExpiresAt);
+public sealed record PlannedBlock(Guid OldId, string Address, string Reason, DateTimeOffset? ExpiresAt);
 
 public sealed record PlannedProvider(Guid OldId, string Label, string CustomerNumber);
 public sealed record PlannedDomain(Guid OldId, string Name, string CertPlan, bool CoverApex, string Challenge, Guid? OldProviderId, bool Enabled);
 public sealed record PlannedRoute(Guid OldId, Guid OldDomainId, RouteData Route);
 /// <summary>One line of the report. <see cref="Code"/> is stable and has a text in the browser; <see cref="Subject"/> says which row.</summary>
 public sealed record ReportItem(string Code, string Subject, string? Detail = null);
-public sealed record ImportPlan(IReadOnlyList<PlannedProvider> Providers, IReadOnlyList<PlannedDomain> Domains, IReadOnlyList<PlannedRoute> Routes, IReadOnlyList<ReportItem> Skipped, IReadOnlyList<ReportItem> Notes);
+public sealed record ImportPlan(IReadOnlyList<PlannedProvider> Providers, IReadOnlyList<PlannedDomain> Domains, IReadOnlyList<PlannedRoute> Routes, IReadOnlyList<ReportItem> Skipped, IReadOnlyList<ReportItem> Notes, IReadOnlyList<PlannedBlock> Blocks);
 
 /// <summary>
 /// The old app's rows to the new data (ARCHITECTURE.md, section 7). Pure: it reads nothing and writes nothing. What is not taken over is said in the report,
@@ -98,10 +100,20 @@ public static class ImportMapper
             routes.Add(new(r.Id, did, route));
         }
 
-        if (old.Blocks > 0) notes.Add(new("blocks.later", "", old.Blocks.ToString()));
+        // blocks: only an exact address can be written to the guard's list (it takes no networks); an old block without an end gets 30 days when it is written
+        var blocks = new List<PlannedBlock>();
+        foreach (var b in old.Blocks)
+        {
+            var text = b.Address.Trim();
+            var single = text.EndsWith("/32") || text.EndsWith("/128") ? text[..text.IndexOf('/')] : text;
+            if (single.Contains('/')) { skipped.Add(new("block.network", text)); continue; }
+            if (Caddy.Protection.AddressRules.Normalize(single) is not { } ip || !Caddy.Protection.AddressRules.IsBlockable(ip)) { skipped.Add(new("block.invalid", Clip(text, 60))); continue; }
+            if (blocks.Any(x => x.Address == ip.ToString())) continue;
+            blocks.Add(new(b.Id, ip.ToString(), Caddy.Protection.BlockList.CleanReason(b.Reason), b.ExpiresAt));
+        }
         if (old.Groups > 0) notes.Add(new("groups.later", "", old.Groups.ToString()));
         if (old.Credentials > 0) notes.Add(new("credentials.not_taken", "", old.Credentials.ToString()));   // passwords are never taken: people get accounts of this app
-        return new ImportPlan(providers, domains, routes, skipped, notes);
+        return new ImportPlan(providers, domains, routes, skipped, notes, blocks);
     }
 
     private static string? Str(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;

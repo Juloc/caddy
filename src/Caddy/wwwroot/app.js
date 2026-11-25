@@ -12,6 +12,7 @@ import { applyPage } from '/pages/apply.js';
 import { settingsPage } from '/pages/settings.js';
 import { gatePage, deniedPage } from '/pages/gate.js';
 import { recordsPage } from '/pages/records.js';
+import { protectionPage } from '/pages/protection.js';
 import { certificateBanner } from '/pages/certificates.js';
 import { getStatus } from '/pages/common.js';
 
@@ -24,11 +25,12 @@ start({ icon: 'shield', onSignedIn: run });
 function run(me) {
   const frame = shell({
     app: { name: me.app.name, icon: 'shield' },
-    // Access, Protection and Statistics are not here until their milestone: the navigation never shows a page that does nothing
+    // Access and Statistics are not here until their milestone: the navigation never shows a page that does nothing
     nav: [
       { label: t('nav.overview'), icon: 'home', href: '#/' },
       { label: t('nav.routes'), icon: 'list', href: '#/routes' },
       { label: t('nav.domains'), icon: 'globe', href: '#/domains' },
+      { label: t('nav.protection'), icon: 'lock', href: '#/protection' },
       { label: t('shell.settings'), icon: 'sliders', href: '#/settings', foot: true },
     ],
     person: { name: me.user },
@@ -49,6 +51,7 @@ function run(me) {
     '/domains': () => domainsPage(pages),
     '/domains/:id/records': (p) => recordsPage(pages, p),
     '/routes/apply': () => applyPage(pages),
+    '/protection': () => protectionPage(me),
     '/settings': () => settingsPage(me),
     // where a protected host sends a person to sign in, and where a ticket that did not work ends up
     '/gate/:data': (p) => gatePage(p),
