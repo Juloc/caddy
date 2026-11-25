@@ -17,7 +17,6 @@ public sealed record ProtectionStatus(bool AutoOn, int AutoMinutes, int ActiveBl
 public sealed class ProtectionService(NpgsqlDataSource db, BlockService blocks, TimeProvider clock, ILogger<ProtectionService> log)
 {
     public string EventFile { get; init; } = "/run/caddy-guard/events.json";
-    public string AccessFile { get; init; } = "/var/log/caddy/access.json";
     private readonly ClientCounters _counters = new();
     private readonly object _gate = new();
     private IReadOnlyList<SuggestionView> _suggestions = [];
@@ -70,23 +69,17 @@ public sealed class ProtectionService(NpgsqlDataSource db, BlockService blocks, 
 
     private static string? Clip(string? s, int n) => s is null ? null : s.Length <= n ? s : s[..n];
 
-    /// <summary>Reads the access log since the last time into the counters (memory only). No request body is in it, and the cookie is already removed by the log's own filter.</summary>
-    public async Task<int> IngestAccessAsync(CancellationToken ct, IReadOnlyList<string>? scannerExtra = null)
+    /// <summary>
+    /// Adds what the one reader of the access log read to the counters (memory only). The reader belongs to statistics (<c>AccessLogReader</c>): there is never a second reader
+    /// of this file. No request body is in the log, and the cookie is already removed by the log's own filter.
+    /// </summary>
+    public void Count(IReadOnlyList<Caddy.Statistics.AccessEvent> events, IReadOnlyList<string>? scannerExtra)
     {
-        var cp = await CheckpointAsync("access", ct);
-        var total = 0;
-        for (var round = 0; round < 3; round++)
+        lock (_gate)
         {
-            var r = LogTail.Read(AccessFile, cp, startFromEnd: cp is null ? 1 << 20 : null);
-            lock (_gate)
-            {
-                _counters.ScannerExtra = scannerExtra;
-                foreach (var line in r.Lines) if (AccessLogParser.TryParse(line) is { } e) { _counters.Add(e); total++; }
-            }
-            cp = r.Checkpoint; await SaveAsync("access", cp, ct);
-            if (!r.More) break;
+            _counters.ScannerExtra = scannerExtra;
+            foreach (var e in events) _counters.Add(new LogEvent(e.At, e.Client, e.Host, e.RawPath, e.Status, e.UserAgent));
         }
-        return total;
     }
 
     /// <summary>The rating over the counters. Returns the hits of clients that are still active, not allow-listed, not trusted and not blocked; with the switch on it also makes the blocks.</summary>
@@ -159,7 +152,6 @@ public sealed class ProtectionBackground(ProtectionService protection, BlockServ
                 var now = clock.GetUtcNow();
                 var s = await blocks.SettingsAsync(stop);
                 await protection.IngestEventsAsync(stop);
-                await protection.IngestAccessAsync(stop, s.Rules.ScannerExtra);
                 if (now - lastEval >= TimeSpan.FromSeconds(30)) { lastEval = now; await protection.EvaluateAsync(stop); }
                 if (now - lastTick >= TimeSpan.FromMinutes(1)) { lastTick = now; await blocks.TickAsync(stop); }
                 if (now - lastClean >= TimeSpan.FromDays(1)) { lastClean = now; await blocks.CleanupAsync(stop); }

@@ -23,7 +23,7 @@ builder.AddBase(new BaseAppOptions("caddy", "Caddy", typeof(Program).Assembly)
     // one person in 1.0: the owner, an administrator (SCOPE.md, decisions of 2026-11-24)
     Roles = [new AppRole("admin", new Localized("Administrator", "Administration"))],
     Migrations = [MigrationSet.FromAssembly(typeof(Program).Assembly, "app")],
-    Settings = [.. ProxySettingRules.All, .. ProtectionSettings.Rules_],
+    Settings = [.. ProxySettingRules.All, .. ProtectionSettings.Rules_, .. Caddy.Statistics.StatsSettings.Rules],
     // the gate is the one own door: the proxy proves itself with the gate secret, the session cookie never counts there (SEC-07)
     Doors = [GateEndpoints.Door],
 });
@@ -34,6 +34,11 @@ builder.Services.AddSingleton<DnsService>();
 builder.Services.AddSingleton<BlockService>();
 builder.Services.AddSingleton<ProtectionService>();
 builder.Services.AddHostedService<ProtectionBackground>();
+builder.Services.AddSingleton<Caddy.Statistics.StatsStore>();
+builder.Services.AddSingleton<Caddy.Statistics.StatsQuery>();
+builder.Services.AddSingleton<Caddy.Statistics.AccessLogReader>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Caddy.Statistics.AccessLogReader>());   // the one reader of the access log
+builder.Services.AddHostedService<Caddy.Statistics.StatsMaintenance>();
 builder.Services.AddSingleton<IAddressFinder, AddressFinder>();
 builder.Services.AddSingleton<DdnsRunner>();
 builder.Services.AddHostedService<DdnsBackground>();
@@ -65,6 +70,7 @@ app.MapGate();
 app.MapDns();
 app.MapDdns();
 app.MapProtection();
+Caddy.Statistics.StatsEndpoints.MapStats(app);
 app.Run();
 return 0;
 
