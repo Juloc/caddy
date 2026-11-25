@@ -4,10 +4,10 @@ using Npgsql;
 namespace Caddy.Statistics;
 
 public sealed record Totals(long Requests, long PageViews, long Bytes, long S2, long S3, long S4, long S5, double ErrorRate, int? P50Ms, int? P95Ms);
-public sealed record Point(DateTimeOffset At, long Requests, long PageViews, long Bytes, long Errors);
+public sealed record Point(DateTimeOffset At, long Requests, long PageViews, long Bytes, long Errors, long S3 = 0, long S4 = 0, long S5 = 0);
 public sealed record HostRow(string Host, long Requests, long PageViews, long Bytes, long Errors);
 public sealed record TopRow(string Key, long Requests, long Bytes, int Millis);
-public sealed record StatsView(string Period, string? Host, string Granularity, Totals Totals, IReadOnlyList<Point> Series, IReadOnlyList<HostRow> Hosts, IReadOnlyList<TopRow> Paths, IReadOnlyList<TopRow> Clients, IReadOnlyList<TopRow> Slowest,
+public sealed record StatsView(string Period, string? Host, string Granularity, Totals Totals, Totals? Previous, IReadOnlyList<Point> Series, IReadOnlyList<HostRow> Hosts, IReadOnlyList<TopRow> Paths, IReadOnlyList<TopRow> Clients, IReadOnlyList<TopRow> Slowest,
     string TopSource, bool CondensedEarly, string? GapAt);
 
 /// <summary>What the page shows: totals, a series, the hosts and the top lists for a period, read from level 2 and 3 (exact sums) and, for the top lists of a short period, from level 1.</summary>
@@ -24,8 +24,8 @@ public sealed class StatsQuery(NpgsqlDataSource db, StatsStore store, TimeProvid
 
     /// <summary>Level 2 where it still exists and level 3 for the rest (the fold moves rows, so the two never overlap).</summary>
     private static string Source(bool byDay) => byDay
-        ? $"(select (hour at time zone 'UTC')::date as d, host, {Sums} from stat_hourly where hour >= $1 and ($2::int is null or host = $2) union all select day, host, {Sums} from stat_daily where day >= $1::date and ($2::int is null or host = $2)) u"
-        : $"(select hour as d, host, {Sums} from stat_hourly where hour >= $1 and ($2::int is null or host = $2)) u";
+        ? $"(select (hour at time zone 'UTC')::date as d, host, {Sums} from stat_hourly where hour >= $1 and ($3::timestamptz is null or hour < $3) and ($2::int is null or host = $2) union all select day, host, {Sums} from stat_daily where day >= $1::date and ($3::timestamptz is null or day < $3::date) and ($2::int is null or host = $2)) u"
+        : $"(select hour as d, host, {Sums} from stat_hourly where hour >= $1 and ($3::timestamptz is null or hour < $3) and ($2::int is null or host = $2)) u";
 
     public async Task<StatsView?> ViewAsync(string period, string? host, CancellationToken ct)
     {
@@ -39,16 +39,20 @@ public sealed class StatsQuery(NpgsqlDataSource db, StatsStore store, TimeProvid
         }
         var byDay = period is not ("24h" or "7d");
         var src = Source(byDay);
-        var series = await db.QueryAsync($"select d::timestamptz, sum(requests)::bigint, sum(page_views)::bigint, sum(bytes)::bigint, sum(s5 + s4)::bigint from {src} group by d order by d",
-            r => new Point(r.Time(0), r.GetInt64(1), r.GetInt64(2), r.GetInt64(3), r.GetInt64(4)), ct, from, hostId);
-        var hist = await db.FirstAsync($"select coalesce(sum(requests),0)::bigint, coalesce(sum(page_views),0)::bigint, coalesce(sum(bytes),0)::bigint, coalesce(sum(s2),0)::bigint, coalesce(sum(s3),0)::bigint, coalesce(sum(s4),0)::bigint, coalesce(sum(s5),0)::bigint, " +
-            string.Join(", ", Enumerable.Range(0, 12).Select(i => $"coalesce(sum(l{i}),0)::bigint")) + $" from {src}",
-            r => Enumerable.Range(0, 19).Select(i => r.GetInt64(i)).ToArray(), ct, from, hostId);
-        var h = hist ?? new long[19];
-        var latency = h.Skip(7).ToArray();
-        var total = new Totals(h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[0] == 0 ? 0 : (h[5] + h[6]) / (double)h[0], Percentile(latency, 0.5), Percentile(latency, 0.95));
+        var series = await db.QueryAsync($"select d::timestamptz, sum(requests)::bigint, sum(page_views)::bigint, sum(bytes)::bigint, sum(s5 + s4)::bigint, sum(s3)::bigint, sum(s4)::bigint, sum(s5)::bigint from {src} group by d order by d",
+            r => new Point(r.Time(0), r.GetInt64(1), r.GetInt64(2), r.GetInt64(3), r.GetInt64(4), r.GetInt64(5), r.GetInt64(6), r.GetInt64(7)), ct, from, hostId, (DateTimeOffset?)null);
+        var totals = async (DateTimeOffset f, DateTimeOffset? to) =>
+        {
+            var x = await db.FirstAsync($"select coalesce(sum(requests),0)::bigint, coalesce(sum(page_views),0)::bigint, coalesce(sum(bytes),0)::bigint, coalesce(sum(s2),0)::bigint, coalesce(sum(s3),0)::bigint, coalesce(sum(s4),0)::bigint, coalesce(sum(s5),0)::bigint, " +
+                string.Join(", ", Enumerable.Range(0, 12).Select(i => $"coalesce(sum(l{i}),0)::bigint")) + $" from {src}",
+                r => Enumerable.Range(0, 19).Select(i => r.GetInt64(i)).ToArray(), ct, f, hostId, to) ?? new long[19];
+            var lat = x.Skip(7).ToArray();
+            return new Totals(x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[0] == 0 ? 0 : (x[5] + x[6]) / (double)x[0], Percentile(lat, 0.5), Percentile(lat, 0.95));
+        };
+        var total = await totals(from, null);
+        Totals? previous = period == "all" ? null : await totals(from - (now - from), from);
         var hosts = await db.QueryAsync($"select d.value, sum(u.requests)::bigint, sum(u.page_views)::bigint, sum(u.bytes)::bigint, sum(u.s4 + u.s5)::bigint from {src} join stat_dict d on d.id = u.host group by d.value order by 2 desc limit 50",
-            r => new HostRow(r.GetString(0), r.GetInt64(1), r.GetInt64(2), r.GetInt64(3), r.GetInt64(4)), ct, from, hostId);
+            r => new HostRow(r.GetString(0), r.GetInt64(1), r.GetInt64(2), r.GetInt64(3), r.GetInt64(4)), ct, from, hostId, (DateTimeOffset?)null);
 
         List<TopRow> paths, clients, slow; string topSource;
         if (period is "24h" or "7d")
@@ -72,7 +76,7 @@ public sealed class StatsQuery(NpgsqlDataSource db, StatsStore store, TimeProvid
                 x => new TopRow(x.GetString(0), x.GetInt64(1), x.GetInt64(2), x.GetInt32(3)), ct, from);
         }
         var early = await store.MetaAsync("condensed_early", ct) == "1";
-        return new StatsView(period, host, byDay ? "day" : "hour", total, series, hosts, paths, clients, slow, topSource, early, await store.MetaAsync("gap_at", ct));
+        return new StatsView(period, host, byDay ? "day" : "hour", total, previous, series, hosts, paths, clients, slow, topSource, early, await store.MetaAsync("gap_at", ct));
     }
 
     /// <summary>The upper bound of the bucket in which the share is reached; null when it is in the last bucket ("more than 10 s") or there is nothing.</summary>

@@ -11,17 +11,6 @@
 .switch.compact { min-height: 0; }
 .switch.compact .switch-track { transform: scale(0.8); transform-origin: right center; }
 
-.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s3); }
-.big { font-size: var(--text-xl, 1.75rem); font-weight: 600; font-variant-numeric: tabular-nums; }
-.seg-scroll { overflow-x: auto; max-width: 100%; }
-.chart { margin: 0; }
-.chart svg { width: 100%; height: 6rem; display: block; color: var(--accent); }
-.chart .bar { fill: currentColor; opacity: .85; }
-.chart .bar-err { fill: var(--danger, currentColor); }
-.chart-axis { display: flex; justify-content: space-between; gap: var(--s2); font-size: .8rem; }
-.grid-wide { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-@media (min-width: 700px) { .grid-wide { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
-.mono { font-family: var(--font-mono, ui-monospace, monospace); word-break: break-all; }
 .grid2 { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
 @media (min-width: 600px) { .grid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
@@ -54,3 +43,47 @@ details.card > summary { cursor: pointer; font-weight: 600; }
 
 /* on a phone the chip of a protected route is the lock alone: the name of the host needs the room */
 @media (max-width: 520px) { .chip-text { display: none; } .row-end .chip { padding-inline: var(--s2); } }
+
+/* ---- statistics (milestone 5): only tokens of the kit; accent = answered, grey = redirect, warn = 4xx, danger = 5xx */
+.seg-scroll { overflow-x: auto; max-width: 100%; scrollbar-width: none; }
+.mono { font-family: var(--font-mono); font-size: .86em; word-break: break-all; }
+.small { font-size: var(--text-s); }
+.stats-bar { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--s3); }
+.kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); }
+@media (min-width: 760px) { .kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.kpi { display: flex; flex-direction: column; gap: 2px; padding: var(--s3) var(--s4); background: var(--glass); border: 1px solid var(--glass-edge); border-radius: var(--r-l); box-shadow: var(--shadow-1); border-left: 3px solid var(--accent); }
+.kpi.warn { border-left-color: var(--warn); } .kpi.danger { border-left-color: var(--danger); }
+.kpi-label { font-size: var(--text-xs); text-transform: uppercase; letter-spacing: .06em; color: var(--text-2); }
+.kpi-value { font: 700 var(--text-xl)/1.15 var(--font); font-variant-numeric: tabular-nums; }
+.kpi-sub { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: baseline; font-size: var(--text-xs); color: var(--text-2); min-height: 1.2em; }
+.delta { font-weight: 700; font-variant-numeric: tabular-nums; } .delta.up { color: var(--ok); } .delta.down { color: var(--danger); } .delta.flat { color: var(--text-2); }
+.b-ok { fill: var(--accent); background: var(--accent); } .b-redirect { fill: color-mix(in oklab, var(--text) 38%, transparent); background: color-mix(in oklab, var(--text) 38%, transparent); }
+.b-client { fill: var(--warn); background: var(--warn); } .b-server { fill: var(--danger); background: var(--danger); }
+.chart { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s2); }
+.chart-y { display: flex; flex-direction: column; justify-content: space-between; height: 10rem; font-size: var(--text-xs); color: var(--text-2); text-align: right; font-variant-numeric: tabular-nums; }
+.chart-plot svg { display: block; width: 100%; height: 10rem; }
+.chart .grid { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.chart .hit { fill: transparent; } .chart g:hover .hit { fill: color-mix(in oklab, var(--text) 8%, transparent); }
+.chart-x { display: flex; justify-content: space-between; margin-top: var(--s1); font-size: var(--text-xs); color: var(--text-2); }
+.shares { display: grid; gap: var(--s2); }
+.share-bar { display: flex; height: .6rem; border-radius: var(--r-full); overflow: hidden; background: var(--line); gap: 2px; }
+.share-bar span { min-width: 3px; }
+.legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s1) var(--s4); margin: 0; padding: 0; list-style: none; font-size: var(--text-s); }
+@media (min-width: 760px) { .legend { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.legend li { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s2); align-items: center; min-width: 0; }
+.legend .dot { width: .6rem; height: .6rem; border-radius: var(--r-full); flex: none; align-self: center; }
+.legend-name { color: var(--text-2); } .legend-n { grid-column: 2; font-variant-numeric: tabular-nums; font-weight: 600; }
+.rank-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
+@media (min-width: 900px) { .rank-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.rank { list-style: none; margin: 0; padding: 0 0 var(--s2); }
+.rank li { position: relative; display: flex; align-items: baseline; gap: var(--s3); padding: var(--s2) var(--s4); min-height: 2.2rem; }
+.rank-bar { position: absolute; inset: 2px auto 2px 0; background: var(--accent-soft); border-radius: 0 var(--r-s) var(--r-s) 0; z-index: 0; }
+.rank-key, .rank-val { position: relative; z-index: 1; }
+.rank-key { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; word-break: normal; }
+.rank-val { flex: none; font-variant-numeric: tabular-nums; font-size: var(--text-s); color: var(--text-2); }
+.live { list-style: none; margin: 0; padding: 0; max-height: 22rem; overflow-y: auto; font-size: var(--text-s); }
+.live-row { display: grid; grid-template-columns: 3rem minmax(0, 1fr); gap: 0 var(--s2); padding: var(--s1) 0; border-top: 1px solid var(--line); }
+.live-status { grid-row: span 2; align-self: start; font-weight: 700; font-variant-numeric: tabular-nums; background: none; fill: none; color: var(--accent); }
+.live-status.b-redirect { color: var(--text-2); } .live-status.b-client { color: var(--warn); } .live-status.b-server { color: var(--danger); }
+.live-req { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; word-break: normal; } .live-meta { color: var(--text-2); font-size: var(--text-xs); }
+.reader-line { text-align: center; }
