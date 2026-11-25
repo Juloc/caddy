@@ -115,7 +115,8 @@ public class ProtectionRuleTests
     {
         var c = new ClientCounters();
         for (var i = 0; i < ClientCounters.MaxClients + 50; i++) c.Add(new LogEvent(Now, "10.9." + i, "h", "/", 200, "x"));
-        Assert.Equal(ClientCounters.MaxClients, c.Snapshot(Now).Count); Assert.Equal(50, c.Overflow);
+        Assert.InRange(c.Snapshot(Now).Count, ClientCounters.MaxClients - ClientCounters.MaxClients / 10, ClientCounters.MaxClients);   // never above the cap
+        Assert.True(c.Overflow >= 50);                                                                                              // the least recently seen made room
     }
 
     [Fact]
@@ -264,5 +265,35 @@ public sealed class LogTailTests : IDisposable
         var r = LogTail.Read(P, null, startFromEnd: 30);
         Assert.True(r.Lines.Count is >= 3 and <= 4); Assert.Equal("line099", r.Lines[^1]); Assert.StartsWith("line", r.Lines[0]);
         Assert.Empty(LogTail.Read(Path.Combine(_dir, "missing"), null).Lines);
+    }
+
+}
+
+public class ClientCounterTests
+{
+    private static LogEvent E(string client, DateTimeOffset at, string path = "/x", int status = 200) => new(at, client, "h", path, status, "Mozilla/5.0");
+
+    [Fact]
+    public void Addresses_inside_one_ipv6_subnet_are_one_client_and_an_ipv4_address_is_itself()
+    {
+        var now = DateTimeOffset.UtcNow; var c = new ClientCounters();
+        for (var i = 0; i < 50; i++) c.Add(E("2001:db8:0:1::" + (i + 1).ToString("x"), now));
+        c.Add(E("2001:db8:0:2::1", now)); c.Add(E("203.0.113.5", now)); c.Add(E("::ffff:203.0.113.5", now));
+        var w = c.Snapshot(now);
+        Assert.Equal(3, w.Count);
+        Assert.Equal(50, w.Single(x => x.Client == "2001:db8:0:1::/64").Requests);
+        Assert.Equal("2001:db8:0:1::32", w.Single(x => x.Client == "2001:db8:0:1::/64").Address);     // the exact address last seen, for a block
+        Assert.Equal(2, w.Single(x => x.Client == "203.0.113.5").Requests);                           // the mapped form is the same address
+    }
+
+    [Fact]
+    public void A_full_table_forgets_the_least_recently_seen_and_never_drops_the_newcomer()
+    {
+        var now = DateTimeOffset.UtcNow; var c = new ClientCounters();
+        for (var i = 0; i < ClientCounters.MaxClients; i++) c.Add(E("2001:db8:" + i.ToString("x") + "::1", now.AddMinutes(-10).AddSeconds(i % 60)));
+        c.Add(E("203.0.113.77", now));                                                                // a newcomer into a full table
+        c.Add(E("203.0.113.77", now));
+        Assert.True(c.Overflow >= ClientCounters.MaxClients / 10);
+        Assert.Equal(2, c.Snapshot(now).Single(x => x.Client == "203.0.113.77").Requests);            // it is counted, the old ones made room
     }
 }

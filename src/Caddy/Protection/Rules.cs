@@ -36,7 +36,7 @@ public sealed record Thresholds(
 public sealed record MinuteBucket(long Minute, int Requests, int Errors, int Scanner, int BadAgent);
 
 /// <summary>A client's last 15 minutes in per-minute buckets, newest last.</summary>
-public sealed record ClientWindow(string Client, IReadOnlyList<MinuteBucket> Minutes)
+public sealed record ClientWindow(string Client, IReadOnlyList<MinuteBucket> Minutes, string? Address = null)
 {
     public int Requests => Minutes.Sum(m => m.Requests);
     public int Errors => Minutes.Sum(m => m.Errors);
@@ -123,24 +123,37 @@ public sealed class ClientCounters(IReadOnlyList<string>? scannerExtra = null)
 {
     public const int MaxClients = 10_000;
     private readonly Dictionary<string, Dictionary<long, int[]>> _clients = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (long Minute, string Address)> _last = new(StringComparer.Ordinal);
     public IReadOnlyList<string>? ScannerExtra { get; set; } = scannerExtra;
+    /// <summary>How many clients were forgotten early because the table was full (the least recently seen go first).</summary>
     public int Overflow { get; private set; }
 
     private static long Minute(DateTimeOffset t) => t.ToUnixTimeSeconds() / 60;
 
+    /// <summary>A client is counted by its IPv4 address or by the /64 of its IPv6 address (one subscriber holds a whole /64; a flood of fresh addresses inside it is one client).</summary>
+    private static string KeyOf(string client) => System.Net.IPAddress.TryParse(client, out var ip) ? AddressRules.PrefixKey(ip) : client;
+
     public void Add(LogEvent e)
     {
-        if (!_clients.TryGetValue(e.Client, out var minutes))
+        var key = KeyOf(e.Client);
+        if (!_clients.TryGetValue(key, out var minutes))
         {
-            if (_clients.Count >= MaxClients) { Overflow++; return; }
-            _clients[e.Client] = minutes = [];
+            if (_clients.Count >= MaxClients) EvictOldest();
+            _clients[key] = minutes = [];
         }
         var m = Minute(e.At);
+        _last[key] = (Math.Max(m, _last.TryGetValue(key, out var l) ? l.Minute : 0), e.Client);   // the exact address last seen in it (for a block)
         if (!minutes.TryGetValue(m, out var b)) minutes[m] = b = new int[4];
         b[0]++;
         if (e.Status is 404 or 401 or 403) b[1]++;
         if (ProtectionRules.IsScannerPath(e.Path, ScannerExtra)) b[2]++;
         if (ProtectionRules.IsBadAgent(e.UserAgent)) b[3]++;
+    }
+
+    /// <summary>Makes room by forgetting the tenth least recently seen: a flood of new addresses must not be able to hide what is already counted, nor be dropped itself.</summary>
+    private void EvictOldest()
+    {
+        foreach (var key in _last.OrderBy(k => k.Value.Minute).Take(Math.Max(1, MaxClients / 10)).Select(k => k.Key).ToList()) { _clients.Remove(key); _last.Remove(key); Overflow++; }
     }
 
     /// <summary>The windows of all clients that did something in the last 15 minutes; older buckets and idle clients are forgotten.</summary>
@@ -151,8 +164,8 @@ public sealed class ClientCounters(IReadOnlyList<string>? scannerExtra = null)
         foreach (var (client, minutes) in _clients.ToList())
         {
             foreach (var old in minutes.Keys.Where(k => k < from).ToList()) minutes.Remove(old);
-            if (minutes.Count == 0) { _clients.Remove(client); continue; }
-            result.Add(new ClientWindow(client, [.. minutes.OrderBy(k => k.Key).Select(k => new MinuteBucket(k.Key, k.Value[0], k.Value[1], k.Value[2], k.Value[3]))]));
+            if (minutes.Count == 0) { _clients.Remove(client); _last.Remove(client); continue; }
+            result.Add(new ClientWindow(client, [.. minutes.OrderBy(k => k.Key).Select(k => new MinuteBucket(k.Key, k.Value[0], k.Value[1], k.Value[2], k.Value[3]))], _last.TryGetValue(client, out var l) ? l.Address : client));
         }
         return result;
     }
