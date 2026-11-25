@@ -586,7 +586,7 @@ The paths live under one own door of the base (SEC-07): `ApiDoor` prefix **`/api
 
 ### The grant (what the owner decides once)
 
-A grant is made by the owner for one app and holds every limit; **the app can ask for nothing outside it**: (1) the **domains** it may use (a list of the app's own domain rows), (2) a **name pattern** for the part before the domain (a label with at most one `*`, e.g. `site-*`, or a fixed label; never the apex, never a wildcard host), (3) the **upstream**, fixed in the grant: the app's own address (host and port, plain or TLS), (4) **public, protected, or either**, and for protected the access group that guards it, (5) a **maximum number** of routes the app may hold at once, (6) on or off. The app never sends an upstream, a kind, a path, a certificate choice or a group: only the two things below. Every route made through a grant is a normal route of kind `proxy` with the grant's upstream, the grant's certificate rule (the domain's own plan) and a marker `made_by_app`.
+A grant is made by the owner for one app and holds every limit; **the app can ask for nothing outside it**: (1) the **domains** it may use (a list of the app's own domain rows), (2) a **list of name patterns** for the part before the domain: each is an exact label (e.g. `preview`) or a label with at most one `*` (e.g. `site-*`); never the apex, never a wildcard host. A bare `*` is allowed only when the owner ticks it knowingly, with the warning "this app may take any free name on this domain"; even then it never covers a name that already has a route made by hand or by another app, nor a label on the owner's **reserved list** (a setting; the app's own host and the hub's are on it by default), (3) the **upstream**, fixed in the grant: the app's own address (host and port, plain or TLS), (4) **public, protected, or either**, and for protected the access group that guards it, (5) a **maximum number** of routes the app may hold at once, (6) on or off. The app never sends an upstream, a kind, a path, a certificate choice or a group: only the two things below. Every route made through a grant is a normal route of kind `proxy` with the grant's upstream, the grant's certificate rule (the domain's own plan) and a marker `made_by_app`.
 
 ### What an app sends and receives
 
@@ -595,13 +595,18 @@ A grant is made by the owner for one app and holds every limit; **the app can as
 | `PUT /api/apps/v1/routes/{host}` | `{ "protected": false }` | Ask for this host (full name, lower case) with this protection. **Idempotent by host**: the same host with the same protection changes nothing and answers the current state; a changed `protected` is a change. |
 | `GET /api/apps/v1/routes/{host}` | | The state of this host, as far as this app made it (another app's or the owner's host answers `404`). |
 | `GET /api/apps/v1/routes` | | Every route this app holds, with state. |
+| `GET /api/apps/v1/grant` | | The public part of this app's own grant: domains, patterns, allowed modes, the maximum and how many are in use. Nothing about other apps or routes. It also serves as "test connection". |
 | `DELETE /api/apps/v1/routes/{host}` | | The app does not need it any more. Idempotent: deleting a host that is gone answers `204`. |
 
 Body limit 1 KiB. An answer is JSON: `{ "host", "protected", "state", "reason", "since", "certificate": { "state", "notAfter" } }`, `reason` only with `refused`. HTTP status: `200` the state is returned (also for a refused ask: the refusal is an answer, not an error), `201` first time asked, `202` while a removal is pending, `204` after a delete, `400` a body or host that is not valid, `401` key, `404` not this app's host, `429` rate limit (below).
 
+**The `Host` header:** a route made for an app always passes the visitor's original `Host` to the grant's upstream, whatever the default of the route kind is (`pages` answers 404 otherwise).
+
+**No automatic re-ask:** after `refused` or `removed_by_owner` the proxy expects nothing; the app asks again only when its owner says so.
+
 **States:** `asked` (accepted by the limits, not live yet: waiting for the apply, which runs at once and coalesces asks of a few seconds into one apply), `cert_pending` (the route is live, the certificate is not there yet; the host answers with the proxy's default certificate until it is), `active` (route live and certificate valid), `refused` (not made; `reason` says why and the app must not retry without changing something), `removing` (delete accepted, not live yet). After the removal is live the host is `404`. The app **polls** `GET`; there are no callbacks.
 
-**Reason codes** (stable, English, never free text): `not_in_grant` (a domain the grant does not list), `name_not_allowed` (the name does not fit the pattern, or is the apex or a wildcard), `invalid_host`, `host_taken` (the owner or another app has a route on this host), `mode_not_allowed` (public or protected is not what the grant allows), `limit_reached` (the maximum number), `grant_disabled`, `domain_disabled`, `removed_by_owner` (the owner deleted the route; asking again makes it again, inside the same limits), `apply_failed` (the proxy refused or rolled back; the owner sees the details, the app only this code), `blocked_by_drift` (the live proxy differs from the last applied state, so nothing is applied automatically; the ask stays `asked` and shows the owner a banner).
+**Reason codes** (stable, English, never free text): `not_in_grant` (a domain the grant does not list), `name_not_allowed` (the name fits no pattern of the grant, or is the apex or a wildcard), `name_taken` (a route made by hand or by another app already has this name; `host_taken` below is the same host exactly), `name_reserved` (the label is on the owner's reserved list), `invalid_host`, `host_taken` (the owner or another app has a route on this host), `mode_not_allowed` (public or protected is not what the grant allows), `limit_reached` (the maximum number), `grant_disabled`, `domain_disabled`, `removed_by_owner` (the owner deleted the route), `apply_failed` (the proxy refused or rolled back; the owner sees the details, the app only this code), `blocked_by_drift` (the live proxy differs from the last applied state, so nothing is applied automatically; the ask stays `asked` until the owner acts and shows the owner a banner; the code is returned together with the state `asked`, so the app can say "waiting for the proxy's owner").
 
 ### The owner's draft is never applied along
 
@@ -609,7 +614,7 @@ The owner's unapplied changes ("3 changes not applied") stay unapplied. An apply
 
 ### Limits and the rate limit
 
-Per key: **30 requests per minute** and **10 changes per minute** (a change is a `PUT` that creates or changes, or a `DELETE` that removes); more answers `429` with `Retry-After`. Over the app's maximum number of routes: `refused` with `limit_reached`. A key that is wrong more than 10 times in a minute from one address is answered `429` for a minute without being checked again (the guard of the proxy sees the door like any other path). Everything the door does is bounded by the grant, so a stolen key can make at most the maximum number of routes of one pattern on the listed domains, all pointing at the app's own address.
+Per key: **30 requests per minute** and **10 changes per minute** (a change is a `PUT` that creates or changes, or a `DELETE` that removes); more answers `429` with `Retry-After`. Over the app's maximum number of routes: `refused` with `limit_reached`. **The preview host** of `pages` is an ordinary ask (public, an exact label in the list) and counts towards the maximum. A key that is wrong more than 10 times in a minute from one address is answered `429` for a minute without being checked again (the guard of the proxy sees the door like any other path). Everything the door does is bounded by the grant, so a stolen key can make at most the maximum number of routes of one pattern on the listed domains, all pointing at the app's own address.
 
 ### How it shows to the owner
 
@@ -617,7 +622,7 @@ The route list marks the route "made by <app>" (a chip, filterable); its fields 
 
 ### Data (for later)
 
-`app_grants` (id, app id, name, key id, key hash, domains, pattern, upstream host and port and TLS, modes, group, maximum, enabled, created, last used) and `routes.made_by_app` (nullable app id). `app_asks` is not needed: the state is read from the route row and the last apply.
+`app_grants` (id, app id, name, key id, key hash, domains, patterns, bare-star flag, upstream host and port and TLS, modes, group, maximum, enabled, created, last used) and `routes.made_by_app` (nullable app id); the owner's reserved list is a setting. `app_asks` is not needed: the state is read from the route row and the last apply.
 
 ## Open points: decided by the orchestrator (2026-11-24)
 
