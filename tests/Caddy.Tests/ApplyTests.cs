@@ -338,4 +338,26 @@ public class ApplyTests
         Assert.Equal(ApplyState.RolledBack, (await Apply()).Value.State);
         Assert.Equal((2, 1), (_data.Restored, _data.Committed));   // rolled back: restored, nothing deleted
     }
+
+    [Fact]
+    public async Task A_closed_tab_does_not_stop_an_apply_after_the_lock_is_taken()
+    {
+        using var cts = new CancellationTokenSource();
+        _gw.AfterLoad = _ => cts.Cancel();   // the browser goes away right after the load
+        var r = await _engine.ApplyAsync(new ApplyRequest(Guid.NewGuid(), "owner"), cts.Token);
+        Assert.Equal(ApplyState.Applied, r.Value.State);
+        Assert.Contains("verify:ok", StepNames()); Assert.Contains("seal:ok", StepNames());
+    }
+
+    [Fact]
+    public async Task A_revision_that_was_cut_off_is_verified_before_the_reconcile_calls_it_applied()
+    {
+        _rev.FailSeal = true;
+        var r = await Apply();
+        _rev.FailSeal = false;
+        _gw.CanaryOk = false;   // the proxy runs the loaded configuration, but it does not answer its check
+        await _engine.ReconcileAsync(_gw.Running!, CancellationToken.None);
+        Assert.Equal("failed", _rev.Get(r.Value.RevisionId!.Value).State);
+        Assert.Null(_rev.LiveId);
+    }
 }
