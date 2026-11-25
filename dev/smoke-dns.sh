@@ -109,7 +109,7 @@ api POST /api/ddns-jobs '{"domainId":"'$D'","name":"app","recordType":"A","inter
 waitfor "[ \"\$(job app state)\" = changed_elsewhere ]" 30 && pass "a record with somebody else's value is not overwritten: the job stops with changed_elsewhere" || fail "foreign value: $(job app state)"
 fake zone/example.com | grep -q '192.0.2.20' && pass "(the foreign value is still there)" || fail "foreign value overwritten"
 APPJ=$(api GET /api/ddns-jobs | field '[x["id"] for x in d["items"] if x["name"]=="app"][0]')
-api PUT /api/ddns-jobs/$APPJ '{"intervalSeconds":60,"enabled":true,"keepOnMyAddress":true}' >/dev/null; api POST /api/ddns-jobs/$APPJ/resume >/dev/null
+api PUT /api/ddns-jobs/$APPJ '{"intervalSeconds":60,"enabled":true,"keepOnMyAddress":true,"confirm":true}' >/dev/null; api POST /api/ddns-jobs/$APPJ/resume >/dev/null
 waitfor "fake zone/example.com | grep -q 198.51.100.7.*app\|app.*198.51.100.7" 30; waitfor "[ \"\$(job app lastValue)\" = 198.51.100.7 ]" 30 && pass "with 'keep this name on my address' and a resume the job takes the record over" || fail "keep: $(job app state) $(job app lastValue)"
 echo "      the next minute: two services that disagree, then a steady address (the provider must not be asked)"
 fake ip '{"A":"198.51.100.7","B":"198.51.100.8"}' POST >/dev/null
