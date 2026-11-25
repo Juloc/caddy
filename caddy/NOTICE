@@ -1,5 +1,8 @@
-The two Caddy modules in guard/ and netcp/ are copied unchanged (package names and
-module ids included) from the author's earlier project "caddy-ui", MIT licence:
+The two Caddy modules in guard/ and netcp/ are copied (package names and module ids
+included) from the author's earlier project "caddy-ui", MIT licence. netcp/ is unchanged;
+guard/ carries one small documented patch of this project (bounded tables, a timer for the
+clean-up, IPv6 counted per /64, no control characters in a logged path; see
+docs/DECISIONS.md, "The guard module: a small patch"):
 
   MIT License
   Copyright (c) 2026 juloc

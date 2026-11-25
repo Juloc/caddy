@@ -46,6 +46,25 @@ type Guard struct {
 	blocklistMTime  time.Time
 	lastBlockCheck  time.Time
 	eventCooldown   map[string]time.Time
+	lastPrune       time.Time
+	lastCooldownGC  time.Time
+}
+
+// Bounds added by the Caddy UI project (see docs/DECISIONS.md, "The guard module: a small patch"): a flood of fresh addresses must not cost CPU or memory without end.
+const (
+	maxClients       = 100_000
+	maxEventCooldown = 10_000
+	pruneEvery       = 30 * time.Second
+)
+
+// limiterKey is what a client is counted by: an IPv4 address as it is, an IPv6 address by its /64 (one subscriber holds a whole /64, so a flood of fresh addresses
+// inside it is one client). Anything that is not an address is used as it is.
+func limiterKey(clientIP string) string {
+	ip := net.ParseIP(clientIP)
+	if ip == nil || ip.To4() != nil {
+		return clientIP
+	}
+	return ip.Mask(net.CIDRMask(64, 128)).String() + "/64"
 }
 
 type clientState struct {
@@ -167,11 +186,18 @@ func (g *Guard) rateAllowed(clientIP string) (bool, time.Duration, string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
-	state := g.clients[clientIP]
+	key := limiterKey(clientIP)
+	state := g.clients[key]
 	capacity := float64(g.Requests + g.Burst)
 	if state == nil {
+		if len(g.clients) >= maxClients {
+			g.pruneClientsLocked(now)
+			if len(g.clients) >= maxClients {
+				return true, 0, "" // the table is full of live clients: this one is not tracked (memory stays bounded)
+			}
+		}
 		state = &clientState{Tokens: capacity, UpdatedAt: now, LastSeen: now}
-		g.clients[clientIP] = state
+		g.clients[key] = state
 	}
 	if state.BlockedUntil.After(now) {
 		return false, time.Until(state.BlockedUntil), "temporarily blocked after repeated rate-limit violations"
@@ -213,10 +239,17 @@ func (g *Guard) rateAllowed(clientIP string) (bool, time.Duration, string) {
 	return false, retry, "request rate exceeded"
 }
 
+// pruneClientsLocked forgets idle clients. It runs at most every pruneEvery (not on every request: a full table used to be walked under the one mutex per request),
+// and a forced call from the cap is also limited to once a second.
 func (g *Guard) pruneClientsLocked(now time.Time) {
-	if len(g.clients) < 10_000 {
+	min := pruneEvery
+	if len(g.clients) >= maxClients {
+		min = time.Second
+	}
+	if now.Sub(g.lastPrune) < min {
 		return
 	}
+	g.lastPrune = now
 	cutoff := now.Add(-2 * g.windowDuration)
 	for key, value := range g.clients {
 		if value.LastSeen.Before(cutoff) && value.BlockedUntil.Before(now) {
@@ -229,12 +262,17 @@ func (g *Guard) fileBlocked(clientIP string) (bool, time.Duration, string) {
 	g.refreshBlocklist()
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	ban, ok := g.fileBans[clientIP]
+	key := clientIP
+	ban, ok := g.fileBans[key]
+	if !ok {
+		key = limiterKey(clientIP) // a line may name a whole IPv6 /64 ("2001:db8:0:1::/64")
+		ban, ok = g.fileBans[key]
+	}
 	if !ok {
 		return false, 0, ""
 	}
 	if !ban.ExpiresAt.After(time.Now()) {
-		delete(g.fileBans, clientIP)
+		delete(g.fileBans, key)
 		return false, 0, ""
 	}
 	return true, time.Until(ban.ExpiresAt), ban.Reason
@@ -279,7 +317,7 @@ func (g *Guard) refreshBlocklist() {
 	scanner := bufio.NewScanner(file)
 	for scanner.Scan() {
 		parts := strings.SplitN(scanner.Text(), "|", 3)
-		if len(parts) < 2 || net.ParseIP(strings.TrimSpace(parts[0])) == nil {
+		if len(parts) < 2 || !validBanKey(strings.TrimSpace(parts[0])) {
 			continue
 		}
 		expires, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(parts[1]))
@@ -296,6 +334,19 @@ func (g *Guard) refreshBlocklist() {
 	g.fileBans = bans
 	g.blocklistMTime = info.ModTime()
 	g.mu.Unlock()
+}
+
+// validBanKey: an address, or an IPv6 network written with a /64 prefix exactly.
+func validBanKey(value string) bool {
+	if net.ParseIP(value) != nil {
+		return true
+	}
+	ip, network, err := net.ParseCIDR(value)
+	if err != nil || ip.To4() != nil {
+		return false
+	}
+	ones, _ := network.Mask.Size()
+	return ones == 64 && network.IP.String()+"/64" == value
 }
 
 func (g *Guard) clientIP(r *http.Request) string {
@@ -370,11 +421,19 @@ func (g *Guard) emitLimited(kind, severity, clientIP string, r *http.Request, re
 	if g.EventLog == "" {
 		return
 	}
-	key := kind + ":" + clientIP
+	key := kind + ":" + limiterKey(clientIP)
 	now := time.Now()
 	g.mu.Lock()
+	if now.Sub(g.lastCooldownGC) >= pruneEvery {
+		g.lastCooldownGC = now
+		for k, t := range g.eventCooldown {
+			if now.Sub(t) >= 30*time.Second {
+				delete(g.eventCooldown, k)
+			}
+		}
+	}
 	last := g.eventCooldown[key]
-	if now.Sub(last) < 30*time.Second {
+	if now.Sub(last) < 30*time.Second || len(g.eventCooldown) >= maxEventCooldown {
 		g.mu.Unlock()
 		return
 	}
@@ -382,12 +441,17 @@ func (g *Guard) emitLimited(kind, severity, clientIP string, r *http.Request, re
 	g.mu.Unlock()
 
 	entry := map[string]any{
-		"ts":          now.UTC().Format(time.RFC3339Nano),
-		"kind":        kind,
-		"severity":    severity,
-		"client_ip":   clientIP,
-		"host":        r.Host,
-		"endpoint":    r.URL.Path,
+		"ts":        now.UTC().Format(time.RFC3339Nano),
+		"kind":      kind,
+		"severity":  severity,
+		"client_ip": clientIP,
+		"host":      r.Host,
+		"endpoint": strings.Map(func(c rune) rune {
+			if c < 0x20 || c == 0x7f {
+				return -1
+			}
+			return c
+		}, r.URL.Path), // no control character in a logged text
 		"reason":      reason,
 		"retry_after": int(retry.Round(time.Second).Seconds()),
 	}
