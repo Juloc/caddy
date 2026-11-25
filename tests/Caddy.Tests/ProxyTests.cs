@@ -269,4 +269,18 @@ public class ProxyTests
         Assert.True(ConfigBuilder.Build(new Snapshot([Prov() with { Endpoint = "https://dns.example.com/api" }], [d], [Proxy(d)]), new ProxySettings()).Ok);
         Assert.False(ConfigBuilder.Build(new Snapshot([Prov() with { CustomerNumber = "{env.X}" }], [d], [Proxy(d)]), new ProxySettings()).Ok);
     }
+
+    [Fact]
+    public void A_stored_custom_route_is_judged_by_todays_rules_at_every_build()
+    {
+        var d = WildcardDomain();
+        var old = JsonNode.Parse("""[{"handle":[{"handler":"file_server","root":"/srv"}]}]""");   // saved when the owner had opened file_server
+        var route = Route(d, "c", "/", "custom") with { CustomText = "file_server", CustomAdapted = old };
+        var snap = Snap([d], route);
+        Assert.True(ConfigBuilder.Build(snap, new ProxySettings(CustomHandlers: ["file_server"])).Ok);
+        var closed = ConfigBuilder.Build(snap, new ProxySettings());   // the name left the setting: the old text no longer builds
+        Assert.False(closed.Ok); Assert.Equal("custom.handler", closed.Error!.Fields!.Single().Value);
+        var lb = JsonNode.Parse("""[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:1"}],"load_balancing":{"retry_match":[{"expression":"true"}]}}]}]""");
+        Assert.False(ConfigBuilder.Build(Snap([d], route with { CustomAdapted = lb }), new ProxySettings()).Ok);   // a stricter rule reaches an old route
+    }
 }
