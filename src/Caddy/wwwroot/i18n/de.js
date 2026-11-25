@@ -581,4 +581,5 @@ export default {
   "imp.block.protected": "Sperre {subject}: ist eine deiner eigenen Adressen oder nie zu sperren, nicht übernommen",
   "imp.block.exists": "Sperre {subject}: diese Adresse ist schon gesperrt",
   "field.dns.update_changes_name": "Ein Eintrag behält Name und Typ; wird einer davon geändert, ist es ein neuer Eintrag.",
+  "records.result.unknown": "Die Antwort des Anbieters konnte nicht zurückgelesen werden, es ist also nicht bekannt, was er jetzt hält. Sieh in die Liste; diese Änderung lässt sich noch zurücknehmen.",
 };
