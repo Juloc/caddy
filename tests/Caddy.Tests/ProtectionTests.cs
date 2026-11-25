@@ -244,11 +244,12 @@ public sealed class LogTailTests : IDisposable
     }
 
     [Fact]
-    public void A_line_that_is_too_long_is_skipped_and_counted_and_the_cycle_is_bounded()
+    public void A_line_that_is_too_long_is_kept_as_its_beginning_and_end_and_counted_and_the_cycle_is_bounded()
     {
         Append(new string('x', LogTail.MaxLine + 10) + "\nshort\n");
         var r = LogTail.Read(P, null);
-        Assert.Equal(["short"], r.Lines.ToArray()); Assert.Equal(1, r.Skipped);
+        Assert.Equal(2, r.Lines.Count); Assert.Equal("short", r.Lines[1]); Assert.Equal(1, r.Skipped);
+        Assert.Contains(LogTail.TruncatedMarker, r.Lines[0]); Assert.True(r.Lines[0].Length < 7000);   // not the whole line
         File.Delete(P);
         for (var i = 0; i < 50; i++) Append(i + "\n");
         var small = LogTail.Read(P, null, maxBytes: 20);
