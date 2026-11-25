@@ -121,7 +121,7 @@ public class ImportTests
 
     [Theory]
     [InlineData("http://host:9000", "host", 9000, false)] [InlineData("host:9000", "host", 9000, false)] [InlineData("host", "host", 80, false)]
-    [InlineData("https://host", "host", 443, true)] [InlineData("https://Host:9443/", "host", 9443, true)] [InlineData("[::1]:8080", "::1", 8080, false)] [InlineData("10.0.0.5:81", "10.0.0.5", 81, false)]
+    [InlineData("https://host", "host", 443, true)] [InlineData("https://Host:9443/", "host", 9443, true)] [InlineData("[::1]:8080", "::1", 8080, false)] [InlineData("192.0.2.5:81", "192.0.2.5", 81, false)]
     public void An_upstream_is_split_into_host_port_and_tls(string input, string host, int port, bool tls) => Assert.Equal((host, port, tls), ImportMapper.ParseUpstream(input));
 
     [Theory]

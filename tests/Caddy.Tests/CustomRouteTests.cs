@@ -91,7 +91,7 @@ public class CustomRouteTests
     [Fact]
     public void The_usual_matchers_pass_including_not_and_nested_sets()
     {
-        Ok(Doc("""[{"match":[{"path":["/a/*"],"method":["GET"],"not":[{"header":{"X-A":["1"]}},{"remote_ip":{"ranges":["10.0.0.0/8"]}}]},{"query":{"a":["1"]}}],"handle":[{"handler":"vars"}]}]"""));
+        Ok(Doc("""[{"match":[{"path":["/a/*"],"method":["GET"],"not":[{"header":{"X-A":["1"]}},{"remote_ip":{"ranges":["192.0.2.0/24"]}}]},{"query":{"a":["1"]}}],"handle":[{"handler":"vars"}]}]"""));
     }
 
     [Theory]
@@ -100,7 +100,7 @@ public class CustomRouteTests
         Assert.Equal("custom.upstream", Code(Doc(Rp(dial))));
 
     [Theory]
-    [InlineData("a:9000")] [InlineData("upstream-a:9000")] [InlineData("10.0.0.5:80")] [InlineData("[::1]:80")] [InlineData("tcp/host:80")] [InlineData("host")]
+    [InlineData("a:9000")] [InlineData("upstream-a:9000")] [InlineData("192.0.2.5:80")] [InlineData("[::1]:80")] [InlineData("tcp/host:80")] [InlineData("host")]
     public void A_host_and_port_pass(string dial) => Ok(Doc(Rp(dial)));
 
     [Fact]
