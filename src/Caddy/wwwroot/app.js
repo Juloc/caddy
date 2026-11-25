@@ -11,6 +11,7 @@ import { domainsPage } from '/pages/domains.js';
 import { applyPage } from '/pages/apply.js';
 import { settingsPage } from '/pages/settings.js';
 import { gatePage, deniedPage } from '/pages/gate.js';
+import { recordsPage } from '/pages/records.js';
 import { certificateBanner } from '/pages/certificates.js';
 import { getStatus } from '/pages/common.js';
 
@@ -46,6 +47,7 @@ function run(me) {
     '/': () => overviewPage(pages),
     '/routes': () => routesPage(pages),
     '/domains': () => domainsPage(pages),
+    '/domains/:id/records': (p) => recordsPage(pages, p),
     '/routes/apply': () => applyPage(pages),
     '/settings': () => settingsPage(me),
     // where a protected host sends a person to sign in, and where a ticket that did not work ends up

@@ -1,0 +1,173 @@
+using System.Text.Json;
+using Base.Core;
+using Base.Data;
+using Caddy.Gate;
+using Caddy.Proxy;
+using Npgsql;
+
+namespace Caddy.Dns;
+
+public sealed record RecordView(string? Id, string Name, string FullName, string Type, int? Priority, string Destination, bool Editable, bool OwnedByJob, bool CarriesRoute);
+public sealed record RecordsResult(string Digest, IReadOnlyList<RecordView> Records, int? Ttl);
+public sealed record DnsWarning(string Code, string Subject);
+public sealed record DnsPreview(string Digest, IReadOnlyList<DnsChange> Changes, IReadOnlyList<DnsWarning> Warnings, IReadOnlyList<string> ConfirmNames);
+public sealed record DnsApplied(string Result, string Digest, Guid ChangeId, IReadOnlyList<string> Differing);
+public sealed record DnsChangeView(Guid Id, DateTimeOffset At, string ActorName, string DomainName, string Kind, IReadOnlyList<DnsChange> Changes, string Result, string? ErrorCode, Guid? UndoneBy);
+
+/// <summary>
+/// Record changes (ARCHITECTURE.md, section 9): list, preview, apply with a digest and a read-back, history, undo. A wrong record takes a site off the net,
+/// so nothing is sent without a preview of the live zone, and what was sent is read back and compared.
+/// </summary>
+public sealed class DnsService(NpgsqlDataSource db, ProxyStore store, IDnsClient client, IProxySettingsSource settings)
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    /// <summary>Plain http to a provider is only for the development setup (the internal issuer or an overridden authority).</summary>
+    private async Task<bool> DevSetupAsync(CancellationToken ct) { var s = await settings.ReadAsync(ct); return s.AcmeIssuer == "internal" || !string.IsNullOrEmpty(s.AcmeDirectory); }
+
+    public async Task<Result<(DnsAccount Account, DomainData Domain)>> AccountAsync(Guid domainId, CancellationToken ct)
+    {
+        if (await store.FindDomainAsync(domainId, ct) is not { } domain) return Error.NotFound();
+        if (domain.DnsProviderId is not { } pid || await store.FindProviderAsync(pid, ct) is not { } provider) return Error.Invalid("dns.no_provider", "This domain has no DNS provider.");
+        if (await store.SecretAsync(pid, ct) is not { } secret) return Error.Invalid("secrets.unreadable", "The stored secret cannot be read.");
+        return (new DnsAccount(pid, provider.CustomerNumber, provider.Endpoint, secret.ApiKey, secret.ApiPassword, await DevSetupAsync(ct)), domain);
+    }
+
+    private async Task<HashSet<string>> OwnedByJobsAsync(Guid domainId, CancellationToken ct) =>
+        [.. (await db.QueryAsync("select name, record_type from ddns_jobs where domain_id = $1", r => $"{r.GetString(0).ToLowerInvariant()}|{r.GetString(1)}", ct, domainId))];
+
+    /// <summary>The full names (host names) that carry a route of this app on this domain, with wildcards as patterns.</summary>
+    private async Task<List<string>> RouteHostsAsync(DomainData domain, CancellationToken ct) =>
+        [.. (await store.RoutesAsync(ct)).Where(r => r.DomainId == domain.Id && r.Enabled).Select(r => ProxyValidator.HostOf(domain, r))];
+
+    /// <summary>Does a route answer on this name? A wildcard record covers every route host below it, a wildcard route host is covered by a record that names it.</summary>
+    private static bool CarriesRoute(IEnumerable<string> hosts, string fullName) => hosts.Any(h => GateRules.HostMatches(h, fullName) || GateRules.HostMatches(fullName, h));
+
+    public async Task<Result<RecordsResult>> RecordsAsync(Guid domainId, CancellationToken ct)
+    {
+        var acct = await AccountAsync(domainId, ct);
+        if (!acct.Ok) return acct.Error!;
+        var (account, domain) = acct.Value;
+        var list = await client.RecordsAsync(account, domain.Name, ct);
+        if (!list.Ok) return list.Error!;
+        var zone = await client.ZoneAsync(account, domain.Name, ct);
+        var owned = await OwnedByJobsAsync(domainId, ct); var hosts = await RouteHostsAsync(domain, ct);
+        var visible = list.Value.Where(r => !DnsRules.IsHidden(r)).Select(r =>
+            new RecordView(r.Id, r.Name, DnsRules.FullName(domain.Name, r.Name), r.Type, r.Priority, r.Destination, DnsRules.IsEditable(r.Type) && !owned.Contains($"{r.Name}|{r.Type}"), owned.Contains($"{r.Name}|{r.Type}"), CarriesRoute(hosts, DnsRules.FullName(domain.Name, r.Name))));
+        return new RecordsResult(DnsRules.Digest(list.Value), [.. visible.OrderBy(r => r.Name == "@" ? "" : r.Name, StringComparer.Ordinal).ThenBy(r => r.Type)], zone.Ok ? zone.Value.Ttl : null);
+    }
+
+    private sealed record Plan(IReadOnlyList<DnsRecord> Current, IReadOnlyList<DnsRecord> Expected, IReadOnlyList<DnsChange> Changes, IReadOnlyList<DnsWarning> Warnings, IReadOnlyList<string> Confirm, string Digest);
+
+    private async Task<Result<(Plan Plan, DnsAccount Account, DomainData Domain)>> PlanAsync(Guid domainId, IReadOnlyList<RecordOp> ops, CancellationToken ct)
+    {
+        var acct = await AccountAsync(domainId, ct);
+        if (!acct.Ok) return acct.Error!;
+        var (account, domain) = acct.Value;
+        var live = await client.RecordsAsync(account, domain.Name, ct);
+        if (!live.Ok) return live.Error!;
+        var expected = DnsRules.Apply(live.Value, ops, await OwnedByJobsAsync(domainId, ct));
+        if (!expected.Ok) return expected.Error!;
+        var hosts = await RouteHostsAsync(domain, ct);
+        var known = await db.QueryAsync("select last_value, last_seen_value from ddns_jobs where domain_id = $1", r => (r.TextOrNull(0), r.TextOrNull(1)), ct, domainId);
+        var proxyAddresses = known.SelectMany(k => new[] { k.Item1, k.Item2 }).Where(x => x is not null).ToHashSet();
+        var warnings = new List<DnsWarning>(); var confirm = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var op in ops)
+        {
+            var r = op.Before ?? op.After!; var full = DnsRules.FullName(domain.Name, r.Name);
+            var carries = CarriesRoute(hosts, full);
+            if (carries) warnings.Add(new("dns.route_name", full));
+            if (op.Kind == RecordOpKind.Delete && carries) confirm.Add(full);                                    // a name that carries a route
+            if (r.Name is "@" or "*" && op.Kind != RecordOpKind.Create) confirm.Add(full);                       // the apex and the wildcard
+            if (op.After is { Type: "A" or "AAAA" } a && carries && proxyAddresses.Count > 0 && !proxyAddresses.Contains(a.Destination)) warnings.Add(new("dns.not_this_proxy", full));
+        }
+        var plan = new Plan(live.Value, expected.Value, DnsRules.Describe(ops), warnings.DistinctBy(w => (w.Code, w.Subject)).ToList(), [.. confirm], DnsRules.Digest(live.Value));
+        return (plan, account, domain);
+    }
+
+    public async Task<Result<DnsPreview>> PreviewAsync(Guid domainId, IReadOnlyList<RecordOp> ops, CancellationToken ct)
+    {
+        var p = await PlanAsync(domainId, ops, ct);
+        return p.Ok ? new DnsPreview(p.Value.Plan.Digest, p.Value.Plan.Changes, p.Value.Plan.Warnings, p.Value.Plan.Confirm) : p.Error!;
+    }
+
+    public async Task<Result<DnsApplied>> ApplyAsync(Guid domainId, IReadOnlyList<RecordOp> ops, string? expect, IReadOnlyList<string>? confirm, string kind, Guid? undoes, Guid? actorId, string actorName, CancellationToken ct)
+    {
+        var p = await PlanAsync(domainId, ops, ct);
+        if (!p.Ok) return p.Error!;
+        var (plan, account, domain) = p.Value;
+        if (string.IsNullOrEmpty(expect) || expect != plan.Digest) return Error.Conflict("dns.changed_since_preview", "The zone changed after the preview.");
+        var typed = (confirm ?? []).Select(c => c.Trim().ToLowerInvariant()).ToHashSet();
+        var missing = plan.Confirm.Where(n => !typed.Contains(n.ToLowerInvariant())).ToList();
+        if (missing.Count > 0) return new Error(ErrorKind.Invalid, "dns.confirm_required", "Type the name to confirm.", missing.ToDictionary(n => "confirm." + n, _ => "dns.confirm_required"));
+
+        // from here the provider is written to: from the digest on, what was previewed is what is sent
+        var sent = await client.UpdateAsync(account, domain.Name, ops, CancellationToken.None);
+        var result = "failed"; string? code = sent.Ok ? null : sent.Error!.Code; var differing = new List<string>();
+        var after = await client.RecordsAsync(account, domain.Name, CancellationToken.None);   // the read-back: what is really there
+        if (after.Ok)
+        {
+            if (DnsRules.SameContent(after.Value, plan.Expected)) result = "applied";
+            else
+            {
+                result = sent.Ok || !DnsRules.SameContent(after.Value, plan.Current) ? "partial" : "failed";   // nothing changed is a failure, something is partial
+                var want = plan.Expected.Select(r => $"{r.Name}|{r.Type}|{r.Destination}").ToHashSet(); var have = after.Value.Select(r => $"{r.Name}|{r.Type}|{r.Destination}").ToHashSet();
+                differing = [.. want.Except(have).Select(x => "missing " + x), .. have.Except(want).Select(x => "unexpected " + x)];
+                code ??= "dns.readback_differs";
+            }
+        }
+        else code ??= "dns.readback_failed";
+        // the ids of created records are the provider's: stored with the operations so that an undo can find them
+        var stored = ops.Select(o => o.Kind == RecordOpKind.Create && after.Ok ? o with { After = o.After! with { Id = after.Value.FirstOrDefault(r => r.Name.Equals(o.After.Name, StringComparison.OrdinalIgnoreCase) && r.Type == o.After.Type && r.Destination == o.After.Destination)?.Id } } : o).ToList();
+        var id = Ids.New();
+        await db.ExecAsync("insert into dns_changes (id, actor_id, actor_name, provider_id, domain_id, domain_name, kind, ops, before_digest, result, error_code) values ($1, $2, $3, $4, $5, $6, $7, $8::text::jsonb, $9, $10, $11)",
+            CancellationToken.None, id, actorId, actorName, account.ProviderId, domain.Id, domain.Name, kind, JsonSerializer.Serialize(stored, Json), plan.Digest, result, code);
+        if (undoes is { } original && result == "applied") await db.ExecAsync("update dns_changes set undone_by = $2 where id = $1", CancellationToken.None, original, id);
+        return new DnsApplied(result, after.Ok ? DnsRules.Digest(after.Value) : plan.Digest, id, differing);
+    }
+
+    private static DnsChangeView View(NpgsqlDataReader r) => new(r.GetGuid(0), r.Time(1), r.GetString(2), r.GetString(3), r.GetString(4),
+        DnsRules.Describe(JsonSerializer.Deserialize<List<RecordOp>>(r.GetString(5), Json) ?? []), r.GetString(6), r.TextOrNull(7), r.IsDBNull(8) ? null : r.GetGuid(8));
+
+    public async Task<Page<DnsChangeView>> HistoryAsync(Guid? domainId, PageRequest page, CancellationToken ct)
+    {
+        Guid? after = Cursor.TryDecode(page.Cursor, out var c) ? c : null;
+        var rows = await db.QueryAsync("select id, at, actor_name, domain_name, kind, ops::text, result, error_code, undone_by from dns_changes where ($1::uuid is null or domain_id = $1) and ($2::uuid is null or id < $2) order by id desc limit $3",
+            View, ct, domainId, after, page.Limit + 1);
+        return Page<DnsChangeView>.From(rows, page.Limit, v => Cursor.Encode(v.Id));
+    }
+
+    private sealed record ChangeRow(Guid? Domain, string Ops, string Result, Guid? Undone, string Kind);
+
+    private async Task<Result<(Guid DomainId, IReadOnlyList<RecordOp> Reverse)>> UndoOpsAsync(Guid changeId, CancellationToken ct)
+    {
+        var row = await db.FirstAsync("select domain_id, ops::text, result, undone_by, kind from dns_changes where id = $1",
+            r => new ChangeRow(r.IsDBNull(0) ? null : r.GetGuid(0), r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetGuid(3), r.GetString(4)), ct, changeId);
+        if (row is null) return Error.NotFound();
+        if (row.Domain is not { } domainId || row.Result is not ("applied" or "partial") || row.Undone is not null || row.Kind == "test") return Error.Conflict("dns.not_undoable", "This change cannot be undone.");
+        var live = await RecordsRawAsync(domainId, ct);
+        if (!live.Ok) return live.Error!;
+        var reverse = DnsRules.Reverse(JsonSerializer.Deserialize<List<RecordOp>>(row.Ops, Json) ?? [], live.Value);
+        return reverse.Count == 0 ? Error.Conflict("dns.not_undoable", "There is nothing left to undo.") : (domainId, reverse);
+    }
+
+    private async Task<Result<DnsRecord[]>> RecordsRawAsync(Guid domainId, CancellationToken ct)
+    {
+        var acct = await AccountAsync(domainId, ct);
+        return acct.Ok ? await client.RecordsAsync(acct.Value.Account, acct.Value.Domain.Name, ct) : acct.Error!;
+    }
+
+    public async Task<Result<DnsPreview>> UndoPreviewAsync(Guid changeId, CancellationToken ct)
+    {
+        var u = await UndoOpsAsync(changeId, ct);
+        return u.Ok ? await PreviewAsync(u.Value.DomainId, u.Value.Reverse, ct) : u.Error!;
+    }
+
+    public async Task<Result<DnsApplied>> UndoAsync(Guid changeId, string? expect, IReadOnlyList<string>? confirm, Guid? actorId, string actorName, CancellationToken ct)
+    {
+        var u = await UndoOpsAsync(changeId, ct);
+        return u.Ok ? await ApplyAsync(u.Value.DomainId, u.Value.Reverse, expect, confirm, "undo", changeId, actorId, actorName, ct) : u.Error!;
+    }
+}
+
+public sealed record DnsOpsBody(List<RecordOp>? Ops, string? Expect, List<string>? Confirm);

@@ -18,7 +18,8 @@ export async function domainsPage(pages) {
       h('button', { class: 'row-main row-button', type: 'button', onclick: () => editDomain(d) },
         h('span', { class: 'row-title', text: d.name }),
         h('span', { class: 'row-sub', text: [t('domain.plan.' + d.certPlan), d.challenge === 'dns' ? t('domain.challenge.dns') + ' · ' + providerName(d.dnsProviderId) : t('domain.challenge.http')].join(' · ') })),
-      h('span', { class: 'row-end' }, d.enabled ? null : badge(t('route.filter.off')), icon('right'))));
+      h('span', { class: 'row-end' }, d.enabled ? null : badge(t('route.filter.off')),
+        d.dnsProviderId ? h('a', { class: 'btn ghost', href: '#/domains/' + d.id + '/records' }, icon('list'), t('records.link')) : null, icon('right'))));
   }
 
   function editDomain(domain) {
