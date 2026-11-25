@@ -113,6 +113,17 @@ public static partial class CustomRoutes
         }
     }
 
+    /// <summary>
+    /// The routes that are already stored (embedded as data) judged by today's rules and lists: every build, apply and "back to this one" passes through here,
+    /// so a rule that became stricter, or a handler name that left the setting, also reaches routes and revisions that were saved earlier.
+    /// </summary>
+    public static Error? Recheck(JsonNode? adapted, IReadOnlyCollection<string> extraHandlers)
+    {
+        if (adapted is not JsonArray routes) return Fail("custom.not_checked", "The text was not checked.");
+        var allowed = new HashSet<string>(Handlers.Concat(extraHandlers), StringComparer.Ordinal);
+        return Structure(routes, allowed, 0) ?? Walk(routes, allowed);
+    }
+
     // ---------- the structure: a named set of keys at every place, never a hunt for single bad keys (a key that nobody listed is refused)
 
     private static readonly string[] RouteKeys = ["match", "handle", "terminal", "group"];

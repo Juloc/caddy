@@ -18,7 +18,7 @@ public static class ConfigBuilder
 
     public static Result<ProxyConfig> Build(Snapshot data, ProxySettings settings)
     {
-        if (ProxyValidator.Validate(data) is { } error) return error;
+        if (ProxyValidator.Validate(data, settings.CustomHandlers) is { } error) return error;
         // a protected route needs the address people sign in at: without it the gate could only send them nowhere
         var enabledDomains = data.Domains.Where(d => d.Enabled).Select(d => d.Id).ToHashSet();
         if (string.IsNullOrEmpty(settings.AppUrl) && data.Routes.Where(r => r.Enabled && r.Protected && enabledDomains.Contains(r.DomainId)).ToList() is { Count: > 0 } open)

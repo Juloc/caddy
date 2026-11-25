@@ -43,6 +43,7 @@ public static class ProxySettingRules
     {
         string? Str(string key) => stored.TryGetValue(key, out var j) ? JsonDocument.Parse(j).RootElement.GetString() : null;
         return new ProxySettings(
+            CustomHandlers: stored.TryGetValue(CustomHandlers, out var customJson) ? JsonSerializer.Deserialize<string[]>(customJson) : null,
             AcmeIssuer: Str(AcmeIssuer) ?? "acme",
             AcmeEmail: Str(AcmeEmail) is { Length: > 0 } e ? e : null,   // checked again by the builder
             AcmeStaging: stored.TryGetValue(AcmeStaging, out var s) && s == "true",
