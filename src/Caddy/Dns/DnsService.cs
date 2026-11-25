@@ -57,7 +57,7 @@ public sealed class DnsService(NpgsqlDataSource db, ProxyStore store, IDnsClient
         return new RecordsResult(DnsRules.Digest(list.Value), [.. visible.OrderBy(r => r.Name == "@" ? "" : r.Name, StringComparer.Ordinal).ThenBy(r => r.Type)], zone.Ok ? zone.Value.Ttl : null);
     }
 
-    private sealed record Plan(IReadOnlyList<DnsRecord> Current, IReadOnlyList<DnsRecord> Expected, IReadOnlyList<DnsChange> Changes, IReadOnlyList<DnsWarning> Warnings, IReadOnlyList<string> Confirm, string Digest);
+    private sealed record Plan(IReadOnlyList<DnsRecord> Current, IReadOnlyList<DnsRecord> Expected, IReadOnlyList<RecordOp> Ops, IReadOnlyList<DnsChange> Changes, IReadOnlyList<DnsWarning> Warnings, IReadOnlyList<string> Confirm, string Digest);
 
     private async Task<Result<(Plan Plan, DnsAccount Account, DomainData Domain)>> PlanAsync(Guid domainId, IReadOnlyList<RecordOp> ops, CancellationToken ct)
     {
@@ -66,8 +66,9 @@ public sealed class DnsService(NpgsqlDataSource db, ProxyStore store, IDnsClient
         var (account, domain) = acct.Value;
         var live = await client.RecordsAsync(account, domain.Name, ct);
         if (!live.Ok) return live.Error!;
-        var expected = DnsRules.Apply(live.Value, ops, await OwnedByJobsAsync(domainId, ct));
-        if (!expected.Ok) return expected.Error!;
+        var planned = DnsRules.Plan(live.Value, ops, await OwnedByJobsAsync(domainId, ct));
+        if (!planned.Ok) return planned.Error!;
+        ops = planned.Value.Ops;                                   // from here only the checked operations exist: the request's own ids and values are gone
         var hosts = await RouteHostsAsync(domain, ct);
         var known = await db.QueryAsync("select last_value, last_seen_value from ddns_jobs where domain_id = $1", r => (r.TextOrNull(0), r.TextOrNull(1)), ct, domainId);
         var proxyAddresses = known.SelectMany(k => new[] { k.Item1, k.Item2 }).Where(x => x is not null).ToHashSet();
@@ -81,7 +82,7 @@ public sealed class DnsService(NpgsqlDataSource db, ProxyStore store, IDnsClient
             if (r.Name is "@" or "*" && op.Kind != RecordOpKind.Create) confirm.Add(full);                       // the apex and the wildcard
             if (op.After is { Type: "A" or "AAAA" } a && carries && proxyAddresses.Count > 0 && !proxyAddresses.Contains(a.Destination)) warnings.Add(new("dns.not_this_proxy", full));
         }
-        var plan = new Plan(live.Value, expected.Value, DnsRules.Describe(ops), warnings.DistinctBy(w => (w.Code, w.Subject)).ToList(), [.. confirm], DnsRules.Digest(live.Value));
+        var plan = new Plan(live.Value, planned.Value.Zone, ops, DnsRules.Describe(ops), warnings.DistinctBy(w => (w.Code, w.Subject)).ToList(), [.. confirm], DnsRules.Digest(live.Value));
         return (plan, account, domain);
     }
 
@@ -102,6 +103,7 @@ public sealed class DnsService(NpgsqlDataSource db, ProxyStore store, IDnsClient
         if (missing.Count > 0) return new Error(ErrorKind.Invalid, "dns.confirm_required", "Type the name to confirm.", missing.ToDictionary(n => "confirm." + n, _ => "dns.confirm_required"));
 
         // from here the provider is written to: from the digest on, what was previewed is what is sent
+        ops = plan.Ops;
         var sent = await client.UpdateAsync(account, domain.Name, ops, CancellationToken.None);
         var result = "failed"; string? code = sent.Ok ? null : sent.Error!.Code; var differing = new List<string>();
         var after = await client.RecordsAsync(account, domain.Name, CancellationToken.None);   // the read-back: what is really there

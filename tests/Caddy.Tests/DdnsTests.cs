@@ -107,28 +107,6 @@ public class DdnsLogicTests
 /// <summary>The job against a real database with a fake provider client and fake address services: what it may touch, what it writes, which state it ends in.</summary>
 public sealed class DdnsRunnerTests : IClassFixture<TestDb>
 {
-    private sealed class FakeDns : IDnsClient
-    {
-        public List<DnsRecord> Zone = [new("1", "@", "A", null, "203.0.113.200"), new("2", "app", "A", null, "203.0.113.21")];
-        public int Lists, Updates; public Error? Failure; public bool DropWrites, RefuseDeletes; public HashSet<string> MissingZones = [];
-        public Task<Result<ZoneInfo>> ZoneAsync(DnsAccount a, string d, CancellationToken ct) => Task.FromResult(MissingZones.Contains(d) ? (Result<ZoneInfo>)new Error(ErrorKind.Failed, "dns.zone_not_found", "x") : new ZoneInfo(d, 3600, "1"));
-        public Task<Result<DnsRecord[]>> RecordsAsync(DnsAccount a, string d, CancellationToken ct) { Lists++; return Task.FromResult(Failure is { } f ? (Result<DnsRecord[]>)f : Zone.ToArray()); }
-        public Task<Result<DnsRecord[]>> UpdateAsync(DnsAccount a, string d, IReadOnlyList<RecordOp> ops, CancellationToken ct)
-        {
-            Updates++;
-            if (!DropWrites) foreach (var o in ops)
-            {
-                if (o.Kind == RecordOpKind.Create) Zone.Add(o.After! with { Id = "n" + Zone.Count });
-                else if (o.Kind == RecordOpKind.Update) Zone[Zone.FindIndex(z => z.Id == o.Before!.Id)] = o.After!;
-                else if (!RefuseDeletes) Zone.RemoveAll(z => z.Id == o.Before!.Id);
-            }
-            return Task.FromResult<Result<DnsRecord[]>>(Zone.ToArray());
-        }
-        public Task<Result> LoginAsync(DnsAccount a, CancellationToken ct) => Task.FromResult(Failure is { } f ? (Result)f : Result.Success);
-    }
-    private sealed class FakeFinder : IAddressFinder { public string? A = "198.51.100.7", B = "198.51.100.7"; public int Asked; public Task<AddressAnswers> FindAsync(bool v6, bool plain, CancellationToken ct) { Asked++; return Task.FromResult(new AddressAnswers(A, B)); } }
-    private sealed class Settings : IProxySettingsSource { public Task<ProxySettings> ReadAsync(CancellationToken ct) => Task.FromResult(new ProxySettings(AcmeIssuer: "internal")); }
-
     private readonly TestDb _t;
     private readonly ManualTime _clock = new(DateTimeOffset.UtcNow);
     private readonly FakeDns _dns = new(); private readonly FakeFinder _finder = new();
