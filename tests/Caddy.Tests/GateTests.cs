@@ -312,3 +312,51 @@ public sealed class GateFlowTests : IClassFixture<TestDb>
         Assert.DoesNotContain(secret, si.Location);
     }
 }
+
+public class GateHostTests
+{
+    private static ProxyConfig Build(params RouteData[] routes)
+    {
+        var d = new DomainData(Guid.NewGuid(), "example.com", "single", true, "http", null, true);
+        var r = ConfigBuilder.Build(new Snapshot([], [d], [.. routes.Select(x => x with { DomainId = d.Id })]), new ProxySettings(AppUrl: "https://a.example.com"));
+        Assert.True(r.Ok); return r.Value;
+    }
+    private static RouteData R(string label, string prefix, bool prot) =>
+        new(Guid.NewGuid(), Guid.Empty, label, prefix, "proxy", 0, true, "inherit", "up", 9000, false, false, false, null, false, null, null, null, null, Protected: prot);
+
+    [Fact]
+    public void The_gate_cookies_are_taken_out_on_every_route_of_a_host_that_has_a_protected_one_and_only_there()
+    {
+        var c = Build(R("p", "/", true), R("p", "/open", false), R("other", "/", false));
+        var routes = System.Text.Json.Nodes.JsonNode.Parse(c.Json)!["apps"]!["http"]!["servers"]!["main"]!["routes"]!.AsArray();
+        string HandlersOf(string host, string prefix) => routes.First(x => x!["match"]?[0]?["host"]?[0]?.ToString() == host && (x["match"]![0]!["path"]?[0]?.ToString() ?? "/") == prefix && x["match"]![0]!["path"]?.ToString() != "/__gate/accept")!["handle"]!.ToJsonString();
+        Assert.Contains("__Host-gate", HandlersOf("p.example.com", "/open"));
+        Assert.DoesNotContain("__Host-gate", HandlersOf("other.example.com", "/"));
+        Assert.Contains("(?i)", HandlersOf("p.example.com", "/"));   // case-insensitive, like the proxy's cookie handling
+    }
+
+    [Fact]
+    public void The_underscore_spellings_of_the_gate_headers_are_removed_from_every_request()
+    {
+        var first = System.Text.Json.Nodes.JsonNode.Parse(Build(R("p", "/", true)).Json)!["apps"]!["http"]!["servers"]!["main"]!["routes"]![0]!.ToJsonString();
+        foreach (var h in new[] { "Remote_User", "X_Gate_Secret", "Remote-User", "X-Gate-Secret" }) Assert.Contains(h, first);
+    }
+
+    [Fact]
+    public void One_host_with_protected_and_open_routes_is_warned_about()
+    {
+        var d = new DomainData(Guid.NewGuid(), "example.com", "single", true, "http", null, true);
+        var snap = new Snapshot([], [d], [R("p", "/", true) with { DomainId = d.Id }, R("p", "/open", false) with { DomainId = d.Id }, R("q", "/", false) with { DomainId = d.Id }]);
+        Assert.Equal(["p.example.com"], Changes.Warnings(null, snap).Where(w => w.Code == "host.mixed").Select(w => w.Subject).ToArray());
+    }
+
+    [Fact]
+    public void A_cookie_is_read_by_its_exact_name()
+    {
+        string[] header = ["a=1; __Host-gate=TOKEN; b=2"];
+        Assert.Equal("TOKEN", GateRules.CookieValue(header, "__Host-gate"));
+        Assert.Null(GateRules.CookieValue(["__host-gate=TOKEN"], "__Host-gate"));   // another spelling is not the gate cookie
+        Assert.Null(GateRules.CookieValue(["x__Host-gate=TOKEN"], "__Host-gate"));
+        Assert.Equal("N", GateRules.CookieValue(["__Host-gate-nonce=N; __Host-gate=T"], "__Host-gate-nonce"));
+    }
+}
