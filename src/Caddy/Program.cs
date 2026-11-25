@@ -20,7 +20,7 @@ builder.AddBase(new BaseAppOptions("caddy", "Caddy", typeof(Program).Assembly)
 {
     Description = new Localized("Manages a Caddy reverse proxy: domains, routes and certificates.", "Verwaltet einen Caddy-Reverse-Proxy: Domains, Routen und Zertifikate."),
     Icon = "shield",
-    AccentHue = 168,                                  // the same number as --accent-hue in wwwroot/app.css
+    AccentHue = 112,                                  // the same number as --accent-hue in wwwroot/app.css
     Start = "/",
     // one person in 1.0: the owner, an administrator (SCOPE.md, decisions of 2026-11-24)
     Roles = [new AppRole("admin", new Localized("Administrator", "Administration"))],
