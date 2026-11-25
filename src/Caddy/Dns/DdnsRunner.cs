@@ -161,31 +161,38 @@ public sealed class DdnsRunner(NpgsqlDataSource db, ProxyStore store, IDnsClient
         var verifyDue = row.LastVerify is null || now - row.LastVerify >= TimeSpan.FromHours(24);
         if (d.Step == DdnsStep.Nothing && !verifyDue) { await Save(job, "ok", null, job.LastValue, null, null, false, false, row.Errors, interval, ct); return; }
 
-        var live = await client.RecordsAsync(account, domain.Name, ct);
-        if (!live.Ok) { await Fail(job, live.Error!.Code is "dns.login_failed" ? "stopped" : "error", live.Error.Code, ct, row); return; }
+        // read, compare, write and read back are one hold of the account's lock with one login (a second operation on the account waits)
+        var round = await client.ExclusiveAsync<bool>(account, c => Locked(c, job, domain, account, row, d, interval, now, ct), ct);
+        if (!round.Ok) await Fail(job, round.Error!.Code is "dns.login_failed" ? "stopped" : "error", round.Error.Code, ct, row);
+    }
+
+    private async Task<Result<bool>> Locked(IDnsClient c, DdnsJob job, DomainData domain, DnsAccount account, Row row, DdnsDecision d, TimeSpan interval, DateTimeOffset now, CancellationToken ct)
+    {
+        var live = await c.RecordsAsync(account, domain.Name, ct);
+        if (!live.Ok) { await Fail(job, live.Error!.Code is "dns.login_failed" ? "stopped" : "error", live.Error.Code, ct, row); return true; }
         var found = live.Value.Where(r => r.Name.Equals(job.Name, StringComparison.OrdinalIgnoreCase) && r.Type == job.RecordType).ToList();
         var address = d.Address!;
-        if (found.Count > 1) { await Save(job, "changed_elsewhere", "ddns.ambiguous", job.LastValue, null, null, false, false, 0, interval, ct); return; }
+        if (found.Count > 1) { await Save(job, "changed_elsewhere", "ddns.ambiguous", job.LastValue, null, null, false, false, 0, interval, ct); return true; }
 
         RecordOp? op = null;
         if (found.Count == 0)
         {
-            if (job.LastValue is not null) { await Save(job, "changed_elsewhere", "ddns.record_gone", job.LastValue, null, null, false, false, 0, interval, ct); return; }   // created only at the first run
+            if (job.LastValue is not null) { await Save(job, "changed_elsewhere", "ddns.record_gone", job.LastValue, null, null, false, false, 0, interval, ct); return true; }   // created only at the first run
             op = new RecordOp(RecordOpKind.Create, null, new DnsRecord(null, job.Name, job.RecordType, null, address));
         }
-        else if (found[0].Destination == address) { await Save(job, "ok", null, address, null, null, false, true, 0, interval, ct); return; }   // already right: nothing to write
+        else if (found[0].Destination == address) { await Save(job, "ok", null, address, null, null, false, true, 0, interval, ct); return true; }   // already right: nothing to write
         else
         {
             var foreign = job.LastValue is null || found[0].Destination != job.LastValue;   // not what this job set: somebody else's value
-            if (foreign && !job.KeepOnMyAddress) { await Save(job, "changed_elsewhere", $"ddns.found {found[0].Destination}", job.LastValue, null, null, false, false, 0, interval, ct); return; }
+            if (foreign && !job.KeepOnMyAddress) { await Save(job, "changed_elsewhere", $"ddns.found {found[0].Destination}", job.LastValue, null, null, false, false, 0, interval, ct); return true; }
             op = new RecordOp(RecordOpKind.Update, found[0], found[0] with { Destination = address });
         }
 
         var planned = DnsRules.Plan(live.Value, [op]);   // the same rules as a change by hand (the job's own record is not 'owned' for its own write)
-        if (!planned.Ok) { await Save(job, "stopped", "ddns.rules", job.LastValue, null, null, false, false, 0, interval, ct); return; }
+        if (!planned.Ok) { await Save(job, "stopped", "ddns.rules", job.LastValue, null, null, false, false, 0, interval, ct); return true; }
         op = planned.Value.Ops[0];
-        var sent = await client.UpdateAsync(account, domain.Name, [op], CancellationToken.None);
-        var after = await client.RecordsAsync(account, domain.Name, CancellationToken.None);   // read back
+        var sent = await c.UpdateAsync(account, domain.Name, [op], CancellationToken.None);
+        var after = await c.RecordsAsync(account, domain.Name, CancellationToken.None);   // read back
         var good = after.Ok && DnsRules.SameContent(after.Value, planned.Value.Zone);
         // a failing write is one row of history per attempt, but not without end: more than 6 failed rows per domain and hour are counted by the job, not written
         var failedRecently = good ? 0 : await db.ScalarAsync<long>("select count(*) from dns_changes where kind = 'ddns' and result <> 'applied' and domain_id = $1 and at > $2", CancellationToken.None, domain.Id, now - TimeSpan.FromHours(1));
@@ -193,8 +200,9 @@ public sealed class DdnsRunner(NpgsqlDataSource db, ProxyStore store, IDnsClient
             await db.ExecAsync("insert into dns_changes (id, actor_name, provider_id, domain_id, domain_name, kind, ops, before_digest, result, error_code) values ($1, 'ddns', $2, $3, $4, 'ddns', $5::text::jsonb, $6, $7, $8)",
                 CancellationToken.None, Ids.New(), account.ProviderId, domain.Id, domain.Name, System.Text.Json.JsonSerializer.Serialize(new[] { op }, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)),
                 DnsRules.Digest(live.Value), good ? "applied" : !after.Ok ? "unknown" : sent.Ok ? "partial" : "failed", good ? null : !after.Ok ? "dns.readback_failed" : sent.Ok ? "dns.readback_differs" : sent.Error!.Code);
-        if (!good) { await Fail(job, "error", !after.Ok ? "dns.readback_failed" : sent.Ok ? "dns.readback_differs" : sent.Error!.Code, CancellationToken.None, row, sentUpdate: true); return; }
+        if (!good) { await Fail(job, "error", !after.Ok ? "dns.readback_failed" : sent.Ok ? "dns.readback_differs" : sent.Error!.Code, CancellationToken.None, row, sentUpdate: true); return true; }
         await Save(job, "ok", null, address, null, null, true, true, 0, interval, CancellationToken.None);
+        return true;
     }
 }
 

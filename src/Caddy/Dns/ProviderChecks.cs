@@ -28,23 +28,31 @@ public sealed class ProviderChecks(NpgsqlDataSource db, ProxyStore store, IDnsCl
     {
         if (await store.FindProviderAsync(providerId, ct) is null) return null;
         if (await AccountAsync(providerId, ct) is not { } account) return new(false, "secrets.unreadable", []);
-        var login = await client.LoginAsync(account, ct);
-        if (!login.Ok) return new(false, login.Error!.Code, []);
-        var checks = new List<DomainCheck>();
-        foreach (var d in (await store.DomainsAsync(ct)).Where(d => d.DnsProviderId == providerId && d.Enabled))
+        // the login and every zone are one hold of the account's lock with one login
+        var r = await client.ExclusiveAsync<ProviderTestResult>(account, async c =>
         {
-            var zone = await client.ZoneAsync(account, d.Name, ct);
-            if (!zone.Ok) { checks.Add(new(d.Name, false, null, zone.Error!.Code)); continue; }
-            var records = await client.RecordsAsync(account, d.Name, ct);
-            checks.Add(records.Ok ? new(d.Name, true, records.Value.Length, null) : new(d.Name, false, null, records.Error!.Code));
-        }
-        return new(checks.All(c => c.Ok), null, checks);
+            var checks = new List<DomainCheck>();
+            foreach (var d in (await store.DomainsAsync(ct)).Where(d => d.DnsProviderId == providerId && d.Enabled))
+            {
+                var zone = await c.ZoneAsync(account, d.Name, ct);
+                if (!zone.Ok) { checks.Add(new(d.Name, false, null, zone.Error!.Code)); continue; }
+                var records = await c.RecordsAsync(account, d.Name, ct);
+                checks.Add(records.Ok ? new(d.Name, true, records.Value.Length, null) : new(d.Name, false, null, records.Error!.Code));
+            }
+            return new ProviderTestResult(checks.All(x => x.Ok), null, checks);
+        }, ct);
+        return r.Ok ? r.Value : new(false, r.Error!.Code, []);
     }
 
     public async Task<Result<WriteTestResult>> TestWriteAsync(Guid providerId, Guid domainId, Guid? actorId, string actorName, CancellationToken ct)
     {
         if (await store.FindDomainAsync(domainId, ct) is not { Enabled: true } domain || domain.DnsProviderId != providerId) return Error.Invalid("dns.no_provider", "This domain does not use this provider.");
         if (await AccountAsync(providerId, ct) is not { } account) return Error.Invalid("secrets.unreadable", "The stored secret cannot be read.");
+        return await client.ExclusiveAsync<WriteTestResult>(account, c => WriteTestLocked(c, account, domain, providerId, actorId, actorName, ct), ct);
+    }
+
+    private async Task<Result<WriteTestResult>> WriteTestLocked(IDnsClient client, DnsAccount account, DomainData domain, Guid providerId, Guid? actorId, string actorName, CancellationToken ct)
+    {
         var before = await client.RecordsAsync(account, domain.Name, ct);
         if (!before.Ok) return before.Error!;
         // a record of this name that this run did not make: refuse, whatever it is (it may be somebody's, and the test must never delete what it did not make)

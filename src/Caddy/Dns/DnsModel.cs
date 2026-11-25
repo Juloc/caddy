@@ -29,4 +29,9 @@ public interface IDnsClient
     Task<Result<DnsRecord[]>> UpdateAsync(DnsAccount account, string domain, IReadOnlyList<RecordOp> ops, CancellationToken ct);
     /// <summary>Login and logout only: do the details open the account?</summary>
     Task<Result> LoginAsync(DnsAccount account, CancellationToken ct);
+    /// <summary>
+    /// Runs a whole operation (read, compare, write, read back) under the account's lock with one login. The client given to <paramref name="work"/> uses that one session;
+    /// a second operation on the same account waits until this one is over, so two applies with the same digest cannot both send.
+    /// </summary>
+    Task<Result<T>> ExclusiveAsync<T>(DnsAccount account, Func<IDnsClient, Task<Result<T>>> work, CancellationToken ct);
 }

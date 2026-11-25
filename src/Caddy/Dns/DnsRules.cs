@@ -137,7 +137,7 @@ public static partial class DnsRules
 
     /// <summary>The same zone content without regard to the ids the provider gave to new records (after a create the provider chooses the id).</summary>
     public static bool SameContent(IEnumerable<DnsRecord> a, IEnumerable<DnsRecord> b) =>
-        a.Select(Content).Order(StringComparer.Ordinal).SequenceEqual(b.Select(Content).Order(StringComparer.Ordinal));
+        a.Where(r => !IsHidden(r)).Select(Content).Order(StringComparer.Ordinal).SequenceEqual(b.Where(r => !IsHidden(r)).Select(Content).Order(StringComparer.Ordinal));   // visible records only: a certificate challenge made in that moment is not a difference
     private static string Content(DnsRecord r) => $"{r.Name.ToLowerInvariant()}|{r.Type}|{r.Priority}|{r.Destination}";
 
     public static IReadOnlyList<DnsChange> Describe(IReadOnlyList<RecordOp> ops) => [.. ops.Select(o => o.Kind switch
