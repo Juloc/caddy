@@ -26,7 +26,7 @@ internal static class DdnsEndpoints
 
         app.MapPut("/api/ddns-jobs/{id:guid}", async (Guid id, DdnsJobBody b, DdnsRunner runner, HttpContext ctx) =>
         {
-            var r = await runner.UpdateAsync(id, b.IntervalSeconds ?? 300, b.Enabled ?? true, b.KeepOnMyAddress ?? false, ctx.RequestAborted);
+            var r = await runner.UpdateAsync(id, b.IntervalSeconds, b.Enabled, b.KeepOnMyAddress, b.Confirm == true, ctx.RequestAborted);
             return r.Ok ? (r.Value is { } j ? Results.Ok(j) : Error.NotFound().ToHttp()) : r.Error!.ToHttp();
         }).RequireRole(Roles.Admin);
 

@@ -36,9 +36,15 @@ public sealed class DnsService(NpgsqlDataSource db, ProxyStore store, IDnsClient
     private async Task<HashSet<string>> OwnedByJobsAsync(Guid domainId, CancellationToken ct) =>
         [.. (await db.QueryAsync("select name, record_type from ddns_jobs where domain_id = $1", r => $"{r.GetString(0).ToLowerInvariant()}|{r.GetString(1)}", ct, domainId))];
 
-    /// <summary>The full names (host names) that carry a route of this app on this domain, with wildcards as patterns.</summary>
-    private async Task<List<string>> RouteHostsAsync(DomainData domain, CancellationToken ct) =>
-        [.. (await store.RoutesAsync(ct)).Where(r => r.DomainId == domain.Id && r.Enabled).Select(r => ProxyValidator.HostOf(domain, r))];
+    /// <summary>
+    /// The full names (host names) that carry a route of this app anywhere in this zone, with wildcards as patterns: the routes of this domain and of every other
+    /// domain row below it (a row "sub.example.com" lives in the zone "example.com").
+    /// </summary>
+    private async Task<List<string>> RouteHostsAsync(DomainData domain, CancellationToken ct)
+    {
+        var inZone = (await store.DomainsAsync(ct)).Where(d => d.Id == domain.Id || d.Name.Equals(domain.Name, StringComparison.OrdinalIgnoreCase) || d.Name.EndsWith("." + domain.Name, StringComparison.OrdinalIgnoreCase)).ToDictionary(d => d.Id);
+        return [.. (await store.RoutesAsync(ct)).Where(r => r.Enabled && inZone.ContainsKey(r.DomainId)).Select(r => ProxyValidator.HostOf(inZone[r.DomainId], r))];
+    }
 
     /// <summary>Does a route answer on this name? A wildcard record covers every route host below it, a wildcard route host is covered by a record that names it.</summary>
     private static bool CarriesRoute(IEnumerable<string> hosts, string fullName) => hosts.Any(h => GateRules.HostMatches(h, fullName) || GateRules.HostMatches(fullName, h));
