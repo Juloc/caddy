@@ -9,7 +9,7 @@ namespace Caddy.Protection;
 public sealed record SuggestionView(string Address, IReadOnlyList<RuleHit> Hits);
 public sealed record EventView(DateTimeOffset At, string Kind, string? Address, string? Host, string? Reason);
 public sealed record LimiterBlock(string Address, DateTimeOffset Until);
-public sealed record ProtectionStatus(bool AutoOn, int AutoMinutes, int ActiveBlocks, int LimitedToday, int LimiterBlocksToday, int ClientsLimitedToday, IReadOnlyList<EventView> Events, IReadOnlyList<SuggestionView> Suggestions, string? FileError, int Overflow, IReadOnlyList<LimiterBlock> LimiterBlocks);
+public sealed record ProtectionStatus(bool AutoOn, int AutoMinutes, int ActiveBlocks, int LimitedToday, int LimiterBlocksToday, int ClientsLimitedToday, IReadOnlyList<EventView> Events, IReadOnlyList<SuggestionView> Suggestions, string? FileError, int Overflow, IReadOnlyList<LimiterBlock> LimiterBlocks, bool? GuardLive = null);
 
 /// <summary>
 /// What the guard logged and what the access log shows (ARCHITECTURE.md, section 10): the events are stored (90 days), the counters of the last 15 minutes live in memory only,

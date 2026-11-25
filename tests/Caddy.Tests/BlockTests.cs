@@ -298,4 +298,8 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
         _clock.Advance(TimeSpan.FromMinutes(5));
         Assert.Equal(["198.51.100.9"], (await _protection.StatusAsync(default)).LimiterBlocks.Select(b => b.Address).ToArray());
     }
+
+    [Theory]
+    [InlineData("203.0.113.5", true)] [InlineData("198.51.100.0/24", true)] [InlineData("10.0.0.0/8", true)] [InlineData("10.0.0.0/7", false)] [InlineData("0.0.0.0/0", false)] [InlineData("2001:db8::/32", true)] [InlineData("2001:db8::/31", false)] [InlineData("::/0", false)] [InlineData("2001:db8::1", true)]
+    public void A_network_of_the_owner_is_never_wider_than_a_slash_eight_or_a_slash_thirty_two(string text, bool ok) => Assert.Equal(ok, AddressRules.IsAddressOrNetwork(text));
 }

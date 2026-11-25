@@ -310,7 +310,11 @@ public class GuardConfigTests
     [Fact]
     public void The_guard_can_be_switched_off_and_a_bad_address_list_is_refused()
     {
-        Assert.NotEqual("caddy_ui_guard", (string?)First(Doc(new ProxySettings(GuardEnabled: false)))["handle"]![0]!["handler"]);
+        // "off" keeps the handler (the block list and the allow-list live in it) and only raises the limit out of reach
+        var off = First(Doc(new ProxySettings(GuardEnabled: false, GuardAllowlist: ["203.0.113.5"])))["handle"]![0]!;
+        Assert.Equal("caddy_ui_guard", (string)off["handler"]!); Assert.Equal(ConfigBuilder.OffRequests, (int)off["requests"]!); Assert.Equal(0, (int)off["burst"]!);
+        Assert.Equal(["203.0.113.5"], off["allowlist"]!.AsArray().Select(x => (string)x!).ToArray());
+        Assert.NotNull(off["blocklist_file"]);
         var d = new DomainData(Guid.NewGuid(), "example.com", "single", true, "http", null, true);
         Assert.False(ConfigBuilder.Build(new Snapshot([], [d], []), new ProxySettings(GuardAllowlist: ["{env.X}"])).Ok);
         Assert.False(ConfigBuilder.Build(new Snapshot([], [d], []), new ProxySettings(GuardAllowlist: ["999.1.1.1"])).Ok);
