@@ -160,14 +160,16 @@ public sealed class DnsService(NpgsqlDataSource db, ProxyStore store, IDnsClient
         return Page<DnsChangeView>.From(rows, page.Limit, v => Cursor.Encode(v.Id));
     }
 
-    private sealed record ChangeRow(Guid? Domain, string Ops, string Result, Guid? Undone, string Kind);
+    private sealed record ChangeRow(Guid? Domain, string Ops, string Result, Guid? Undone, string Kind, Guid? Provider);
 
     private async Task<Result<(Guid DomainId, IReadOnlyList<RecordOp> Reverse)>> UndoOpsAsync(Guid changeId, CancellationToken ct)
     {
-        var row = await db.FirstAsync("select domain_id, ops::text, result, undone_by, kind from dns_changes where id = $1",
-            r => new ChangeRow(r.IsDBNull(0) ? null : r.GetGuid(0), r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetGuid(3), r.GetString(4)), ct, changeId);
+        var row = await db.FirstAsync("select domain_id, ops::text, result, undone_by, kind, provider_id from dns_changes where id = $1",
+            r => new ChangeRow(r.IsDBNull(0) ? null : r.GetGuid(0), r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetGuid(3), r.GetString(4), r.IsDBNull(5) ? null : r.GetGuid(5)), ct, changeId);
         if (row is null) return Error.NotFound();
-        if (row.Domain is not { } domainId || row.Result is not ("applied" or "partial" or "unknown") || row.Undone is not null || row.Kind == "test") return Error.Conflict("dns.not_undoable", "This change cannot be undone.");
+        if (row.Domain is not { } domainId || row.Result is not ("applied" or "partial" or "unknown") || row.Undone is not null || row.Kind is "test" or "ddns") return Error.Conflict("dns.not_undoable", "This change cannot be undone.");   // a job's own writes are not undone by hand: the job would write them again
+        // only at the provider that made it: a domain that uses another provider now has other records, and the old ids mean nothing there
+        if (await store.FindDomainAsync(domainId, ct) is not { DnsProviderId: { } now } || row.Provider != now) return Error.Conflict("dns.not_undoable", "The domain does not use the provider of this change any more.");
         var live = await RecordsRawAsync(domainId, ct);
         if (!live.Ok) return live.Error!;
         var reverse = DnsRules.Reverse(JsonSerializer.Deserialize<List<RecordOp>>(row.Ops, Json) ?? [], live.Value);
