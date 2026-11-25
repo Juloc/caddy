@@ -1,0 +1,123 @@
+using System.Collections.Concurrent;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Base.Core;
+
+namespace Caddy.Dns;
+
+/// <summary>
+/// The provider's API as the app uses it itself (section 9; the Caddy module can only add and delete challenge records). One operation is login, one call,
+/// logout (also after an error), under a lock of its own per provider, so two operations never run at once. https only (plain http only when the account says
+/// the setup is development), no redirects (they would carry the credentials on), a 10 s timeout, answers up to 1 MiB, the provider's text is never passed on.
+/// The shape of the calls is that of the old app's adapter and of the module (read in their code); what the real provider does beyond that is not confirmed.
+/// </summary>
+public sealed class NetcupClient : IDnsClient
+{
+    public const string DefaultEndpoint = "https://ccp.netcup.net/run/webservice/servers/endpoint.php?JSON";
+    private const int MaxAnswer = 1 << 20;
+    private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> Locks = new();
+
+    private static Error Fail(string code) => new(ErrorKind.Failed, code, code switch
+    {
+        "dns.login_failed" => "The provider did not accept the login.", "dns.zone_not_found" => "The domain is not in this account.", "dns.rate_limited" => "The provider asks to slow down.",
+        "dns.endpoint_insecure" => "The provider's address must be https.", "dns.unreachable" => "The provider cannot be reached.", _ => "The provider answered with an error.",
+    });
+
+    private sealed class Session(HttpClient http, DnsAccount account, string endpoint, string id) { public HttpClient Http = http; public DnsAccount Account = account; public string Endpoint = endpoint; public string Id = id; }
+
+    private static JsonObject Param(DnsAccount a, string? session = null, string? domain = null)
+    {
+        var p = new JsonObject { ["customernumber"] = a.CustomerNumber, ["apikey"] = a.ApiKey };
+        if (session is not null) p["apisessionid"] = session;
+        if (domain is not null) p["domainname"] = domain;
+        return p;
+    }
+
+    private static async Task<(JsonNode? Body, Error? Error)> Call(HttpClient http, string endpoint, string action, JsonObject param, CancellationToken ct)
+    {
+        try
+        {
+            using var res = await http.PostAsync(endpoint, new StringContent(new JsonObject { ["action"] = action, ["param"] = param }.ToJsonString(), Encoding.UTF8, "application/json"), ct);
+            if ((int)res.StatusCode == 429) return (null, Fail("dns.rate_limited"));
+            if ((int)res.StatusCode is >= 300 and < 400) return (null, Fail("dns.provider_error"));   // a redirect is never followed
+            await using var stream = await res.Content.ReadAsStreamAsync(ct);
+            var buffer = new MemoryStream();
+            var chunk = new byte[8192]; int n;
+            while ((n = await stream.ReadAsync(chunk, ct)) > 0) { buffer.Write(chunk, 0, n); if (buffer.Length > MaxAnswer) return (null, Fail("dns.provider_error")); }
+            var body = JsonNode.Parse(buffer.ToArray());
+            if (body?["status"]?.GetValue<string>() == "success") return (body, null);
+            var message = (body?["shortmessage"]?.GetValue<string>() ?? "").ToLowerInvariant();
+            return (null, Fail(message.Contains("login") || message.Contains("credential") ? "dns.login_failed" : message.Contains("not found") ? "dns.zone_not_found" : message.Contains("many") ? "dns.rate_limited" : "dns.provider_error"));
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException) { return (null, Fail("dns.unreachable")); }
+    }
+
+    /// <summary>Login, the work, logout, under the provider's lock. The work gets the session and gives a result; the logout happens whatever it gave.</summary>
+    private static async Task<Result<T>> With<T>(DnsAccount account, Func<Session, Task<Result<T>>> work, CancellationToken ct)
+    {
+        var endpoint = account.Endpoint.Length > 0 ? account.Endpoint : DefaultEndpoint;
+        if (!endpoint.StartsWith("https://", StringComparison.OrdinalIgnoreCase) && !(account.AllowPlainHttp && endpoint.StartsWith("http://", StringComparison.OrdinalIgnoreCase))) return Fail("dns.endpoint_insecure");
+        var gate = Locks.GetOrAdd(account.ProviderId, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        try
+        {
+            using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(10) };
+            var login = Param(account); login["apipassword"] = account.ApiPassword;
+            var (body, error) = await Call(http, endpoint, "login", login, ct);
+            if (error is not null) return error;
+            var id = body?["responsedata"]?["apisessionid"]?.GetValue<string>();
+            if (string.IsNullOrEmpty(id)) return Fail("dns.login_failed");
+            try { return await work(new Session(http, account, endpoint, id)); }
+            finally { await Call(http, endpoint, "logout", Param(account, id), CancellationToken.None); }
+        }
+        finally { gate.Release(); }
+    }
+
+    public async Task<Result> LoginAsync(DnsAccount account, CancellationToken ct)
+    {
+        var r = await With<bool>(account, _ => { Result<bool> ok = true; return Task.FromResult(ok); }, ct);
+        return r.Ok ? Result.Success : r.Error!;
+    }
+
+    public Task<Result<ZoneInfo>> ZoneAsync(DnsAccount account, string domain, CancellationToken ct) => With<ZoneInfo>(account, async s =>
+    {
+        var (body, error) = await Call(s.Http, s.Endpoint, "infoDnsZone", Param(s.Account, s.Id, domain), ct);
+        if (error is not null) return error;
+        var d = body?["responsedata"];
+        return new ZoneInfo(domain, int.TryParse(d?["ttl"]?.ToString(), out var ttl) ? ttl : null, d?["serial"]?.ToString());
+    }, ct);
+
+    private static DnsRecord[] Read(JsonNode? body) => [.. (body?["responsedata"]?["dnsrecords"] as JsonArray ?? []).OfType<JsonObject>().Select(o =>
+        new DnsRecord(o["id"]?.ToString(), (o["hostname"]?.ToString() ?? "").ToLowerInvariant(), (o["type"]?.ToString() ?? "").ToUpperInvariant(),
+            int.TryParse(o["priority"]?.ToString(), out var p) && p > 0 ? p : null, o["destination"]?.ToString() ?? ""))];
+
+    private static async Task<Result<DnsRecord[]>> List(Session s, string domain, CancellationToken ct)
+    {
+        var (body, error) = await Call(s.Http, s.Endpoint, "infoDnsRecords", Param(s.Account, s.Id, domain), ct);
+        if (error is not null) return error;
+        Result<DnsRecord[]> ok = Read(body);
+        return ok;
+    }
+
+    public Task<Result<DnsRecord[]>> RecordsAsync(DnsAccount account, string domain, CancellationToken ct) => With(account, s => List(s, domain, ct), ct);
+
+    public Task<Result<DnsRecord[]>> UpdateAsync(DnsAccount account, string domain, IReadOnlyList<RecordOp> ops, CancellationToken ct) => With(account, async s =>
+    {
+        var set = new JsonArray();
+        foreach (var o in ops)
+        {
+            var r = o.Kind == RecordOpKind.Delete ? o.Before! : o.After!;
+            var node = new JsonObject { ["hostname"] = r.Name, ["type"] = r.Type, ["destination"] = r.Destination };
+            if (r.Priority is { } p) node["priority"] = p.ToString();
+            if (r.Id is not null) node["id"] = r.Id;
+            if (o.Kind == RecordOpKind.Delete) node["deleterecord"] = true;
+            set.Add(node);
+        }
+        var param = Param(s.Account, s.Id, domain); param["dnsrecordset"] = new JsonObject { ["dnsrecords"] = set };
+        var (body, error) = await Call(s.Http, s.Endpoint, "updateDnsRecords", param, ct);
+        if (error is not null) return error;
+        Result<DnsRecord[]> ok = Read(body);
+        return ok;
+    }, ct);
+}
