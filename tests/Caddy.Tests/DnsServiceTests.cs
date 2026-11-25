@@ -102,4 +102,21 @@ public sealed class DnsServiceTests : IClassFixture<TestDb>
         var applied = await Apply(Create(new DnsRecord(null, "blog", "A", null, "203.0.113.30")));
         Assert.Equal("applied", applied.Result);
     }
+
+    [Fact]
+    public async Task A_change_of_a_ddns_job_or_of_another_provider_cannot_be_undone()
+    {
+        await Setup();
+        await Apply(Create(new DnsRecord(null, "blog", "A", null, "203.0.113.30")));
+        var change = await _t.Db.ScalarAsync<Guid>("select id from dns_changes order by id desc limit 1", default);
+        Assert.True((await _svc.UndoPreviewAsync(change, default)).Ok);                         // by hand, same provider: yes
+        await _t.Db.ExecAsync("update dns_changes set kind = 'ddns' where id = $1", default, change);
+        Assert.Equal("dns.not_undoable", (await _svc.UndoPreviewAsync(change, default)).Error!.Code);
+        await _t.Db.ExecAsync("update dns_changes set kind = 'change' where id = $1", default, change);
+        Assert.True((await _svc.UndoPreviewAsync(change, default)).Ok);
+        var other = Ids.New();
+        await _t.Db.ExecAsync("insert into dns_providers (id, kind, label, customer_number, endpoint, secret_box) values ($1, 'netcup', 'second', '999', '', $2)", default, other, Array.Empty<byte>());
+        await _t.Db.ExecAsync("update dns_changes set provider_id = $2 where id = $1", default, change, other);   // the change was made at another provider than the domain's
+        Assert.Equal("dns.not_undoable", (await _svc.UndoPreviewAsync(change, default)).Error!.Code);
+    }
 }

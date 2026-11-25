@@ -151,4 +151,15 @@ public class DnsRuleTests
         var two = DnsRules.Plan(Zone, [Delete("2"), Create(R("5", "other", "A", "192.0.2.20", 3))]);
         Assert.True(two.Ok); Assert.Null(two.Value.Ops[1].After!.Id); Assert.Null(two.Value.Ops[1].After!.Priority); Assert.Equal("2", two.Value.Ops[0].Before!.Id);
     }
+
+    [Fact]
+    public void The_reverse_of_an_update_only_touches_the_record_that_is_still_the_same_one()
+    {
+        var ops = new[] { Change("2", R("2", "app", "A", "192.0.2.21")) };
+        var live = Zone.Select(z => z.Id == "2" ? z with { Destination = "192.0.2.21" } : z).ToArray();
+        Assert.Single(DnsRules.Reverse(ops, live));
+        // the same id, but the provider's record is another name or type now: nothing is reversed
+        Assert.Empty(DnsRules.Reverse(ops, live.Select(z => z.Id == "2" ? z with { Name = "other" } : z).ToArray()));
+        Assert.Empty(DnsRules.Reverse(ops, live.Select(z => z.Id == "2" ? z with { Type = "TXT" } : z).ToArray()));
+    }
 }

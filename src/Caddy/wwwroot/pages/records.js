@@ -103,7 +103,7 @@ function historySection(domainId, refresh) {
       h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: c.changes.map((x) => t(x.code, { name: x.name, type: x.type, before: x.before || '', after: x.after || '' })).join(' · ') || '—' }),
         h('span', { class: 'row-sub', text: `${fmtAgo(c.at)} · ${c.actorName} · ${t('records.kind.' + c.kind)}` })),
       h('span', { class: 'row-end' }, badge(t('records.result.' + c.result), c.result === 'applied' ? 'ok' : 'danger'),
-        c.result !== 'failed' && !c.undoneBy && c.kind !== 'test' ? h('button', { class: 'btn ghost', type: 'button', onclick: () => undo(c) }, t('records.undo')) : c.undoneBy ? badge(t('records.undone')) : null))))) : h('p', { class: 'muted', text: t('records.history.empty') }));
+        c.result !== 'failed' && !c.undoneBy && c.kind !== 'test' && c.kind !== 'ddns' ? h('button', { class: 'btn ghost', type: 'button', onclick: () => undo(c) }, t('records.undo')) : c.undoneBy ? badge(t('records.undone')) : null))))) : h('p', { class: 'muted', text: t('records.history.empty') }));
   }).catch((e) => holder.replaceChildren(h('p', { class: 'muted', text: errorText(e) })));
   const undo = (c) => reviewDialog({ title: t('records.undoTitle'), ops: [], preview: () => api('POST', `/api/dns/changes/${c.id}/undo-preview`),
     apply: (ops, expect, confirm) => api('POST', `/api/dns/changes/${c.id}/undo`, { expect, confirm }), refresh });
