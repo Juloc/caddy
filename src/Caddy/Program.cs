@@ -3,6 +3,7 @@ using Base.Core;
 using Base.Data;
 using Base.Web;
 using Base.Web.Settings;
+using Caddy.Dns;
 using Caddy.Gate;
 using Caddy.Import;
 using Caddy.Proxy;
@@ -27,6 +28,8 @@ builder.AddBase(new BaseAppOptions("caddy", "Caddy", typeof(Program).Assembly)
 });
 builder.Services.AddSingleton<ProxyStore>();
 builder.Services.AddSingleton<ProviderTester>();
+builder.Services.AddSingleton<IDnsClient, NetcupClient>();
+builder.Services.AddSingleton<DnsService>();
 builder.Services.AddSingleton<GateService>();
 builder.Services.AddSingleton<ISettingsReader, SettingsReader>();
 builder.Services.AddSingleton<ImportService>();
@@ -52,6 +55,7 @@ app.MapProxyData();
 app.MapProxyApply();
 app.MapImport();
 app.MapGate();
+app.MapDns();
 app.Run();
 return 0;
 

@@ -11,7 +11,7 @@ public sealed record DnsAccount(Guid ProviderId, string CustomerNumber, string E
 
 public sealed record ZoneInfo(string Name, int? Ttl, string? Serial);
 
-[JsonConverter(typeof(JsonStringEnumConverter<RecordOpKind>))]
+[JsonConverter(typeof(Caddy.Proxy.CamelEnumConverter<RecordOpKind>))]
 public enum RecordOpKind { Create, Update, Delete }
 
 /// <summary>One step of a change set: a record is created (After), changed (Before to After, same Id) or deleted (Before).</summary>
