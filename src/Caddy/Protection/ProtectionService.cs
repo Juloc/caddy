@@ -103,12 +103,12 @@ public sealed class ProtectionService(NpgsqlDataSource db, BlockService blocks, 
         var result = new List<SuggestionView>(); var made = 0;
         foreach (var w in windows.Where(w => ProtectionRules.IsActive(w, now)))
         {
-            var ip = AddressRules.Normalize(w.Client);
+            var ip = AddressRules.Normalize(w.Address ?? w.Client);   // for an IPv6 /64 the exact address last seen in it
             if (ip is null || blocked.Contains(ip.ToString()) || trusted.Contains(ip.ToString()) || AddressRules.InNetworks(ip, s.Allowlist) || s.TrustedProxies is { Count: > 0 } tp && AddressRules.InNetworks(ip, tp) || ownerKeys.Contains(AddressRules.PrefixKey(ip)) || !AddressRules.IsBlockable(ip)) continue;
             var hits = ProtectionRules.Evaluate(w, s.Rules, now);
             if (hits.Count == 0) continue;
             result.Add(new SuggestionView(ip.ToString(), hits));
-            if (s.AutoOn && made < MaxNewPerRun && await blocks.AutoBlockAsync(hits[0], s.AutoMinutes, ct, sync: false) is not null) { made++; log.LogInformation("Automatic block by rule {Rule}", hits[0].Rule); }
+            if (s.AutoOn && made < MaxNewPerRun && await blocks.AutoBlockAsync(hits[0] with { Client = ip.ToString() }, s.AutoMinutes, ct, sync: false) is not null) { made++; log.LogInformation("Automatic block by rule {Rule}", hits[0].Rule); }
         }
         if (made > 0) await blocks.SyncFileAsync(ct);   // the file is written once per run, not once per block
         if (s.AutoOn) result.RemoveAll(x => true);   // made into blocks: the page lists them as blocks, not as suggestions
