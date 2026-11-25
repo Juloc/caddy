@@ -174,4 +174,15 @@ public class DnsRuleTests
     [Theory]
     [InlineData("2001:db8::1", true)] [InlineData("2001:0db8::1", false)] [InlineData("2001:DB8::1", false)] [InlineData("fe80::1%eth0", false)] [InlineData("::ffff:1.2.3.4", false)]
     public void An_ipv6_destination_is_accepted_only_in_its_canonical_text_without_a_zone(string text, bool ok) => Assert.Equal(ok, DnsRules.IsIPv6(text));
+
+    [Fact]
+    public void One_record_cannot_be_touched_twice_in_one_change_set_and_the_reverse_of_a_create_finds_the_provider_id()
+    {
+        Assert.Equal("dns.duplicate_op", Code(Do(Change("2", R("2", "app", "A", "192.0.2.21")), Delete("2"))));
+        Assert.Equal("dns.duplicate_op", Code(Do(Change("2", R("2", "app", "A", "192.0.2.21")), Change("2", R("2", "app", "A", "192.0.2.22")))));
+        // two records with the same content: the reverse takes the one the provider named, not the first
+        var twin = new[] { R("20", "blog", "A", "192.0.2.30"), R("21", "blog", "A", "192.0.2.30") };
+        var created = new[] { Create(R("21", "blog", "A", "192.0.2.30")) };
+        Assert.Equal("21", DnsRules.Reverse(created, twin).Single().Before!.Id);
+    }
 }

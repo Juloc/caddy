@@ -334,4 +334,25 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
         Assert.Null(await _blocks.AutoBlockAsync(new RuleHit("scanner", "198.51.100.250", 9, 0), 15, default));
         Assert.Equal(100, (await _blocks.ListAsync(new PageRequest(50, null), default, activeLimit: 100)).Active.Count);
     }
+
+    [Theory]
+    [InlineData("203.0.113.5", "203.0.113.5")] [InlineData("::ffff:203.0.113.5", "203.0.113.5")] [InlineData("2001:db8::1", "2001:db8::1")]
+    [InlineData("203.0.113.05", null)] [InlineData("fe80::1%eth0", null)] [InlineData("2001:DB8::1", null)] [InlineData("2001:db8:0:0:0:0:0:1", null)] [InlineData("1.2", null)] [InlineData(" 203.0.113.5 x", null)]
+    public void An_address_is_read_only_in_its_canonical_text(string text, string? ip) => Assert.Equal(ip, AddressRules.Normalize(text)?.ToString());
+
+    [Theory]
+    [InlineData("::ffff:198.51.100.7", "198.51.100.7")] [InlineData("198.51.100.77/24", "198.51.100.0/24")] [InlineData("2001:db8:0:1:5::/32", "2001:db8::/32")] [InlineData("198.51.100.0/7", null)]
+    public void The_lists_of_the_owner_are_stored_canonical_and_masked(string text, string? canonical) => Assert.Equal(canonical, AddressRules.Canonical(text));
+
+    [Fact]
+    public async Task A_released_block_is_kept_ninety_days_after_the_release_not_after_its_planned_end()
+    {
+        await Setup();
+        await _t.Db.ExecAsync("insert into blocks (id, address, reason, source, created_at, expires_at, released_at, actor_name) values ($1, '198.51.100.1', 'a', 'manual', $2, $3, $4, 'x'), ($5, '198.51.100.2', 'b', 'manual', $2, $6, $7, 'x')", default,
+            Guid.NewGuid(), _clock.GetUtcNow().AddDays(-200), _clock.GetUtcNow().AddDays(50), _clock.GetUtcNow().AddDays(-91),      // released 91 days ago, planned end still ahead: gone
+            Guid.NewGuid(), _clock.GetUtcNow().AddDays(-100), _clock.GetUtcNow().AddDays(-10));                                      // (placeholder, replaced below)
+        await _t.Db.ExecAsync("update blocks set released_at = $1 where address = '198.51.100.2'", default, _clock.GetUtcNow().AddDays(-20));   // released 20 days ago, ended long before: kept
+        await _blocks.CleanupAsync(default);
+        Assert.Equal(["198.51.100.2"], (await _t.Db.QueryAsync("select address::text from blocks order by 1", r => r.GetString(0), default)).Select(x => x.Split('/')[0]).ToArray());
+    }
 }

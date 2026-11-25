@@ -19,13 +19,13 @@ internal static class ProtectionEndpoints
             // does the configuration that runs now have the guard at all? (an old apply, or a hand edit, could have removed it: then no block holds and the page must say so)
             var live = await gateway.ReadConfigAsync(ctx.RequestAborted);
             return status with { GuardLive = live.Ok && live.Value.Trim() != "null" ? live.Value.Contains("caddy_ui_guard", StringComparison.Ordinal) : null };
-        });
+        }).RequireRole(Roles.Admin);   // it lists addresses (personal data)
 
         app.MapGet("/api/blocks", async (int? limit, string? cursor, BlockService b, HttpContext ctx) =>
         {
             var (active, history) = await b.ListAsync(PageRequest.From(limit, cursor), ctx.RequestAborted, activeLimit: 100);
             return new { active, history, activeTotal = await b.ActiveTotalAsync(ctx.RequestAborted) };
-        });
+        }).RequireRole(Roles.Admin);
 
         app.MapPost("/api/blocks", async (BlockBody body, BlockService b, HttpContext ctx) =>
         {
@@ -49,7 +49,7 @@ internal static class ProtectionEndpoints
             return r.Outcome == Caddy.Proxy.LoadOutcome.Loaded ? Results.NoContent() : Error.Conflict("protection.reload_failed", "The proxy did not take the configuration again.").ToHttp();
         }).RequireRole(Roles.Admin);
 
-        app.MapGet("/api/protection/trusted", async (BlockService b, HttpContext ctx) => new { items = await b.TrustedAsync(ctx.RequestAborted) });
+        app.MapGet("/api/protection/trusted", async (BlockService b, HttpContext ctx) => new { items = await b.TrustedAsync(ctx.RequestAborted) }).RequireRole(Roles.Admin);
 
         app.MapPost("/api/protection/trusted", async (TrustedBody body, BlockService b, HttpContext ctx) =>
         {

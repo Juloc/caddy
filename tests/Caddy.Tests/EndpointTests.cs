@@ -31,6 +31,11 @@ public class EndpointTests
         builder.Services.AddSingleton<ApplyEngine>(_ => null!);
         builder.Services.AddSingleton<IProxyGateway>(_ => null!);
         builder.Services.AddSingleton<IProxySettingsSource>(_ => null!);
+        builder.Services.AddSingleton<Caddy.Statistics.StatsQuery>(_ => null!);
+        builder.Services.AddSingleton<Caddy.Statistics.StatsStore>(_ => null!);
+        builder.Services.AddSingleton<Caddy.Statistics.AccessLogReader>(_ => null!);
+        builder.Services.AddSingleton<Caddy.Statistics.StatsMaintenance>(_ => null!);
+        builder.Services.AddSingleton<Base.Web.Settings.SettingsStore>(_ => null!);
         var app = builder.Build();
         app.MapProxyData();
         app.MapProxyApply();
@@ -38,6 +43,7 @@ public class EndpointTests
         app.MapDns();
         app.MapDdns();
         app.MapProtection();
+        Caddy.Statistics.StatsEndpoints.MapStats(app);
         return [.. ((IEndpointRouteBuilder)app).DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>()];
     }
 
@@ -45,7 +51,7 @@ public class EndpointTests
     public void Every_endpoint_that_changes_something_demands_the_administrator()
     {
         var all = Endpoints();
-        Assert.True(all.Count >= 41);
+        Assert.True(all.Count >= 46);
         foreach (var e in all)
         {
             var methods = e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods;
@@ -60,5 +66,14 @@ public class EndpointTests
     public void Everything_lives_under_api_so_the_guard_covers_it()
     {
         Assert.All(Endpoints(), e => Assert.StartsWith("/api/", e.RoutePattern.RawText));
+    }
+
+    [Theory]
+    [InlineData("/api/protection")] [InlineData("/api/blocks")] [InlineData("/api/protection/trusted")] [InlineData("/api/stats")] [InlineData("/api/stats/live")] [InlineData("/api/stats/reader")]
+    [InlineData("/api/dns/{domainId:guid}/records")] [InlineData("/api/dns/changes")]
+    public void Reads_that_return_addresses_or_cost_a_provider_login_demand_the_administrator_too(string pattern)
+    {
+        var e = Endpoints().Single(x => x.RoutePattern.RawText == pattern && x.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Contains("GET"));
+        Assert.Equal(Roles.Admin, e.Metadata.GetMetadata<RoleRequirement>()?.Role);
     }
 }

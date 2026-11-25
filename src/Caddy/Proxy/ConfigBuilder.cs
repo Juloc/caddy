@@ -42,7 +42,7 @@ public static class ConfigBuilder
         if (settings.GuardEnabled && (settings.GuardRequests < Protection.ProtectionSettings.MinGuardRequests || settings.GuardBurst < Protection.ProtectionSettings.MinGuardBurst)) return Error.Invalid("guard.floor", "The limiter is set lower than it may be.");
         if (settings.GuardAllowlist?.Any(x => !Protection.AddressRules.IsAddressOrNetwork(x)) == true || settings.GuardTrustedProxy?.Any(x => !Protection.AddressRules.IsAddressOrNetwork(x)) == true) return Error.Invalid("settings.invalid", "An address list is not valid.");
         if (!CustomRoutes.PlainDial(settings.AppUpstream)) return Error.Invalid("settings.invalid", "The address of the app is not a host and a port.");
-        if (settings.AcmeIssuer == "acme" && string.IsNullOrEmpty(settings.AcmeDirectory))   // a directory override is the development setup, where no authority is contacted
+        if (!settings.DevSetup)   // plain http to a provider is the development setup of the host (CADDY_DEVELOPMENT), never a setting that somebody can store (review of milestone 4, point 12)
         {
             var v = new Base.Core.Validator();
             var usedProviders = data.Domains.Where(d => d.Enabled && d.Challenge == "dns").Select(d => d.DnsProviderId).ToHashSet();
