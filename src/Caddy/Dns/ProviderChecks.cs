@@ -71,8 +71,10 @@ public sealed class ProviderChecks(NpgsqlDataSource db, ProxyStore store, IDnsCl
         var created = await client.UpdateAsync(account, domain.Name, [new RecordOp(RecordOpKind.Create, null, made)], CancellationToken.None);
         var read = await client.RecordsAsync(account, domain.Name, CancellationToken.None);
         var mine = read.Ok ? read.Value.FirstOrDefault(r => r.Name.Equals(TestName, StringComparison.OrdinalIgnoreCase) && r.Destination == made.Destination) : null;
+        // when the read after the create failed we do not know whether the record is there: it is said as possibly left
+        if (!read.Ok) left = TestName + " (" + made.Destination + ")";
         if (!created.Ok && mine is null) { steps.Add("create:failed"); return await End(false, created.Error!.Code); }
-        if (mine is null) { steps.Add("create:not_confirmed"); return await End(false, "dns.readback_differs"); }
+        if (mine is null) { steps.Add("create:not_confirmed"); return await End(false, read.Ok ? "dns.readback_differs" : "dns.readback_failed"); }
         steps.Add("create:ok");
         ops = [new RecordOp(RecordOpKind.Create, null, mine)];
 
@@ -80,7 +82,7 @@ public sealed class ProviderChecks(NpgsqlDataSource db, ProxyStore store, IDnsCl
         var deleted = await client.UpdateAsync(account, domain.Name, [new RecordOp(RecordOpKind.Delete, mine, null)], CancellationToken.None);
         var after = await client.RecordsAsync(account, domain.Name, CancellationToken.None);
         if (after.Ok && !after.Value.Any(r => r.Id == mine.Id)) { steps.Add("delete:ok"); return await End(true, null); }
-        steps.Add("delete:failed"); left = TestName + " (" + mine.Destination + ")";
+        steps.Add("delete:failed"); left = TestName + " (" + mine.Destination + ")";   // the record this run made is still there, or not known to be gone
         return await End(false, deleted.Ok ? "dns.readback_differs" : deleted.Error!.Code);
     }
 }

@@ -5,7 +5,7 @@ using Base.Web.Auth;
 
 namespace Caddy.Proxy;
 
-public sealed record WriteTestBody(Guid? DomainId);
+public sealed record WriteTestBody(Guid? DomainId, bool? Confirm);
 public sealed record ProviderRequest(string? Label, string? CustomerNumber, string? Endpoint, string? ApiKey, string? ApiPassword);
 public sealed record DomainRequest(string? Name, string? CertPlan, bool? CoverApex, string? Challenge, Guid? DnsProviderId, bool? Enabled);
 public sealed record RouteRequest(
@@ -67,6 +67,7 @@ internal static class ProxyEndpoints
         app.MapPost("/api/dns-providers/{id:guid}/test-write", async (Guid id, WriteTestBody body, Caddy.Dns.ProviderChecks checks, HttpContext ctx) =>
         {
             if (body.DomainId is not { } domain) return Error.Invalid("dns.no_provider", "Choose a domain.").ToHttp();
+            if (body.Confirm != true) return Error.Invalid("dns.confirm_required", "Confirm that one record is written and removed.").ToHttp();   // the server asks too, not only the page
             var who = ctx.Person();
             return (await checks.TestWriteAsync(id, domain, who.UserId, who.UserName, ctx.RequestAborted)).ToHttp(Results.Ok);
         }).RequireRole(Roles.Admin);

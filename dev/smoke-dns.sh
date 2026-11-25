@@ -81,10 +81,11 @@ api GET /api/dns/$D/records | grep -q '"records"' && pass "and works again with 
 echo "== test connection and test writing"
 tc=$(api POST /api/dns-providers/$P/test); echo "      $(echo "$tc" | field '[d["ok"], d["domains"]]')"
 [ "$(echo "$tc" | field 'd["ok"]')" = "True" ] && [ "$(echo "$tc" | field 'd["domains"][0]["domain"]')" = "example.com" ] && pass "test connection: the login works and the domain is a readable zone of the account" || fail "test connection: $tc"
-BEFORE=$(zone); tw=$(api POST /api/dns-providers/$P/test-write "{\"domainId\":\"$D\"}")
+nc=$(api POST /api/dns-providers/$P/test-write "{\"domainId\":\"$D\"}"); echo "$nc" | grep -q 'dns.confirm_required' && pass "test writing without confirm is refused by the server" || fail "test write without confirm: $nc"
+BEFORE=$(zone); tw=$(api POST /api/dns-providers/$P/test-write "{\"domainId\":\"$D\",\"confirm\":true}")
 [ "$(echo "$tw" | field 'd["ok"]')" = "True" ] && [ "$(zone)" = "$BEFORE" ] && pass "test writing made a record, read it back, deleted it, and the zone is as it was ($(echo "$tw" | field 'd["steps"]'))" || fail "test write: $tw"
 fake "zone/example.com" "$(fake zone/example.com | python3 -c 'import sys,json; r=json.load(sys.stdin); r.append({"hostname":"_caddy-write-test","type":"TXT","destination":"somebody-elses"}); print(json.dumps(r))')" POST >/dev/null
-tw=$(api POST /api/dns-providers/$P/test-write "{\"domainId\":\"$D\"}"); echo "$tw" | grep -q 'dns.write_test_exists' && has somebody-elses && pass "test writing refuses when a record of that name exists, and leaves it alone" || fail "write test exists: $tw"
+tw=$(api POST /api/dns-providers/$P/test-write "{\"domainId\":\"$D\",\"confirm\":true}"); echo "$tw" | grep -q 'dns.write_test_exists' && has somebody-elses && pass "test writing refuses when a record of that name exists, and leaves it alone" || fail "write test exists: $tw"
 fake reset '' POST >/dev/null
 fake mode '{"mode":"partial"}' POST >/dev/null; fake mode '{"mode":"none"}' POST >/dev/null
 

@@ -86,8 +86,8 @@ export async function domainsPage(pages) {
       openDialog({ title: t('provider.write.title', { name: p.label }), body: form, actions: [{ label: t('common.close'), kind: 'ghost' },
         { label: t('provider.write.run'), kind: 'primary', run: async () => {
           try {
-            const r = await api('POST', `/api/dns-providers/${p.id}/test-write`, { domainId: formValues(form).domainId });
-            result.replaceChildren(notice(r.ok ? t('provider.write.ok') : t('provider.write.failed', { left: r.left || '' }), r.ok ? 'ok' : 'danger'),
+            const r = await api('POST', `/api/dns-providers/${p.id}/test-write`, { domainId: formValues(form).domainId, confirm: true });
+            result.replaceChildren(notice(r.ok ? t('provider.write.ok') : r.left ? t('provider.write.failed', { left: r.left }) : t('provider.write.failedClean'), r.ok ? 'ok' : 'danger'),
               h('ul', { class: 'changes' }, r.steps.map((x) => h('li', { text: t('provider.write.step.' + x) || x }))));
           } catch (err) { result.replaceChildren(notice(errorText(err), 'danger')); }
           return false;
