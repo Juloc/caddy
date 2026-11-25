@@ -162,4 +162,16 @@ public class DnsRuleTests
         Assert.Empty(DnsRules.Reverse(ops, live.Select(z => z.Id == "2" ? z with { Name = "other" } : z).ToArray()));
         Assert.Empty(DnsRules.Reverse(ops, live.Select(z => z.Id == "2" ? z with { Type = "TXT" } : z).ToArray()));
     }
+
+    [Theory]
+    [InlineData("app\n")] [InlineData("a\nb")] [InlineData("app ")]
+    public void A_name_with_a_newline_at_its_end_is_not_a_name(string name) => Assert.False(DnsRules.IsName(name));
+
+    [Theory]
+    [InlineData("203.0.113.5", true)] [InlineData("203.0.113.05", false)] [InlineData("203.0.113.5\n", false)] [InlineData("0x7f.0.0.1", false)] [InlineData(" 203.0.113.5", false)]
+    public void An_ipv4_destination_is_accepted_only_in_its_canonical_text(string text, bool ok) => Assert.Equal(ok, DnsRules.IsIPv4(text));
+
+    [Theory]
+    [InlineData("2001:db8::1", true)] [InlineData("2001:0db8::1", false)] [InlineData("2001:DB8::1", false)] [InlineData("fe80::1%eth0", false)] [InlineData("::ffff:1.2.3.4", false)]
+    public void An_ipv6_destination_is_accepted_only_in_its_canonical_text_without_a_zone(string text, bool ok) => Assert.Equal(ok, DnsRules.IsIPv6(text));
 }
