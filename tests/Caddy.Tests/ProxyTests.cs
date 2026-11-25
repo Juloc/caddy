@@ -341,4 +341,14 @@ public class GuardConfigTests
         // the stored values are floored too, whatever the database holds
         Assert.Equal((120, 30), (ProxySettingRules.Read(new Dictionary<string, string> { ["guard.requests"] = "5", ["guard.burst"] = "0" }).GuardRequests, ProxySettingRules.Read(new Dictionary<string, string> { ["guard.requests"] = "5", ["guard.burst"] = "0" }).GuardBurst));
     }
+
+    [Fact]
+    public void With_front_proxies_named_the_server_believes_the_forwarded_address_only_from_them()
+    {
+        var server = Doc(new ProxySettings(GuardTrustedProxy: ["192.0.2.0/24"]))["apps"]!["http"]!["servers"]!["main"]!;
+        Assert.Equal("static", (string)server["trusted_proxies"]!["source"]!);
+        Assert.Equal(["192.0.2.0/24"], server["trusted_proxies"]!["ranges"]!.AsArray().Select(x => (string)x!).ToArray());
+        Assert.True((bool)server["trusted_proxies_strict"]!); Assert.Equal("X-Forwarded-For", (string)server["client_ip_headers"]![0]!);
+        Assert.Null(Doc(new ProxySettings())["apps"]!["http"]!["servers"]!["main"]!["trusted_proxies"]);     // none named: the log's client is the peer, as before
+    }
 }

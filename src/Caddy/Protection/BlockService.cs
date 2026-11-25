@@ -33,7 +33,7 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
     /// </summary>
     public async Task<string?> ProtectedReasonAsync(IPAddress ip, ProtectionSettings s, CancellationToken ct)
     {
-        if (AddressRules.InNetworks(ip, s.Allowlist)) return "block.allowlisted";
+        if (AddressRules.InNetworks(ip, s.Allowlist) || s.TrustedProxies is { Count: > 0 } tp && AddressRules.InNetworks(ip, tp)) return "block.allowlisted";   // the front proxy is never a client
         if (await IsTrustedAsync(ip, ct)) return "block.trusted";
         if (owners is not null && (await owners.KeysAsync(ct)).Contains(AddressRules.PrefixKey(ip))) return "block.owner";
         return null;

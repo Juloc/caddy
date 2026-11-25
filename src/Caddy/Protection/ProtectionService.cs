@@ -102,7 +102,7 @@ public sealed class ProtectionService(NpgsqlDataSource db, BlockService blocks, 
         foreach (var w in windows.Where(w => ProtectionRules.IsActive(w, now)))
         {
             var ip = AddressRules.Normalize(w.Client);
-            if (ip is null || blocked.Contains(ip.ToString()) || trusted.Contains(ip.ToString()) || AddressRules.InNetworks(ip, s.Allowlist) || ownerKeys.Contains(AddressRules.PrefixKey(ip)) || !AddressRules.IsBlockable(ip)) continue;
+            if (ip is null || blocked.Contains(ip.ToString()) || trusted.Contains(ip.ToString()) || AddressRules.InNetworks(ip, s.Allowlist) || s.TrustedProxies is { Count: > 0 } tp && AddressRules.InNetworks(ip, tp) || ownerKeys.Contains(AddressRules.PrefixKey(ip)) || !AddressRules.IsBlockable(ip)) continue;
             var hits = ProtectionRules.Evaluate(w, s.Rules, now);
             if (hits.Count == 0) continue;
             result.Add(new SuggestionView(ip.ToString(), hits));

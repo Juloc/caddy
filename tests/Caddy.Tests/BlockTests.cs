@@ -302,4 +302,14 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
     [Theory]
     [InlineData("203.0.113.5", true)] [InlineData("198.51.100.0/24", true)] [InlineData("10.0.0.0/8", true)] [InlineData("10.0.0.0/7", false)] [InlineData("0.0.0.0/0", false)] [InlineData("2001:db8::/32", true)] [InlineData("2001:db8::/31", false)] [InlineData("::/0", false)] [InlineData("2001:db8::1", true)]
     public void A_network_of_the_owner_is_never_wider_than_a_slash_eight_or_a_slash_thirty_two(string text, bool ok) => Assert.Equal(ok, AddressRules.IsAddressOrNetwork(text));
+
+    [Fact]
+    public async Task A_front_proxy_named_in_the_settings_is_never_blocked_suggested_or_rated()
+    {
+        await Setup();
+        await _settings.SetInstanceAsync(ProtectionSettings.GuardTrusted, """["172.22.0.0/16"]""");
+        Assert.Equal("block.allowlisted", (await Block("172.22.0.1")).Error!.Code);
+        Assert.Null(await _blocks.AutoBlockAsync(new RuleHit("scanner", "172.22.0.1", 9, 0), 15, default));
+        Assert.True((await Block("172.23.0.1")).Ok);
+    }
 }
