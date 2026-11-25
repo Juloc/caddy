@@ -31,7 +31,7 @@ jobs:
           [ "$version" = "$code" ] || { echo "tag $version, but Directory.Build.props says $code"; exit 1; }
           echo "VERSION=$version" >> "$GITHUB_ENV"
 
-      - name: Build and test the code
+      - name: Build the code
         run: dotnet build Caddy.slnx
 
       - name: Build the images

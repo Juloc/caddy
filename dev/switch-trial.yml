@@ -1,0 +1,6 @@
+# Development only: the way back, tried on the test stack (docs/SWITCH.md, "The way back, tried once"). Used by dev/switch-trial.sh.
+# Port 19443 stands in for the production port 443: first the OLD Caddy holds it, at the switch the NEW one takes it, on the way back the old one again.
+services:
+  caddy-test:
+    ports:
+      - "127.0.0.1:19443:443"
