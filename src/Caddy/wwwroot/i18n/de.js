@@ -327,7 +327,7 @@ export default {
   "err.custom.not_checked": "Der Text wurde noch nicht geprüft",
   "err.custom.syntax": "Der Text ist keine gültige Caddy-Syntax",
   "route.customText": "Caddy-Text für diese Route",
-  "route.customTextHint": "Die üblichen Anweisungen einer Route, zum Beispiel header, rewrite, reverse_proxy, respond. Caddy prüft sie, bevor gespeichert wird.",
+  "route.customTextHint": "Die üblichen Anweisungen einer Route, zum Beispiel header, rewrite, reverse_proxy, respond. Caddy prüft sie, bevor gespeichert wird. Hier nicht möglich: Lastverteilung, Gesundheitsprüfungen, Dateien und Importe.",
   "route.customWarning": "Freier Text: Er wird geprüft, aber was er innerhalb seiner Route tut, liegt bei dir.",
   "warning.host.mixed": "{subject} hat geschützte und offene Routen. Ein Schutz nach Pfad ist nur so stark wie das Lesen der Pfade im Dienst; schütze nach Möglichkeit den ganzen Host.",
   "warning.route.custom": "{subject} hat einen eigenen Text: Sieh dir in den Einzelheiten an, was er tut.",

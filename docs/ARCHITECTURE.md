@@ -460,6 +460,75 @@ No test for how a page looks.
 | Too much | write modes (disabled/shadow/active), custom text pasted into a block (kept as a route kind, but embedded as checked data), static-site route kind, health checks and their pages, notifications and channels, jobs page, backup page, cut-over page, performance page, setup wizard, a "migration" project for a still older SQLite database | not built (the scope's out-of-scope list); mini-sites go to `pages` |
 | Load and reliability | every request as rows, partitions, sessions and page loads; a worker every second; outside address lookups; a live log polling the database; an apply by text file plus `caddy` exec plus reload plus validate three times; a rollback that restores a file | counters per hour, a bounded reader every 10 s, live log from the file only; one admin API call that validates itself, a verify with a canary, a stored config to roll back to |
 
+## 9. Milestone 3: DNS records and DDNS (design; nothing built)
+
+Status: written while milestone 3 waits for the go. Marked **[unconfirmed]** is everything about the provider's API that I know from the module's code in the old repository (read in its code) or from memory of its documentation, and have **not** seen answer. The provider's documentation could not be read from here; it is confirmed against the fake provider first and, with the owner's yes, against the real account (a read-only call) before the milestone is called done.
+
+### What the app does itself (the module cannot)
+
+Caddy's DNS module only appends and deletes the TXT records of an ACME challenge (section 5). Listing and changing other records is the app's own HTTP client (`DnsProviderClient`, one class, the only code that talks to a provider). The calls, as the old app's adapter and the module use them (read in their code):
+
+| Call | Use | Notes |
+|---|---|---|
+| `login` (customer number, API key, API password) | one session per operation | returns a session id; the secret comes from `SecretBox`, never from a log or an answer |
+| `infoDnsZone` | the zone's TTL and serial **[unconfirmed: that it returns the TTL, the field names]** | needed to show TTL and to refuse a record that the provider would rewrite |
+| `infoDnsRecords` | **list**: id, hostname (`@` = apex), type, priority, destination | the live state; nothing is stored |
+| `updateDnsRecords` (a record set) | **change**: a record with its `id` is changed, a record without is created, `deleterecord=true` deletes | **[unconfirmed: that one call is atomic or in what order its parts apply; whether it returns the whole new set]** |
+| `logout` | always, also after an error | |
+
+Rules for every call: `https` only, no redirects, a 10 s timeout, answers read up to 1 MiB, one operation per provider at a time (a lock in the app, shared with the DDNS jobs), the session never reused across operations (no session state to lose). A `status` other than success is an error with the provider's short message kept out of the interface (a code, as for the import) and in the history. **[unconfirmed: rate limits, session lifetime, the error codes, behaviour when an IP restriction of the account is on.]** The provider's `endpoint` rules of milestone 2 apply (a changed address needs the secrets again; `http` only in development).
+
+### Which records 1.0 edits
+
+Records are **read live** per domain (no cache table, section 1), shown as tile rows grouped by name. Edited: **A, AAAA, CNAME, TXT**. Shown read-only: MX, SRV, CAA, NS, TLSA and anything else (changing them is possible at the provider; a mistake there is rarely something this app can undo). Hidden and never touched: `_acme-challenge` records (the module's) and the provider's own NS/SOA. Rules checked before anything is sent (pure, tested): a name is a valid label of the domain; no CNAME next to another record of the same name and none at the apex; an A needs an IPv4 and an AAAA an IPv6 address; a TXT is at most 255 characters per string and 4096 in all; no duplicate of an existing record; no change of a record that the DDNS job owns (it is shown with a "kept up to date by a job" mark; the job's name and type are its own). TTL is the zone's, not per record **[unconfirmed]**, so it is shown and not edited.
+
+### Preview, confirm, verify, undo (a wrong record takes a site off the net)
+
+A change is a **change set**: records to create, change, delete, built in the browser's form and sent as one request. The flow mirrors the apply of section 2:
+
+1. **Preview** (no side effect): the app reads the live records, applies the change set in memory, runs the rules above, and answers with the plain-words list ("A record of `app.example.com` changes from `192.0.2.10` to `192.0.2.20`"), the before and after of each record, and a **digest of the live record set** (`expect`).
+2. **Impact warnings**, from what the app knows: a name that carries a **route** of this app (an A/AAAA that changes or goes, a CNAME that appears) says "this name is served by route X"; an A/AAAA that would point away from the address the DDNS job last set (or from the public address the app sees) says "this does not point to this proxy any more"; a deleted record whose name has a route needs the name typed to confirm (the one place where a typed confirmation is asked); the apex or `*` changed asks for the same.
+3. **Apply**: refused with `changed_since_preview` when the provider's set no longer matches the digest (someone changed it elsewhere); otherwise one `updateDnsRecords`; then **read back** and compare with the expected set. A difference is reported as "partly applied" with the records that differ (the call may not be atomic **[unconfirmed]**), never as success.
+4. **History**: every change set is stored (`dns_changes`: actor, time, provider, domain, before, after, result, and `undone_by`), without secrets. **"Undo"** builds the reverse change set from the stored before/after and goes through the same preview, so an undo is as safe as a change. Records are never deleted by a job or in bulk: one delete per confirmed change set only.
+5. A provider that is not reachable or a domain whose zone is not in the account answers with a code, and nothing is sent.
+
+Propagation is the provider's and the resolvers' business (a changed record may take minutes); the page says so and offers no "wait until it has spread".
+
+### DDNS: how the job finds the address
+
+A job (table `ddns_jobs`, section 1) keeps one name (A or AAAA, v4 and v6 are separate jobs) on the current public address.
+
+- **Finding the address.** The app asks **two independent HTTPS services** for the address as seen from outside (defaults, as the old app had them, read in its code: `api.ipify.org` and `ipv4.icanhazip.com`; for IPv6 `api64.ipify.org` and `ipv6.icanhazip.com`). The list is a setting (`ddns.services`), https only, no redirects, a 5 s timeout, the answer limited to 64 bytes and parsed **only** as an IP address. Another method (asking the router, a local interface) is **not** in 1.0 (IDEAS.md): a container behind NAT cannot see its own public address, and a service that is asked gives the address the world sees. **[unconfirmed: that these services keep answering and do not rate-limit a call every few minutes; the list is a setting so that it can be changed without a release.]**
+- **Plausibility.** The address must be a global unicast address: not private (10/8, 172.16/12, 192.168/16), loopback, link-local, CGNAT (100.64/10), documentation, multicast or unspecified; for IPv6 not ULA, link-local, loopback, multicast, documentation. **Both services must agree.** One answer, a disagreement or an implausible one means "uncertain": **nothing is changed**, the job keeps the last good value, the status says "address uncertain" with the two answers, and the next run tries again.
+- **Confirmed change.** A new address that differs from the last set one is **seen twice, at least 60 seconds apart,** before it is written (the first time a job runs it is written at once, after the preview below). This keeps a hiccup of a service from changing a live name.
+- **Too many changes.** More than **6 changes per hour** for one job is "flapping": the job stops writing, keeps the last value, and shows a warning on the Domains page and the Overview ("the address changes too often: check the line or the services"); the owner resumes it by hand. A name's record is therefore never rewritten in a loop.
+- **What is written.** Only the one record the job names (hostname and type), changed by its `id`; a record that is missing is **created only at the job's first run, shown in the job's preview and confirmed**; a record that the job finds with another value than `last_value` (someone changed it) is **overwritten only if the owner chose "keep this name on my address"** when making the job, otherwise the job stops with "changed elsewhere". Each write is read back.
+- **Interval and back-off.** Default **5 minutes**, at least **60 seconds** (the table's check), with up to 10 % jitter. The provider is called only when the address differs from `last_value` or once a day to verify the record, so a steady address costs two small GETs per interval and no provider call. On an error the next try is after 1, 2, 4 … up to 60 minutes (reset by a success); an error of the account (login refused) stops the job with a message instead of retrying forever. One provider operation at a time, shared with the record changes above. The loop is one background service that sleeps until the nearest due job (no polling of the database), within the budget of section 6 (nothing runs per request).
+- **The job's preview and history** are the record change's (a job is a repeated change set of one record): its writes appear in `dns_changes` with actor "ddns", so "what changed my record and when" is answered in one place.
+
+### "Test connection"
+
+Today (milestone 1) it proves that **login and logout work with the stored secret** at the configured address. In milestone 3 it also proves, per domain that uses the provider, that the **zone is in this account and can be read** (`infoDnsRecords` answers) and says how many records it holds. It does **not** prove that the account may **write** (that would need a write). A separate, explicit **"Test writing"** (a button with a confirmation) creates and deletes one TXT record `_caddy-write-test` and reads back after each step; if the delete fails it says which record is left. Neither test is run by itself, and no test touches any other record.
+
+### What is tested where
+
+- **Pure, unit-tested:** the record rules, the change-set builder and the plain-words list, the impact warnings, the address plausibility and agreement rules, the confirmation of a change (seen twice), the flapping limit, the back-off schedule, the read-back comparison, the reverse change set of an undo.
+- **Against the fake provider only** (it grows from login/logout to a small in-memory zone: `infoDnsZone`, `infoDnsRecords`, `updateDnsRecords` with ids and `deleterecord`, a session that expires, a wrong key, a rate-limit answer, a call that applies half and fails): the client, the preview and apply flow, the read-back, a changed-elsewhere refusal, the DDNS job end to end with a fake address service (two stubs that can agree, disagree, answer garbage or flap), the history and the undo. This proves **our** side of the contract, not that the provider behaves like the fake.
+- **Not verifiable on this machine and said at every hand-over:** the provider's real behaviour (everything marked [unconfirmed] above), real propagation, the real address services, a real change of public address. Before the switch (milestone 6) one read-only call against the real account is made with the owner's yes (`infoDnsRecords` of one zone), and the first real write is a single confirmed record change by the owner himself.
+
+### Data, endpoints, pages
+
+- **Tables:** `dns_changes` (id, at, actor, provider_id, domain_id, before jsonb, after jsonb, result, error_code, undone_by); `ddns_jobs` gains `last_seen_value`, `last_seen_at` (the "seen twice" memory), `change_times timestamptz[]` (the last hour), `next_run_at`, `state` (`ok`, `uncertain`, `flapping`, `stopped`, `changed_elsewhere`) and `keep_on_my_address boolean`. Settings: `ddns.services` (https list), `ddns.defaultIntervalSeconds`.
+- **Endpoints** (writes admin, SEC-03): `GET /api/dns/{domainId}/records`, `POST /api/dns/{domainId}/preview`, `POST /api/dns/{domainId}/apply` (with `expect`), `GET /api/dns/changes`, `POST /api/dns/changes/{id}/undo-preview` and `/undo`, `GET|POST|PUT|DELETE /api/ddns-jobs`, `POST /api/ddns-jobs/{id}/resume`, `POST /api/dns-providers/{id}/test-write`.
+- **Pages:** no new entry in the navigation. On **Domains and certificates** each domain gets a "Records" section (tile rows, edit in a dialog, the preview and confirm as a second step of the same dialog, a history link) and a "Kept up to date" section for its jobs; the Overview shows a job in trouble like a certificate in trouble.
+
+### Open points for the orchestrator
+
+1. **Writing to the real account for the first time** (the one confirmed record by the owner) and the **read-only call** against it: both need the owner's yes; proposed as above.
+2. **The two address services** are third parties that see the proxy's address. *Proposal:* the two defaults, a setting to change them; a self-hosted echo endpoint on the proxy itself is an idea (IDEAS.md).
+3. **Typed confirmation** for the delete of a name that carries a route: *proposal:* yes, it is the one place.
+4. **Record kinds:** A, AAAA, CNAME, TXT editable, the rest read-only. *Proposal:* as written; MX would be next if the owner needs it.
+
 ## Open points: decided by the orchestrator (2026-11-24)
 
 1. **Reading the real installation: not yet.** The orchestrator asks the owner when milestone 1 runs against the test Caddy. Until then the import is built and tested against the fixture.
