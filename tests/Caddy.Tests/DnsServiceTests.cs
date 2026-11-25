@@ -24,7 +24,7 @@ public sealed class DnsServiceTests : IClassFixture<TestDb>
         _provider = (await store.CreateProviderAsync("main", "12345", "", "key", "pass")).Value.Id;
         _domain = (await store.CreateDomainAsync(new DomainData(Guid.Empty, "example.com", "single", true, "dns", _provider, true))).Value.Id;
         _dns.Zone = [new("1", "@", "A", null, "203.0.113.200"), new("2", "app", "A", null, "203.0.113.21"), new("3", "_acme-challenge", "TXT", null, "token"), new("4", "@", "MX", 10, "mail.example.com"), new("5", "www", "CNAME", null, "example.com")];
-        _svc = new DnsService(_t.Db, store, _dns, new Settings());
+        _svc = new DnsService(_t.Db, store, _dns);
     }
 
     private static RecordOp Create(DnsRecord r) => new(RecordOpKind.Create, null, r);

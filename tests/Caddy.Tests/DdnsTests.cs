@@ -122,8 +122,8 @@ public sealed class DdnsRunnerTests : IClassFixture<TestDb>
         var store = new ProxyStore(_t.Db, box);
         _provider = (await store.CreateProviderAsync("main", "12345", "", "key", "pass")).Value.Id;
         _domain = (await store.CreateDomainAsync(new DomainData(Guid.Empty, "example.com", "single", true, "dns", _provider, true))).Value.Id;
-        _runner = new DdnsRunner(_t.Db, store, _dns, _finder, new Settings(), _clock, NullLogger<DdnsRunner>.Instance);
-        _checks = new ProviderChecks(_t.Db, store, _dns, new Settings());
+        _runner = new DdnsRunner(_t.Db, store, _dns, _finder, _clock, NullLogger<DdnsRunner>.Instance);
+        _checks = new ProviderChecks(_t.Db, store, _dns);
     }
 
     private async Task<DdnsJob> Job(string name = "app", string type = "A", bool keep = false)

@@ -14,15 +14,14 @@ public sealed record WriteTestResult(bool Ok, string? Code, IReadOnlyList<string
 /// zone of this account that can be read. It does not prove that writing is allowed: that is the separate, explicit write test, which makes one TXT record, reads it back,
 /// deletes it, reads back again, and refuses to start when a record of that name is already there.
 /// </summary>
-public sealed class ProviderChecks(NpgsqlDataSource db, ProxyStore store, IDnsClient client, IProxySettingsSource settings)
+public sealed class ProviderChecks(NpgsqlDataSource db, ProxyStore store, IDnsClient client)
 {
     public const string TestName = "_caddy-write-test";
 
     private async Task<DnsAccount?> AccountAsync(Guid providerId, CancellationToken ct)
     {
         if (await store.FindProviderAsync(providerId, ct) is not { } p || await store.SecretAsync(providerId, ct) is not { } secret) return null;
-        var s = await settings.ReadAsync(ct);
-        return new DnsAccount(providerId, p.CustomerNumber, p.Endpoint, secret.ApiKey, secret.ApiPassword, s.AcmeIssuer == "internal" || !string.IsNullOrEmpty(s.AcmeDirectory));
+        return new DnsAccount(providerId, p.CustomerNumber, p.Endpoint, secret.ApiKey, secret.ApiPassword, DevSetup.IsOn);
     }
 
     public async Task<ProviderTestResult?> TestAsync(Guid providerId, CancellationToken ct)

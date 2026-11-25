@@ -78,6 +78,8 @@ services:
   # the app gets the shared group and the shared volumes
   app:
     group_add: ["1900"]
+    environment:
+      CADDY_DEVELOPMENT: "1"   # plain http to the fakes, documentation addresses believed (review of milestone 3, point 7)
     volumes:
       - admin:/run/caddy-admin
       - secrets:/run/caddy-secrets

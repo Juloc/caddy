@@ -18,12 +18,12 @@ public sealed record DnsChangeView(Guid Id, DateTimeOffset At, string ActorName,
 /// Record changes (ARCHITECTURE.md, section 9): list, preview, apply with a digest and a read-back, history, undo. A wrong record takes a site off the net,
 /// so nothing is sent without a preview of the live zone, and what was sent is read back and compared.
 /// </summary>
-public sealed class DnsService(NpgsqlDataSource db, ProxyStore store, IDnsClient client, IProxySettingsSource settings)
+public sealed class DnsService(NpgsqlDataSource db, ProxyStore store, IDnsClient client)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    /// <summary>Plain http to a provider is only for the development setup (the internal issuer or an overridden authority).</summary>
-    private async Task<bool> DevSetupAsync(CancellationToken ct) { var s = await settings.ReadAsync(ct); return s.AcmeIssuer == "internal" || !string.IsNullOrEmpty(s.AcmeDirectory); }
+    /// <summary>Plain http to a provider is only for the development setup (the host environment, not a setting).</summary>
+    private static Task<bool> DevSetupAsync(CancellationToken ct) => Task.FromResult(DevSetup.IsOn);
 
     public async Task<Result<(DnsAccount Account, DomainData Domain)>> AccountAsync(Guid domainId, CancellationToken ct)
     {
