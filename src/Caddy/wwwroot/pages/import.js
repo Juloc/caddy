@@ -6,11 +6,13 @@ export function importDialog(onDone) {
   const result = h('div', { class: 'stack s' });
   const form = h('form', { class: 'form' },
     notice(t('import.hint'), 'info'),
-    passwordField({ label: t('import.connection'), name: 'connection', hint: t('import.connectionHint'), autocomplete: 'off', placeholder: 'Host=…;Database=…;Username=…;Password=…' }),
+    h('div', { class: 'grid2' }, field({ label: t('import.host'), name: 'host', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' }), field({ label: t('import.port'), name: 'port', type: 'number', value: '5432', inputmode: 'numeric', min: 1, max: 65535 })),
+    h('div', { class: 'grid2' }, field({ label: t('import.database'), name: 'database', autocomplete: 'off', autocapitalize: 'none' }), field({ label: t('import.user'), name: 'user', autocomplete: 'off', autocapitalize: 'none', hint: t('import.userHint') })),
+    passwordField({ label: t('import.password'), name: 'password', autocomplete: 'off' }),
     result);
   const call = async (path) => {
     clearErrors(form);
-    try { return await api('POST', '/api/import/' + path, { connection: formValues(form).connection }); }
+    try { return await api('POST', '/api/import/' + path, (({ host, port, database, user, password }) => ({ host, port: port ? Number(port) : null, database, user, password }))(formValues(form))); }
     catch (e) { if (!(e instanceof ApiError)) throw e; showErrors(form, e); return null; }
   };
   const show = (report) => {

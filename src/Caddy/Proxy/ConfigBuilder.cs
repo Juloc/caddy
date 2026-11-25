@@ -27,6 +27,14 @@ public static class ConfigBuilder
             foreach (var r in open) v.Fail($"routes.{r.Id:N}.protected", "gate.not_configured");
             return v.Error!;
         }
+        // the app's own host cannot be protected: the sign-in is served there, so the gate would lock everybody out of it
+        if (!string.IsNullOrEmpty(settings.AppUrl) && Uri.TryCreate(settings.AppUrl, UriKind.Absolute, out var appUri))
+        {
+            var own = new Base.Core.Validator(); var on = data.Domains.Where(d => d.Enabled).ToDictionary(d => d.Id);
+            foreach (var r in data.Routes.Where(r => r.Enabled && r.Protected && on.ContainsKey(r.DomainId)))
+                if (Gate.GateRules.HostMatches(ProxyValidator.HostOf(on[r.DomainId], r), appUri.Host)) own.Fail($"routes.{r.Id:N}.protected", "gate.own_host");
+            if (own.Error is { } locked) return locked;
+        }
 
         // values Caddy would expand or dial must be plain: the settings are checked again here, whatever stored them
         if (settings.AcmeEmail is { } mail && !ProxyValidator.IsEmail(mail)) return Error.Invalid("settings.invalid", "The e-mail address is not valid.");

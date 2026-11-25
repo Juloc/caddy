@@ -421,4 +421,16 @@ public class GateHostTests
         Assert.Null(GateRules.CookieValue(["x__Host-gate=TOKEN"], "__Host-gate"));
         Assert.Equal("N", GateRules.CookieValue(["__Host-gate-nonce=N; __Host-gate=T"], "__Host-gate-nonce"));
     }
+
+    [Fact]
+    public void The_app_s_own_host_cannot_be_protected()
+    {
+        var d = new DomainData(Guid.NewGuid(), "example.com", "single", true, "http", null, true);
+        var own = R("a", "/", true) with { DomainId = d.Id };
+        var r = ConfigBuilder.Build(new Snapshot([], [d], [own]), new ProxySettings(AppUrl: "https://a.example.com"));
+        Assert.False(r.Ok); Assert.Equal("gate.own_host", r.Error!.Fields!.Single().Value);
+        var wild = R("*", "/", true) with { DomainId = d.Id };   // a wildcard covers it too
+        Assert.False(ConfigBuilder.Build(new Snapshot([], [d], [wild]), new ProxySettings(AppUrl: "https://a.example.com")).Ok);
+        Assert.True(ConfigBuilder.Build(new Snapshot([], [d], [R("b", "/", true) with { DomainId = d.Id }]), new ProxySettings(AppUrl: "https://a.example.com")).Ok);
+    }
 }

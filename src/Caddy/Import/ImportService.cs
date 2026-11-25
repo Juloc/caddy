@@ -9,7 +9,7 @@ using Npgsql;
 
 namespace Caddy.Import;
 
-public sealed record ImportBody(string? Connection);
+public sealed record ImportBody(string? Host, int? Port, string? Database, string? User, string? Password);
 public sealed record ImportReport(bool DryRun, IReadOnlyList<ReportItem> Actions, IReadOnlyList<ReportItem> Skipped, IReadOnlyList<ReportItem> Notes);
 
 /// <summary>
@@ -27,13 +27,15 @@ public sealed class ImportService(NpgsqlDataSource db)
 
     private const string Provider = "dns_providers", Domain = "managed_domains", Route = "managed_routes";
 
-    public async Task<Result<ImportReport>> RunAsync(string connection, bool dryRun, CancellationToken ct)
+    public async Task<Result<ImportReport>> RunAsync(NpgsqlConnectionStringBuilder connection, bool dryRun, CancellationToken ct)
     {
         OldData old;
         try { old = await ReadAsync(connection, ct); }
-        catch (Exception e) when (e is NpgsqlException or ArgumentException or InvalidOperationException or System.Net.Sockets.SocketException or TimeoutException)
+        catch (Exception e) when (e is NpgsqlException or InvalidOperationException or System.Net.Sockets.SocketException or TimeoutException)
         {
-            return new Error(ErrorKind.Invalid, "import.connect", e is ArgumentException ? "The connection string is not valid." : e.Message);
+            // a short reason, never the driver's own text: this answer would otherwise show an administrator what any address, port or name answers
+            var why = e switch { PostgresException { SqlState: "28P01" or "28000" } => "login", PostgresException { SqlState: "3D000" } => "database", PostgresException => "database", TimeoutException => "timeout", _ => "connect" };
+            return new Error(ErrorKind.Invalid, "import.connect." + why, "The old database cannot be read with these details.");
         }
         var plan = ImportMapper.Map(old);
         var actions = new List<ReportItem>(); var skipped = new List<ReportItem>(plan.Skipped);
@@ -118,10 +120,8 @@ public sealed class ImportService(NpgsqlDataSource db)
     }
 
     /// <summary>Reads the old schema in a read-only transaction. Nothing is changed in the old database, whatever role the string names.</summary>
-    private static async Task<OldData> ReadAsync(string connection, CancellationToken ct)
+    private static async Task<OldData> ReadAsync(NpgsqlConnectionStringBuilder builder, CancellationToken ct)
     {
-        var builder = new NpgsqlConnectionStringBuilder(connection) { Timeout = 10, CommandTimeout = 30, Pooling = false };
-        if (string.IsNullOrWhiteSpace(builder.Host)) throw new ArgumentException("No host.");
         await using var conn = new NpgsqlConnection(builder.ConnectionString);
         await conn.OpenAsync(ct);
         await using var tx = await conn.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
@@ -155,9 +155,18 @@ internal static class ImportEndpoints
     {
         async Task<IResult> Handle(ImportBody body, ImportService import, bool dryRun, HttpContext ctx)
         {
+            // the connection is built from fields (never a free connection string: it could carry any driver option), each checked
             var v = new Validator();
-            var connection = v.Text("connection", body.Connection, 600);
+            var host = v.Text("host", body.Host, 253);
+            if (host.Length > 0 && !(System.Net.IPAddress.TryParse(host, out _) || ProxyValidator.IsUpstreamHost(host))) v.Fail("host", Validator.NotValid);
+            var port = body.Port ?? 5432;
+            if (port is < 1 or > 65535) v.Fail("port", Validator.OutOfRange);
+            var database = v.Text("database", body.Database, 63); var user = v.Text("user", body.User, 63);
+            foreach (var (name, value) in new[] { ("database", database), ("user", user) }) if (value.Length > 0 && !System.Text.RegularExpressions.Regex.IsMatch(value, "^[A-Za-z0-9_.-]+$")) v.Fail(name, Validator.NotValid);
+            var password = v.Text("password", body.Password, 200);
+            if (password.Any(char.IsControl)) v.Fail("password", Validator.NotValid);
             if (v.Error is { } error) return error.ToHttp();
+            var connection = new NpgsqlConnectionStringBuilder { Host = host, Port = port, Database = database, Username = user, Password = password, Timeout = 10, CommandTimeout = 30, Pooling = false };
             return (await import.RunAsync(connection, dryRun, ctx.RequestAborted)).ToHttp(Results.Ok);
         }
         app.MapPost("/api/import/preview", (ImportBody body, ImportService import, HttpContext ctx) => Handle(body, import, true, ctx)).RequireRole(Roles.Admin);
