@@ -67,7 +67,7 @@ public sealed class AccessLogReader(NpgsqlDataSource db, StatsStore stats, Prote
             var extra = ProtectionSettings.Read(await settings.GetInstanceAsync(ct)).Rules.ScannerExtra;
             protection.Count(events, extra);
             lock (_ringGate)
-                foreach (var e in events.TakeLast(RingSize)) { _ring.AddLast(new LiveLine(++_seq, e.At, e.Client, e.Method, e.Host, e.RawPath, e.Status, e.DurationMs)); if (_ring.Count > RingSize) _ring.RemoveFirst(); }
+                foreach (var e in events.TakeLast(RingSize)) { _ring.AddLast(new LiveLine(++_seq, e.At, e.Client, e.Method, e.Host, e.Path, e.Status, e.DurationMs)); if (_ring.Count > RingSize) _ring.RemoveFirst(); }
         }
         _busyMs += (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         return r.More;

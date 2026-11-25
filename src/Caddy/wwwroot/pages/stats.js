@@ -54,7 +54,7 @@ export async function statsPage(me) {
     const noData = view.totals.requests === 0;
     root.replaceChildren(...[
       h('div', { class: 'cluster between' },
-        segmented({ name: 'period', label: t('stats.period'), value: state.period, options: PERIODS.map((p) => [p, t('stats.p.' + p)]), onchange: (v) => { state.period = v; load(); } }),
+        h('div', { class: 'seg-scroll' }, segmented({ name: 'period', label: t('stats.period'), value: state.period, options: PERIODS.map((p) => [p, t('stats.p.' + p)]), onchange: (v) => { state.period = v; load(); } })),
         hosts.length > 1 ? field({ label: t('stats.host'), name: 'host', type: 'select', value: state.host, options: [['', t('stats.allHosts')], ...hosts.map((x) => [x, x])] }) : null),
       reader && !reader.enabled ? notice(t('stats.off'), 'warn') : null,
       view.condensedEarly ? notice(t('stats.early'), 'warn') : null,
