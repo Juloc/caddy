@@ -36,7 +36,7 @@ internal sealed class MemoryRevisions : IRevisionStore
 {
     public readonly List<(Revision Rev, Snapshot Data, string? Config)> Items = [];
     public readonly List<RevisionStep> Steps = [];
-    public Guid? LiveId; public string? LiveDigest; public bool FailSeal;
+    public Guid? LiveId; public string? LiveDigest; public bool FailSeal, LiveIsAdopt;
 
     public Task<Revision> InsertAsync(NewRevision n, CancellationToken ct)
     {
@@ -51,15 +51,16 @@ internal sealed class MemoryRevisions : IRevisionStore
     public Task SealAppliedAsync(Guid id, string digest, CancellationToken ct)
     {
         if (FailSeal) throw new InvalidOperationException("database down");
+        LiveIsAdopt = false;
         Set(id, r => r with { State = "applied", AppliedAt = DateTimeOffset.UtcNow }); LiveId = id; LiveDigest = digest; return Task.CompletedTask;
     }
-    public Task<LiveState> LiveAsync(CancellationToken ct) => Task.FromResult(new LiveState(LiveId, LiveDigest));
+    public Task<LiveState> LiveAsync(CancellationToken ct) => Task.FromResult(new LiveState(LiveId, LiveDigest, LiveIsAdopt));
     public Task<Snapshot?> DataAsync(Guid id, CancellationToken ct) => Task.FromResult<Snapshot?>(Items.Single(i => i.Rev.Id == id).Data);
     public Task<Revision?> FindUnfinishedAsync(string digest, CancellationToken ct) => Task.FromResult<Revision?>(Items.LastOrDefault(i => i.Rev.Digest == digest && i.Rev.State is "applying" or "unknown").Rev);
     public Task AdoptAsync(Snapshot data, string config, string digest, CancellationToken ct)
     {
         var r = new Revision(Guid.CreateVersion7(), DateTimeOffset.UtcNow, null, "app", "", "adopt", null, "applied", null, null, digest, DateTimeOffset.UtcNow);
-        Items.Add((r, data, config)); LiveId = r.Id; LiveDigest = digest; return Task.CompletedTask;
+        Items.Add((r, data, config)); LiveId = r.Id; LiveDigest = digest; LiveIsAdopt = true; return Task.CompletedTask;
     }
 }
 
@@ -318,7 +319,7 @@ public class ApplyTests
     [Fact]
     public async Task A_running_proxy_that_was_never_read_is_adopted()
     {
-        _gw.Running = Canonical.Normalize("""{"admin":{"listen":"x"}}""");
+        _gw.Running = Canonical.Normalize("""{"admin":{"listen":"x"},"apps":{"http":{"servers":{"hand":{"listen":[":8080"]}}}}}""");
         await _engine.ReconcileAsync(_gw.Running, CancellationToken.None);
         Assert.Single(_rev.Items); Assert.Equal("adopt", _rev.Items[0].Rev.Kind); Assert.Equal(_rev.Items[0].Rev.Id, _rev.LiveId);
     }
@@ -359,5 +360,25 @@ public class ApplyTests
         await _engine.ReconcileAsync(_gw.Running!, CancellationToken.None);
         Assert.Equal("failed", _rev.Get(r.Value.RevisionId!.Value).State);
         Assert.Null(_rev.LiveId);
+    }
+
+    [Fact]
+    public async Task The_first_apply_after_the_first_read_of_a_foreign_proxy_asks_like_a_change_by_hand()
+    {
+        _gw.Running = Canonical.Normalize("""{"admin":{"listen":"x"},"apps":{"http":{"servers":{"hand":{"listen":[":8080"]}}}}}""");
+        await _engine.ReconcileAsync(_gw.Running, CancellationToken.None);
+        Assert.True((await _rev.LiveAsync(CancellationToken.None)).Adopt);
+        var asked = await Apply();
+        Assert.Equal("apply.drift", asked.Error!.Code);
+        Assert.Equal(ApplyState.Applied, (await Apply(drift: true)).Value.State);
+        Assert.False((await _rev.LiveAsync(CancellationToken.None)).Adopt);
+    }
+
+    [Fact]
+    public async Task What_has_to_follow_a_sealed_apply_is_reported_when_it_fails()
+    {
+        var r = await _engine.ApplyAsync(new ApplyRequest(Guid.NewGuid(), "owner", AfterSealed: _ => throw new InvalidOperationException("restore failed")), CancellationToken.None);
+        Assert.Equal(ApplyState.Applied, r.Value.State); Assert.Equal("apply.after_failed", r.Value.ErrorCode);
+        Assert.Contains("after:failed", StepNames());
     }
 }

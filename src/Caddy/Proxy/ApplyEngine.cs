@@ -63,7 +63,12 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
         if (live.RevisionId is null) await revisions.AdoptAsync(await snapshots.ReadAsync(ct), Canonical.Normalize(liveJson), digest, ct);
     }
 
-    private static bool IsEmpty(string json) => string.IsNullOrWhiteSpace(json) || json.Trim() == "null";
+    /// <summary>No configuration, or only the admin block (what a proxy runs that this app rolled back to from nothing): there is nothing foreign to adopt.</summary>
+    private static bool IsEmpty(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json) || json.Trim() == "null") return true;
+        try { return JsonNode.Parse(json) is JsonObject o && o.All(p => p.Key == "admin"); } catch (System.Text.Json.JsonException) { return false; }
+    }
 
     /// <summary>The longest an apply may run once it has the lock. Its steps never follow the request that started it: a closed tab must not leave a load without its verify and its rollback.</summary>
     public TimeSpan MaxDuration { get; init; } = TimeSpan.FromMinutes(5);
@@ -86,7 +91,8 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
         var liveDigest = Canonical.Digest(liveCanonical);
         await ReconcileAsync(liveJson, ct);
         var recorded = await revisions.LiveAsync(ct);
-        var drift = !liveEmpty && recorded.Digest is not null && recorded.Digest != liveDigest;
+        // the first apply after the first read of a foreign proxy replaces everything that is there: it asks, like a change by hand
+        var drift = !liveEmpty && (recorded.Digest is not null && recorded.Digest != liveDigest || recorded.Adopt);
         steps.Add("read_live", "ok", Detail(("digest", liveDigest), ("drift", drift)));
         if (drift && !req.AcceptDrift) return Error.Conflict("apply.drift", "The running configuration is not the one this app applied last.");
 
@@ -157,12 +163,21 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
                 await revisions.SealAppliedAsync(revision.Id, candidate.Digest, CancellationToken.None);
                 steps.Add("seal", "ok");
                 await sync.CommitStale(CancellationToken.None);   // only now are the files nobody names any more deleted
-                if (req.AfterSealed is { } after) await after(CancellationToken.None);
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {
                 // the proxy is right and the record is behind: the next start or apply reads the live config and finishes this revision (section 2, step 5)
                 steps.Add("seal", "failed", Detail(("message", e.Message)));
+            }
+            if (req.AfterSealed is { } after)
+            {
+                try { await after(CancellationToken.None); }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    // the proxy runs the change but what had to follow (for example the tables of "back to this one") did not: said, not hidden
+                    steps.Add("after", "failed", Detail(("message", e.Message)));
+                    return await End(ApplyState.Applied, "apply.after_failed", e.Message, problem.Pending);
+                }
             }
             return await End(ApplyState.Applied, null, null, problem.Pending);
         }
@@ -173,7 +188,7 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
         var backDigest = liveEmpty ? Canonical.Digest(back) : liveDigest;
         var restore = await gateway.LoadAsync(back, false, ct);
         var restored = restore.Outcome == LoadOutcome.Loaded
-            && await gateway.ReadConfigAsync(ct) is { Ok: true } again && !IsEmpty(again.Value) && Canonical.Digest(Canonical.Normalize(again.Value)) == backDigest
+            && await gateway.ReadConfigAsync(ct) is { Ok: true } again && again.Value.Trim() != "null" && Canonical.Digest(Canonical.Normalize(again.Value)) == backDigest
             && await gateway.CanaryAsync(settings, ct);
         if (restored)
         {
@@ -227,7 +242,9 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
 
         var domains = data.Domains.ToDictionary(d => d.Id);
         var pending = new List<string>();
-        foreach (var r in data.Routes.Where(r => r.Enabled && (r.Kind is RouteKinds.Redirect or RouteKinds.Answer || r.Protected) && domains.TryGetValue(r.DomainId, out var d) && d.Enabled).Take(MaxProbedRoutes))
+        // every protected route first and without a limit (a protection that does not hold is the worst failure), then up to 20 redirects and fixed answers
+        var live = data.Routes.Where(r => r.Enabled && domains.TryGetValue(r.DomainId, out var dd) && dd.Enabled).ToList();
+        foreach (var r in live.Where(r => r.Protected).Concat(live.Where(r => !r.Protected && r.Kind is RouteKinds.Redirect or RouteKinds.Answer).Take(MaxProbedRoutes)))
         {
             var d = domains[r.DomainId];
             var host = ProxyValidator.IsWildcardLabel(r.Label) ? ProxyValidator.HostOf(d, r with { Label = r.Label.Replace("*", "probe") }) : ProxyValidator.HostOf(d, r);

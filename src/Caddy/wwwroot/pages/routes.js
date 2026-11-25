@@ -2,7 +2,7 @@
 import { t, tp, fmtDate } from '/base/i18n.js';
 import { h, icon, api, field, switchField, segmented, formValues, showErrors, clearErrors, openDialog, confirmDialog, toast, emptyState, errorText, ApiError, badge, notice } from '/base/base.js';
 import { importDialog } from './import.js';
-import { hostOf, loadAll, kindIcon, targetText, pendingBar, getStatus, stateBadge, codeText, when } from './common.js';
+import { hostOf, loadAll, kindIcon, targetText, pendingBar, getStatus, stateBadge, codeText, when, changeText } from './common.js';
 
 let filter = 'all';
 const KINDS = ['proxy', 'redirect', 'answer', 'custom'];
@@ -162,10 +162,17 @@ export async function revisionDialog(id, opts = {}) {
     h('h3', { class: 'section-title', text: t('history.steps') }),
     h('ol', { class: 'steps' }, steps.map((s) => h('li', { class: 'step ' + s.state }, icon(s.state === 'ok' ? 'check-circle' : s.state === 'failed' ? 'x-circle' : 'circle'), h('span', { text: t('step.' + s.name) })))));
   const back = async () => {
-    if (!await confirmDialog({ title: t('history.backTitle'), text: t('history.backText'), confirmLabel: t('history.back') })) return false;
+    let preview;
+    try { preview = await api('POST', `/api/revisions/${id}/preview`); }
+    catch (e) { toast(errorText(e), { kind: 'danger' }); return false; }
+    // what would change is shown first: a route that was open then is open again at once
+    const lines = preview.changes.map((c) => changeText(c)).slice(0, 12);
+    const text = [t('history.backText'), preview.changes.length ? lines.join(' · ') + (preview.changes.length > 12 ? ' …' : '') : t('apply.none.title'),
+      ...preview.warnings.map((w) => t('warning.' + w.code, { subject: w.subject }))].join(' ');
+    if (!await confirmDialog({ title: t('history.backTitle'), text, confirmLabel: t('history.back') })) return false;
     try {
-      const out = await api('POST', `/api/revisions/${id}/back-to`, {});
-      toast(t('apply.outcome.' + out.state), { kind: out.state === 'applied' ? 'ok' : 'danger' });
+      const out = await api('POST', `/api/revisions/${id}/back-to`, { expect: preview.digest, acceptDrift: preview.drift });
+      toast(t('apply.outcome.' + out.state), { kind: out.state === 'applied' && !out.errorCode ? 'ok' : 'danger' });
       if (opts.onChange) opts.onChange(); else location.reload();
     } catch (e) { toast(errorText(e), { kind: 'danger' }); return false; }
   };

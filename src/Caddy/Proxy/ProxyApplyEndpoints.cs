@@ -6,7 +6,7 @@ using Base.Web.Auth;
 namespace Caddy.Proxy;
 
 public sealed record ApplyRequestBody(string? Expect, bool? AcceptDrift, string? Reason);
-public sealed record BackToBody(bool? AcceptDrift, string? Reason);
+public sealed record BackToBody(string? Expect, bool? AcceptDrift, string? Reason);
 
 public sealed record ProxyStatus(bool Reachable, Guid? LiveRevisionId, DateTimeOffset? AppliedAt, int PendingChanges, bool Drift, string Banner, IReadOnlyList<Change> Changes, CertificateSummary Certificates);
 public sealed record PreviewResult(string Digest, IReadOnlyList<Change> Changes, IReadOnlyList<Warning> Warnings, IReadOnlyList<DiffLine> Diff, bool Drift, bool LiveReadable);
@@ -36,19 +36,8 @@ internal static class ProxyApplyEndpoints
         });
 
         app.MapPost("/api/proxy/preview", async (ProxyStore data, RevisionStore revisions, IProxyGateway gateway, IProxySettingsSource settingsSource, HttpContext ctx) =>
-        {
-            var ct = ctx.RequestAborted;
-            var snapshot = await data.SnapshotAsync(ct);
-            var built = ConfigBuilder.Build(snapshot, await settingsSource.ReadAsync(ct));
-            if (!built.Ok) return built.Error!.ToHttp();
-            var read = await gateway.ReadConfigAsync(ct);
-            var live = await revisions.LiveAsync(ct);
-            var liveJson = read.Ok && read.Value.Trim() != "null" ? Canonical.Normalize(read.Value) : "null";
-            var drift = read.Ok && live.Digest is not null && liveJson != "null" && Canonical.Digest(liveJson) != live.Digest;
-            var before = await revisions.LiveDataAsync(ct);
-            var diff = Changes.LineDiff(liveJson == "null" ? "" : Changes.Pretty(liveJson), Changes.Pretty(built.Value.Json));
-            return Results.Ok(new PreviewResult(built.Value.Digest, Changes.Compute(before, snapshot), Changes.Warnings(before, snapshot), diff, drift, read.Ok));
-        }).RequireRole(Roles.Admin);   // a preview changes nothing, but it shows the whole live configuration
+            await Preview(await data.SnapshotAsync(ctx.RequestAborted), revisions, gateway, settingsSource, ctx.RequestAborted)
+        ).RequireRole(Roles.Admin);   // a preview changes nothing, but it shows the whole live configuration
 
         app.MapPost("/api/proxy/apply", async (ApplyRequestBody body, ApplyEngine engine, CertificateService certificates, HttpContext ctx) =>
         {
@@ -73,16 +62,50 @@ internal static class ProxyApplyEndpoints
         app.MapGet("/api/revisions/{id:guid}", async (Guid id, RevisionStore revisions, HttpContext ctx) =>
             await revisions.FindAsync(id, ctx.RequestAborted) is { } r ? Results.Ok(new RevisionView(r, await revisions.StepsAsync(id, ctx.RequestAborted))) : Error.NotFound().ToHttp());
 
-        // "back to this one": the data of that revision becomes the wanted state and a normal apply follows, as a new revision
-        app.MapPost("/api/revisions/{id:guid}/back-to", async (Guid id, BackToBody body, RevisionStore revisions, ApplyEngine engine, CertificateService certificates, HttpContext ctx) =>
+        // "back to this one": the same preview as for any apply (a route that was open then is open again at once, so it is shown first), then a normal apply as a new revision
+        app.MapPost("/api/revisions/{id:guid}/preview", async (Guid id, ProxyStore store, RevisionStore revisions, IProxyGateway gateway, IProxySettingsSource settingsSource, HttpContext ctx) =>
+        {
+            var data = await BackToData(id, revisions, store, ctx.RequestAborted);
+            return data.Ok ? await Preview(data.Value, revisions, gateway, settingsSource, ctx.RequestAborted) : data.Error!.ToHttp();
+        }).RequireRole(Roles.Admin);
+
+        app.MapPost("/api/revisions/{id:guid}/back-to", async (Guid id, BackToBody body, RevisionStore revisions, ProxyStore store, ApplyEngine engine, CertificateService certificates, HttpContext ctx) =>
         {
             var ct = ctx.RequestAborted;
-            if (await revisions.FindAsync(id, ct) is null || await revisions.DataAsync(id, ct) is not { } data) return Error.NotFound().ToHttp();
+            if (string.IsNullOrEmpty(body.Expect)) return Error.Invalid("apply.preview_required", "Look at the preview first.").ToHttp();
+            var data = await BackToData(id, revisions, store, ct);
+            if (!data.Ok) return data.Error!.ToHttp();
             var who = ctx.Person();
-            var result = await engine.ApplyAsync(new ApplyRequest(who.UserId, who.UserName, (body.Reason ?? "").Trim(), null, body.AcceptDrift ?? false, false, data, "back_to", id,
-                AfterSealed: async c => { if (await revisions.RestoreDataAsync(data, c) is { Ok: false } failed) throw new InvalidOperationException(failed.Error!.Code); certificates.Trigger(); }), ct);
+            var snapshot = data.Value;
+            var result = await engine.ApplyAsync(new ApplyRequest(who.UserId, who.UserName, (body.Reason ?? "").Trim(), body.Expect, body.AcceptDrift ?? false, false, snapshot, "back_to", id,
+                AfterSealed: async c => { if (await revisions.RestoreDataAsync(snapshot, c) is { Ok: false } failed) throw new InvalidOperationException(failed.Error!.Code); certificates.Trigger(); }), ct);
             return result.ToHttp(Results.Ok);
         }).RequireRole(Roles.Admin);
+    }
+
+    internal static async Task<IResult> Preview(Snapshot snapshot, RevisionStore revisions, IProxyGateway gateway, IProxySettingsSource settingsSource, CancellationToken ct)
+    {
+        var built = ConfigBuilder.Build(snapshot, await settingsSource.ReadAsync(ct));
+        if (!built.Ok) return built.Error!.ToHttp();
+        var read = await gateway.ReadConfigAsync(ct);
+        var live = await revisions.LiveAsync(ct);
+        var liveJson = read.Ok && read.Value.Trim() != "null" ? Canonical.Normalize(read.Value) : "null";
+        var drift = read.Ok && liveJson != "null" && (live.Digest is not null && Canonical.Digest(liveJson) != live.Digest || live.Adopt);
+        var before = await revisions.LiveDataAsync(ct);
+        var diff = Changes.LineDiff(liveJson == "null" ? "" : Changes.Pretty(liveJson), Changes.Pretty(built.Value.Json));
+        return Results.Ok(new PreviewResult(built.Value.Digest, Changes.Compute(before, snapshot), Changes.Warnings(before, snapshot), diff, drift, read.Ok));
+    }
+
+    /// <summary>
+    /// The wanted state of "back to this one": the data of that revision, but with the providers as they are now (an old address must not return and get today's
+    /// secret), and only when every provider it names still exists.
+    /// </summary>
+    internal static async Task<Result<Snapshot>> BackToData(Guid id, RevisionStore revisions, ProxyStore store, CancellationToken ct)
+    {
+        if (await revisions.FindAsync(id, ct) is null || await revisions.DataAsync(id, ct) is not { } old) return Error.NotFound();
+        var now = await store.SnapshotAsync(ct);
+        if (old.Domains.Any(d => d.DnsProviderId is { } p && now.Providers.All(x => x.Id != p))) return Error.Conflict("back_to.provider_missing", "A DNS provider of that revision no longer exists.");
+        return new Snapshot(now.Providers, old.Domains, old.Routes);
     }
 
     private static Validator Also(this Validator v, Action<Validator> act) { act(v); return v; }
