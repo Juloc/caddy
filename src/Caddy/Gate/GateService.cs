@@ -27,7 +27,7 @@ public sealed record Ticket(string Url);
 /// the protected host only gets a one-time ticket, bound to the person, the base session, the host and a nonce cookie of that host.
 /// Nothing here logs a secret, a token or a cookie.
 /// </summary>
-public sealed class GateService(NpgsqlDataSource db, SecretBox box, IProxySettingsSource settings, TimeProvider clock)
+public sealed class GateService(NpgsqlDataSource db, SecretBox box, IProxySettingsSource settings, TimeProvider clock, RevisionStore revisions)
 {
     private static readonly Guid SecretOwner = Guid.Parse("00000000-0000-7000-8000-00000000fa7e");   // binds the encrypted secret to this purpose
     private string? _secret;
@@ -52,9 +52,48 @@ public sealed class GateService(NpgsqlDataSource db, SecretBox box, IProxySettin
 
     private sealed record RouteRow(string Label, string Domain, bool Protected, bool Enabled, bool DomainEnabled, Guid? GroupId);
 
-    private Task<RouteRow?> FindRouteAsync(Guid id, CancellationToken ct) =>
-        db.FirstAsync("select r.label, d.name, r.protected, r.enabled, d.enabled, r.access_group_id from routes r join domains d on d.id = r.domain_id where r.id = $1",
-            r => new RouteRow(r.GetString(0), r.GetString(1), r.GetBoolean(2), r.GetBoolean(3), r.GetBoolean(4), r.IsDBNull(5) ? null : r.GetGuid(5)), ct, id);
+    // The gate decides from what the proxy runs (the live revision, and the one being applied: its verify asks the gate before it is sealed), never from the draft:
+    // an edit in the tables closes or opens nothing before an apply. Cached per pair of revision ids; two small queries per request.
+    private (Guid? Live, Guid? Applying, Dictionary<Guid, RouteRow> Routes)? _cache;
+
+    private async Task<Dictionary<Guid, RouteRow>> LiveRoutesAsync(CancellationToken ct)
+    {
+        var live = await revisions.LiveAsync(ct);
+        var applying = await revisions.ApplyingIdAsync(ct);
+        var liveId = live.Adopt ? null : live.RevisionId;
+        if (_cache is { } c && c.Live == liveId && c.Applying == applying) return c.Routes;
+        var routes = new Dictionary<Guid, RouteRow>();
+        foreach (var id in new[] { liveId, applying })
+        {
+            if (id is not { } rid || await revisions.DataAsync(rid, ct) is not { } data) continue;
+            var domains = data.Domains.ToDictionary(d => d.Id);
+            foreach (var r in data.Routes.Where(r => domains.ContainsKey(r.DomainId)))
+                routes[r.Id] = new RouteRow(r.Label, domains[r.DomainId].Name, r.Protected, r.Enabled, domains[r.DomainId].Enabled, r.AccessGroupId);
+        }
+        _cache = (liveId, applying, routes);
+        return routes;
+    }
+
+    private async Task<RouteRow?> FindRouteAsync(Guid id, CancellationToken ct) => (await LiveRoutesAsync(ct)).GetValueOrDefault(id);
+
+    // ---------- failed hand-offs, per address (in memory: a restart forgets them; it keeps a stranger from guessing, it is not a lock)
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (long Window, int Count)> _failures = new();
+    public const int FailuresPerMinute = 20;
+
+    /// <summary>True while the address has not failed too often this minute. Only failures count, so a person who passes is never held up by their own successes.</summary>
+    public bool HandoffAllowed(string client, out int retryAfter)
+    {
+        var now = clock.GetUtcNow().ToUnixTimeSeconds(); var window = now / 60;
+        retryAfter = (int)((window + 1) * 60 - now);
+        return !_failures.TryGetValue(client, out var f) || f.Window != window || f.Count < FailuresPerMinute;
+    }
+
+    public void RecordFailure(string client)
+    {
+        var window = clock.GetUtcNow().ToUnixTimeSeconds() / 60;
+        if (_failures.Count > 5000) foreach (var (k, v) in _failures) if (v.Window < window) _failures.TryRemove(k, out _);
+        _failures.AddOrUpdate(client, (window, 1), (_, old) => old.Window == window ? (window, old.Count + 1) : (window, 1));
+    }
 
     private static string RoutePattern(RouteRow r) => r.Label.Length == 0 ? r.Domain : r.Label + "." + r.Domain;
 
@@ -103,8 +142,7 @@ public sealed class GateService(NpgsqlDataSource db, SecretBox box, IProxySettin
         if (GateRules.SplitAuthority(hostport) is not { } authority || string.IsNullOrEmpty(nonce) || nonce.Length is < 20 or > 100) return Error.Invalid("gate.bad_request", "The request is not valid.");
         var s = await settings.ReadAsync(ct);
         if (!GateRules.PortAllowed(authority.Port, s.PublicPort)) return Error.Forbidden("gate.host_unknown", "This host is not protected here.");
-        var patterns = await db.QueryAsync("select r.label, d.name from routes r join domains d on d.id = r.domain_id where r.protected and r.enabled and d.enabled",
-            r => RoutePattern(new RouteRow(r.GetString(0), r.GetString(1), true, true, true, null)), ct);
+        var patterns = (await LiveRoutesAsync(ct)).Values.Where(r => r.Protected && r.Enabled && r.DomainEnabled).Select(RoutePattern).ToList();
         if (!patterns.Any(p => GateRules.HostMatches(p, authority.Host))) return Error.Forbidden("gate.host_unknown", "This host is not protected here.");
 
         var token = Ids.Token(32);

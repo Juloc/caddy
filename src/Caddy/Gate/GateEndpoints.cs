@@ -55,13 +55,14 @@ internal static class GateEndpoints
         });
 
         // the hand-off arrives here on the protected host (/__gate/accept is routed to it)
-        app.MapGet(Prefix + "/accept", async (string? t, GateService gate, RateLimit limit, ISettingsReader settings, HttpContext ctx) =>
+        app.MapGet(Prefix + "/accept", async (string? t, GateService gate, ISettingsReader settings, HttpContext ctx) =>
         {
             var appUrl = (await settings.ReadAsync(ctx.RequestAborted)).AppUrl ?? "";
             IResult Denied(string code) => Results.Redirect($"{appUrl}/#/gate-denied/{Uri.EscapeDataString(code)}");
-            if (!limit.Allow("gate.accept", Client(ctx), 20, out var wait)) { ctx.Response.Headers.RetryAfter = wait.ToString(); return Results.StatusCode(429); }
+            var client = Client(ctx);
+            if (!gate.HandoffAllowed(client, out var wait)) { ctx.Response.Headers.RetryAfter = wait.ToString(); return Results.StatusCode(429); }
             var result = await gate.AcceptAsync(t, ctx.Request.Headers["X-Gate-Host"].FirstOrDefault(), Cookie(ctx, GateRules.NonceCookie), ctx.RequestAborted);
-            if (!result.Ok) return Denied(result.Error!.Code);
+            if (!result.Ok) { gate.RecordFailure(client); return Denied(result.Error!.Code); }
             SetCookie(ctx, GateRules.SessionCookie, result.Value.SessionToken, GateRules.SessionLifetime);
             ClearCookie(ctx, GateRules.NonceCookie);
             ctx.Response.Headers.CacheControl = "no-store";

@@ -80,6 +80,15 @@ public sealed class GateFlowTests : IClassFixture<TestDb>
     private const string Host = "p.example.com", Origin = "https://a.example.com";
     private Guid _user, _session, _route, _other;
     private SecretBox _box = null!;
+    private RevisionStore _revisions = null!;
+
+    /// <summary>What is in the tables becomes what the proxy runs (an apply): the gate decides from that, not from the tables.</summary>
+    private async Task GoLive()
+    {
+        var snapshot = await new ProxyStore(_t.Db, _box).SnapshotAsync();
+        var rev = await _revisions.InsertAsync(new NewRevision(null, "test", "", "apply", null, snapshot, null, "d" + Guid.NewGuid().ToString("N"), "applying", null, null), default);
+        await _revisions.SealAppliedAsync(rev.Id, rev.Digest, default);
+    }
 
     public GateFlowTests(TestDb t) { _t = t; }
 
@@ -101,15 +110,19 @@ public sealed class GateFlowTests : IClassFixture<TestDb>
     {
         _t.SkipIfMissing();
         // every test starts from nothing (the schema is shared by the tests of this class, which run one after another)
-        await _t.Db.ExecAsync("truncate gate_handoffs, gate_sessions, routes, domains, sessions, users, gate_secret cascade", default);
+        await _t.Db.ExecAsync("update proxy_state set live_revision_id = null, live_digest = null", default);
+        await _t.Db.ExecAsync("truncate gate_handoffs, gate_sessions, routes, domains, sessions, users, gate_secret, revision_steps, revisions cascade", default);
+        await _t.Db.ExecAsync("insert into proxy_state (id) values (1) on conflict do nothing", default);
         _box = new SecretBox(Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)));
-        _gate = new GateService(_t.Db, _box, _settings, _clock);
+        _revisions = new RevisionStore(_t.Db);
+        _gate = new GateService(_t.Db, _box, _settings, _clock, _revisions);
         (_user, _session) = await Person("owner" + Ids.Token(4));
         var domain = Ids.New();
         await _t.Db.ExecAsync("insert into domains (id, name, cert_plan, challenge) values ($1, 'example.com', 'single', 'http')", default, domain);
         _route = Ids.New(); _other = Ids.New();
         await _t.Db.ExecAsync("insert into routes (id, domain_id, label, kind, upstream_host, upstream_port, protected) values ($1, $2, 'p', 'proxy', 'up', 9000, true)", default, _route, domain);
         await _t.Db.ExecAsync("insert into routes (id, domain_id, label, kind, upstream_host, upstream_port, protected) values ($1, $2, 'open', 'proxy', 'up', 9000, false)", default, _other, domain);
+        await GoLive();
         return _gate;
     }
 
@@ -166,6 +179,7 @@ public sealed class GateFlowTests : IClassFixture<TestDb>
         var domain = await _t.Db.ScalarAsync<Guid>("select id from domains limit 1", default);
         var second = Ids.New();
         await _t.Db.ExecAsync("insert into routes (id, domain_id, label, kind, upstream_host, upstream_port, protected) values ($1, $2, 'q', 'proxy', 'up', 9000, true)", default, second, domain);
+        await GoLive();
         var token = await Passed();
         Assert.IsType<GateDecision.SignIn>(await _gate.CheckAsync(second.ToString(), "q.example.com", "/", token, default));
     }
@@ -252,6 +266,7 @@ public sealed class GateFlowTests : IClassFixture<TestDb>
         await Setup();
         var domain = await _t.Db.ScalarAsync<Guid>("select id from domains limit 1", default);
         await _t.Db.ExecAsync("insert into routes (id, domain_id, label, kind, upstream_host, upstream_port, protected) values ($1, $2, 'q', 'proxy', 'up', 9000, true)", default, Ids.New(), domain);
+        await GoLive();
         var nonce = Ids.Token(32);
         string Token(string url) => System.Web.HttpUtility.ParseQueryString(new Uri(url).Query)["t"]!;
         var t1 = Token((await _gate.IssueTicketAsync(_user, _session, Host, "/", nonce, default)).Value.Url);
@@ -286,7 +301,7 @@ public sealed class GateFlowTests : IClassFixture<TestDb>
         Assert.True(secret.Length >= 40);
         var stored = await _t.Db.ScalarAsync<byte[]>("select secret_box from gate_secret where id = 1", default);
         Assert.DoesNotContain(secret, System.Text.Encoding.UTF8.GetString(stored!));   // not readable in the database
-        Assert.Equal(secret, await new GateService(_t.Db, _box, _settings, _clock).SecretAsync(default));   // a second process reads the same one, it is not made again
+        Assert.Equal(secret, await new GateService(_t.Db, _box, _settings, _clock, _revisions).SecretAsync(default));   // a second process reads the same one, it is not made again
         Assert.Equal(1, await _t.Db.ScalarAsync<long>("select count(*) from gate_secret", default));
 
         static DefaultHttpContext With(string? header) { var c = new DefaultHttpContext(); if (header is not null) c.Request.Headers["X-Gate-Secret"] = header; return c; }
@@ -311,7 +326,54 @@ public sealed class GateFlowTests : IClassFixture<TestDb>
         var si = Assert.IsType<GateDecision.SignIn>(await _gate.CheckAsync(_route.ToString(), Host, "/", null, default));
         Assert.DoesNotContain(secret, si.Location);
     }
+
+    [Fact]
+    public async Task The_gate_decides_from_what_the_proxy_runs_not_from_the_draft()
+    {
+        await Setup();
+        var token = await Passed();
+        // an edit in the tables: the route is no longer protected there, but nothing was applied
+        await _t.Db.ExecAsync("update routes set protected = false where id = $1", default, _route);
+        Assert.IsType<GateDecision.Allow>(await _gate.CheckAsync(_route.ToString(), Host, "/", token, default));
+        Assert.IsType<GateDecision.SignIn>(await _gate.CheckAsync(_route.ToString(), Host, "/", null, default));   // still asks for a sign-in
+        // a protected route that was only added in the tables is not live: closed, not open
+        var domain = await _t.Db.ScalarAsync<Guid>("select id from domains limit 1", default);
+        var added = Ids.New();
+        await _t.Db.ExecAsync("insert into routes (id, domain_id, label, kind, upstream_host, upstream_port, protected) values ($1, $2, 'new', 'proxy', 'up', 9000, true)", default, added, domain);
+        Assert.Equal("gate.not_protected", Code(await _gate.CheckAsync(added.ToString(), "new.example.com", "/", null, default)));
+        Assert.False((await _gate.IssueTicketAsync(_user, _session, "new.example.com", "/", Ids.Token(32), default)).Ok);
+        await GoLive();   // an apply
+        Assert.IsType<GateDecision.SignIn>(await _gate.CheckAsync(added.ToString(), "new.example.com", "/", null, default));
+        Assert.IsType<GateDecision.Closed>(await _gate.CheckAsync(_route.ToString(), Host, "/", token, default));   // and now the unprotected route is no gate route any more
+    }
+
+    [Fact]
+    public async Task The_revision_that_is_being_applied_already_counts_so_that_its_verify_can_ask_the_gate()
+    {
+        await Setup();
+        var domain = await _t.Db.ScalarAsync<Guid>("select id from domains limit 1", default);
+        var added = Ids.New();
+        await _t.Db.ExecAsync("insert into routes (id, domain_id, label, kind, upstream_host, upstream_port, protected) values ($1, $2, 'fresh', 'proxy', 'up', 9000, true)", default, added, domain);
+        var snapshot = await new ProxyStore(_t.Db, _box).SnapshotAsync();
+        await _revisions.InsertAsync(new NewRevision(null, "t", "", "apply", null, snapshot, null, "dd", "applying", null, null), default);   // loaded, not yet sealed
+        Assert.IsType<GateDecision.SignIn>(await _gate.CheckAsync(added.ToString(), "fresh.example.com", "/", null, default));
+    }
+
+    [Fact]
+    public async Task Only_failed_hand_offs_count_against_an_address()
+    {
+        await Setup();
+        for (var i = 0; i < GateService.FailuresPerMinute - 1; i++) { Assert.True(_gate.HandoffAllowed("192.0.2.7", out _)); _gate.RecordFailure("192.0.2.7"); }
+        Assert.True(_gate.HandoffAllowed("192.0.2.7", out _));   // the 20th try is still allowed
+        _gate.RecordFailure("192.0.2.7");
+        Assert.False(_gate.HandoffAllowed("192.0.2.7", out var wait)); Assert.InRange(wait, 1, 60);
+        Assert.True(_gate.HandoffAllowed("192.0.2.8", out _));    // another address is not held up
+        _clock.Advance(TimeSpan.FromSeconds(61));
+        Assert.True(_gate.HandoffAllowed("192.0.2.7", out _));    // a new minute
+    }
 }
+
+
 
 public class GateHostTests
 {
