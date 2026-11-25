@@ -119,12 +119,7 @@ public static class ConfigBuilder
         {
             ["servers"] = new JsonObject
             {
-                [MainServer] = new JsonObject
-                {
-                    ["listen"] = new JsonArray(":443"),
-                    ["logs"] = new JsonObject { ["default_logger_name"] = AccessLogger },
-                    ["routes"] = list,
-                },
+                [MainServer] = MainServerJson(settings, list),
                 // the canary of the verify step: its own port, never published, one fixed answer, nothing else
                 [CanaryServer] = new JsonObject
                 {
@@ -137,6 +132,27 @@ public static class ConfigBuilder
     }
 
     // the underscore spellings too: some upstreams (CGI-style) treat Remote_User like Remote-User
+    /// <summary>
+    /// The main server. With front proxies named in <c>guard.trustedProxy</c> the server believes <c>X-Forwarded-For</c> only from them (strict, right-most untrusted address), the same rule the guard applies
+    /// itself, so the access log's client address, the guard's and the rating's agree (review of milestone 4, point 6).
+    /// </summary>
+    private static JsonObject MainServerJson(ProxySettings settings, JsonArray routes)
+    {
+        var server = new JsonObject
+        {
+            ["listen"] = new JsonArray(":443"),
+            ["logs"] = new JsonObject { ["default_logger_name"] = AccessLogger },
+            ["routes"] = routes,
+        };
+        if (settings.GuardTrustedProxy is { Count: > 0 } t)
+        {
+            server["trusted_proxies"] = new JsonObject { ["source"] = "static", ["ranges"] = new JsonArray(t.Select(x => (JsonNode)x).ToArray()) };
+            server["trusted_proxies_strict"] = true;
+            server["client_ip_headers"] = new JsonArray("X-Forwarded-For");
+        }
+        return server;
+    }
+
     /// <summary>The limit of a limiter that is switched off: so high that nobody meets it.</summary>
     public const int OffRequests = 10_000_000;
 

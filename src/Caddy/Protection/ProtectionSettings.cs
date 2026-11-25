@@ -51,7 +51,7 @@ public static class AddressRules
 }
 
 /// <summary>The settings of protection (ARCHITECTURE.md, section 10); a missing value means the default. The lowest values a rule accepts keep every rule above a single request.</summary>
-public sealed record ProtectionSettings(IReadOnlyList<string> Allowlist, bool AutoOn, int AutoMinutes, Thresholds Rules)
+public sealed record ProtectionSettings(IReadOnlyList<string> Allowlist, bool AutoOn, int AutoMinutes, Thresholds Rules, IReadOnlyList<string>? TrustedProxies = null)
 {
     public const string Allow = "protection.allowlist", AutoEnabled = "protection.auto.enabled", AutoLength = "protection.auto.minutes",
         RateOn = "protection.rate.enabled", RatePerMinute = "protection.rate.perMinute", RateMinutes = "protection.rate.minutes",
@@ -94,6 +94,7 @@ public sealed record ProtectionSettings(IReadOnlyList<string> Allowlist, bool Au
             new Thresholds(Bool(s, RateOn, d.RateOn), Math.Max(60, Int(s, RatePerMinute, d.RatePerMinute)), Math.Clamp(Int(s, RateMinutes, d.RateMinutes), 2, 10),
                 Bool(s, ErrorsOn, d.ErrorsOn), Math.Max(20, Int(s, ErrorsMin, d.ErrorsMinRequests)), Math.Clamp(Int(s, ErrorsPercent, d.ErrorsPercent), 50, 100),
                 Bool(s, ScannerOn, d.ScannerOn), Math.Max(3, Int(s, ScannerHits, d.ScannerHits)), List(s, ScannerExtra),
-                Bool(s, AgentOn, d.AgentOn), Math.Max(10, Int(s, AgentMin, d.AgentMinRequests))));
+                Bool(s, AgentOn, d.AgentOn), Math.Max(10, Int(s, AgentMin, d.AgentMinRequests))),
+            [.. List(s, GuardTrusted).Where(AddressRules.IsAddressOrNetwork)]);
     }
 }
