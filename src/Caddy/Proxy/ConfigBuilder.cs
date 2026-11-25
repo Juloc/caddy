@@ -147,7 +147,7 @@ public static class ConfigBuilder
         if (settings.GuardTrustedProxy is { Count: > 0 } t)
         {
             server["trusted_proxies"] = new JsonObject { ["source"] = "static", ["ranges"] = new JsonArray(t.Select(x => (JsonNode)x).ToArray()) };
-            server["trusted_proxies_strict"] = true;
+            server["trusted_proxies_strict"] = 1;   // an integer in this Caddy version (found by the proof by running: a boolean is refused)
             server["client_ip_headers"] = new JsonArray("X-Forwarded-For");
         }
         return server;

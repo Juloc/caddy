@@ -40,12 +40,12 @@ for l in reversed(sys.stdin.read().splitlines()):
     except Exception: pass")
 echo "      the proxy sees: $GW"
 [ -n "$GW" ] && pass "client address read from the access log" || fail "no address in the access log"
-set_s guard.trustedProxy "[\"$GW\"]"; set_s guard.requests 10; set_s guard.burst 0; set_s guard.window '"1m"'
+set_s guard.trustedProxy "[\"$GW\"]"; set_s guard.requests 120; set_s guard.burst 30; set_s guard.window '"1m"'
 [ "$(apply)" = "applied" ] && pass "limits and trusted proxy applied" || fail "apply with limits"
 
 echo "== the limiter: 429 with Retry-After"
-codes=""; for i in $(seq 1 14); do codes="$codes $(as 203.0.113.60)"; done
-echo "      $codes"
+codes=""; for i in $(seq 1 170); do codes="$codes $(as 203.0.113.60)"; done
+echo "      $(echo $codes | tr " " "\n" | sort | uniq -c | tr "\n" " ")"
 echo "$codes" | grep -q 429 && pass "a client over the limit gets 429" || fail "no 429"
 ra=$(curl -sk -o /dev/null -D - --resolve app.example.com:18443:127.0.0.1 -H "X-Forwarded-For: 203.0.113.60" "https://app.example.com:18443/x" | tr -d '\r' | grep -i '^retry-after')
 [ -n "$ra" ] && pass "Retry-After is sent ($ra)" || fail "no Retry-After"
@@ -66,8 +66,8 @@ echo "$r" | grep -q 'block.yourself' && pass "the address of this session cannot
 set_s protection.allowlist '["203.0.113.70","198.51.100.0/24"]'
 [ "$(apply)" = "applied" ] && pass "allow-list applied" || fail "apply allow-list"
 r=$(api POST /api/blocks '{"address":"198.51.100.9","reason":"oops","minutes":5}'); echo "$r" | grep -q 'block.allowlisted' && pass "an allow-listed address cannot be blocked by hand" || fail "allowlisted block: $r"
-codes=""; for i in $(seq 1 30); do codes="$codes $(as 203.0.113.70)"; done
-echo "$codes" | grep -qE '429|403' && fail "allow-listed address was limited: $codes" || pass "an allow-listed address is never limited (30 requests, limit is 10)"
+codes=""; for i in $(seq 1 200); do codes="$codes $(as 203.0.113.70)"; done
+echo "$codes" | grep -qE '429|403' && fail "allow-listed address was limited: $codes" || pass "an allow-listed address is never limited (200 requests, limit is 120)"
 
 echo "== the app stopped: the last list keeps working"
 api POST /api/blocks '{"address":"203.0.113.51","reason":"smoke stop","minutes":30}' >/dev/null
@@ -83,6 +83,30 @@ echo "== a block ends by itself"
 api POST /api/blocks '{"address":"203.0.113.53","reason":"one minute","minutes":1}' >/dev/null; sleep 3
 [ "$(as 203.0.113.53)" = "403" ] && pass "blocked for a minute" || fail "one minute block not active"
 sleep 62; c=$(as 203.0.113.53); [ "$c" = "200" ] && pass "after its minute it passes (the module reads the end from the line)" || fail "after expiry: $c"
+
+echo "== a request with a NUL in its path must not stop the protection loop"
+nulc=""; for i in $(seq 1 200); do nulc="$nulc $(curl -sk -o /dev/null -w '%{http_code}' --path-as-is --resolve app.example.com:18443:127.0.0.1 -H 'X-Forwarded-For: 203.0.113.61' 'https://app.example.com:18443/%00x')"; done
+echo "$nulc" | grep -q 429 && pass "the client of /%00 was limited (the guard logs the decoded path with a NUL)" || fail "no 429 for the NUL path"
+sleep 25
+ev=$(api GET /api/protection | field '[e["address"] for e in d["events"]]')
+echo "$ev" | grep -q '203.0.113.61' && pass "the event was stored (the NUL is stripped, the line is not lost)" || fail "event not stored: $ev"
+bn=$(api POST /api/blocks '{"address":"203.0.113.54","reason":"after the NUL","minutes":30}'); sleep 3
+[ "$(as 203.0.113.54)" = "403" ] && pass "and the loop still writes the block list afterwards" || fail "block list after NUL: $(guardfile)"
+
+echo "== the automatic rules, end to end, and the front proxy never rated"
+set_s protection.auto.enabled true
+for i in $(seq 1 8); do curl -sk -o /dev/null --resolve app.example.com:18443:127.0.0.1 -H 'X-Forwarded-For: 203.0.113.99' "https://app.example.com:18443/.env"; done
+for i in $(seq 1 90); do [ "$(as 203.0.113.99)" = "403" ] && break; sleep 2; done
+[ "$(as 203.0.113.99)" = "403" ] && pass "a client that asks for /.env eight times is blocked by the scanner rule, named in the list" || fail "no automatic block: $(api GET /api/blocks | head -c 300)"
+api GET /api/blocks | field '[b["rule"] for b in d["active"] if b["address"]=="203.0.113.99"]' | grep -q scanner && pass "the block names its rule" || fail "rule not named"
+api GET /api/blocks | field '[b["address"] for b in d["active"]]' | grep -q "$GW" && fail "the front proxy $GW was blocked" || pass "the front proxy's address ($GW) is never blocked or rated"
+del_s protection.auto.enabled
+
+echo "== the way out: release-all in the container"
+docker compose exec -T app dotnet Caddy.dll blocks release-all | sed 's/^/      /'
+sleep 3
+[ "$(as 203.0.113.99)" = "200" ] && [ "$(as 203.0.113.54)" = "200" ] && pass "after release-all every blocked address passes again" || fail "after release-all"
+[ -z "$(guardfile | tr -d '\n')" ] && pass "and the file is empty" || fail "file: $(guardfile)"
 
 echo "== clean up"
 for id in $(api GET /api/blocks | field '" ".join(b["id"] for b in d["active"])'); do api DELETE "/api/blocks/$id" >/dev/null; done
