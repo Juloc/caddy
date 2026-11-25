@@ -177,7 +177,8 @@ public sealed class RevisionStore(NpgsqlDataSource db) : IRevisionStore
     }
 
     public async Task<LiveState> LiveAsync(CancellationToken ct) =>
-        await db.FirstAsync("select live_revision_id, live_digest from proxy_state where id = 1", r => new LiveState(r.IsDBNull(0) ? null : r.GetGuid(0), r.TextOrNull(1)), ct) ?? new LiveState(null, null);
+        await db.FirstAsync("select p.live_revision_id, p.live_digest, coalesce(r.kind = 'adopt', false) from proxy_state p left join revisions r on r.id = p.live_revision_id where p.id = 1",
+            r => new LiveState(r.IsDBNull(0) ? null : r.GetGuid(0), r.TextOrNull(1), r.GetBoolean(2)), ct) ?? new LiveState(null, null);
 
     public async Task<Snapshot?> DataAsync(Guid revisionId, CancellationToken ct) =>
         await db.ScalarAsync<string>("select data::text from revisions where id = $1", ct, revisionId) is { } json ? JsonSerializer.Deserialize<Snapshot>(json, Changes.Json) : null;
@@ -209,7 +210,8 @@ public sealed class RevisionStore(NpgsqlDataSource db) : IRevisionStore
     public Task<string?> ConfigAsync(Guid id, CancellationToken ct) => db.ScalarAsync<string>("select config::text from revisions where id = $1", ct, id);
 
     /// <summary>The data of the live revision (what the proxy is meant to run), or null when nothing was applied yet.</summary>
-    public async Task<Snapshot?> LiveDataAsync(CancellationToken ct) => (await LiveAsync(ct)).RevisionId is { } id ? await DataAsync(id, ct) : null;
+    /// <summary>The data of the live revision (what the proxy is meant to run), or null when nothing was applied yet, or when the live one is only the first read of a foreign proxy.</summary>
+    public async Task<Snapshot?> LiveDataAsync(CancellationToken ct) => await LiveAsync(ct) is { RevisionId: { } id, Adopt: false } ? await DataAsync(id, ct) : null;
 
     /// <summary>
     /// "Back to this one": replaces the wanted state by the data of an older revision, in one transaction. Providers are not part of the data (their secrets are

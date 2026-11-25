@@ -60,7 +60,8 @@ public sealed record Revision(
 
 public sealed record NewRevision(Guid? ActorId, string ActorName, string Reason, string Kind, Guid? RestoredFrom, Snapshot Data, string? ConfigJson, string Digest, string State, string? ErrorCode, string? ErrorDetail);
 
-public sealed record LiveState(Guid? RevisionId, string? Digest);
+/// <param name="Adopt">The live revision is the first read of a running proxy: what runs there is foreign, its data are not the wanted state.</param>
+public sealed record LiveState(Guid? RevisionId, string? Digest, bool Adopt = false);
 
 /// <summary>The history of applies and the one pointer to what is live.</summary>
 public interface IRevisionStore
