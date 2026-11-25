@@ -1,6 +1,6 @@
 /* The app's own styles. The look comes from /base/base.css; here stands only what is special to this app, made of its tokens (COLOR-01).
  * The colour of the app is this ONE variable: an angle on the colour wheel, 0 to 360. */
-:root { --accent-hue: 168; }
+:root { --accent-hue: 112; }
 
 /* a row whose main part is a button (opens the edit dialog) or the whole row is one */
 .row-button { background: none; border: 0; padding: 0; margin: 0; text-align: left; color: inherit; font: inherit; cursor: pointer; align-self: stretch; justify-content: center; min-height: var(--touch); }
