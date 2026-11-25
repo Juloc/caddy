@@ -580,4 +580,5 @@ export default {
   "imp.block.invalid": "Block “{subject}”: not an address that can be blocked",
   "imp.block.protected": "Block {subject}: is one of your own addresses or never to be blocked, not taken",
   "imp.block.exists": "Block {subject}: this address is blocked already",
+  "field.dns.update_changes_name": "A record keeps its name and type; a change of either is a new record.",
 };

@@ -34,10 +34,15 @@ export async function recordsPage(pages, { id }) {
         field({ label: t('records.type'), name: 'type', type: 'select', value: initial.type, options: TYPES.map((x) => [x, x]) })),
       field({ label: t('records.destination'), name: 'destination', value: initial.destination, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' }));
     const op = (v, kind) => kind === 'delete' ? { kind, before: toRec(rec) }
-      : { kind, before: rec ? toRec(rec) : undefined, after: { id: rec ? rec.id : undefined, name: v.name.trim() || '@', type: v.type, priority: null, destination: v.destination.trim() } };
+      : { kind, before: rec && kind !== 'create' ? toRec(rec) : undefined, after: { id: kind === 'create' ? undefined : rec ? rec.id : undefined, name: v.name.trim() || '@', type: v.type, priority: null, destination: v.destination.trim() } };
+    // a record that changes its name or type is another record: the old one is deleted (which asks for its name when a route uses it) and a new one made
+    const opsOf = (v, kind) => {
+      if (kind === 'update' && (v.name.trim().toLowerCase() || '@') !== rec.name.toLowerCase() || kind === 'update' && v.type !== rec.type) return [op(v, 'delete'), op(v, 'create')];
+      return [op(v, kind)];
+    };
     const go = (kind) => async () => {
       clearErrors(form);
-      const ok = await reviewDialog({ title: kind === 'delete' ? t('records.deleteTitle') : rec ? t('records.edit') : t('records.new'), form, ops: [op(formValues(form), kind)],
+      const ok = await reviewDialog({ title: kind === 'delete' ? t('records.deleteTitle') : rec ? t('records.edit') : t('records.new'), form, ops: opsOf(formValues(form), kind),
         preview: (ops) => api('POST', `/api/dns/${id}/preview`, { ops }),
         apply: (ops, expect, confirm) => api('POST', `/api/dns/${id}/apply`, { ops, expect, confirm }), refresh });
       return ok;
