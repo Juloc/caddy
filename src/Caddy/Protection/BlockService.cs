@@ -138,7 +138,15 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
     /// Writes the module's file from the table: the active blocks, without the allow-listed and the trusted addresses. Checked by parsing it back; a failure is kept in
     /// <see cref="FileError"/> and tried again by the background service, the previous file stays in the meantime.
     /// </summary>
+    private readonly SemaphoreSlim _sync = new(1, 1);
+
     public async Task SyncFileAsync(CancellationToken ct)
+    {
+        await _sync.WaitAsync(ct);   // one writer at a time: the whole of reading the table and writing the file
+        try { await SyncLockedAsync(ct); } finally { _sync.Release(); }
+    }
+
+    private async Task SyncLockedAsync(CancellationToken ct)
     {
         var now = clock.GetUtcNow();
         var s = await SettingsAsync(ct);
