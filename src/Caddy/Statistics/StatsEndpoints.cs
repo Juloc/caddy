@@ -23,13 +23,13 @@ public sealed class StatsMaintenance(StatsStore stats, SettingsStore settings, T
         }
     }
 
-    public async Task RunAsync(CancellationToken ct)
+    public async Task RunAsync(CancellationToken ct, bool forceFold = false)
     {
         var s = StatsSettings.Read(await settings.GetInstanceAsync(ct));
         if (!s.Enabled) return;
         await stats.PartitionsMaintainAsync(ct);
         var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
-        var foldDue = clock.GetUtcNow().UtcDateTime.Hour >= 3 && await stats.MetaAsync("last_fold", ct) != today.ToString("O");
+        var foldDue = forceFold || clock.GetUtcNow().UtcDateTime.Hour >= 3 && await stats.MetaAsync("last_fold", ct) != today.ToString("O");
         await stats.EnforceCeilingAsync(s.CeilingBytes, foldDue, ct);
         if (foldDue) await stats.SetMetaAsync("last_fold", today.ToString("O"), ct);
     }
@@ -49,7 +49,17 @@ internal static class StatsEndpoints
         app.MapGet("/api/stats/reader", async (AccessLogReader reader, StatsStore store, SettingsStore settings, HttpContext ctx) =>
         {
             var s = StatsSettings.Read(await settings.GetInstanceAsync(ctx.RequestAborted));
-            return new { meters = reader.Meters, sizes = await store.SizesAsync(ctx.RequestAborted), ceilingMegabytes = s.CeilingMegabytes, enabled = s.Enabled };
+            var proc = System.Diagnostics.Process.GetCurrentProcess();
+            return new { meters = reader.Meters, sizes = await store.SizesAsync(ctx.RequestAborted), ceilingMegabytes = s.CeilingMegabytes, enabled = s.Enabled, process = new { cpuMs = (long)proc.TotalProcessorTime.TotalMilliseconds, workingSetBytes = proc.WorkingSet64 } };
+        }).RequireRole(Roles.Admin);
+
+        // runs the hourly size check and the daily fold now and says how long they took (the numbers of the budget in section 6)
+        app.MapPost("/api/stats/maintain", async (StatsMaintenance m, HttpContext ctx) =>
+        {
+            var proc = System.Diagnostics.Process.GetCurrentProcess(); var cpu0 = proc.TotalProcessorTime; var t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            await m.RunAsync(ctx.RequestAborted, forceFold: true);
+            proc.Refresh();
+            return new { ms = (long)System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds, cpuMs = (long)(proc.TotalProcessorTime - cpu0).TotalMilliseconds };
         }).RequireRole(Roles.Admin);
 
         // the live log: at most 5 streams, 20 lines a second, 10 minutes each; it reads the reader's ring in memory and never asks the database

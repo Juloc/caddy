@@ -38,7 +38,8 @@ builder.Services.AddSingleton<Caddy.Statistics.StatsStore>();
 builder.Services.AddSingleton<Caddy.Statistics.StatsQuery>();
 builder.Services.AddSingleton<Caddy.Statistics.AccessLogReader>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Caddy.Statistics.AccessLogReader>());   // the one reader of the access log
-builder.Services.AddHostedService<Caddy.Statistics.StatsMaintenance>();
+builder.Services.AddSingleton<Caddy.Statistics.StatsMaintenance>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Caddy.Statistics.StatsMaintenance>());
 builder.Services.AddSingleton<IAddressFinder, AddressFinder>();
 builder.Services.AddSingleton<DdnsRunner>();
 builder.Services.AddHostedService<DdnsBackground>();

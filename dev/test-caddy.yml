@@ -61,6 +61,9 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:18053:8053"   # the control door of the fake (tests), this machine only
+    networks:
+      default:
+        aliases: [fake-dns-b]    # the second "address service" must be another host than the first (review of milestone 3, point 8)
 
   stub-upstream:
     build: {context: ., dockerfile: dev/Dockerfile.tools}

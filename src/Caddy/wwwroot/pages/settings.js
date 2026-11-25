@@ -6,7 +6,7 @@ import { peopleCard } from '/base/people.js';
 import { hubCard } from '/base/hub.js';
 
 const TEXTS = ['acme.email', 'proxy.probeAddress', 'gate.appUrl'];
-const NUMBERS = [['cert.warnDays', 21, 2, 90], ['cert.criticalDays', 7, 1, 60]];
+const NUMBERS = [['cert.warnDays', 21, 2, 90], ['cert.criticalDays', 7, 1, 60], ['stats.maxMegabytes', 4096, 64, 10485760]];
 const PORT = ['gate.publicPort', 443, 1, 65535];
 
 export async function settingsPage(me) {
@@ -26,6 +26,7 @@ function proxySettingsCard(s) {
     switchField({ label: t('set.acmeStaging'), hint: t('set.acmeStagingHint'), name: 'acme.staging', checked: s['acme.staging'] === true }),
     h('div', { class: 'grid2' },
       ...NUMBERS.map(([key, def, min, max]) => field({ label: t('set.' + key), name: key, type: 'number', value: s[key] ?? def, min, max, inputmode: 'numeric' }))),
+    switchField({ label: t('set.statsEnabled'), hint: t('set.statsEnabledHint'), name: 'stats.enabled', checked: s['stats.enabled'] !== false }),
     field({ label: t('set.gateAppUrl'), name: 'gate.appUrl', value: s['gate.appUrl'] || '', hint: t('set.gateAppUrlHint'), placeholder: 'https://caddy.example.com', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' }),
     field({ label: t('set.gatePublicPort'), name: PORT[0], type: 'number', value: s[PORT[0]] ?? PORT[1], min: PORT[2], max: PORT[3], inputmode: 'numeric', hint: t('set.gatePublicPortHint') }),
     field({ label: t('set.probeAddress'), name: 'proxy.probeAddress', value: s['proxy.probeAddress'] || '', hint: t('set.probeAddressHint'), placeholder: 'caddy:443', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' }),
@@ -37,6 +38,7 @@ function proxySettingsCard(s) {
     try {
       await busy(form.querySelector('button[type=submit]'), (async () => {
         await put('acme.staging', v['acme.staging']);
+        await put('stats.enabled', v['stats.enabled'] ? null : false);
         for (const k of TEXTS) await put(k, v[k] || null);
         for (const [k] of NUMBERS) await put(k, v[k] ? Number(v[k]) : null);
         await put(PORT[0], v[PORT[0]] && Number(v[PORT[0]]) !== PORT[1] ? Number(v[PORT[0]]) : null);
