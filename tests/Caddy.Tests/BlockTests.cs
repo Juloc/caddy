@@ -229,4 +229,19 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
         Assert.Equal(0, await _t.Db.ScalarAsync<long>("select count(*) from blocks where id = $1", default, b.Id));
         Assert.Equal(1, await _t.Db.ScalarAsync<long>("select count(*) from security_events", default));
     }
+
+    [Fact]
+    public async Task A_poisoned_event_line_is_cleaned_or_skipped_and_never_stops_the_others_or_the_checkpoint()
+    {
+        await Setup();
+        var nul = "{\"ts\":\"2026-11-25T12:00:00Z\",\"kind\":\"rate_limit\",\"client_ip\":\"198.51.100.9\",\"host\":\"h\",\"endpoint\":\"/\\u0000x\\u0007\",\"reason\":\"r\"}";   // the decoded path /%00 as the module writes it
+        var odd = "{\"ts\":12345,\"kind\":[1],\"client_ip\":{},\"host\":null,\"endpoint\":7,\"reason\":\"\\ud800\"}";                   // wrong types and an unpaired surrogate
+        File.WriteAllText(Path.Combine(_dir, "events.json"), nul + "\n" + odd + "\n" + "{\"ts\":\"2026-11-25T12:00:01Z\",\"kind\":\"rate_limit\",\"client_ip\":\"198.51.100.10\",\"host\":\"h\",\"endpoint\":\"/ok\",\"reason\":\"r\"}\n");
+        Assert.True(await _protection.IngestEventsAsync(default) >= 2);
+        Assert.Equal(1, await _t.Db.ScalarAsync<long>("select count(*) from security_events where endpoint = '/ok'", default));
+        Assert.Equal(1, await _t.Db.ScalarAsync<long>("select count(*) from security_events where endpoint = '/x'", default));          // the NUL and the bell are gone, the line is kept
+        var before = await _t.Db.ScalarAsync<long>("select count(*) from security_events", default);
+        await _protection.IngestEventsAsync(default);                                                                                      // nothing is read twice
+        Assert.Equal(before, await _t.Db.ScalarAsync<long>("select count(*) from security_events", default));
+    }
 }

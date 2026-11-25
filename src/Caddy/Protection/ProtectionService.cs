@@ -17,6 +17,8 @@ public sealed record ProtectionStatus(bool AutoOn, int AutoMinutes, int ActiveBl
 public sealed class ProtectionService(NpgsqlDataSource db, BlockService blocks, TimeProvider clock, ILogger<ProtectionService> log)
 {
     public string EventFile { get; init; } = "/run/caddy-guard/events.json";
+    /// <summary>Lines of the guard's event file that could not be stored (counted, never fatal).</summary>
+    public long SkippedEvents { get; private set; }
     private readonly ClientCounters _counters = new();
     private readonly object _gate = new();
     private IReadOnlyList<SuggestionView> _suggestions = [];
@@ -38,16 +40,17 @@ public sealed class ProtectionService(NpgsqlDataSource db, BlockService blocks, 
             var r = LogTail.Read(EventFile, cp);
             foreach (var line in r.Lines)
             {
+                // one bad line is counted and skipped: it must never stop the others, and the checkpoint below moves in any case
                 try
                 {
                     using var doc = JsonDocument.Parse(line); var e = doc.RootElement;
-                    var ip = AddressRules.Normalize(e.TryGetProperty("client_ip", out var c) ? c.GetString() : null);
-                    var at = e.TryGetProperty("ts", out var t) && DateTimeOffset.TryParse(t.GetString(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var when) ? when : clock.GetUtcNow();
-                    string? S(string n) => e.TryGetProperty(n, out var p) ? p.GetString() : null;
+                    var ip = AddressRules.Normalize(e.TryGetProperty("client_ip", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null);
+                    var at = e.TryGetProperty("ts", out var t) && t.ValueKind == JsonValueKind.String && DateTimeOffset.TryParse(t.GetString(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var when) ? when : clock.GetUtcNow();
+                    string? S(string n) => e.TryGetProperty(n, out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() : null;
                     await db.ExecAsync("insert into security_events (at, kind, address, host, endpoint, reason) values ($1, $2, $3::inet, $4, $5, $6)", ct, at, KindOf(S("kind"), S("reason")), ip?.ToString(), Clip(S("host"), 253), Clip(S("endpoint"), 300), Clip(S("reason"), 200));
                     total++;
                 }
-                catch (JsonException) { }
+                catch (Exception ex) when (ex is not OperationCanceledException) { SkippedEvents++; }
             }
             cp = r.Checkpoint; await SaveAsync("guard-events", cp, ct);
             if (!r.More) break;
@@ -67,7 +70,7 @@ public sealed class ProtectionService(NpgsqlDataSource db, BlockService blocks, 
         return kind.Length <= 30 ? kind : kind[..30];
     }
 
-    private static string? Clip(string? s, int n) => s is null ? null : s.Length <= n ? s : s[..n];
+    private static string? Clip(string? s, int n) => s is null ? null : SafeText.Clean(s, n);
 
     /// <summary>
     /// Adds what the one reader of the access log read to the counters (memory only). The reader belongs to statistics (<c>AccessLogReader</c>): there is never a second reader
@@ -140,6 +143,13 @@ public sealed class ProtectionBackground(ProtectionService protection, BlockServ
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { log.LogWarning(e, "The shared folder of the guard could not be prepared"); }
     }
 
+    private async Task<bool> Step(string name, Func<Task> run, CancellationToken stop)
+    {
+        try { await run(); return true; }
+        catch (OperationCanceledException) { return false; }
+        catch (Exception e) { log.LogWarning(e, "The protection step {Step} failed", name); return true; }
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
         await PrepareAsync(stop);
@@ -147,17 +157,12 @@ public sealed class ProtectionBackground(ProtectionService protection, BlockServ
         DateTimeOffset lastEval = default, lastTick = default, lastClean = default;
         while (!stop.IsCancellationRequested)
         {
-            try
-            {
-                var now = clock.GetUtcNow();
-                var s = await blocks.SettingsAsync(stop);
-                await protection.IngestEventsAsync(stop);
-                if (now - lastEval >= TimeSpan.FromSeconds(30)) { lastEval = now; await protection.EvaluateAsync(stop); }
-                if (now - lastTick >= TimeSpan.FromMinutes(1)) { lastTick = now; await blocks.TickAsync(stop); }
-                if (now - lastClean >= TimeSpan.FromDays(1)) { lastClean = now; await blocks.CleanupAsync(stop); }
-            }
-            catch (OperationCanceledException) { return; }
-            catch (Exception e) { log.LogWarning(e, "The protection loop failed"); }
+            var now = clock.GetUtcNow();
+            // each step has its own try: one that keeps failing must never stop the others (the rating, the block file and the clean-up)
+            if (!await Step("events", () => protection.IngestEventsAsync(stop), stop)) return;
+            if (now - lastEval >= TimeSpan.FromSeconds(30)) { lastEval = now; if (!await Step("rating", () => protection.EvaluateAsync(stop), stop)) return; }
+            if (now - lastTick >= TimeSpan.FromMinutes(1)) { lastTick = now; if (!await Step("block file", () => blocks.TickAsync(stop), stop)) return; }
+            if (now - lastClean >= TimeSpan.FromDays(1)) { lastClean = now; if (!await Step("clean-up", () => blocks.CleanupAsync(stop), stop)) return; }
             try { await Task.Delay(TimeSpan.FromSeconds(10), stop); } catch (OperationCanceledException) { return; }
         }
     }

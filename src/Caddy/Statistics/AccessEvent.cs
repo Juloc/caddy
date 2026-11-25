@@ -50,7 +50,7 @@ public static class AccessLine
             var type = Header(root, "resp_headers", "Content-Type");
             var bytes = root.TryGetProperty("size", out var sz) && sz.TryGetInt64(out var b) ? b : 0;
             var ms = root.TryGetProperty("duration", out var d) && d.TryGetDouble(out var secs) ? (int)Math.Clamp(secs * 1000, 0, int.MaxValue) : 0;
-            return new AccessEvent(ts, client, host.ToLowerInvariant(), method.Length > 10 ? method[..10] : method, Shorten(uri), uri.Length > MaxPath ? uri[..MaxPath] : uri, status, bytes, ms, ua.Length > 200 ? ua[..200] : ua, type.Length > 80 ? type[..80] : type);
+            return new AccessEvent(ts, Caddy.Protection.SafeText.Clean(client, 64), Caddy.Protection.SafeText.Clean(host, 253).ToLowerInvariant(), Caddy.Protection.SafeText.Clean(method, 10), Caddy.Protection.SafeText.Clean(Shorten(uri), 130), Caddy.Protection.SafeText.Clean(uri, MaxPath), status, bytes, ms, Caddy.Protection.SafeText.Clean(ua, 200), Caddy.Protection.SafeText.Clean(type, 80));
         }
         catch (JsonException) { return null; }
     }
