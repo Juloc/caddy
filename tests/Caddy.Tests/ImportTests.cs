@@ -36,6 +36,14 @@ public class ImportTests
     }
 
     [Fact]
+    public void A_customer_number_that_is_not_digits_is_not_taken_from_the_old_database()
+    {
+        var old = new OldData([new OldProvider(P, "netcup", "main", JsonNode.Parse("""{"settings":{"customer_number":"{env.SECRET}"}}"""))], [], [], 0, 0, 0);
+        var plan = ImportMapper.Map(old);
+        Assert.Empty(plan.Providers); Assert.Contains(plan.Skipped, s => s.Code == "provider.no_customer");
+    }
+
+    [Fact]
     public void A_wildcard_domain_without_a_provider_becomes_single_and_is_said()
     {
         var old = new OldData([], [new OldDomain(Wild, "example.com", true, "wildcard", null, JsonNode.Parse("""{"certificatePlan":{"wildcard":true,"baseDomain":true}}"""))], [], 0, 0, 0);

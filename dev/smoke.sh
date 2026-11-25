@@ -46,6 +46,11 @@ sleep 1; via_proxy app.example.com / -H 'Cookie: session=SHOULD-NOT-BE-LOGGED' >
 docker compose exec -T caddy-test sh -c 'tail -n 2 /var/log/caddy/access.json' | sed 's/^/      log: /' | cut -c1-260
 docker compose exec -T caddy-test sh -c 'grep -c SHOULD-NOT-BE-LOGGED /var/log/caddy/access.json' | grep -q '^0' && pass "the cookie never reaches the access log" || fail "cookie in log"
 
+echo "== the stored secret goes with its address"
+sc=$(api PUT "/api/dns-providers/$P" '{"label":"fake","customerNumber":"1","endpoint":"http://fake-dns:8053/other","apiKey":"","apiPassword":""}')
+echo "$sc" | grep -q 'provider.secret_again' && pass "a changed endpoint without both secrets is refused" || fail "endpoint change kept the secret: $sc"
+cn=$(api PUT "/api/dns-providers/$P" '{"label":"fake","customerNumber":"{env.HOME}","endpoint":"http://fake-dns:8053/","apiKey":"","apiPassword":""}')
+echo "$cn" | grep -q '"customerNumber":"invalid"' && pass "a customer number that is not digits is refused" || fail "customer number: $cn"
 echo "== a change, apply, back to the first revision"
 api POST /api/routes "{\"domainId\":\"$D\",\"label\":\"two\",\"kind\":\"proxy\",\"upstreamHost\":\"upstream-b\",\"upstreamPort\":9000}" >/dev/null
 r2=$(api POST /api/proxy/apply '{}')

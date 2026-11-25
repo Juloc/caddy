@@ -92,6 +92,26 @@ public static partial class ProxyValidator
         }
     }
 
+    [GeneratedRegex("^[0-9]{1,20}$")] private static partial Regex DigitsRx();
+    [GeneratedRegex(@"^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,24}$")] private static partial Regex EmailRx();
+    [GeneratedRegex(@"^/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$")] private static partial Regex PathRx();
+
+    /// <summary>Values that Caddy would expand as placeholders must never be free text: the customer number (the DNS module runs the replacer over it) is digits only.</summary>
+    public static bool IsCustomerNumber(string? s) => s is not null && DigitsRx().IsMatch(s);
+    /// <summary>A strict e-mail address without braces or spaces (it goes into the certificate authority's account and Caddy's document).</summary>
+    public static bool IsEmail(string? s) => s is { Length: <= 120 } && EmailRx().IsMatch(s) && !s.Contains("..");
+    /// <summary>An absolute path of plain names: no '..', no placeholder, no odd character.</summary>
+    public static bool IsPlainPath(string? s) => s is { Length: <= 200 } && PathRx().IsMatch(s) && !s.Contains("..");
+    /// <summary>The provider's address: empty (the module's own) or an http(s) address without credentials, braces or a fragment. Plain http is only for the internal issuer (the builder checks).</summary>
+    public static bool IsProviderEndpoint(string? s) =>
+        s is not null && (s.Length == 0 || s.Length <= 200 && Uri.TryCreate(s, UriKind.Absolute, out var u) && u.Scheme is "http" or "https" && string.IsNullOrEmpty(u.UserInfo) && string.IsNullOrEmpty(u.Fragment) && !s.Any(c => c is '{' or '}' || char.IsControl(c) || char.IsWhiteSpace(c)));
+
+    public static void CheckProvider(ProviderData p, Validator v, string prefix = "")
+    {
+        if (!IsCustomerNumber(p.CustomerNumber)) v.Fail(prefix + "customerNumber", Validator.NotValid);
+        if (!IsProviderEndpoint(p.Endpoint)) v.Fail(prefix + "endpoint", Validator.NotValid);
+    }
+
     public static void CheckDomain(DomainData d, IReadOnlyList<ProviderData> providers, Validator v, string prefix = "")
     {
         if (!IsDomainName(d.Name)) v.Fail(prefix + "name", Validator.NotValid);
@@ -147,6 +167,7 @@ public static partial class ProxyValidator
     {
         var v = new Validator();
         var domains = s.Domains.ToDictionary(d => d.Id);
+        foreach (var p in s.Providers) CheckProvider(p, v, $"providers.{p.Id:N}.");
         foreach (var d in s.Domains.Where(d => d.Enabled)) CheckDomain(d, s.Providers, v, $"domains.{d.Id:N}.");
         foreach (var r in s.Routes.Where(r => r.Enabled))
         {

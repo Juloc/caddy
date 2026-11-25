@@ -32,8 +32,8 @@ public static class ImportMapper
         {
             if (!p.Type.Equals("netcup", StringComparison.OrdinalIgnoreCase)) { skipped.Add(new("provider.unsupported", p.Label, p.Type)); continue; }
             var customer = Str(p.Config?["settings"]?["customer_number"]) ?? Str(p.Config?["customer_number"]);
-            if (string.IsNullOrWhiteSpace(customer)) { skipped.Add(new("provider.no_customer", p.Label)); continue; }
-            providers.Add(new(p.Id, Clip(p.Label, 100), Clip(customer.Trim(), 50)));
+            if (!ProxyValidator.IsCustomerNumber(customer?.Trim())) { skipped.Add(new("provider.no_customer", p.Label)); continue; }
+            providers.Add(new(p.Id, Clip(p.Label, 100), Clip(customer!.Trim(), 50)));
             notes.Add(new("provider.secret_to_enter", p.Label));   // the secrets are never taken: the old ones are encrypted with the old app's keys or are references to its environment
         }
 
