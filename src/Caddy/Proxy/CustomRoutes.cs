@@ -22,7 +22,6 @@ public static partial class CustomRoutes
     /// <summary>The one-site mini Caddyfile the text is put into: a fixed host, no global options, no other site.</summary>
     public static string Wrap(string text) => $"https://{Host} {{\n\troute {{\n{text}\n\t}}\n}}\n";
 
-    [GeneratedRegex(@"(^|[\s{;])import($|\s)", RegexOptions.IgnoreCase | RegexOptions.Multiline)] private static partial Regex ImportRx();
 
     /// <summary>Refusals by text, before Caddy sees anything: <c>import</c> (adapt would read files inside the proxy's container), <c>{$NAME}</c> (replaced by the proxy's environment while adapting), <c>{env.</c> and <c>{file.</c>.</summary>
     public static Error? Refuse(string? text)
@@ -30,7 +29,10 @@ public static partial class CustomRoutes
         if (string.IsNullOrWhiteSpace(text)) return Fail("custom.empty", "The text is empty.");
         if (text.Length > ProxyValidator.MaxCustom) return Fail("custom.too_long", "The text is too long.");
         if (text.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t'))) return Fail("custom.control", "The text contains control characters.");
-        if (ImportRx().IsMatch(text)) return Fail("custom.import", "import is not allowed in a custom route.");
+        // Caddy compares the token after quotes and backticks are removed and joins a line that ends in a backslash, so no pattern on the bare word is enough:
+        // the word is refused in any position and any quoting (a path that merely contains it is refused too: a false positive costs nothing), and so is a line continuation
+        if (text.Contains("import", StringComparison.OrdinalIgnoreCase)) return Fail("custom.import", "import is not allowed in a custom route.");
+        if (text.Contains("\\\n", StringComparison.Ordinal) || text.Contains("\\\r", StringComparison.Ordinal)) return Fail("custom.continuation", "A line may not end in a backslash.");
         if (HasPlaceholder(text)) return Fail("custom.placeholder", "Environment and file placeholders are not allowed.");
         return null;
     }

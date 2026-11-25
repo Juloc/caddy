@@ -121,16 +121,21 @@ public class CustomRouteTests
 
     [Theory]
     [InlineData("import /etc/hostname")] [InlineData("  import snippet")] [InlineData("respond ok\nimport x")] [InlineData("route { import x }")] [InlineData("IMPORT x")]
+    [InlineData("\"import\" /etc/hostname")] [InlineData("`import` /etc/hostname")] [InlineData("'import' x")] [InlineData("import\\\n/etc/hostname")] [InlineData("route {\n\"import\" x\n}")] [InlineData("header X-A import")] [InlineData("respond /etc/import.txt")]
     public void Import_is_refused_before_the_adapter_is_asked(string text) => Assert.Equal("custom.import", CustomRoutes.Refuse(text)!.Code);
 
     [Theory]
     [InlineData("respond \"{$HOME}\"")] [InlineData("respond {$HOME:default}")] [InlineData("respond {env.HOME}")] [InlineData("respond {ENV.HOME}")] [InlineData("respond {file.secret}")] [InlineData("respond { env.X }")]
     public void Environment_and_file_placeholders_are_refused_before_the_adapter_is_asked(string text) => Assert.Equal("custom.placeholder", CustomRoutes.Refuse(text)!.Code);
 
+    [Theory]
+    [InlineData("respond a\\\nb")] [InlineData("imp\\\nort x")] [InlineData("respond a\\\r\nb")]
+    public void A_line_that_ends_in_a_backslash_is_refused(string text) => Assert.Equal("custom.continuation", CustomRoutes.Refuse(text)!.Code);
+
     [Fact]
     public void An_ordinary_text_is_not_refused_by_text()
     {
-        Assert.Null(CustomRoutes.Refuse("header X-Important yes\nreverse_proxy upstream-a:9000\nrespond \"{http.request.host}\""));   // "Important" is not the directive import
+        Assert.Null(CustomRoutes.Refuse("header X-A yes\nreverse_proxy upstream-a:9000\nrespond \"{http.request.host}\""));   
         Assert.Equal("custom.empty", CustomRoutes.Refuse("  ")!.Code);
         Assert.Equal("custom.too_long", CustomRoutes.Refuse(new string('a', 16385))!.Code);
         Assert.Equal("custom.control", CustomRoutes.Refuse("respond \u0000")!.Code);

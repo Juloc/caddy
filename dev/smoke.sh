@@ -102,6 +102,10 @@ good=$(custom cust $'header X-Custom yes\nrespond "custom ok" 200')
 echo "$good" | field 'd["kind"]' | grep -q custom && pass "a plain text is accepted and stored as what Caddy made of it" || fail "good custom text: $good"
 for case in "second site|respond ok\n}\n}\nhttps://other.invalid {\nroute {\nrespond bad|custom.outside" \
             "import|import /etc/hostname|custom.import" \
+            "quoted import|\"import\" /etc/hostname|custom.import" \
+            "backtick import|`import` /etc/hostname|custom.import" \
+            "continued import|import\\\n/etc/hostname|custom.import" \
+            "import in a block|route {\n\"import\" /etc/hostname\n}|custom.import" \
             "env placeholder|respond {env.HOME}|custom.placeholder" \
             "dollar placeholder|respond {\$HOME}|custom.placeholder" \
             "file_server|file_server|custom.handler" \
