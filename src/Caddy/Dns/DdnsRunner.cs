@@ -47,7 +47,7 @@ public sealed class DdnsRunner(NpgsqlDataSource db, ProxyStore store, IDnsClient
         var dev = await DevSetupAsync(ct); var v6 = type == "AAAA";
         var seen = await finder.FindAsync(v6, dev, ct);
         var d = DdnsLogic.Decide(seen.A, seen.B, v6, null, null, null, [], clock.GetUtcNow(), dev);
-        if (d.Step != DdnsStep.Write) return new FirstLook(null, null, "uncertain", d.Detail);
+        if (d.Step != DdnsStep.Write) return new FirstLook(null, null, "uncertain", seen.Problem ?? d.Detail);
         var live = await client.RecordsAsync(ok.Value.Account, ok.Value.Domain.Name, ct);
         if (!live.Ok) return live.Error!;
         var existing = live.Value.Where(r => r.Name.Equals(name, StringComparison.OrdinalIgnoreCase) && r.Type == type).ToList();
@@ -146,6 +146,7 @@ public sealed class DdnsRunner(NpgsqlDataSource db, ProxyStore store, IDnsClient
         var seen = await finder.FindAsync(v6, dev, ct);
         var d = DdnsLogic.Decide(seen.A, seen.B, v6, job.LastValue, row.LastSeenValue, row.LastSeenAt, row.ChangeTimes, now, dev);
         var interval = DdnsLogic.Next(job.IntervalSeconds, Random.Shared.NextDouble());
+        if (seen.Problem is { } problem) { await Save(job, "uncertain", problem, job.LastValue, row.LastSeenValue, row.LastSeenAt, false, false, row.Errors, interval, ct); return; }   // the setting is wrong: nothing is asked or changed
 
         switch (d.Step)
         {
