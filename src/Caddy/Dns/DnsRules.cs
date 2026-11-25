@@ -62,15 +62,22 @@ public static partial class DnsRules
 
     private static string Key(DnsRecord r) => $"{r.Name.ToLowerInvariant()}|{r.Type}|{r.Destination.ToLowerInvariant()}";
 
+    /// <summary>The zone as it would be, and the operations that are really sent: built from the live records and the checked values only (finding 1 of the review of milestone 3).</summary>
+    public sealed record ZoneChange(DnsRecord[] Zone, IReadOnlyList<RecordOp> Ops);
+
     /// <summary>
     /// A change set against the zone as it is now. Every op must fit what the zone holds (an update or delete names an existing record whose current content is
     /// the op's <c>Before</c>), touch only editable, visible records, and leave a valid zone: no CNAME next to another record of its name, no duplicate. A name
-    /// that a DDNS job keeps (<paramref name="owned"/>, as "name|type") cannot be changed by hand. Returns the zone as it would be, or every wrong field at once.
+    /// that a DDNS job keeps (<paramref name="owned"/>, as "name|type") cannot be changed by hand. Returns the zone as it would be and the <b>normalised</b>
+    /// operations (only these are sent and stored), or every wrong field at once. A create carries no id and no before; an update is the live record with its
+    /// destination changed and nothing else (a changed name or type is refused: that is a delete and a create, which asks for the name); a delete is the live record.
+    /// The request's own ids and priorities are never passed on.
     /// </summary>
-    public static Result<DnsRecord[]> Apply(IReadOnlyList<DnsRecord> current, IReadOnlyList<RecordOp> ops, ISet<string>? owned = null)
+    public static Result<ZoneChange> Plan(IReadOnlyList<DnsRecord> current, IReadOnlyList<RecordOp> ops, ISet<string>? owned = null)
     {
         var v = new Validator();
         var zone = current.ToList();
+        var clean = new List<RecordOp>();
         if (ops.Count is 0 or > 50) v.Fail("ops", ops.Count == 0 ? Validator.Required : Validator.OutOfRange);
         for (var i = 0; i < ops.Count && ops.Count <= 50; i++)
         {
@@ -84,12 +91,20 @@ public static partial class DnsRules
                 if (IsHidden(target)) { v.Fail(p + "name", "dns.reserved"); continue; }
                 if (owned?.Contains($"{target.Name.ToLowerInvariant()}|{target.Type}") == true) { v.Fail(p + "name", "dns.owned_by_job"); continue; }
             }
-            if (op.Kind == RecordOpKind.Delete) { zone.Remove(target!); continue; }
+            if (op.Kind == RecordOpKind.Delete) { zone.Remove(target!); clean.Add(new(RecordOpKind.Delete, target, null)); continue; }
             if (op.After is not { } after) { v.Fail(p + "destination", Validator.Required); continue; }
-            after = after with { Name = after.Name.ToLowerInvariant(), Id = target?.Id };
-            CheckRecord(after, v, p);
-            if (owned?.Contains($"{after.Name}|{after.Type}") == true) v.Fail(p + "name", "dns.owned_by_job");
-            if (target is not null) zone[zone.IndexOf(target)] = after; else zone.Add(after);
+            DnsRecord next;
+            if (target is null) next = new DnsRecord(null, after.Name.ToLowerInvariant(), after.Type, null, after.Destination);   // a create: no id, whatever the request said
+            else
+            {
+                // an update changes the destination only: a record that changes its name or type is another record
+                if (!after.Name.Equals(target.Name, StringComparison.OrdinalIgnoreCase) || after.Type != target.Type) { v.Fail(p + "name", "dns.update_changes_name"); continue; }
+                next = target with { Destination = after.Destination };
+            }
+            CheckRecord(next, v, p);
+            if (owned?.Contains($"{next.Name}|{next.Type}") == true) v.Fail(p + "name", "dns.owned_by_job");
+            if (target is not null) zone[zone.IndexOf(target)] = next; else zone.Add(next);
+            clean.Add(new(target is null ? RecordOpKind.Create : RecordOpKind.Update, target, next));
         }
         if (!v.Ok) return v.Error!;
         // the zone as a whole
@@ -100,8 +115,17 @@ public static partial class DnsRules
         }
         if (zone.GroupBy(Key).Any(g => g.Count() > 1)) v.Fail("ops", "dns.duplicate");
         if (!v.Ok) return v.Error!;
-        Result<DnsRecord[]> done = zone.ToArray();
+        Result<ZoneChange> done = new ZoneChange(zone.ToArray(), clean);
         return done;
+    }
+
+    /// <summary>The zone as it would be (see <see cref="Plan"/>).</summary>
+    public static Result<DnsRecord[]> Apply(IReadOnlyList<DnsRecord> current, IReadOnlyList<RecordOp> ops, ISet<string>? owned = null)
+    {
+        var p = Plan(current, ops, owned);
+        if (!p.Ok) return p.Error!;
+        Result<DnsRecord[]> zone = p.Value.Zone;
+        return zone;
     }
 
     /// <summary>A digest of a record set (order and ids do not matter in a way that hides a change: the id is part of each line).</summary>

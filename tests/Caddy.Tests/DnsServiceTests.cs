@@ -1,0 +1,68 @@
+using System.Security.Cryptography;
+using Base.Core;
+using Base.Accounts;
+using Base.Data;
+using Caddy.Dns;
+using Caddy.Proxy;
+
+namespace Caddy.Tests;
+
+/// <summary>Record changes against a real database and a fake provider that behaves like the real one: what is sent is what was checked, nothing else.</summary>
+public sealed class DnsServiceTests : IClassFixture<TestDb>
+{
+    private readonly TestDb _t;
+    private readonly FakeDns _dns = new();
+    private DnsService _svc = null!; private Guid _domain, _provider;
+
+    public DnsServiceTests(TestDb t) { _t = t; }
+
+    private async Task Setup()
+    {
+        _t.SkipIfMissing();
+        await _t.Db.ExecAsync("truncate ddns_jobs, dns_changes, routes, domains, dns_providers cascade", default);
+        var store = new ProxyStore(_t.Db, new SecretBox(Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))));
+        _provider = (await store.CreateProviderAsync("main", "12345", "", "key", "pass")).Value.Id;
+        _domain = (await store.CreateDomainAsync(new DomainData(Guid.Empty, "example.com", "single", true, "dns", _provider, true))).Value.Id;
+        _dns.Zone = [new("1", "@", "A", null, "203.0.113.200"), new("2", "app", "A", null, "203.0.113.21"), new("3", "_acme-challenge", "TXT", null, "token"), new("4", "@", "MX", 10, "mail.example.com"), new("5", "www", "CNAME", null, "example.com")];
+        _svc = new DnsService(_t.Db, store, _dns, new Settings());
+    }
+
+    private static RecordOp Create(DnsRecord r) => new(RecordOpKind.Create, null, r);
+    private async Task<DnsApplied> Apply(params RecordOp[] ops)
+    {
+        var p = await _svc.PreviewAsync(_domain, ops, default);
+        Assert.True(p.Ok, p.Error?.Code);
+        var a = await _svc.ApplyAsync(_domain, ops, p.Value.Digest, p.Value.ConfirmNames, "change", null, null, "owner", default);
+        Assert.True(a.Ok, a.Error?.Code); return a.Value;
+    }
+
+    [Theory]
+    [InlineData("3")]   // the module's challenge record
+    [InlineData("4")]   // MX
+    [InlineData("1")]   // the apex A record, which a change by hand asks to be typed for
+    [InlineData("2")]   // a record of a name
+    public async Task A_create_that_carries_an_id_never_overwrites_the_record_with_that_id(string id)
+    {
+        await Setup();
+        var before = _dns.Zone.ToList();
+        var applied = await Apply(Create(new DnsRecord(id, "evil", "TXT", 99, "hello")));
+        Assert.Equal("applied", applied.Result);
+        Assert.Null(_dns.Sent.Single().After!.Id);                                           // what was sent has no id
+        Assert.Null(_dns.Sent.Single().After!.Priority);
+        Assert.Equal(before, _dns.Zone.Where(z => before.Any(b => b.Id == z.Id)).ToList());  // every record that was there is as it was
+        Assert.Contains(_dns.Zone, z => z.Name == "evil" && z.Destination == "hello");
+        var stored = await _t.Db.ScalarAsync<string>("select ops::text from dns_changes order by id desc limit 1", default);
+        Assert.DoesNotContain("\"id\":\"" + id + "\"", stored!.Replace(" ", ""));            // and the history does not hold the request's id either
+    }
+
+    [Fact]
+    public async Task An_update_or_delete_is_sent_as_the_live_record_with_nothing_of_the_request_but_the_new_destination()
+    {
+        await Setup();
+        var live = _dns.Zone[1];
+        await Apply(new RecordOp(RecordOpKind.Update, live, live with { Destination = "203.0.113.22", Priority = 5, Id = "1" }));   // an after with another id and a priority
+        var sent = _dns.Sent.Single();
+        Assert.Equal(("2", null, "203.0.113.22"), (sent.After!.Id, sent.After.Priority, sent.After.Destination));
+        Assert.Equal("203.0.113.200", _dns.Zone.First(z => z.Id == "1").Destination);        // the apex A record was not touched
+    }
+}
