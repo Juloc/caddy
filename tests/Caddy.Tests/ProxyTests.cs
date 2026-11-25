@@ -258,14 +258,16 @@ public class ProxyTests
     }
 
     [Fact]
-    public void A_plain_http_provider_address_is_only_allowed_while_the_issuer_is_internal()
+    public void A_plain_http_provider_address_is_only_allowed_in_the_development_setup_of_the_host()
     {
         var d = WildcardDomain();
         var snap = new Snapshot([Prov() with { Endpoint = "http://fake-dns:8053/" }], [d], [Proxy(d)]);
         var real = ConfigBuilder.Build(snap, new ProxySettings());
         Assert.False(real.Ok); Assert.Equal("provider.endpoint_insecure", real.Error!.Fields!.Single().Value);
-        Assert.True(ConfigBuilder.Build(snap, new ProxySettings(AcmeIssuer: "internal")).Ok);
-        Assert.True(ConfigBuilder.Build(snap, new ProxySettings(AcmeDirectory: "http://localhost:1/directory")).Ok);   // the development override
+        // what is stored in the database loosens nothing: only the development setup of the host does
+        Assert.False(ConfigBuilder.Build(snap, new ProxySettings(AcmeIssuer: "internal")).Ok);
+        Assert.False(ConfigBuilder.Build(snap, new ProxySettings(AcmeDirectory: "http://localhost:1/directory")).Ok);
+        Assert.True(ConfigBuilder.Build(snap, new ProxySettings(DevSetup: true)).Ok);
         Assert.True(ConfigBuilder.Build(new Snapshot([Prov() with { Endpoint = "https://dns.example.com/api" }], [d], [Proxy(d)]), new ProxySettings()).Ok);
         Assert.False(ConfigBuilder.Build(new Snapshot([Prov() with { CustomerNumber = "{env.X}" }], [d], [Proxy(d)]), new ProxySettings()).Ok);
     }

@@ -51,7 +51,7 @@ public class StatsPureTests
     }
 
     [Theory]
-    [InlineData("not json")] [InlineData("{}")] [InlineData("""{"request":{},"status":200}""")] [InlineData("""{"request":{"remote_ip":"1.2.3.4"}}""")]
+    [InlineData("not json")] [InlineData("{}")] [InlineData("""{"request":{},"status":200}""")] [InlineData("""{"request":{"remote_ip":"203.0.113.4"}}""")]
     public void A_line_that_is_not_an_access_line_is_nothing(string line) => Assert.Null(AccessLine.TryParse(line));
 
     [Fact]

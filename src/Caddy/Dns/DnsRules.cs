@@ -78,13 +78,14 @@ public static partial class DnsRules
     {
         var v = new Validator();
         var zone = current.ToList();
-        var clean = new List<RecordOp>();
+        var clean = new List<RecordOp>(); var touched = new HashSet<string>(StringComparer.Ordinal);
         if (ops.Count is 0 or > 50) v.Fail("ops", ops.Count == 0 ? Validator.Required : Validator.OutOfRange);
         for (var i = 0; i < ops.Count && ops.Count <= 50; i++)
         {
             var op = ops[i]; var p = $"ops.{i}.";
             var target = op.Kind == RecordOpKind.Create ? null : op.Before?.Id is { } id ? zone.FirstOrDefault(z => z.Id == id) : null;
             if (op.Kind != RecordOpKind.Create && target is null) { v.Fail(p + "id", "dns.changed_elsewhere"); continue; }
+            if (target is not null && !touched.Add(target.Id!)) { v.Fail(p + "id", "dns.duplicate_op"); continue; }   // one record, one operation in a change set
             if (target is not null)
             {
                 if (op.Before is { } b && (b.Name != target.Name || b.Type != target.Type || b.Destination != target.Destination || b.Priority != target.Priority)) { v.Fail(p + "id", "dns.changed_elsewhere"); continue; }
@@ -157,7 +158,9 @@ public static partial class DnsRules
             switch (o.Kind)
             {
                 case RecordOpKind.Create:
-                    var made = zoneNow.FirstOrDefault(z => z.Name.Equals(o.After!.Name, StringComparison.OrdinalIgnoreCase) && z.Type == o.After.Type && z.Destination == o.After.Destination);
+                    // the record the provider gave an id to (stored after the read-back) when it is still the same record, else the same name, type and value
+                    var made = (o.After!.Id is { } madeId ? zoneNow.FirstOrDefault(z => z.Id == madeId && z.Name.Equals(o.After.Name, StringComparison.OrdinalIgnoreCase) && z.Type == o.After.Type) : null)
+                        ?? zoneNow.FirstOrDefault(z => z.Name.Equals(o.After.Name, StringComparison.OrdinalIgnoreCase) && z.Type == o.After.Type && z.Destination == o.After.Destination);
                     if (made is not null) reversed.Add(new(RecordOpKind.Delete, made, null));
                     break;
                 case RecordOpKind.Delete: reversed.Add(new(RecordOpKind.Create, null, o.Before! with { Id = null })); break;

@@ -10,11 +10,25 @@ public static class AddressRules
 {
     public static IPAddress? Normalize(string? text)
     {
-        if (string.IsNullOrWhiteSpace(text) || text.Length > 45 || !IPAddress.TryParse(text.Trim(), out var ip)) return null;
+        if (string.IsNullOrWhiteSpace(text) || text.Length > 45 || text.Contains('%') || !IPAddress.TryParse(text.Trim(), out var ip)) return null;   // a zone id is no address here
+        // only an address in its own canonical text: no leading zeros (read as octal elsewhere), no odd spelling; the IPv4-mapped form is the IPv4 address
+        if (ip.ToString() != text.Trim()) return null;
         if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
-        if (ip.AddressFamily == AddressFamily.InterNetwork && text.Trim().Count(c => c == '.') != 3) return null;   // "1.2" is not an address here
         return ip;
     }
+
+    /// <summary>The canonical text of an address or network as it is stored and written to the guard: IPv4-mapped forms as IPv4, a network masked to its network address ("198.51.100.77/24" is "198.51.100.0/24").</summary>
+    public static string? Canonical(string? s)
+    {
+        if (!IsAddressOrNetwork(s)) return null;
+        if (!s!.Contains('/')) return Normalize(s)!.ToString();
+        var parts = s.Split('/'); var ip = Normalize(parts[0])!; var bits = int.Parse(parts[1]);
+        var b = ip.GetAddressBytes();
+        for (var i = 0; i < b.Length; i++) { var keep = Math.Clamp(bits - i * 8, 0, 8); b[i] &= (byte)(keep == 0 ? 0 : 0xFF << (8 - keep)); }
+        return new IPAddress(b) + "/" + bits;
+    }
+
+    public static IReadOnlyList<string> CanonicalList(IEnumerable<string>? list) => [.. (list ?? []).Select(Canonical).Where(x => x is not null).Select(x => x!).Distinct()];
 
     public static bool IsAddressOrNetwork(string? s)
     {
@@ -90,11 +104,11 @@ public sealed record ProtectionSettings(IReadOnlyList<string> Allowlist, bool Au
     public static ProtectionSettings Read(IReadOnlyDictionary<string, string> s)
     {
         var d = new Thresholds();
-        return new ProtectionSettings([.. List(s, Allow).Where(AddressRules.IsAddressOrNetwork)], Bool(s, AutoEnabled, false), Math.Clamp(Int(s, AutoLength, DefaultAutoMinutes), 1, MaxAutoMinutes),
+        return new ProtectionSettings(AddressRules.CanonicalList(List(s, Allow)), Bool(s, AutoEnabled, false), Math.Clamp(Int(s, AutoLength, DefaultAutoMinutes), 1, MaxAutoMinutes),
             new Thresholds(Bool(s, RateOn, d.RateOn), Math.Max(60, Int(s, RatePerMinute, d.RatePerMinute)), Math.Clamp(Int(s, RateMinutes, d.RateMinutes), 2, 10),
                 Bool(s, ErrorsOn, d.ErrorsOn), Math.Max(20, Int(s, ErrorsMin, d.ErrorsMinRequests)), Math.Clamp(Int(s, ErrorsPercent, d.ErrorsPercent), 50, 100),
                 Bool(s, ScannerOn, d.ScannerOn), Math.Max(3, Int(s, ScannerHits, d.ScannerHits)), List(s, ScannerExtra),
                 Bool(s, AgentOn, d.AgentOn), Math.Max(10, Int(s, AgentMin, d.AgentMinRequests))),
-            [.. List(s, GuardTrusted).Where(AddressRules.IsAddressOrNetwork)]);
+            AddressRules.CanonicalList(List(s, GuardTrusted)));
     }
 }
