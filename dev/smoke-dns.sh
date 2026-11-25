@@ -91,7 +91,7 @@ fake mode '{"mode":"partial"}' POST >/dev/null; fake mode '{"mode":"none"}' POST
 
 echo "== DDNS: two fake address services, the job, its states (this part waits for the minute intervals)"
 fake reset '' POST >/dev/null
-api PUT /api/instance-settings/ddns.servicesV4 '{"value":["http://fake-dns:8053/ipa","http://fake-dns:8053/ipb"]}' >/dev/null
+api PUT /api/instance-settings/ddns.servicesV4 '{"value":["http://fake-dns:8053/ipa","http://fake-dns-b:8053/ipb"]}' >/dev/null
 fake ip '{"A":"198.51.100.7","B":"198.51.100.7"}' POST >/dev/null
 waitfor() { local i; for i in $(seq 1 "$2"); do eval "$1" && return 0; sleep 1; done; return 1; }
 job() { api GET /api/ddns-jobs | python3 -c "import sys,json; j=[x for x in json.load(sys.stdin)['items'] if x['name']=='$1'][0]; print(j['$2'])"; }
