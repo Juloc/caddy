@@ -18,7 +18,7 @@ public class EndpointTests
         var builder = WebApplication.CreateSlimBuilder();
         // only so that the parameters of the handlers are known as services: nothing is resolved, no request is made
         builder.Services.AddSingleton<ProxyStore>(_ => null!);
-        builder.Services.AddSingleton<ProviderTester>(_ => null!);
+        builder.Services.AddSingleton<Caddy.Dns.ProviderChecks>(_ => null!);
         builder.Services.AddSingleton<Caddy.Dns.DnsService>(_ => null!);
         builder.Services.AddSingleton<Caddy.Dns.DdnsRunner>(_ => null!);
         builder.Services.AddSingleton<Caddy.Import.ImportService>(_ => null!);
