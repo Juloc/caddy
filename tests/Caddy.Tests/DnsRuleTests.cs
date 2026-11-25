@@ -137,4 +137,17 @@ public class DnsRuleTests
         Assert.True(back.Ok);
         Assert.True(DnsRules.SameContent(Zone, back.Value));
     }
+
+    [Fact]
+    public void An_update_changes_the_destination_only_a_new_name_or_type_is_refused_and_sends_the_live_record()
+    {
+        Assert.Equal("dns.update_changes_name", Code(Do(Change("2", R("2", "other", "A", "192.0.2.20")))));
+        Assert.Equal("dns.update_changes_name", Code(Do(Change("1", R("1", "@", "TXT", "x")))));
+        var p = DnsRules.Plan(Zone, [Change("2", R("77", "APP", "A", "192.0.2.21", 9))]);
+        Assert.True(p.Ok);
+        Assert.Equal(("2", "app", null, "192.0.2.21"), (p.Value.Ops[0].After!.Id, p.Value.Ops[0].After!.Name, p.Value.Ops[0].After!.Priority, p.Value.Ops[0].After!.Destination));
+        // as delete and create it is two operations, and a create never carries the request's id
+        var two = DnsRules.Plan(Zone, [Delete("2"), Create(R("5", "other", "A", "192.0.2.20", 3))]);
+        Assert.True(two.Ok); Assert.Null(two.Value.Ops[1].After!.Id); Assert.Null(two.Value.Ops[1].After!.Priority); Assert.Equal("2", two.Value.Ops[0].Before!.Id);
+    }
 }
