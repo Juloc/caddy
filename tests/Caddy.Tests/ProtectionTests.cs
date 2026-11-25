@@ -73,6 +73,7 @@ public class ProtectionRuleTests
 
     [Theory]
     [InlineData("/.env", true)] [InlineData("/WP-LOGIN.PHP", true)] [InlineData("/a/.git/config", true)] [InlineData("/x?f=../etc/passwd", true)] [InlineData("/a/..%2f..%2fb", true)] [InlineData("/phpmyadmin/index.php", true)]
+    [InlineData("/.github/workflows/x.yml", false)] [InlineData("/.gitignore", false)] [InlineData("/.envrc", false)] [InlineData("/.env.example", false)] [InlineData("/wp-login.php.bak", false)] [InlineData("/cgi-bin/x", true)] [InlineData("/cgi-binary", false)]
     [InlineData("/", false)] [InlineData("/api/items", false)] [InlineData("/environment", false)] [InlineData("/admin", false)]
     public void Scanner_paths_are_a_named_list(string path, bool scanner) => Assert.Equal(scanner, ProtectionRules.IsScannerPath(path));
 

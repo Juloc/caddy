@@ -35,6 +35,15 @@ public static class AddressRules
         return false;
     }
 
+    /// <summary>The key an address is compared by where one person may come from many addresses: IPv4 as it is, IPv6 as its /64 ("2001:db8:0:1::/64").</summary>
+    public static string PrefixKey(IPAddress ip)
+    {
+        if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+        if (ip.AddressFamily == AddressFamily.InterNetwork) return ip.ToString();
+        var b = ip.GetAddressBytes(); Array.Clear(b, 8, 8);
+        return new IPAddress(b).ToString() + "/64";
+    }
+
     /// <summary>An address that can be blocked: not unspecified, not multicast, not the IPv4 broadcast.</summary>
     public static bool IsBlockable(IPAddress ip) =>
         !ip.Equals(IPAddress.Any) && !ip.Equals(IPAddress.IPv6Any) && !ip.Equals(IPAddress.Broadcast) && !ip.IsIPv6Multicast && !(ip.AddressFamily == AddressFamily.InterNetwork && ip.GetAddressBytes()[0] >= 224);

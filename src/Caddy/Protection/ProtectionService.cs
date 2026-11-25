@@ -95,11 +95,12 @@ public sealed class ProtectionService(NpgsqlDataSource db, BlockService blocks, 
         var (active, _) = await blocks.ListAsync(new PageRequest(1, null), ct);
         var blocked = active.Select(b => b.Address).ToHashSet();
         var trusted = (await blocks.TrustedAsync(ct)).Select(t => t.Address).ToHashSet();
+        var ownerKeys = await blocks.OwnerKeysAsync(ct);
         var result = new List<SuggestionView>();
         foreach (var w in windows.Where(w => ProtectionRules.IsActive(w, now)))
         {
             var ip = AddressRules.Normalize(w.Client);
-            if (ip is null || blocked.Contains(ip.ToString()) || trusted.Contains(ip.ToString()) || AddressRules.InNetworks(ip, s.Allowlist) || !AddressRules.IsBlockable(ip)) continue;
+            if (ip is null || blocked.Contains(ip.ToString()) || trusted.Contains(ip.ToString()) || AddressRules.InNetworks(ip, s.Allowlist) || ownerKeys.Contains(AddressRules.PrefixKey(ip)) || !AddressRules.IsBlockable(ip)) continue;
             var hits = ProtectionRules.Evaluate(w, s.Rules, now);
             if (hits.Count == 0) continue;
             result.Add(new SuggestionView(ip.ToString(), hits));
