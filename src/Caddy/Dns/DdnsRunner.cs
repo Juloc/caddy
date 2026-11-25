@@ -125,12 +125,13 @@ public sealed class DdnsRunner(NpgsqlDataSource db, ProxyStore store, IDnsClient
             """, ct, job.Id, state, detail, last, seen, seenAt, errors, now, now + next, wrote, verified);
     }
 
-    private async Task Fail(DdnsJob job, string state, string code, CancellationToken ct)
+    private async Task Fail(DdnsJob job, string state, string code, CancellationToken ct, Row? row = null, bool sentUpdate = false)
     {
         var errors = await db.ScalarAsync<int>("select consecutive_errors from ddns_jobs where id = $1", ct, job.Id) + 1;
         // an account that refuses the login is not tried again and again: the job stops and says so
         var stopped = code is "dns.login_failed" or "ddns.not_under_domain";
-        await Save(job, stopped ? "stopped" : state, code, job.LastValue, null, null, false, false, errors, stopped ? TimeSpan.FromHours(1) : DdnsLogic.Backoff(errors), ct);
+        // the sighting of the new address is kept (a failure is no reason to look again from the start) and a sent update counts toward the flapping limit, written or not
+        await Save(job, stopped ? "stopped" : state, code, job.LastValue, row?.LastSeenValue, row?.LastSeenAt, sentUpdate, false, errors, stopped ? TimeSpan.FromHours(1) : DdnsLogic.Backoff(errors), ct);
     }
 
     public async Task RunAsync(DdnsJob job, CancellationToken ct)
@@ -149,19 +150,19 @@ public sealed class DdnsRunner(NpgsqlDataSource db, ProxyStore store, IDnsClient
         switch (d.Step)
         {
             case DdnsStep.Uncertain:
-                await Save(job, "uncertain", d.Detail, job.LastValue, row.LastSeenValue, row.LastSeenAt, false, false, 0, interval, ct); return;   // nothing is changed, the last good value stays
+                await Save(job, "uncertain", d.Detail, job.LastValue, row.LastSeenValue, row.LastSeenAt, false, false, row.Errors, interval, ct); return;   // nothing is changed, the last good value stays
             case DdnsStep.Flapping:
-                await Save(job, "flapping", d.Address, job.LastValue, d.SeenValue, d.SeenAt, false, false, 0, interval, ct); return;
+                await Save(job, "flapping", d.Address, job.LastValue, d.SeenValue, d.SeenAt, false, false, row.Errors, interval, ct); return;
             case DdnsStep.Wait:
-                await Save(job, job.State == "new" ? "ok" : "ok", $"seen {d.Address}", job.LastValue, d.SeenValue, d.SeenAt, false, false, 0, interval, ct); return;
+                await Save(job, "ok", $"seen {d.Address}", job.LastValue, d.SeenValue, d.SeenAt, false, false, row.Errors, interval, ct); return;
         }
 
         // the address is settled (equal to the last one, or confirmed): the provider is only asked when it must be, or once a day to verify the record
         var verifyDue = row.LastVerify is null || now - row.LastVerify >= TimeSpan.FromHours(24);
-        if (d.Step == DdnsStep.Nothing && !verifyDue) { await Save(job, "ok", null, job.LastValue, null, null, false, false, 0, interval, ct); return; }
+        if (d.Step == DdnsStep.Nothing && !verifyDue) { await Save(job, "ok", null, job.LastValue, null, null, false, false, row.Errors, interval, ct); return; }
 
         var live = await client.RecordsAsync(account, domain.Name, ct);
-        if (!live.Ok) { await Fail(job, live.Error!.Code is "dns.login_failed" ? "stopped" : "error", live.Error.Code, ct); return; }
+        if (!live.Ok) { await Fail(job, live.Error!.Code is "dns.login_failed" ? "stopped" : "error", live.Error.Code, ct, row); return; }
         var found = live.Value.Where(r => r.Name.Equals(job.Name, StringComparison.OrdinalIgnoreCase) && r.Type == job.RecordType).ToList();
         var address = d.Address!;
         if (found.Count > 1) { await Save(job, "changed_elsewhere", "ddns.ambiguous", job.LastValue, null, null, false, false, 0, interval, ct); return; }
@@ -186,10 +187,13 @@ public sealed class DdnsRunner(NpgsqlDataSource db, ProxyStore store, IDnsClient
         var sent = await client.UpdateAsync(account, domain.Name, [op], CancellationToken.None);
         var after = await client.RecordsAsync(account, domain.Name, CancellationToken.None);   // read back
         var good = after.Ok && DnsRules.SameContent(after.Value, planned.Value.Zone);
-        await db.ExecAsync("insert into dns_changes (id, actor_name, provider_id, domain_id, domain_name, kind, ops, before_digest, result, error_code) values ($1, 'ddns', $2, $3, $4, 'ddns', $5::text::jsonb, $6, $7, $8)",
-            CancellationToken.None, Ids.New(), account.ProviderId, domain.Id, domain.Name, System.Text.Json.JsonSerializer.Serialize(new[] { op }, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)),
-            DnsRules.Digest(live.Value), good ? "applied" : !after.Ok ? "unknown" : sent.Ok ? "partial" : "failed", good ? null : !after.Ok ? "dns.readback_failed" : sent.Ok ? "dns.readback_differs" : sent.Error!.Code);
-        if (!good) { await Fail(job, "error", !after.Ok ? "dns.readback_failed" : sent.Ok ? "dns.readback_differs" : sent.Error!.Code, CancellationToken.None); return; }
+        // a failing write is one row of history per attempt, but not without end: more than 6 failed rows per domain and hour are counted by the job, not written
+        var failedRecently = good ? 0 : await db.ScalarAsync<long>("select count(*) from dns_changes where kind = 'ddns' and result <> 'applied' and domain_id = $1 and at > $2", CancellationToken.None, domain.Id, now - TimeSpan.FromHours(1));
+        if (good || failedRecently < DdnsLogic.FlapLimitPerHour)
+            await db.ExecAsync("insert into dns_changes (id, actor_name, provider_id, domain_id, domain_name, kind, ops, before_digest, result, error_code) values ($1, 'ddns', $2, $3, $4, 'ddns', $5::text::jsonb, $6, $7, $8)",
+                CancellationToken.None, Ids.New(), account.ProviderId, domain.Id, domain.Name, System.Text.Json.JsonSerializer.Serialize(new[] { op }, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)),
+                DnsRules.Digest(live.Value), good ? "applied" : !after.Ok ? "unknown" : sent.Ok ? "partial" : "failed", good ? null : !after.Ok ? "dns.readback_failed" : sent.Ok ? "dns.readback_differs" : sent.Error!.Code);
+        if (!good) { await Fail(job, "error", !after.Ok ? "dns.readback_failed" : sent.Ok ? "dns.readback_differs" : sent.Error!.Code, CancellationToken.None, row, sentUpdate: true); return; }
         await Save(job, "ok", null, address, null, null, true, true, 0, interval, CancellationToken.None);
     }
 }

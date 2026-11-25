@@ -263,6 +263,25 @@ public sealed class DdnsRunnerTests : IClassFixture<TestDb>
     }
 
     [Fact]
+    public async Task Writes_that_keep_failing_are_bounded_the_back_off_grows_and_the_history_does_not_fill_up()
+    {
+        await Setup();
+        var job = await Run(await Job("home", "A"));                         // a last value exists now
+        _dns.DropWrites = true; _finder.A = _finder.B = "198.51.100.9";
+        var updates = _dns.Updates; var waits = new List<double>();
+        for (var i = 0; i < 60 && job.State != "flapping"; i++)
+        {
+            job = await Run(job);
+            waits.Add((job.NextRunAt - _clock.GetUtcNow()).TotalMinutes);
+            _clock.Advance(job.NextRunAt - _clock.GetUtcNow() + TimeSpan.FromSeconds(1));
+        }
+        Assert.Equal("flapping", job.State);                                 // every sent update counted toward the limit, written or not
+        Assert.True(_dns.Updates - updates <= 6, (_dns.Updates - updates).ToString());
+        Assert.True(await Changes("partial") <= 6);
+        Assert.True(waits.Max() > waits.Min() * 2);                          // the wait grew; it was not reset by the step that waits for a second sight
+    }
+
+    [Fact]
     public async Task A_refused_login_stops_the_job_instead_of_trying_again_and_again_and_an_unreachable_provider_backs_off()
     {
         await Setup();
