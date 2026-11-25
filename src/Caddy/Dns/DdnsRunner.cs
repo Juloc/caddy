@@ -188,8 +188,8 @@ public sealed class DdnsRunner(NpgsqlDataSource db, ProxyStore store, IDnsClient
         var good = after.Ok && DnsRules.SameContent(after.Value, planned.Value.Zone);
         await db.ExecAsync("insert into dns_changes (id, actor_name, provider_id, domain_id, domain_name, kind, ops, before_digest, result, error_code) values ($1, 'ddns', $2, $3, $4, 'ddns', $5::text::jsonb, $6, $7, $8)",
             CancellationToken.None, Ids.New(), account.ProviderId, domain.Id, domain.Name, System.Text.Json.JsonSerializer.Serialize(new[] { op }, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)),
-            DnsRules.Digest(live.Value), good ? "applied" : sent.Ok ? "partial" : "failed", good ? null : sent.Ok ? "dns.readback_differs" : sent.Error!.Code);
-        if (!good) { await Fail(job, "error", sent.Ok ? "dns.readback_differs" : sent.Error!.Code, CancellationToken.None); return; }
+            DnsRules.Digest(live.Value), good ? "applied" : !after.Ok ? "unknown" : sent.Ok ? "partial" : "failed", good ? null : !after.Ok ? "dns.readback_failed" : sent.Ok ? "dns.readback_differs" : sent.Error!.Code);
+        if (!good) { await Fail(job, "error", !after.Ok ? "dns.readback_failed" : sent.Ok ? "dns.readback_differs" : sent.Error!.Code, CancellationToken.None); return; }
         await Save(job, "ok", null, address, null, null, true, true, 0, interval, CancellationToken.None);
     }
 }

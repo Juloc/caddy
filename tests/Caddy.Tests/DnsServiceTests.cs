@@ -65,4 +65,20 @@ public sealed class DnsServiceTests : IClassFixture<TestDb>
         Assert.Equal(("2", null, "203.0.113.22"), (sent.After!.Id, sent.After.Priority, sent.After.Destination));
         Assert.Equal("203.0.113.200", _dns.Zone.First(z => z.Id == "1").Destination);        // the apex A record was not touched
     }
+
+    [Fact]
+    public async Task A_change_the_provider_took_whose_read_back_failed_is_unknown_not_failed_and_stays_undoable()
+    {
+        await Setup();
+        _dns.FailReads = true;
+        var ops = new[] { Create(new DnsRecord(null, "blog", "A", null, "203.0.113.30")) };
+        var p = await _svc.PreviewAsync(_domain, ops, default);
+        var a = await _svc.ApplyAsync(_domain, ops, p.Value.Digest, [], "change", null, null, "owner", default);
+        Assert.Equal("unknown", a.Value.Result);
+        Assert.Contains(_dns.Zone, z => z.Name == "blog");                                       // it was written
+        var id = await _t.Db.ScalarAsync<Guid>("select id from dns_changes order by id desc limit 1", default);
+        _dns.FailReads = false;
+        var undo = await _svc.UndoPreviewAsync(id, default);
+        Assert.True(undo.Ok, undo.Error?.Code);                                                  // the change can be taken back
+    }
 }

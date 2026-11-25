@@ -12,9 +12,9 @@ namespace Caddy.Tests;
 internal sealed class FakeDns : IDnsClient
 {
     public List<DnsRecord> Zone = [new("1", "@", "A", null, "203.0.113.200"), new("2", "app", "A", null, "203.0.113.21")];
-    public int Lists, Updates; public List<RecordOp> Sent = []; public Error? Failure; public bool DropWrites, RefuseDeletes; public HashSet<string> MissingZones = [];
+    public int Lists, Updates; public List<RecordOp> Sent = []; public Error? Failure; public bool DropWrites, RefuseDeletes, FailReads; public HashSet<string> MissingZones = [];
     public Task<Result<ZoneInfo>> ZoneAsync(DnsAccount a, string d, CancellationToken ct) => Task.FromResult(MissingZones.Contains(d) ? (Result<ZoneInfo>)new Error(ErrorKind.Failed, "dns.zone_not_found", "x") : new ZoneInfo(d, 3600, "1"));
-    public Task<Result<DnsRecord[]>> RecordsAsync(DnsAccount a, string d, CancellationToken ct) { Lists++; return Task.FromResult(Failure is { } f ? (Result<DnsRecord[]>)f : Zone.ToArray()); }
+    public Task<Result<DnsRecord[]>> RecordsAsync(DnsAccount a, string d, CancellationToken ct) { Lists++; if (FailReads && Updates > 0) return Task.FromResult<Result<DnsRecord[]>>(new Error(ErrorKind.Failed, "dns.unreachable", "x")); return Task.FromResult(Failure is { } f ? (Result<DnsRecord[]>)f : Zone.ToArray()); }
     public Task<Result<DnsRecord[]>> UpdateAsync(DnsAccount a, string d, IReadOnlyList<RecordOp> ops, CancellationToken ct)
     {
         Updates++;

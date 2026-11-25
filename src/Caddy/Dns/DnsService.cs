@@ -118,7 +118,7 @@ public sealed class DnsService(NpgsqlDataSource db, ProxyStore store, IDnsClient
                 code ??= "dns.readback_differs";
             }
         }
-        else code ??= "dns.readback_failed";
+        else { result = "unknown"; code = "dns.readback_failed"; }   // we do not know what the provider holds now: never "failed, nothing changed", and the change stays undoable
         // the ids of created records are the provider's: stored with the operations so that an undo can find them
         var stored = ops.Select(o => o.Kind == RecordOpKind.Create && after.Ok ? o with { After = o.After! with { Id = after.Value.FirstOrDefault(r => r.Name.Equals(o.After.Name, StringComparison.OrdinalIgnoreCase) && r.Type == o.After.Type && r.Destination == o.After.Destination)?.Id } } : o).ToList();
         var id = Ids.New();
@@ -146,7 +146,7 @@ public sealed class DnsService(NpgsqlDataSource db, ProxyStore store, IDnsClient
         var row = await db.FirstAsync("select domain_id, ops::text, result, undone_by, kind from dns_changes where id = $1",
             r => new ChangeRow(r.IsDBNull(0) ? null : r.GetGuid(0), r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetGuid(3), r.GetString(4)), ct, changeId);
         if (row is null) return Error.NotFound();
-        if (row.Domain is not { } domainId || row.Result is not ("applied" or "partial") || row.Undone is not null || row.Kind == "test") return Error.Conflict("dns.not_undoable", "This change cannot be undone.");
+        if (row.Domain is not { } domainId || row.Result is not ("applied" or "partial" or "unknown") || row.Undone is not null || row.Kind == "test") return Error.Conflict("dns.not_undoable", "This change cannot be undone.");
         var live = await RecordsRawAsync(domainId, ct);
         if (!live.Ok) return live.Error!;
         var reverse = DnsRules.Reverse(JsonSerializer.Deserialize<List<RecordOp>>(row.Ops, Json) ?? [], live.Value);
