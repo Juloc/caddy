@@ -400,7 +400,7 @@ public class GateHostTests
     [Fact]
     public void The_underscore_spellings_of_the_gate_headers_are_removed_from_every_request()
     {
-        var first = System.Text.Json.Nodes.JsonNode.Parse(Build(R("p", "/", true)).Json)!["apps"]!["http"]!["servers"]!["main"]!["routes"]![0]!.ToJsonString();
+        var first = System.Text.Json.Nodes.JsonNode.Parse(Build(R("p", "/", true)).Json)!["apps"]!["http"]!["servers"]!["main"]!["routes"]![1]!.ToJsonString();
         foreach (var h in new[] { "Remote_User", "X_Gate_Secret", "Remote-User", "X-Gate-Secret" }) Assert.Contains(h, first);
     }
 

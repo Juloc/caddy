@@ -31,8 +31,8 @@ public class ProxyTests
     }
     private static JsonNode Doc(ProxyConfig c) => JsonNode.Parse(c.Json)!;
     private static JsonArray AllRoutes(ProxyConfig c) => Doc(c)["apps"]!["http"]!["servers"]!["main"]!["routes"]!.AsArray();
-    // without the two routes that are always first: the removal of the gate's headers and the closed door of the gate
-    private static JsonArray MainRoutes(ProxyConfig c) => new(AllRoutes(c).Skip(2).Select(x => x!.DeepClone()).ToArray());
+    // without the three routes that are always first: the guard, the removal of the gate's headers and the closed door of the gate
+    private static JsonArray MainRoutes(ProxyConfig c) => new(AllRoutes(c).Skip(3).Select(x => x!.DeepClone()).ToArray());
     private static IReadOnlyDictionary<string, string> Fields(Result<ProxyConfig> r) => r.Error!.Fields!;
 
     [Fact]
@@ -282,5 +282,43 @@ public class ProxyTests
         Assert.False(closed.Ok); Assert.Equal("custom.handler", closed.Error!.Fields!.Single().Value);
         var lb = JsonNode.Parse("""[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:1"}],"load_balancing":{"retry_match":[{"expression":"true"}]}}]}]""");
         Assert.False(ConfigBuilder.Build(Snap([d], route with { CustomAdapted = lb }), new ProxySettings()).Ok);   // a stricter rule reaches an old route
+    }
+}
+
+public class GuardConfigTests
+{
+    private static System.Text.Json.Nodes.JsonNode Doc(ProxySettings s)
+    {
+        var d = new DomainData(Guid.NewGuid(), "example.com", "single", true, "http", null, true);
+        var r = ConfigBuilder.Build(new Snapshot([], [d], []), s);
+        Assert.True(r.Ok, r.Error?.Code); return System.Text.Json.Nodes.JsonNode.Parse(r.Value.Json)!;
+    }
+    private static System.Text.Json.Nodes.JsonNode First(System.Text.Json.Nodes.JsonNode doc) => doc["apps"]!["http"]!["servers"]!["main"]!["routes"]![0]!;
+
+    [Fact]
+    public void The_guard_is_the_first_route_with_the_limits_the_allow_list_and_the_two_files()
+    {
+        var g = First(Doc(new ProxySettings(GuardRequests: 50, GuardWindow: "5m", GuardBurst: 5, GuardBlock: "1h", GuardAllowlist: ["203.0.113.5", "198.51.100.0/24"], GuardTrustedProxy: ["192.0.2.0/24"])))["handle"]![0]!;
+        Assert.Equal("caddy_ui_guard", (string)g["handler"]!);
+        Assert.Equal((50, "5m", 5, "1h"), ((int)g["requests"]!, (string)g["window"]!, (int)g["burst"]!, (string)g["block"]!));
+        Assert.Equal(["203.0.113.5", "198.51.100.0/24"], g["allowlist"]!.AsArray().Select(x => (string)x!).ToArray());
+        Assert.Equal("/run/caddy-guard/blocklist.txt", (string)g["blocklist_file"]!); Assert.Equal("/run/caddy-guard/events.json", (string)g["event_log"]!);
+        Assert.Null(First(Doc(new ProxySettings()))["handle"]![0]!["allowlist"]);                      // no empty list in the document
+        Assert.Null(First(Doc(new ProxySettings()))["terminal"]);                                      // it never ends the request: the other routes follow
+    }
+
+    [Fact]
+    public void The_guard_can_be_switched_off_and_a_bad_address_list_is_refused()
+    {
+        Assert.NotEqual("caddy_ui_guard", (string?)First(Doc(new ProxySettings(GuardEnabled: false)))["handle"]![0]!["handler"]);
+        var d = new DomainData(Guid.NewGuid(), "example.com", "single", true, "http", null, true);
+        Assert.False(ConfigBuilder.Build(new Snapshot([], [d], []), new ProxySettings(GuardAllowlist: ["{env.X}"])).Ok);
+        Assert.False(ConfigBuilder.Build(new Snapshot([], [d], []), new ProxySettings(GuardAllowlist: ["999.1.1.1"])).Ok);
+    }
+
+    [Fact]
+    public void The_access_log_file_is_group_readable_so_that_the_app_can_read_it()
+    {
+        Assert.Equal("0640", (string)Doc(new ProxySettings())["logging"]!["logs"]!["access"]!["writer"]!["mode"]!);
     }
 }

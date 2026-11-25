@@ -1,0 +1,160 @@
+using System.Net;
+using Base.Core;
+using Base.Data;
+using Base.Web.Settings;
+using Npgsql;
+
+namespace Caddy.Protection;
+
+public sealed record BlockView(Guid Id, string Address, string Reason, string Source, string? Rule, int[] RuleNumbers, DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt, DateTimeOffset? ReleasedAt, string? ActorName, bool Active, bool Trusted);
+public sealed record TrustedView(string Address, string Note, DateTimeOffset CreatedAt);
+
+/// <summary>
+/// The blocks (ARCHITECTURE.md, section 10): by hand, automatic, imported; release; "never block this address again". The table is the truth; the file of the guard module
+/// is written from it after every change. A block always has an end. The owner's own addresses can never be blocked, nor the one the current session comes from.
+/// </summary>
+public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, TimeProvider clock, ILogger<BlockService> log)
+{
+    public const string DefaultFile = "/run/caddy-guard/blocklist.txt";
+    public const int MaxMinutes = 365 * 24 * 60;
+    public string FilePath { get; init; } = DefaultFile;
+    /// <summary>The last problem writing the file (null: it is as meant). Shown on the page and retried every minute.</summary>
+    public string? FileError { get; private set; }
+    private DateTimeOffset? _nextExpiry; private bool _dirty = true;
+
+    private const string Columns = "id, address::text, reason, source, rule, rule_numbers, created_at, expires_at, released_at, actor_name, exists (select 1 from block_trusted t where t.address = blocks.address)";
+    private BlockView Read(NpgsqlDataReader r) => new(r.GetGuid(0), Host(r.GetString(1)), r.GetString(2), r.GetString(3), r.TextOrNull(4), r.GetFieldValue<int[]>(5), r.Time(6), r.Time(7), r.IsDBNull(8) ? null : r.Time(8), r.TextOrNull(9),
+        r.IsDBNull(8) && r.Time(7) > clock.GetUtcNow(), r.GetBoolean(10));
+    private static string Host(string inet) => inet.Contains('/') ? inet[..inet.IndexOf('/')] : inet;
+
+    public async Task<ProtectionSettings> SettingsAsync(CancellationToken ct) => ProtectionSettings.Read(await settings.GetInstanceAsync(ct));
+
+    public async Task<(List<BlockView> Active, Page<BlockView> History)> ListAsync(PageRequest page, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        var active = await db.QueryAsync($"select {Columns} from blocks where released_at is null and expires_at > $1 order by expires_at", Read, ct, now);
+        Guid? after = Cursor.TryDecode(page.Cursor, out var id) ? id : null;
+        var rows = await db.QueryAsync($"select {Columns} from blocks where not (released_at is null and expires_at > $1) and ($2::uuid is null or id < $2) order by id desc limit $3", Read, ct, now, after, page.Limit + 1);
+        return (active, Page<BlockView>.From(rows, page.Limit, b => Cursor.Encode(b.Id)));
+    }
+
+    public async Task<List<TrustedView>> TrustedAsync(CancellationToken ct) =>
+        await db.QueryAsync("select address::text, note, created_at from block_trusted order by created_at desc", r => new TrustedView(Host(r.GetString(0)), r.GetString(1), r.Time(2)), ct);
+
+    private async Task<bool> IsTrustedAsync(IPAddress ip, CancellationToken ct) => await db.ScalarAsync<bool>("select exists (select 1 from block_trusted where address = $1::inet)", ct, ip.ToString());
+    private async Task<BlockView?> ActiveFor(IPAddress ip, CancellationToken ct) =>
+        await db.FirstAsync($"select {Columns} from blocks where address = $1::inet and released_at is null and expires_at > $2 limit 1", Read, ct, ip.ToString(), clock.GetUtcNow());
+
+    /// <summary>A block by hand. Refused for an invalid, allow-listed or trusted address and for the address the person is using right now; a duration is required and has an end.</summary>
+    public async Task<Result<BlockView>> CreateManualAsync(string? address, string? reason, int? minutes, IPAddress? caller, Guid? actorId, string actorName, CancellationToken ct)
+    {
+        var v = new Validator();
+        var ip = AddressRules.Normalize(address);
+        if (ip is null || !AddressRules.IsBlockable(ip)) v.Fail("address", Validator.NotValid);
+        var why = v.Text("reason", reason, BlockList.MaxReason);
+        if (minutes is null) v.Fail("minutes", Validator.Required);
+        else if (minutes < 1 || minutes > MaxMinutes) v.Fail("minutes", Validator.OutOfRange);
+        if (v.Error is { } e) return e;
+        if (caller is not null && (AddressRules.Normalize(caller.ToString()) ?? caller).Equals(ip)) return Error.Conflict("block.yourself", "This is the address you are using now.");
+        if (AddressRules.InNetworks(ip!, (await SettingsAsync(ct)).Allowlist)) return Error.Conflict("block.allowlisted", "This is one of your own addresses.");
+        if (await IsTrustedAsync(ip!, ct)) return Error.Conflict("block.trusted", "This address is marked as never to be blocked.");
+        if (await ActiveFor(ip!, ct) is not null) return Error.Conflict("block.exists", "This address is blocked already.");
+        return await InsertAsync(ip!, why, "manual", null, [], clock.GetUtcNow().AddMinutes(minutes!.Value), actorId, actorName, ct);
+    }
+
+    private async Task<Result<BlockView>> InsertAsync(IPAddress ip, string reason, string source, string? rule, int[] numbers, DateTimeOffset expires, Guid? actorId, string actorName, CancellationToken ct)
+    {
+        var id = Ids.New();
+        await db.ExecAsync("insert into blocks (id, address, reason, source, rule, rule_numbers, created_at, expires_at, actor_id, actor_name) values ($1, $2::inet, $3, $4, $5, $6, $7, $8, $9, $10)",
+            ct, id, ip.ToString(), reason, source, rule, numbers, clock.GetUtcNow(), expires, actorId, actorName);
+        _dirty = true;
+        await SyncFileAsync(ct);
+        return (await db.FirstAsync($"select {Columns} from blocks where id = $1", Read, ct, id))!;
+    }
+
+    /// <summary>An automatic block (only called when the switch is on): short, with the rule and its numbers as the reason, never for an allow-listed, trusted or blocked address.</summary>
+    public async Task<BlockView?> AutoBlockAsync(RuleHit hit, int minutes, CancellationToken ct)
+    {
+        if (AddressRules.Normalize(hit.Client) is not { } ip || !AddressRules.IsBlockable(ip)) return null;
+        if (AddressRules.InNetworks(ip, (await SettingsAsync(ct)).Allowlist) || await IsTrustedAsync(ip, ct) || await ActiveFor(ip, ct) is not null) return null;
+        var r = await InsertAsync(ip, RuleSentences.English(hit), "auto", hit.Rule, [hit.A, hit.B], clock.GetUtcNow().AddMinutes(Math.Clamp(minutes, 1, ProtectionSettings.MaxAutoMinutes)), null, "auto", ct);
+        return r.Ok ? r.Value : null;
+    }
+
+    public async Task<bool> ReleaseAsync(Guid id, CancellationToken ct)
+    {
+        var n = await db.ExecAsync("update blocks set released_at = $2 where id = $1 and released_at is null", ct, id, clock.GetUtcNow());
+        if (n == 1) { _dirty = true; await SyncFileAsync(ct); }
+        return n == 1;
+    }
+
+    /// <summary>Release, and never block this address again (app side: no block is written for it and the rating skips it; the limiter is not affected).</summary>
+    public async Task<bool> TrustAsync(Guid id, string note, CancellationToken ct)
+    {
+        var addr = await db.ScalarAsync<string>("select address::text from blocks where id = $1", ct, id);
+        if (addr is null) return false;
+        await db.ExecAsync("insert into block_trusted (address, note) values ($1::inet, $2) on conflict (address) do nothing", ct, Host(addr), note);
+        await ReleaseAsync(id, ct);
+        _dirty = true; await SyncFileAsync(ct);
+        return true;
+    }
+
+    public async Task<Result> AddTrustedAsync(string? address, string? note, CancellationToken ct)
+    {
+        var v = new Validator();
+        var ip = AddressRules.Normalize(address);
+        if (ip is null) v.Fail("address", Validator.NotValid);
+        var n = v.OptionalText("note", note, 100);
+        if (v.Error is { } e) return e;
+        await db.ExecAsync("insert into block_trusted (address, note) values ($1::inet, $2) on conflict (address) do update set note = excluded.note", ct, ip!.ToString(), n);
+        _dirty = true; await SyncFileAsync(ct);
+        return Result.Success;
+    }
+
+    public async Task<bool> RemoveTrustedAsync(string address, CancellationToken ct) =>
+        AddressRules.Normalize(address) is { } ip && await db.ExecAsync("delete from block_trusted where address = $1::inet", ct, ip.ToString()) == 1;
+
+    /// <summary>
+    /// Writes the module's file from the table: the active blocks, without the allow-listed and the trusted addresses. Checked by parsing it back; a failure is kept in
+    /// <see cref="FileError"/> and tried again by the background service, the previous file stays in the meantime.
+    /// </summary>
+    public async Task SyncFileAsync(CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        var s = await SettingsAsync(ct);
+        var trusted = (await TrustedAsync(ct)).Select(t => t.Address).ToHashSet();
+        var active = (await db.QueryAsync("select address::text, expires_at, reason from blocks where released_at is null and expires_at > $1", r => new BlockLine(Host(r.GetString(0)), r.Time(1), r.GetString(2)), ct, now))
+            .Where(l => AddressRules.Normalize(l.Address) is { } ip && !AddressRules.InNetworks(ip, s.Allowlist) && !trusted.Contains(l.Address)).ToList();
+        var error = BlockList.Write(FilePath, active, now);
+        FileError = error;
+        if (error is null) { _dirty = false; _nextExpiry = active.Count == 0 ? null : active.Min(l => l.ExpiresAt); }
+        else log.LogWarning("The block list could not be written: {Error}", error);
+    }
+
+    /// <summary>Called every minute: rewrites the file when a block ran out (the module ignores it anyway) or an earlier write failed.</summary>
+    public async Task TickAsync(CancellationToken ct)
+    {
+        if (_dirty || FileError is not null || (_nextExpiry is { } t && t <= clock.GetUtcNow())) await SyncFileAsync(ct);
+    }
+
+    /// <summary>Daily: blocks that ended and events older than 90 days are deleted (an address is personal data).</summary>
+    public async Task CleanupAsync(CancellationToken ct)
+    {
+        var limit = clock.GetUtcNow().AddDays(-90);
+        await db.ExecAsync("delete from blocks where coalesce(released_at, expires_at) < $1 and expires_at < $1", ct, limit);
+        await db.ExecAsync("delete from security_events where at < $1", ct, limit);
+    }
+}
+
+/// <summary>The sentence a rule's hit becomes (English for the block list file and the log; the page has its own texts in both languages for the same numbers).</summary>
+public static class RuleSentences
+{
+    public static string English(RuleHit h) => h.Rule switch
+    {
+        "rate" => $"rate: {h.A} requests per minute for {h.B} minutes",
+        "errors" => $"errors: {h.B} % of {h.A} requests were 404, 401 or 403 in 15 minutes",
+        "scanner" => $"scanner: {h.A} requests to paths that scanners ask for",
+        "agent" => $"agent: {h.A} requests with an empty or attack-tool user agent",
+        _ => h.Rule,
+    };
+}

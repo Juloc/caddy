@@ -1,0 +1,228 @@
+using System.Net;
+using System.Security.Cryptography;
+using Base.Core;
+using Base.Data;
+using Base.Web.Settings;
+using Caddy.Protection;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Caddy.Tests;
+
+/// <summary>Blocks against a real database and a temp folder: what can be blocked, what never can, the file the module reads, the automatic switch, the two logs.</summary>
+public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
+{
+    private readonly TestDb _t;
+    private readonly ManualTime _clock = new(DateTimeOffset.UtcNow);
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "caddy-bt-" + Guid.NewGuid().ToString("N"));
+    private BlockService _blocks = null!; private ProtectionService _protection = null!; private SettingsStore _settings = null!;
+    private static readonly IPAddress Me = IPAddress.Parse("203.0.113.77");
+    private string BlockFile => Path.Combine(_dir, "blocklist.txt");
+
+    public BlockTests(TestDb t) { _t = t; }
+    public void Dispose() { try { Directory.Delete(_dir, true); } catch (IOException) { } }
+
+    private async Task Setup()
+    {
+        _t.SkipIfMissing();
+        Directory.CreateDirectory(_dir);
+        await _t.Db.ExecAsync("truncate blocks, block_trusted, security_events, log_checkpoints, instance_settings", default);
+        _settings = new SettingsStore(_t.Db);
+        _blocks = new BlockService(_t.Db, _settings, _clock, NullLogger<BlockService>.Instance) { FilePath = BlockFile };
+        _protection = new ProtectionService(_t.Db, _blocks, _clock, NullLogger<ProtectionService>.Instance) { EventFile = Path.Combine(_dir, "events.json"), AccessFile = Path.Combine(_dir, "access.json") };
+    }
+
+    private Task<Result<BlockView>> Block(string address, int? minutes = 60, string reason = "noisy", IPAddress? caller = null) => _blocks.CreateManualAsync(address, reason, minutes, caller ?? Me, null, "owner", default);
+    private string FileText() => File.Exists(BlockFile) ? File.ReadAllText(BlockFile) : "";
+
+    [Fact]
+    public async Task A_block_by_hand_has_a_reason_an_end_and_is_written_to_the_modules_file()
+    {
+        await Setup();
+        var b = await Block("198.51.100.9", 30, "scanner at night");
+        Assert.True(b.Ok); Assert.True(b.Value.Active); Assert.Equal("manual", b.Value.Source);
+        Assert.Equal(_clock.GetUtcNow().AddMinutes(30).ToUnixTimeSeconds(), b.Value.ExpiresAt.ToUnixTimeSeconds());
+        Assert.Contains("198.51.100.9|", FileText()); Assert.Contains("|scanner at night", FileText());
+        Assert.Null(_blocks.FileError);
+    }
+
+    [Theory]
+    [InlineData(null)] [InlineData(0)] [InlineData(-5)] [InlineData(525601)]
+    public async Task A_block_never_lasts_forever_and_never_has_no_end(int? minutes)
+    {
+        await Setup();
+        var r = await Block("198.51.100.9", minutes);
+        Assert.False(r.Ok); Assert.Contains("minutes", r.Error!.Fields!.Keys);
+        Assert.Equal("", FileText());
+    }
+
+    [Theory]
+    [InlineData("not-an-address")] [InlineData("")] [InlineData("0.0.0.0")] [InlineData("255.255.255.255")] [InlineData("224.0.0.1")] [InlineData("198.51.100.0/24")] [InlineData("1.2")]
+    public async Task Only_a_single_address_that_can_be_blocked_is_accepted(string address)
+    {
+        await Setup();
+        Assert.Contains("address", (await Block(address)).Error!.Fields!.Keys);
+    }
+
+    [Fact]
+    public async Task A_reason_is_required()
+    {
+        await Setup();
+        Assert.Contains("reason", (await Block("198.51.100.9", 60, "  ")).Error!.Fields!.Keys);
+    }
+
+    [Fact]
+    public async Task The_address_the_person_is_using_cannot_be_blocked_with_a_clear_code_also_in_another_spelling()
+    {
+        await Setup();
+        Assert.Equal("block.yourself", (await Block("203.0.113.77")).Error!.Code);
+        Assert.Equal("block.yourself", (await Block("::ffff:203.0.113.77")).Error!.Code);         // the same address as IPv6-mapped
+        Assert.Equal("block.yourself", (await Block("2001:db8::5", caller: IPAddress.Parse("2001:db8:0:0:0:0:0:5"))).Error!.Code);
+        Assert.True((await Block("203.0.113.78")).Ok);                                            // anybody else can
+        Assert.DoesNotContain("203.0.113.77", FileText());
+    }
+
+    [Fact]
+    public async Task The_owners_own_addresses_and_networks_can_never_be_blocked_and_never_reach_the_file()
+    {
+        await Setup();
+        await _settings.SetInstanceAsync(ProtectionSettings.Allow, """["198.51.100.0/24","203.0.113.200"]""");
+        Assert.Equal("block.allowlisted", (await Block("198.51.100.55")).Error!.Code);
+        Assert.Equal("block.allowlisted", (await Block("203.0.113.200")).Error!.Code);
+        Assert.True((await Block("203.0.113.201")).Ok);
+        // a block that was made before the address was put on the list is not written any more
+        await _settings.SetInstanceAsync(ProtectionSettings.Allow, """["203.0.113.201"]""");
+        await _blocks.SyncFileAsync(default);
+        Assert.DoesNotContain("203.0.113.201", FileText());
+    }
+
+    [Fact]
+    public async Task A_second_block_for_an_address_that_is_blocked_is_refused_and_release_frees_it()
+    {
+        await Setup();
+        var b = (await Block("198.51.100.9")).Value;
+        Assert.Equal("block.exists", (await Block("198.51.100.9")).Error!.Code);
+        Assert.True(await _blocks.ReleaseAsync(b.Id, default));
+        Assert.DoesNotContain("198.51.100.9", FileText());
+        Assert.False(await _blocks.ReleaseAsync(b.Id, default));
+        Assert.True((await Block("198.51.100.9")).Ok);
+        var (active, history) = await _blocks.ListAsync(new PageRequest(50, null), default);
+        Assert.Single(active); Assert.Single(history.Items); Assert.NotNull(history.Items[0].ReleasedAt);
+    }
+
+    [Fact]
+    public async Task A_block_that_ran_out_is_no_block_and_leaves_the_file_at_the_next_tick()
+    {
+        await Setup();
+        await Block("198.51.100.9", 10);
+        _clock.Advance(TimeSpan.FromMinutes(11));
+        Assert.Empty((await _blocks.ListAsync(new PageRequest(50, null), default)).Active);
+        await _blocks.TickAsync(default);
+        Assert.Equal("", FileText().Trim());
+    }
+
+    [Fact]
+    public async Task Never_block_this_address_again_releases_it_and_keeps_it_out_of_manual_automatic_and_file()
+    {
+        await Setup();
+        var b = (await Block("198.51.100.9")).Value;
+        Assert.True(await _blocks.TrustAsync(b.Id, "mine", default));
+        Assert.DoesNotContain("198.51.100.9", FileText());
+        Assert.Equal("block.trusted", (await Block("198.51.100.9")).Error!.Code);
+        Assert.Null(await _blocks.AutoBlockAsync(new RuleHit("scanner", "198.51.100.9", 9, 0), 15, default));
+        Assert.Equal(["198.51.100.9"], (await _blocks.TrustedAsync(default)).Select(x => x.Address).ToArray());
+        Assert.True(await _blocks.RemoveTrustedAsync("198.51.100.9", default));
+        Assert.True((await Block("198.51.100.9")).Ok);
+    }
+
+    [Fact]
+    public async Task An_automatic_block_is_short_names_its_rule_and_never_hits_the_lists_or_a_blocked_address()
+    {
+        await Setup();
+        var b = await _blocks.AutoBlockAsync(new RuleHit("errors", "198.51.100.20", 130, 84), 15, default);
+        Assert.Equal(("auto", "errors"), (b!.Source, b.Rule)); Assert.Equal([130, 84], b.RuleNumbers);
+        Assert.Contains("84 % of 130 requests", b.Reason);
+        Assert.Equal(_clock.GetUtcNow().AddMinutes(15).ToUnixTimeSeconds(), b.ExpiresAt.ToUnixTimeSeconds());
+        Assert.Null(await _blocks.AutoBlockAsync(new RuleHit("errors", "198.51.100.20", 130, 84), 15, default));     // already blocked
+        var capped = await _blocks.AutoBlockAsync(new RuleHit("rate", "198.51.100.21", 500, 3), 99999, default);
+        Assert.Equal(_clock.GetUtcNow().AddMinutes(1440).ToUnixTimeSeconds(), capped!.ExpiresAt.ToUnixTimeSeconds());   // never longer than 24 hours
+        await _settings.SetInstanceAsync(ProtectionSettings.Allow, """["198.51.100.30"]""");
+        Assert.Null(await _blocks.AutoBlockAsync(new RuleHit("scanner", "198.51.100.30", 9, 0), 15, default));
+        Assert.Null(await _blocks.AutoBlockAsync(new RuleHit("scanner", "not-an-ip", 9, 0), 15, default));
+    }
+
+    [Fact]
+    public async Task What_the_guard_logged_is_stored_as_events_and_read_only_once()
+    {
+        await Setup();
+        File.WriteAllText(Path.Combine(_dir, "events.json"),
+            """{"ts":"2026-11-25T12:00:00.123456789Z","kind":"rate_limit","severity":"info","client_ip":"198.51.100.9","host":"app.example.com","endpoint":"/x","reason":"request rate exceeded","retry_after":3}""" + "\n" +
+            """{"ts":"2026-11-25T12:00:05Z","kind":"blocked","client_ip":"198.51.100.9","host":"app.example.com","endpoint":"/y","reason":"temporarily blocked after repeated rate-limit violations"}""" + "\nnot json\n");
+        Assert.Equal(2, await _protection.IngestEventsAsync(default));
+        Assert.Equal(0, await _protection.IngestEventsAsync(default));                            // read once
+        File.AppendAllText(Path.Combine(_dir, "events.json"), """{"ts":"2026-11-25T12:01:00Z","kind":"rate_limit","client_ip":"198.51.100.10","host":"h","endpoint":"/","reason":"r"}""" + "\n");
+        Assert.Equal(1, await _protection.IngestEventsAsync(default));
+        Assert.Equal(3, await _t.Db.ScalarAsync<long>("select count(*) from security_events", default));
+    }
+
+    private static string Line(string ip, string path, int status, string ua = "Firefox") =>
+        "{\"ts\":" + (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0).ToString("F3", System.Globalization.CultureInfo.InvariantCulture)
+        + ",\"request\":{\"remote_ip\":\"" + ip + "\",\"host\":\"h\",\"uri\":\"" + path + "\",\"headers\":{\"User-Agent\":[\"" + ua + "\"]}},\"status\":" + status + "}\n";
+
+    [Fact]
+    public async Task With_the_switch_off_the_rating_only_suggests_and_with_it_on_it_blocks_short_and_never_blocks_an_ordinary_client()
+    {
+        await Setup();
+        _clock.Advance(TimeSpan.Zero);
+        var now = DateTimeOffset.UtcNow;
+        var clock = new ManualTime(now); _blocks = new BlockService(_t.Db, _settings, clock, NullLogger<BlockService>.Instance) { FilePath = BlockFile };
+        _protection = new ProtectionService(_t.Db, _blocks, clock, NullLogger<ProtectionService>.Instance) { EventFile = Path.Combine(_dir, "events.json"), AccessFile = Path.Combine(_dir, "access.json") };
+        var log = string.Concat(Enumerable.Range(0, 6).Select(i => Line("198.51.100.50", "/.env", 404))) + string.Concat(Enumerable.Range(0, 30).Select(i => Line("198.51.100.51", "/page" + i, 200)));
+        File.WriteAllText(Path.Combine(_dir, "access.json"), log);
+        Assert.Equal(36, await _protection.IngestAccessAsync(default));
+
+        var suggestions = await _protection.EvaluateAsync(default);                              // the switch is off
+        Assert.Equal(["198.51.100.50"], suggestions.Select(s => s.Address).ToArray());
+        Assert.Contains(suggestions[0].Hits, h => h.Rule == "scanner");
+        Assert.Empty((await _blocks.ListAsync(new PageRequest(50, null), default)).Active);        // nothing was blocked
+
+        await _settings.SetInstanceAsync(ProtectionSettings.AutoEnabled, "true");
+        await _protection.EvaluateAsync(default);
+        var active = (await _blocks.ListAsync(new PageRequest(50, null), default)).Active;
+        Assert.Equal(["198.51.100.50"], active.Select(b => b.Address).ToArray());                // the scanner, not the ordinary client
+        Assert.Equal(("auto", "scanner"), (active[0].Source, active[0].Rule));
+        Assert.True(active[0].ExpiresAt - clock.GetUtcNow() <= TimeSpan.FromMinutes(15.1));
+        Assert.Contains("198.51.100.50|", FileText()); Assert.DoesNotContain("198.51.100.51", FileText());
+
+        await _settings.SetInstanceAsync(ProtectionSettings.RateOn, "false");   // a rule that is switched off is never evaluated
+        var st = await _protection.StatusAsync(default);
+        Assert.True(st.AutoOn); Assert.Equal(1, st.ActiveBlocks);
+    }
+
+    [Fact]
+    public async Task A_client_on_the_allow_list_or_the_trusted_list_is_never_suggested_or_blocked()
+    {
+        await Setup();
+        var now = DateTimeOffset.UtcNow; var clock = new ManualTime(now);
+        _blocks = new BlockService(_t.Db, _settings, clock, NullLogger<BlockService>.Instance) { FilePath = BlockFile };
+        _protection = new ProtectionService(_t.Db, _blocks, clock, NullLogger<ProtectionService>.Instance) { EventFile = Path.Combine(_dir, "events.json"), AccessFile = Path.Combine(_dir, "access.json") };
+        await _settings.SetInstanceAsync(ProtectionSettings.AutoEnabled, "true");
+        await _settings.SetInstanceAsync(ProtectionSettings.Allow, """["198.51.100.60"]""");
+        await _blocks.AddTrustedAsync("198.51.100.61", "mine", default);
+        File.WriteAllText(Path.Combine(_dir, "access.json"), string.Concat(new[] { "198.51.100.60", "198.51.100.61", "198.51.100.62" }.SelectMany(ip => Enumerable.Range(0, 8).Select(i => Line(ip, "/wp-login.php", 404)))));
+        await _protection.IngestAccessAsync(default);
+        await _protection.EvaluateAsync(default);
+        Assert.Equal(["198.51.100.62"], (await _blocks.ListAsync(new PageRequest(50, null), default)).Active.Select(b => b.Address).ToArray());
+    }
+
+    [Fact]
+    public async Task Old_blocks_and_events_are_deleted_after_ninety_days()
+    {
+        await Setup();
+        var b = (await Block("198.51.100.9", 10)).Value;
+        await _t.Db.ExecAsync("insert into security_events (at, kind, address) values ($1, 'rate_limit', '198.51.100.9'), ($2, 'rate_limit', '198.51.100.9')", default, _clock.GetUtcNow().AddDays(-91), _clock.GetUtcNow().AddDays(91));
+        _clock.Advance(TimeSpan.FromDays(91));
+        await _blocks.CleanupAsync(default);
+        Assert.Equal(0, await _t.Db.ScalarAsync<long>("select count(*) from blocks where id = $1", default, b.Id));
+        Assert.Equal(1, await _t.Db.ScalarAsync<long>("select count(*) from security_events", default));
+    }
+}
