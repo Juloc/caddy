@@ -119,12 +119,16 @@ public sealed class DnsService(NpgsqlDataSource db, ProxyStore store, IDnsClient
         if (!p.Ok) return p.Error!;
         var plan = p.Value;
         if (string.IsNullOrEmpty(expect) || expect != plan.Digest) return Error.Conflict("dns.changed_since_preview", "The zone changed after the preview.");
-        var typed = (confirm ?? []).Select(c => c.Trim().ToLowerInvariant()).ToHashSet();
+        var typed = (confirm ?? []).Select(n => n.Trim().ToLowerInvariant()).ToHashSet();
         var missing = plan.Confirm.Where(n => !typed.Contains(n.ToLowerInvariant())).ToList();
         if (missing.Count > 0) return new Error(ErrorKind.Invalid, "dns.confirm_required", "Type the name to confirm.", missing.ToDictionary(n => "confirm." + n, _ => "dns.confirm_required"));
 
         // from here the provider is written to: from the digest on, what was previewed is what is sent
         ops = plan.Ops;
+        // the trace comes first: a crash or a restart in the middle of the send leaves a row in state "sending", never nothing
+        var id = Ids.New();
+        await db.ExecAsync("insert into dns_changes (id, actor_id, actor_name, provider_id, domain_id, domain_name, kind, ops, before_digest, result) values ($1, $2, $3, $4, $5, $6, $7, $8::text::jsonb, $9, 'sending')",
+            CancellationToken.None, id, actorId, actorName, account.ProviderId, domain.Id, domain.Name, kind, JsonSerializer.Serialize(ops, Json), plan.Digest);
         var sent = await c.UpdateAsync(account, domain.Name, ops, CancellationToken.None);
         var result = "failed"; string? code = sent.Ok ? null : sent.Error!.Code; var differing = new List<string>();
         var after = await c.RecordsAsync(account, domain.Name, CancellationToken.None);   // the read-back: what is really there
@@ -134,7 +138,7 @@ public sealed class DnsService(NpgsqlDataSource db, ProxyStore store, IDnsClient
             else
             {
                 result = sent.Ok || !DnsRules.SameContent(after.Value, plan.Current) ? "partial" : "failed";   // nothing changed is a failure, something is partial
-                var want = plan.Expected.Select(r => $"{r.Name}|{r.Type}|{r.Destination}").ToHashSet(); var have = after.Value.Select(r => $"{r.Name}|{r.Type}|{r.Destination}").ToHashSet();
+                var want = plan.Expected.Where(r => !DnsRules.IsHidden(r)).Select(r => $"{r.Name}|{r.Type}|{r.Destination}").ToHashSet(); var have = after.Value.Where(r => !DnsRules.IsHidden(r)).Select(r => $"{r.Name}|{r.Type}|{r.Destination}").ToHashSet();
                 differing = [.. want.Except(have).Select(x => "missing " + x), .. have.Except(want).Select(x => "unexpected " + x)];
                 code ??= "dns.readback_differs";
             }
@@ -142,9 +146,7 @@ public sealed class DnsService(NpgsqlDataSource db, ProxyStore store, IDnsClient
         else { result = "unknown"; code = "dns.readback_failed"; }   // we do not know what the provider holds now: never "failed, nothing changed", and the change stays undoable
         // the ids of created records are the provider's: stored with the operations so that an undo can find them
         var stored = ops.Select(o => o.Kind == RecordOpKind.Create && after.Ok ? o with { After = o.After! with { Id = after.Value.FirstOrDefault(r => r.Name.Equals(o.After.Name, StringComparison.OrdinalIgnoreCase) && r.Type == o.After.Type && r.Destination == o.After.Destination)?.Id } } : o).ToList();
-        var id = Ids.New();
-        await db.ExecAsync("insert into dns_changes (id, actor_id, actor_name, provider_id, domain_id, domain_name, kind, ops, before_digest, result, error_code) values ($1, $2, $3, $4, $5, $6, $7, $8::text::jsonb, $9, $10, $11)",
-            CancellationToken.None, id, actorId, actorName, account.ProviderId, domain.Id, domain.Name, kind, JsonSerializer.Serialize(stored, Json), plan.Digest, result, code);
+        await db.ExecAsync("update dns_changes set ops = $2::text::jsonb, result = $3, error_code = $4 where id = $1", CancellationToken.None, id, JsonSerializer.Serialize(stored, Json), result, code);
         if (undoes is { } original && result == "applied") await db.ExecAsync("update dns_changes set undone_by = $2 where id = $1", CancellationToken.None, original, id);
         return new DnsApplied(result, after.Ok ? DnsRules.Digest(after.Value) : plan.Digest, id, differing);
     }

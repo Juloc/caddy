@@ -53,7 +53,7 @@ public sealed class ImportService(NpgsqlDataSource db, Caddy.Protection.BlockSer
             {
                 providerIds[p.OldId] = existing;
                 actions.Add(new("provider.update", p.Label));
-                if (!dryRun) await conn.ExecAsync(tx, "update dns_providers set label = $2, customer_number = $3 where id = $1", ct, existing, p.Label, p.CustomerNumber);
+                if (!dryRun) await conn.ExecAsync(tx, "update dns_providers set label = $2, customer_number = case when octet_length(secret_box) = 0 then $3 else customer_number end where id = $1", ct, existing, p.Label, p.CustomerNumber);
                 continue;
             }
             var byLabel = await Scalar<Guid?>(conn, tx, "select id from dns_providers where label = $1", ct, p.Label);

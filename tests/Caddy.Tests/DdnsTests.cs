@@ -299,6 +299,20 @@ public sealed class DdnsRunnerTests : IClassFixture<TestDb>
     }
 
     [Fact]
+    public async Task A_job_that_was_deleted_while_its_run_was_busy_does_not_write_once_more()
+    {
+        await Setup();
+        var job = await Run(await Job("home", "A"));
+        _finder.A = _finder.B = "203.0.113.50";
+        job = await Run(job); _clock.Advance(TimeSpan.FromSeconds(61));        // the first sight
+        var updates = _dns.Updates;
+        _dns.OnList = async () => await _runner.DeleteAsync(job.Id, default);   // the owner deletes it while the run reads the zone
+        await Run(job);
+        Assert.Equal(updates, _dns.Updates);
+        Assert.Equal("198.51.100.7", _dns.Zone.First(z => z.Name == "home").Destination);
+    }
+
+    [Fact]
     public async Task A_refused_login_stops_the_job_instead_of_trying_again_and_again_and_an_unreachable_provider_backs_off()
     {
         await Setup();

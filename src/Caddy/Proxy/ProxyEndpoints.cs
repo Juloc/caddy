@@ -6,7 +6,10 @@ using Base.Web.Auth;
 namespace Caddy.Proxy;
 
 public sealed record WriteTestBody(Guid? DomainId, bool? Confirm);
-public sealed record ProviderRequest(string? Label, string? CustomerNumber, string? Endpoint, string? ApiKey, string? ApiPassword);
+public sealed record ProviderRequest(string? Label, string? CustomerNumber, string? Endpoint, string? ApiKey, string? ApiPassword)
+{
+    public override string ToString() => $"ProviderRequest {{ Label = {Label}, CustomerNumber = {CustomerNumber}, Endpoint = {Endpoint}, ApiKey = ***, ApiPassword = *** }}";   // a request body must not print its secrets
+}
 public sealed record DomainRequest(string? Name, string? CertPlan, bool? CoverApex, string? Challenge, Guid? DnsProviderId, bool? Enabled);
 public sealed record RouteRequest(
     Guid? DomainId, string? Label, string? PathPrefix, string? Kind, int? Position, bool? Enabled, string? CertSource,

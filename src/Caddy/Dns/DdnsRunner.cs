@@ -192,15 +192,21 @@ public sealed class DdnsRunner(NpgsqlDataSource db, ProxyStore store, IDnsClient
         var planned = DnsRules.Plan(live.Value, [op]);   // the same rules as a change by hand (the job's own record is not 'owned' for its own write)
         if (!planned.Ok) { await Save(job, "stopped", "ddns.rules", job.LastValue, null, null, false, false, 0, interval, ct); return true; }
         op = planned.Value.Ops[0];
+        // a job that was deleted, switched off or moved while this run was busy does not write (one more look, just before the send)
+        if (await FindAsync(job.Id, ct) is not { Enabled: true } now2 || now2.DomainId != job.DomainId || now2.ProviderId != job.ProviderId || !(await CheckAsync(job.DomainId, job.ProviderId, job.Name, job.RecordType, ct)).Ok) return true;
+        // the trace comes first: a crash in the middle of the send leaves a row in state "sending"
+        var changeId = Ids.New();
+        await db.ExecAsync("insert into dns_changes (id, actor_name, provider_id, domain_id, domain_name, kind, ops, before_digest, result) values ($1, 'ddns', $2, $3, $4, 'ddns', $5::text::jsonb, $6, 'sending')",
+            CancellationToken.None, changeId, account.ProviderId, domain.Id, domain.Name, System.Text.Json.JsonSerializer.Serialize(new[] { op }, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)), DnsRules.Digest(live.Value));
         var sent = await c.UpdateAsync(account, domain.Name, [op], CancellationToken.None);
         var after = await c.RecordsAsync(account, domain.Name, CancellationToken.None);   // read back
         var good = after.Ok && DnsRules.SameContent(after.Value, planned.Value.Zone);
-        // a failing write is one row of history per attempt, but not without end: more than 6 failed rows per domain and hour are counted by the job, not written
-        var failedRecently = good ? 0 : await db.ScalarAsync<long>("select count(*) from dns_changes where kind = 'ddns' and result <> 'applied' and domain_id = $1 and at > $2", CancellationToken.None, domain.Id, now - TimeSpan.FromHours(1));
-        if (good || failedRecently < DdnsLogic.FlapLimitPerHour)
-            await db.ExecAsync("insert into dns_changes (id, actor_name, provider_id, domain_id, domain_name, kind, ops, before_digest, result, error_code) values ($1, 'ddns', $2, $3, $4, 'ddns', $5::text::jsonb, $6, $7, $8)",
-                CancellationToken.None, Ids.New(), account.ProviderId, domain.Id, domain.Name, System.Text.Json.JsonSerializer.Serialize(new[] { op }, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)),
-                DnsRules.Digest(live.Value), good ? "applied" : !after.Ok ? "unknown" : sent.Ok ? "partial" : "failed", good ? null : !after.Ok ? "dns.readback_failed" : sent.Ok ? "dns.readback_differs" : sent.Error!.Code);
+        var outcome = good ? "applied" : !after.Ok ? "unknown" : sent.Ok ? "partial" : "failed";
+        var outcomeCode = good ? null : !after.Ok ? "dns.readback_failed" : sent.Ok ? "dns.readback_differs" : sent.Error!.Code;
+        // a failing write is one row of history per attempt, but not without end: beyond 6 failed rows per domain and hour the row is dropped (the job still counts the attempt)
+        var failedRecently = good ? 0 : await db.ScalarAsync<long>("select count(*) from dns_changes where kind = 'ddns' and result <> 'applied' and id <> $3 and domain_id = $1 and at > $2", CancellationToken.None, domain.Id, now - TimeSpan.FromHours(1), changeId);
+        if (good || failedRecently < DdnsLogic.FlapLimitPerHour) await db.ExecAsync("update dns_changes set result = $2, error_code = $3 where id = $1", CancellationToken.None, changeId, outcome, outcomeCode);
+        else await db.ExecAsync("delete from dns_changes where id = $1", CancellationToken.None, changeId);
         if (!good) { await Fail(job, "error", !after.Ok ? "dns.readback_failed" : sent.Ok ? "dns.readback_differs" : sent.Error!.Code, CancellationToken.None, row, sentUpdate: true); return true; }
         await Save(job, "ok", null, address, null, null, true, true, 0, interval, CancellationToken.None);
         return true;
