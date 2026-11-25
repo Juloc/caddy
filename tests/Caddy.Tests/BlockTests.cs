@@ -28,7 +28,7 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
         await _t.Db.ExecAsync("truncate blocks, block_trusted, security_events, log_checkpoints, instance_settings", default);
         _settings = new SettingsStore(_t.Db);
         _blocks = new BlockService(_t.Db, _settings, _clock, NullLogger<BlockService>.Instance) { FilePath = BlockFile };
-        _protection = new ProtectionService(_t.Db, _blocks, _clock, NullLogger<ProtectionService>.Instance) { EventFile = Path.Combine(_dir, "events.json"), AccessFile = Path.Combine(_dir, "access.json") };
+        _protection = new ProtectionService(_t.Db, _blocks, _clock, NullLogger<ProtectionService>.Instance) { EventFile = Path.Combine(_dir, "events.json") };
     }
 
     private Task<Result<BlockView>> Block(string address, int? minutes = 60, string reason = "noisy", IPAddress? caller = null) => _blocks.CreateManualAsync(address, reason, minutes, caller ?? Me, null, "owner", default);
@@ -177,10 +177,12 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
         _clock.Advance(TimeSpan.Zero);
         var now = DateTimeOffset.UtcNow;
         var clock = new ManualTime(now); _blocks = new BlockService(_t.Db, _settings, clock, NullLogger<BlockService>.Instance) { FilePath = BlockFile };
-        _protection = new ProtectionService(_t.Db, _blocks, clock, NullLogger<ProtectionService>.Instance) { EventFile = Path.Combine(_dir, "events.json"), AccessFile = Path.Combine(_dir, "access.json") };
+        _protection = new ProtectionService(_t.Db, _blocks, clock, NullLogger<ProtectionService>.Instance) { EventFile = Path.Combine(_dir, "events.json") };
         var log = string.Concat(Enumerable.Range(0, 6).Select(i => Line("198.51.100.50", "/.env", 404))) + string.Concat(Enumerable.Range(0, 30).Select(i => Line("198.51.100.51", "/page" + i, 200)));
         File.WriteAllText(Path.Combine(_dir, "access.json"), log);
-        Assert.Equal(36, await _protection.IngestAccessAsync(default));
+        var reader = new Caddy.Statistics.AccessLogReader(_t.Db, new Caddy.Statistics.StatsStore(_t.Db, clock), _protection, _settings, clock, NullLogger<Caddy.Statistics.AccessLogReader>.Instance) { File = Path.Combine(_dir, "access.json") };
+        await reader.CycleAsync(default);
+        Assert.Equal(36, reader.Meters.Lines);
 
         var suggestions = await _protection.EvaluateAsync(default);                              // the switch is off
         Assert.Equal(["198.51.100.50"], suggestions.Select(s => s.Address).ToArray());
@@ -206,12 +208,12 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
         await Setup();
         var now = DateTimeOffset.UtcNow; var clock = new ManualTime(now);
         _blocks = new BlockService(_t.Db, _settings, clock, NullLogger<BlockService>.Instance) { FilePath = BlockFile };
-        _protection = new ProtectionService(_t.Db, _blocks, clock, NullLogger<ProtectionService>.Instance) { EventFile = Path.Combine(_dir, "events.json"), AccessFile = Path.Combine(_dir, "access.json") };
+        _protection = new ProtectionService(_t.Db, _blocks, clock, NullLogger<ProtectionService>.Instance) { EventFile = Path.Combine(_dir, "events.json") };
         await _settings.SetInstanceAsync(ProtectionSettings.AutoEnabled, "true");
         await _settings.SetInstanceAsync(ProtectionSettings.Allow, """["198.51.100.60"]""");
         await _blocks.AddTrustedAsync("198.51.100.61", "mine", default);
         File.WriteAllText(Path.Combine(_dir, "access.json"), string.Concat(new[] { "198.51.100.60", "198.51.100.61", "198.51.100.62" }.SelectMany(ip => Enumerable.Range(0, 8).Select(i => Line(ip, "/wp-login.php", 404)))));
-        await _protection.IngestAccessAsync(default);
+        await new Caddy.Statistics.AccessLogReader(_t.Db, new Caddy.Statistics.StatsStore(_t.Db, clock), _protection, _settings, clock, NullLogger<Caddy.Statistics.AccessLogReader>.Instance) { File = Path.Combine(_dir, "access.json") }.CycleAsync(default);
         await _protection.EvaluateAsync(default);
         Assert.Equal(["198.51.100.62"], (await _blocks.ListAsync(new PageRequest(50, null), default)).Active.Select(b => b.Address).ToArray());
     }
