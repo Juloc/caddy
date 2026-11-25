@@ -20,5 +20,16 @@ CODE-02 names the packages that run in an app. The tests need a framework: `xuni
 
 ## The guard module's own escalation stays (milestone 4)
 
-The guard module is unchanged (CODE-07 spirit: the two Go modules are copied as they are). It blocks a client itself after 3, 6 and 10 limit violations (for the configured time, one hour, 24 hours); this is in memory, hard-coded, and cannot be switched off or released by the app. Consequence: the page's switch "Block automatically" governs the app's rule-based blocks, and the module's blocks are shown as "the limiter blocked N clients" with the sentence that they end by themselves. A client that the owner needs can always be put on the allow-list (never limited, never blocked). Changing the module would be a change in the base repository's sibling; not done without the orchestrator's word.
+The guard module keeps its behaviour (apart from the patch in the next entry). It blocks a client itself after 3, 6 and 10 limit violations (for the configured time, one hour, 24 hours); this is in memory and hard-coded, and cannot be switched off or released one by one by the app. **A load of the proxy's configuration (an apply, or a restart) creates the handler anew and so clears all of them**; the page offers that as a button. Consequence: the page's switch "Block automatically" governs the app's rule-based blocks, and the module's blocks are shown as "the limiter blocked N clients" with the sentence that they end by themselves. A client that the owner needs can always be put on the allow-list (never limited, never blocked). Changing the module would be a change in the base repository's sibling; not done without the orchestrator's word.
+
+## The guard module: a small patch (review of milestone 4, point 3)
+
+The owner ruled out rewriting the two modules; the orchestrator allowed a **bug fix** of `caddy/guard/guard.go` after an independent review found that a flood of fresh addresses costs CPU and memory without end. The patch is as small as possible and the module keeps its options and its behaviour for ordinary traffic:
+
+1. `pruneClientsLocked` ran on every allowed request once the table held 10 000 entries and walked the whole map under the one mutex. It now runs **at most every 30 seconds** (once a second while the table is at its cap).
+2. **Hard caps:** 100 000 clients (a new client beyond that is let through untracked until the clean-up makes room: memory stays bounded) and 10 000 entries in the event cooldown, which is also cleaned on a timer (it never was).
+3. **IPv6 is counted per /64** (`limiterKey`), so one subscriber's whole /64 is one client; a block-list line may name an exact IPv6 /64 (`2001:db8:0:1::/64`) and then blocks all of it.
+4. A logged path has **no control character** (a NUL in the event line made the app's database refuse the row; the app strips as well, this is the second line of defence).
+
+Tests are in `guard_test.go` (run with `docker run --rm -v "$PWD":/src -w /src golang:1.25-alpine go test ./guard/`; `go vet` has an older complaint about `CaddyModule` copying the mutex, not touched). `caddy/NOTICE` says what changed. The app does not write /64 lines yet (open: blocks of a whole /64 from the page).
 
