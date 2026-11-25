@@ -48,24 +48,30 @@ public sealed class DnsService(NpgsqlDataSource db, ProxyStore store, IDnsClient
         var acct = await AccountAsync(domainId, ct);
         if (!acct.Ok) return acct.Error!;
         var (account, domain) = acct.Value;
-        var list = await client.RecordsAsync(account, domain.Name, ct);
-        if (!list.Ok) return list.Error!;
-        var zone = await client.ZoneAsync(account, domain.Name, ct);
+        // the list and the zone's time to live in one login
+        var got = await client.ExclusiveAsync<(DnsRecord[] Records, ZoneInfo? Zone)>(account, async c =>
+        {
+            var l = await c.RecordsAsync(account, domain.Name, ct);
+            if (!l.Ok) return l.Error!;
+            var z = await c.ZoneAsync(account, domain.Name, ct);
+            return (l.Value, z.Ok ? z.Value : null);
+        }, ct);
+        if (!got.Ok) return got.Error!;
+        var list = (Records: got.Value.Records, Zone: got.Value.Zone);
         var owned = await OwnedByJobsAsync(domainId, ct); var hosts = await RouteHostsAsync(domain, ct);
-        var visible = list.Value.Where(r => !DnsRules.IsHidden(r)).Select(r =>
+        var visible = list.Records.Where(r => !DnsRules.IsHidden(r)).Select(r =>
             new RecordView(r.Id, r.Name, DnsRules.FullName(domain.Name, r.Name), r.Type, r.Priority, r.Destination, DnsRules.IsEditable(r.Type) && !owned.Contains($"{r.Name}|{r.Type}"), owned.Contains($"{r.Name}|{r.Type}"), CarriesRoute(hosts, DnsRules.FullName(domain.Name, r.Name))));
-        return new RecordsResult(DnsRules.Digest(list.Value), [.. visible.OrderBy(r => r.Name == "@" ? "" : r.Name, StringComparer.Ordinal).ThenBy(r => r.Type)], zone.Ok ? zone.Value.Ttl : null);
+        return new RecordsResult(DnsRules.Digest(list.Records), [.. visible.OrderBy(r => r.Name == "@" ? "" : r.Name, StringComparer.Ordinal).ThenBy(r => r.Type)], list.Zone?.Ttl);
     }
 
     private sealed record Plan(IReadOnlyList<DnsRecord> Current, IReadOnlyList<DnsRecord> Expected, IReadOnlyList<RecordOp> Ops, IReadOnlyList<DnsChange> Changes, IReadOnlyList<DnsWarning> Warnings, IReadOnlyList<string> Confirm, string Digest);
 
-    private async Task<Result<(Plan Plan, DnsAccount Account, DomainData Domain)>> PlanAsync(Guid domainId, IReadOnlyList<RecordOp> ops, CancellationToken ct)
+    private async Task<Result<Plan>> PlanAsync(IDnsClient c, DnsAccount account, DomainData domain, Guid domainId, IReadOnlyList<RecordOp> ops, string? expect, CancellationToken ct)
     {
-        var acct = await AccountAsync(domainId, ct);
-        if (!acct.Ok) return acct.Error!;
-        var (account, domain) = acct.Value;
-        var live = await client.RecordsAsync(account, domain.Name, ct);
+        var live = await c.RecordsAsync(account, domain.Name, ct);
         if (!live.Ok) return live.Error!;
+        // an apply looks at the digest first: a zone that is not the one that was previewed is said so before anything else about the operations
+        if (expect is not null && (expect.Length == 0 || expect != DnsRules.Digest(live.Value))) return Error.Conflict("dns.changed_since_preview", "The zone changed after the preview.");
         var planned = DnsRules.Plan(live.Value, ops, await OwnedByJobsAsync(domainId, ct));
         if (!planned.Ok) return planned.Error!;
         ops = planned.Value.Ops;                                   // from here only the checked operations exist: the request's own ids and values are gone
@@ -83,20 +89,35 @@ public sealed class DnsService(NpgsqlDataSource db, ProxyStore store, IDnsClient
             if (op.After is { Type: "A" or "AAAA" } a && carries && proxyAddresses.Count > 0 && !proxyAddresses.Contains(a.Destination)) warnings.Add(new("dns.not_this_proxy", full));
         }
         var plan = new Plan(live.Value, planned.Value.Zone, ops, DnsRules.Describe(ops), warnings.DistinctBy(w => (w.Code, w.Subject)).ToList(), [.. confirm], DnsRules.Digest(live.Value));
-        return (plan, account, domain);
+        return plan;
     }
 
     public async Task<Result<DnsPreview>> PreviewAsync(Guid domainId, IReadOnlyList<RecordOp> ops, CancellationToken ct)
     {
-        var p = await PlanAsync(domainId, ops, ct);
-        return p.Ok ? new DnsPreview(p.Value.Plan.Digest, p.Value.Plan.Changes, p.Value.Plan.Warnings, p.Value.Plan.Confirm) : p.Error!;
+        var acct = await AccountAsync(domainId, ct);
+        if (!acct.Ok) return acct.Error!;
+        var (account, domain) = acct.Value;
+        return await client.ExclusiveAsync<DnsPreview>(account, async c =>
+        {
+            var p = await PlanAsync(c, account, domain, domainId, ops, null, ct);
+            return p.Ok ? new DnsPreview(p.Value.Digest, p.Value.Changes, p.Value.Warnings, p.Value.Confirm) : p.Error!;
+        }, ct);
     }
 
     public async Task<Result<DnsApplied>> ApplyAsync(Guid domainId, IReadOnlyList<RecordOp> ops, string? expect, IReadOnlyList<string>? confirm, string kind, Guid? undoes, Guid? actorId, string actorName, CancellationToken ct)
     {
-        var p = await PlanAsync(domainId, ops, ct);
+        var acct = await AccountAsync(domainId, ct);
+        if (!acct.Ok) return acct.Error!;
+        var (account, domain) = acct.Value;
+        // the whole of read, compare, write and read back is one hold of the account's lock with one login: two applies with the same digest cannot both send
+        return await client.ExclusiveAsync(account, c => ApplyLocked(c, account, domain, ops, expect, confirm, kind, undoes, actorId, actorName, ct), ct);
+    }
+
+    private async Task<Result<DnsApplied>> ApplyLocked(IDnsClient c, DnsAccount account, DomainData domain, IReadOnlyList<RecordOp> ops, string? expect, IReadOnlyList<string>? confirm, string kind, Guid? undoes, Guid? actorId, string actorName, CancellationToken ct)
+    {
+        var p = await PlanAsync(c, account, domain, domain.Id, ops, expect ?? "", ct);
         if (!p.Ok) return p.Error!;
-        var (plan, account, domain) = p.Value;
+        var plan = p.Value;
         if (string.IsNullOrEmpty(expect) || expect != plan.Digest) return Error.Conflict("dns.changed_since_preview", "The zone changed after the preview.");
         var typed = (confirm ?? []).Select(c => c.Trim().ToLowerInvariant()).ToHashSet();
         var missing = plan.Confirm.Where(n => !typed.Contains(n.ToLowerInvariant())).ToList();
@@ -104,9 +125,9 @@ public sealed class DnsService(NpgsqlDataSource db, ProxyStore store, IDnsClient
 
         // from here the provider is written to: from the digest on, what was previewed is what is sent
         ops = plan.Ops;
-        var sent = await client.UpdateAsync(account, domain.Name, ops, CancellationToken.None);
+        var sent = await c.UpdateAsync(account, domain.Name, ops, CancellationToken.None);
         var result = "failed"; string? code = sent.Ok ? null : sent.Error!.Code; var differing = new List<string>();
-        var after = await client.RecordsAsync(account, domain.Name, CancellationToken.None);   // the read-back: what is really there
+        var after = await c.RecordsAsync(account, domain.Name, CancellationToken.None);   // the read-back: what is really there
         if (after.Ok)
         {
             if (DnsRules.SameContent(after.Value, plan.Expected)) result = "applied";

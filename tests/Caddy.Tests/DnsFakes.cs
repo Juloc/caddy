@@ -32,6 +32,13 @@ internal sealed class FakeDns : IDnsClient
         }
         return Task.FromResult<Result<DnsRecord[]>>(Zone.ToArray());
     }
+    public SemaphoreSlim Lock = new(1, 1); public bool ChallengeAppears;
+    public async Task<Result<T>> ExclusiveAsync<T>(DnsAccount a, Func<IDnsClient, Task<Result<T>>> work, CancellationToken ct)
+    {
+        if (Failure is { Code: "dns.login_failed" } login) return login;
+        await Lock.WaitAsync(ct);
+        try { await Task.Delay(20, ct); return await work(this); } finally { Lock.Release(); }   // like the real client: one operation per account at a time
+    }
     public Task<Result> LoginAsync(DnsAccount a, CancellationToken ct) => Task.FromResult(Failure is { } f ? (Result)f : Result.Success);
 }
 internal sealed class FakeFinder : IAddressFinder { public string? A = "198.51.100.7", B = "198.51.100.7"; public int Asked; public Task<AddressAnswers> FindAsync(bool v6, bool plain, CancellationToken ct) { Asked++; return Task.FromResult(new AddressAnswers(A, B)); } }

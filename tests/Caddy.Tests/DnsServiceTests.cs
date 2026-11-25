@@ -81,4 +81,25 @@ public sealed class DnsServiceTests : IClassFixture<TestDb>
         var undo = await _svc.UndoPreviewAsync(id, default);
         Assert.True(undo.Ok, undo.Error?.Code);                                                  // the change can be taken back
     }
+
+    [Fact]
+    public async Task Two_applies_with_the_same_digest_cannot_both_send()
+    {
+        await Setup();
+        var ops = new[] { Create(new DnsRecord(null, "blog", "A", null, "203.0.113.30")) };
+        var p = await _svc.PreviewAsync(_domain, ops, default);
+        var both = await Task.WhenAll(_svc.ApplyAsync(_domain, ops, p.Value.Digest, [], "change", null, null, "a", default), _svc.ApplyAsync(_domain, ops, p.Value.Digest, [], "change", null, null, "b", default));
+        Assert.Equal(1, both.Count(r => r.Ok));
+        Assert.Equal("dns.changed_since_preview", both.Single(r => !r.Ok).Error!.Code);
+        Assert.Equal(1, _dns.Updates); Assert.Single(_dns.Zone, z => z.Name == "blog");
+    }
+
+    [Fact]
+    public async Task A_certificate_challenge_that_appears_at_that_moment_does_not_turn_a_correct_write_into_partial()
+    {
+        await Setup();
+        _dns.ChallengeAppears = true;
+        var applied = await Apply(Create(new DnsRecord(null, "blog", "A", null, "203.0.113.30")));
+        Assert.Equal("applied", applied.Result);
+    }
 }

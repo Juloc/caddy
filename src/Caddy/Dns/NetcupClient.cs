@@ -16,7 +16,10 @@ public sealed class NetcupClient : IDnsClient
 {
     public const string DefaultEndpoint = "https://ccp.netcup.net/run/webservice/servers/endpoint.php?JSON";
     private const int MaxAnswer = 1 << 20;
-    private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> Locks = new();
+    private static readonly ConcurrentDictionary<string, SemaphoreSlim> Locks = new();
+
+    /// <summary>One lock per account (the provider's address and the customer number), not per row of this app: two rows that name the same account share it.</summary>
+    private static string LockKey(DnsAccount a) => (a.Endpoint.Length > 0 ? a.Endpoint : DefaultEndpoint).ToLowerInvariant() + "|" + a.CustomerNumber;
 
     private static Error Fail(string code) => new(ErrorKind.Failed, code, code switch
     {
@@ -58,7 +61,7 @@ public sealed class NetcupClient : IDnsClient
     {
         var endpoint = account.Endpoint.Length > 0 ? account.Endpoint : DefaultEndpoint;
         if (!endpoint.StartsWith("https://", StringComparison.OrdinalIgnoreCase) && !(account.AllowPlainHttp && endpoint.StartsWith("http://", StringComparison.OrdinalIgnoreCase))) return Fail("dns.endpoint_insecure");
-        var gate = Locks.GetOrAdd(account.ProviderId, _ => new SemaphoreSlim(1, 1));
+        var gate = Locks.GetOrAdd(LockKey(account), _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);
         try
         {
@@ -80,13 +83,13 @@ public sealed class NetcupClient : IDnsClient
         return r.Ok ? Result.Success : r.Error!;
     }
 
-    public Task<Result<ZoneInfo>> ZoneAsync(DnsAccount account, string domain, CancellationToken ct) => With<ZoneInfo>(account, async s =>
+    private static async Task<Result<ZoneInfo>> Zone(Session s, string domain, CancellationToken ct)
     {
         var (body, error) = await Call(s.Http, s.Endpoint, "infoDnsZone", Param(s.Account, s.Id, domain), ct);
         if (error is not null) return error;
         var d = body?["responsedata"];
         return new ZoneInfo(domain, int.TryParse(d?["ttl"]?.ToString(), out var ttl) ? ttl : null, d?["serial"]?.ToString());
-    }, ct);
+    }
 
     private static DnsRecord[] Read(JsonNode? body) => [.. (body?["responsedata"]?["dnsrecords"] as JsonArray ?? []).OfType<JsonObject>().Select(o =>
         new DnsRecord(o["id"]?.ToString(), (o["hostname"]?.ToString() ?? "").ToLowerInvariant(), (o["type"]?.ToString() ?? "").ToUpperInvariant(),
@@ -100,9 +103,7 @@ public sealed class NetcupClient : IDnsClient
         return ok;
     }
 
-    public Task<Result<DnsRecord[]>> RecordsAsync(DnsAccount account, string domain, CancellationToken ct) => With(account, s => List(s, domain, ct), ct);
-
-    public Task<Result<DnsRecord[]>> UpdateAsync(DnsAccount account, string domain, IReadOnlyList<RecordOp> ops, CancellationToken ct) => With(account, async s =>
+    private static async Task<Result<DnsRecord[]>> Send(Session s, string domain, IReadOnlyList<RecordOp> ops, CancellationToken ct)
     {
         var set = new JsonArray();
         foreach (var o in ops)
@@ -119,5 +120,20 @@ public sealed class NetcupClient : IDnsClient
         if (error is not null) return error;
         Result<DnsRecord[]> ok = Read(body);
         return ok;
-    }, ct);
+    }
+
+    /// <summary>The calls of one open session: no lock and no login of their own, the caller holds both for the whole operation.</summary>
+    private sealed class Bound(Session s) : IDnsClient
+    {
+        public Task<Result<ZoneInfo>> ZoneAsync(DnsAccount account, string domain, CancellationToken ct) => Zone(s, domain, ct);
+        public Task<Result<DnsRecord[]>> RecordsAsync(DnsAccount account, string domain, CancellationToken ct) => List(s, domain, ct);
+        public Task<Result<DnsRecord[]>> UpdateAsync(DnsAccount account, string domain, IReadOnlyList<RecordOp> ops, CancellationToken ct) => Send(s, domain, ops, ct);
+        public Task<Result> LoginAsync(DnsAccount account, CancellationToken ct) => Task.FromResult(Result.Success);
+        public Task<Result<T>> ExclusiveAsync<T>(DnsAccount account, Func<IDnsClient, Task<Result<T>>> work, CancellationToken ct) => work(this);
+    }
+
+    public Task<Result<T>> ExclusiveAsync<T>(DnsAccount account, Func<IDnsClient, Task<Result<T>>> work, CancellationToken ct) => With(account, s => work(new Bound(s)), ct);
+    public Task<Result<ZoneInfo>> ZoneAsync(DnsAccount account, string domain, CancellationToken ct) => With(account, s => Zone(s, domain, ct), ct);
+    public Task<Result<DnsRecord[]>> RecordsAsync(DnsAccount account, string domain, CancellationToken ct) => With(account, s => List(s, domain, ct), ct);
+    public Task<Result<DnsRecord[]>> UpdateAsync(DnsAccount account, string domain, IReadOnlyList<RecordOp> ops, CancellationToken ct) => With(account, s => Send(s, domain, ops, ct), ct);
 }

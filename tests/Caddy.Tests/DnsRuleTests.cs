@@ -114,7 +114,8 @@ public class DnsRuleTests
         Assert.NotEqual(d, DnsRules.Digest(Zone.Take(5)));
         Assert.NotEqual(d, DnsRules.Digest([.. Zone.Take(1), R("2", "app", "A", "192.0.2.21"), .. Zone.Skip(2)]));
         Assert.True(DnsRules.SameContent(Zone, Zone.Select(z => z with { Id = "x" + z.Id })));
-        Assert.False(DnsRules.SameContent(Zone, Zone.Take(5)));
+        Assert.False(DnsRules.SameContent(Zone, Zone.Take(4)));
+        Assert.True(DnsRules.SameContent(Zone, Zone.Take(5)));   // the module's challenge record is not part of what is compared
     }
 
     [Fact]
