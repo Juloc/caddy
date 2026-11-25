@@ -13,7 +13,7 @@ public sealed record DdnsJob(Guid Id, Guid DomainId, string DomainName, Guid Pro
 /// The DDNS jobs (ARCHITECTURE.md, section 9): save, run, resume. A job keeps one name (A or AAAA) on the address two services agree on. It touches only the one
 /// record it names, only under a domain of this app that uses the same provider (checked at save and at every run), and every write is read back.
 /// </summary>
-public sealed class DdnsRunner(NpgsqlDataSource db, ProxyStore store, IDnsClient client, IAddressFinder finder, IProxySettingsSource settings, TimeProvider clock, ILogger<DdnsRunner> log)
+public sealed class DdnsRunner(NpgsqlDataSource db, ProxyStore store, IDnsClient client, IAddressFinder finder, TimeProvider clock, ILogger<DdnsRunner> log)
 {
     private const string Columns = "j.id, j.domain_id, d.name, j.provider_id, j.name, j.record_type, j.interval_seconds, j.enabled, j.keep_on_my_address, j.state, j.state_detail, j.last_value, j.last_run_at, j.next_run_at";
     private static DdnsJob Read(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetGuid(3), r.GetString(4), r.GetString(5), r.GetInt32(6), r.GetBoolean(7), r.GetBoolean(8),
@@ -22,7 +22,7 @@ public sealed class DdnsRunner(NpgsqlDataSource db, ProxyStore store, IDnsClient
     public Task<List<DdnsJob>> JobsAsync(CancellationToken ct) => db.QueryAsync($"select {Columns} from ddns_jobs j join domains d on d.id = j.domain_id order by d.name, j.name, j.record_type", Read, ct);
     public Task<DdnsJob?> FindAsync(Guid id, CancellationToken ct) => db.FirstAsync($"select {Columns} from ddns_jobs j join domains d on d.id = j.domain_id where j.id = $1", Read, ct, id);
 
-    private async Task<bool> DevSetupAsync(CancellationToken ct) { var s = await settings.ReadAsync(ct); return s.AcmeIssuer == "internal" || !string.IsNullOrEmpty(s.AcmeDirectory); }
+    private static Task<bool> DevSetupAsync(CancellationToken ct) => Task.FromResult(DevSetup.IsOn);
 
     /// <summary>The checks of a job, at save and at every run: its name is a name of the zone that is not the module's and not a wildcard, and its domain is enabled and uses a provider.</summary>
     public async Task<Result<(DomainData Domain, DnsAccount Account)>> CheckAsync(Guid domainId, Guid? providerOfJob, string name, string type, CancellationToken ct)

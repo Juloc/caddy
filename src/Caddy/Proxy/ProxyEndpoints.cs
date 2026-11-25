@@ -30,7 +30,7 @@ internal static class ProxyEndpoints
             var v = new Validator();
             var label = v.Text("label", body.Label, 100);
             var customer = v.Text("customerNumber", body.CustomerNumber, 20); if (!ProxyValidator.IsCustomerNumber(customer)) v.Fail("customerNumber", Validator.NotValid);
-            var endpoint = Endpoint(v, body.Endpoint, await DevSetup(settings, ctx.RequestAborted));
+            var endpoint = Endpoint(v, body.Endpoint, Caddy.Dns.DevSetup.IsOn);
             var key = v.Text("apiKey", body.ApiKey, 200);
             var password = v.Text("apiPassword", body.ApiPassword, 200);
             if (v.Error is { } error) return error.ToHttp();
@@ -42,7 +42,7 @@ internal static class ProxyEndpoints
             var v = new Validator();
             var label = v.Text("label", body.Label, 100);
             var customer = v.Text("customerNumber", body.CustomerNumber, 20); if (!ProxyValidator.IsCustomerNumber(customer)) v.Fail("customerNumber", Validator.NotValid);
-            var endpoint = Endpoint(v, body.Endpoint, await DevSetup(settings, ctx.RequestAborted));
+            var endpoint = Endpoint(v, body.Endpoint, Caddy.Dns.DevSetup.IsOn);
             var key = v.OptionalText("apiKey", body.ApiKey, 200);
             var password = v.OptionalText("apiPassword", body.ApiPassword, 200);
             if ((key.Length == 0) != (password.Length == 0)) v.Fail(key.Length == 0 ? "apiKey" : "apiPassword", Validator.Required);
@@ -120,9 +120,7 @@ internal static class ProxyEndpoints
             await store.DeleteRouteAsync(id, ctx.RequestAborted) ? Results.NoContent() : Error.NotFound().ToHttp()).RequireRole(Roles.Admin);
     }
 
-    /// <summary>The provider's address: empty (the module's own) or an http(s) address. Used in development to point at a fake provider.</summary>
-    /// <summary>Plain http to a provider is only for the development setup: the internal issuer, or an overridden authority (no real one is contacted).</summary>
-    private static async Task<bool> DevSetup(IProxySettingsSource settings, CancellationToken ct) { var s = await settings.ReadAsync(ct); return s.AcmeIssuer == "internal" || !string.IsNullOrEmpty(s.AcmeDirectory); }
+    /// <summary>Plain http to a provider is only for the development setup, which comes from the host environment and not from a setting.</summary>
 
     private static string Endpoint(Validator v, string? value, bool internalIssuer)
     {
