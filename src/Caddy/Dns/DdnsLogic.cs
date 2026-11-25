@@ -26,6 +26,11 @@ public static class DdnsLogic
             var b = ip.GetAddressBytes();
             if (IPAddress.IsLoopback(ip) || ip.Equals(IPAddress.IPv6None) || ip.Equals(IPAddress.IPv6Any) || ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal || ip.IsIPv6Multicast) return false;
             if ((b[0] & 0xFE) == 0xFC) return false;                                            // fc00::/7 unique local
+            if (b[0] == 0x20 && b[1] == 0x02) return false;                                     // 2002::/16 6to4
+            if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0 && b[3] == 0) return false;           // 2001::/32 Teredo
+            if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0 && b[3] == 0x02 && b[4] == 0 && b[5] == 0) return false;   // 2001:2::/48 benchmarking
+            if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0 && (b[3] & 0xF0) is 0x10 or 0x20) return false;            // 2001:10::/28 and 2001:20::/28
+            if (b[0] == 0x3F && b[1] == 0xFF && (b[2] & 0xF0) == 0) return false;               // 3fff::/20 documentation
             if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0D && b[3] == 0xB8) return allowDocumentation;   // 2001:db8::/32
             return (b[0] & 0xE0) == 0x20;                                                       // 2000::/3 is where global unicast lives
         }
@@ -36,6 +41,9 @@ public static class DdnsLogic
         if (a[0] == 192 && a[1] == 168) return false;
         if (a[0] == 169 && a[1] == 254) return false;                                          // link-local
         if (a[0] == 100 && a[1] is >= 64 and <= 127) return false;                             // CGNAT
+        if (a[0] == 198 && (a[1] & 0xFE) == 18) return false;                                  // 198.18.0.0/15 benchmarking
+        if (a[0] == 192 && a[1] == 0 && a[2] == 0) return false;                               // 192.0.0.0/24 protocol assignments
+        if (a[0] == 192 && a[1] == 88 && a[2] == 99) return false;                             // 192.88.99.0/24 old 6to4 relay
         var doc = (a[0] == 192 && a[1] == 0 && a[2] == 2) || (a[0] == 198 && a[1] == 51 && a[2] == 100) || (a[0] == 203 && a[1] == 0 && a[2] == 113);
         if (doc && !allowDocumentation) return false;
         return true;
