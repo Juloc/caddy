@@ -57,7 +57,10 @@ r2=$(api POST /api/proxy/apply '{}')
 [ "$(echo "$r2" | field 'd["state"]')" = "applied" ] && pass "second apply" || fail "second apply: $r2"
 via_proxy two.example.com / | grep -q '^stub' && pass "two.example.com answers" || fail "two.example.com"
 first=$(api GET /api/revisions | field 'd["items"][-1]["id"]')
-rb=$(api POST "/api/revisions/$first/back-to" '{}')
+bpv=$(api POST "/api/revisions/$first/preview" '{}')
+bdigest=$(echo "$bpv" | field 'd["digest"]')
+[ -n "$bdigest" ] && pass "back to a revision shows the preview first ($(echo "$bpv" | field 'len(d["changes"])') changes)" || fail "back-to preview: $bpv"
+rb=$(api POST "/api/revisions/$first/back-to" "{\"expect\":\"$bdigest\"}")
 [ "$(echo "$rb" | field 'd["state"]')" = "applied" ] && pass "back to the first revision applied as a new revision" || fail "back-to: $rb"
 [ "$(via_proxy two.example.com / -o /dev/null -w '%{http_code}')" = "404" ] && pass "the proxy follows: two.example.com is gone again" || fail "back-to did not change the proxy"
 [ "$(api GET '/api/routes' | field 'len(d["items"])')" = "3" ] && pass "the data follows too (3 routes)" || fail "data after back-to"
@@ -108,7 +111,7 @@ echo "$good" | field 'd["kind"]' | grep -q custom && pass "a plain text is accep
 for case in "second site|respond ok\n}\n}\nhttps://other.invalid {\nroute {\nrespond bad|custom.outside" \
             "import|import /etc/hostname|custom.import" \
             "quoted import|\"import\" /etc/hostname|custom.import" \
-            "backtick import|`import` /etc/hostname|custom.import" \
+            "backtick import|\`import\` /etc/hostname|custom.import" \
             "continued import|import\\\n/etc/hostname|custom.import" \
             "import in a block|route {\n\"import\" /etc/hostname\n}|custom.import" \
             "retry match|reverse_proxy upstream-a:9000 {\nlb_retry_match {\nexpression {http.request.host} == \"x\"\n}\n}|custom\\.(key|syntax|matcher)" \
