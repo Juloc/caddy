@@ -30,6 +30,9 @@ builder.Services.AddSingleton<ProxyStore>();
 builder.Services.AddSingleton<ProviderTester>();
 builder.Services.AddSingleton<IDnsClient, NetcupClient>();
 builder.Services.AddSingleton<DnsService>();
+builder.Services.AddSingleton<IAddressFinder, AddressFinder>();
+builder.Services.AddSingleton<DdnsRunner>();
+builder.Services.AddHostedService<DdnsBackground>();
 builder.Services.AddSingleton<GateService>();
 builder.Services.AddSingleton<ISettingsReader, SettingsReader>();
 builder.Services.AddSingleton<ImportService>();
@@ -56,6 +59,7 @@ app.MapProxyApply();
 app.MapImport();
 app.MapGate();
 app.MapDns();
+app.MapDdns();
 app.Run();
 return 0;
 

@@ -20,6 +20,7 @@ public class EndpointTests
         builder.Services.AddSingleton<ProxyStore>(_ => null!);
         builder.Services.AddSingleton<ProviderTester>(_ => null!);
         builder.Services.AddSingleton<Caddy.Dns.DnsService>(_ => null!);
+        builder.Services.AddSingleton<Caddy.Dns.DdnsRunner>(_ => null!);
         builder.Services.AddSingleton<Caddy.Import.ImportService>(_ => null!);
         builder.Services.AddSingleton<CustomRouteChecker>(_ => null!);
         builder.Services.AddSingleton<CertificateService>(_ => null!);
@@ -32,6 +33,7 @@ public class EndpointTests
         app.MapProxyApply();
         app.MapImport();
         app.MapDns();
+        app.MapDdns();
         return [.. ((IEndpointRouteBuilder)app).DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>()];
     }
 
@@ -39,7 +41,7 @@ public class EndpointTests
     public void Every_endpoint_that_changes_something_demands_the_administrator()
     {
         var all = Endpoints();
-        Assert.True(all.Count >= 30);
+        Assert.True(all.Count >= 34);
         foreach (var e in all)
         {
             var methods = e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods;

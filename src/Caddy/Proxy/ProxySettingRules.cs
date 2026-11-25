@@ -8,7 +8,7 @@ public static class ProxySettingRules
 {
     public const string AdminSocket = "proxy.adminSocket", ProbeAddress = "proxy.probeAddress", CanaryHost = "proxy.canaryHost", CanaryPort = "proxy.canaryPort",
         CustomHandlers = "proxy.customHandlers", AcmeIssuer = "acme.issuer", AcmeEmail = "acme.email", AcmeStaging = "acme.staging", AcmeDirectory = "acme.directory",
-        SecretDirectory = "proxy.secretDirectory", GateAppUrl = "gate.appUrl", GateAppUpstream = "gate.appUpstream", GatePublicPort = "gate.publicPort", CertWarnDays = "cert.warnDays", CertCriticalDays = "cert.criticalDays";
+        SecretDirectory = "proxy.secretDirectory", GateAppUrl = "gate.appUrl", GateAppUpstream = "gate.appUpstream", GatePublicPort = "gate.publicPort", DdnsServicesV4 = "ddns.servicesV4", DdnsServicesV6 = "ddns.servicesV6", CertWarnDays = "cert.warnDays", CertCriticalDays = "cert.criticalDays";
 
     public const string DefaultAdminSocket = "/run/caddy-admin/admin.sock", DefaultProbeAddress = "caddy:443";
     public const int DefaultCanaryPort = 18999, DefaultWarnDays = 21, DefaultCriticalDays = 7;
@@ -24,6 +24,9 @@ public static class ProxySettingRules
         SettingRule.OneOf(AcmeIssuer, SettingScope.Instance, "acme", "internal"),
         Checked(AcmeEmail, v => v.Length == 0 || ProxyValidator.IsEmail(v)),
         SettingRule.Bool(AcmeStaging, SettingScope.Instance),
+        // two services that say which address the world sees (https; plain http only in development, which the finder checks)
+        SettingRule.TextList(DdnsServicesV4, SettingScope.Instance, 4, 200, ProxyValidator.IsProviderEndpoint),
+        SettingRule.TextList(DdnsServicesV6, SettingScope.Instance, 4, 200, ProxyValidator.IsProviderEndpoint),
         // the address people sign in at (the app itself, reached through the proxy): https://..., no path
         new SettingRule(GateAppUrl, SettingScope.Instance, v => v.ValueKind == JsonValueKind.String && v.GetString() is { } s && (s.Length == 0 || s.Length <= 200 && Uri.TryCreate(s, UriKind.Absolute, out var u) && u.Scheme is "http" or "https" && u.AbsolutePath == "/" && string.IsNullOrEmpty(u.Query) && string.IsNullOrEmpty(u.Fragment) && !s.Any(c => char.IsControl(c) || c is '{' or '}' or '\\' or ' ')) ? JsonSerializer.Serialize(s.TrimEnd('/')) : null),
         Checked(GateAppUpstream, v => v.Length == 0 || CustomRoutes.PlainDial(v)),
@@ -43,6 +46,8 @@ public static class ProxySettingRules
     {
         string? Str(string key) => stored.TryGetValue(key, out var j) ? JsonDocument.Parse(j).RootElement.GetString() : null;
         return new ProxySettings(
+            DdnsServicesV4: stored.TryGetValue(DdnsServicesV4, out var d4) ? JsonSerializer.Deserialize<string[]>(d4) : null,
+            DdnsServicesV6: stored.TryGetValue(DdnsServicesV6, out var d6) ? JsonSerializer.Deserialize<string[]>(d6) : null,
             CustomHandlers: stored.TryGetValue(CustomHandlers, out var customJson) ? JsonSerializer.Deserialize<string[]>(customJson) : null,
             AcmeIssuer: Str(AcmeIssuer) ?? "acme",
             AcmeEmail: Str(AcmeEmail) is { Length: > 0 } e ? e : null,   // checked again by the builder

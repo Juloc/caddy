@@ -25,7 +25,7 @@ public sealed record ProxySettings(string AcmeIssuer = "acme", string? AcmeEmail
     // the app's side: where it reaches the proxy and where it writes the secret files (the builder does not look at these)
     string AdminSocket = "/run/caddy-admin/admin.sock", string ProbeAddress = "caddy:443", string? CanaryHost = null, string SecretDirectory = "/run/caddy-secrets", string? AcmeDirectory = null, int WarnDays = 21, int CriticalDays = 7,
     // the gate (milestone 2): the app's public address (where people sign in), the app as the proxy reaches it, the port visitors use on the proxy
-    string? AppUrl = null, string AppUpstream = "app:8080", int PublicPort = 443, string ProxySecretDirectory = "/run/caddy-ui-secrets", IReadOnlyList<string>? CustomHandlers = null);
+    string? AppUrl = null, string AppUpstream = "app:8080", int PublicPort = 443, string ProxySecretDirectory = "/run/caddy-ui-secrets", IReadOnlyList<string>? CustomHandlers = null, IReadOnlyList<string>? DdnsServicesV4 = null, IReadOnlyList<string>? DdnsServicesV6 = null);
 
 /// <summary>The document sent to Caddy, in canonical form (keys sorted, no spaces), and its SHA-256.</summary>
 public sealed record ProxyConfig(string Json, string Digest);
