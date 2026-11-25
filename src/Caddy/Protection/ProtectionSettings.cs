@@ -21,7 +21,8 @@ public static class AddressRules
         if (string.IsNullOrWhiteSpace(s) || s.Length > 60) return false;
         if (!s.Contains('/')) return Normalize(s) is not null;
         var parts = s.Split('/');
-        return parts.Length == 2 && Normalize(parts[0]) is { } ip && int.TryParse(parts[1], out var bits) && bits >= 0 && bits <= (ip.AddressFamily == AddressFamily.InterNetwork ? 32 : 128);
+        // a network of the owner's own or of a front proxy is never wider than a /8 (IPv4) or a /32 (IPv6): a wide one would take the whole protection with it
+        return parts.Length == 2 && Normalize(parts[0]) is { } ip && int.TryParse(parts[1], out var bits) && bits >= (ip.AddressFamily == AddressFamily.InterNetwork ? 8 : 32) && bits <= (ip.AddressFamily == AddressFamily.InterNetwork ? 32 : 128);
     }
 
     public static bool InNetworks(IPAddress ip, IEnumerable<string> list)

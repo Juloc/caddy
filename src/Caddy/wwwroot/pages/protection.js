@@ -20,7 +20,7 @@ export async function protectionPage(me) {
   const load = async () => {
     const [status, blocks, trusted, stored] = await Promise.all([api('GET', '/api/protection'), api('GET', '/api/blocks'), api('GET', '/api/protection/trusted'),
       admin ? api('GET', '/api/instance-settings').then((r) => r.settings) : Promise.resolve({})]);
-    root.replaceChildren(...[summary(status), status.fileError ? notice(t('prot.fileError'), 'warn') : null,
+    root.replaceChildren(...[summary(status), status.fileError ? notice(t('prot.fileError'), 'warn') : null, status.guardLive === false ? notice(t('prot.noGuard'), 'danger') : null,
       suggestions(status, admin, load), blocksSection(blocks, admin, load), limiterSection(status, admin, load), eventsSection(status.events),
       admin ? rulesCard(stored, load) : null, admin ? trustedCard(trusted.items, load) : null].filter(Boolean));
   };

@@ -39,7 +39,7 @@ public static class ConfigBuilder
         // values Caddy would expand or dial must be plain: the settings are checked again here, whatever stored them
         if (settings.AcmeEmail is { } mail && !ProxyValidator.IsEmail(mail)) return Error.Invalid("settings.invalid", "The e-mail address is not valid.");
         if (!Protection.ProtectionSettings.PairOk(settings.GuardWindow, settings.GuardBlock)) return Error.Invalid("guard.pair", "The block lasts too long for this window.");
-        if (settings.GuardRequests < Protection.ProtectionSettings.MinGuardRequests || settings.GuardBurst < Protection.ProtectionSettings.MinGuardBurst) return Error.Invalid("guard.floor", "The limiter is set lower than it may be.");
+        if (settings.GuardEnabled && (settings.GuardRequests < Protection.ProtectionSettings.MinGuardRequests || settings.GuardBurst < Protection.ProtectionSettings.MinGuardBurst)) return Error.Invalid("guard.floor", "The limiter is set lower than it may be.");
         if (settings.GuardAllowlist?.Any(x => !Protection.AddressRules.IsAddressOrNetwork(x)) == true || settings.GuardTrustedProxy?.Any(x => !Protection.AddressRules.IsAddressOrNetwork(x)) == true) return Error.Invalid("settings.invalid", "An address list is not valid.");
         if (!CustomRoutes.PlainDial(settings.AppUpstream)) return Error.Invalid("settings.invalid", "The address of the app is not a host and a port.");
         if (settings.AcmeIssuer == "acme" && string.IsNullOrEmpty(settings.AcmeDirectory))   // a directory override is the development setup, where no authority is contacted
@@ -105,7 +105,8 @@ public static class ConfigBuilder
         var protectedHosts = ordered.Where(x => x.Route.Protected).Select(x => x.Host).ToHashSet(StringComparer.Ordinal);
         var list = new JsonArray();
         // the guard: the limiter and the block list, for every request on every host, before anything else (the module itself is unchanged: section 5)
-        if (settings.GuardEnabled) list.Add(new JsonObject { ["handle"] = new JsonArray(GuardHandler(settings)) });
+        // always there: with the limiter "off" it only has a very high limit, because the same handler serves the block list and the owner's allow-list (review of milestone 4, point 5)
+        list.Add(new JsonObject { ["handle"] = new JsonArray(GuardHandler(settings)) });
         // first of all, for every host and every route: a client cannot bring the headers the gate speaks in (they would reach an upstream as if the proxy had set them),
         // and the doors of the gate are not reachable from outside at all (the secret is the second line, not the only one)
         list.Add(new JsonObject { ["handle"] = new JsonArray(new JsonObject { ["handler"] = "headers", ["request"] = new JsonObject { ["delete"] = new JsonArray(GateHeaders.Select(h => (JsonNode)h).ToArray()) } }) });
@@ -136,11 +137,14 @@ public static class ConfigBuilder
     }
 
     // the underscore spellings too: some upstreams (CGI-style) treat Remote_User like Remote-User
+    /// <summary>The limit of a limiter that is switched off: so high that nobody meets it.</summary>
+    public const int OffRequests = 10_000_000;
+
     private static JsonObject GuardHandler(ProxySettings s)
     {
         var h = new JsonObject
         {
-            ["handler"] = "caddy_ui_guard", ["requests"] = s.GuardRequests, ["window"] = s.GuardWindow, ["burst"] = s.GuardBurst, ["block"] = s.GuardBlock,
+            ["handler"] = "caddy_ui_guard", ["requests"] = s.GuardEnabled ? s.GuardRequests : OffRequests, ["window"] = s.GuardEnabled ? s.GuardWindow : "1m", ["burst"] = s.GuardEnabled ? s.GuardBurst : 0, ["block"] = s.GuardBlock,
             ["blocklist_file"] = s.GuardBlocklistFile, ["event_log"] = s.GuardEventLog,
         };
         if (s.GuardTrustedProxy is { Count: > 0 } t) h["trusted_proxy"] = new JsonArray(t.Select(x => (JsonNode)x).ToArray());

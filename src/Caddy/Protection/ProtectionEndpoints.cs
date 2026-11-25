@@ -13,7 +13,13 @@ internal static class ProtectionEndpoints
 {
     public static void MapProtection(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/protection", async (ProtectionService p, HttpContext ctx) => await p.StatusAsync(ctx.RequestAborted));
+        app.MapGet("/api/protection", async (ProtectionService p, Caddy.Proxy.IProxyGateway gateway, HttpContext ctx) =>
+        {
+            var status = await p.StatusAsync(ctx.RequestAborted);
+            // does the configuration that runs now have the guard at all? (an old apply, or a hand edit, could have removed it: then no block holds and the page must say so)
+            var live = await gateway.ReadConfigAsync(ctx.RequestAborted);
+            return status with { GuardLive = live.Ok && live.Value.Trim() != "null" ? live.Value.Contains("caddy_ui_guard", StringComparison.Ordinal) : null };
+        });
 
         app.MapGet("/api/blocks", async (int? limit, string? cursor, BlockService b, HttpContext ctx) =>
         {

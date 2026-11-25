@@ -642,4 +642,5 @@ export default {
   "err.guard.floor": "The limiter is set lower than it may be: at least 120 requests a window.",
   "err.protection.no_config": "The proxy has no configuration to reload.",
   "err.protection.reload_failed": "The proxy did not take the configuration again.",
+  "prot.noGuard": "The configuration that runs now has no guard: no block and no limit holds, and your own addresses are not exempt. Apply the configuration on the Routes page to bring it back.",
 };
