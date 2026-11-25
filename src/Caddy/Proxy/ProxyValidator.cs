@@ -12,10 +12,10 @@ public static partial class ProxyValidator
 {
     public const int MaxHost = 253, MaxRedirect = 2000, MaxAnswerBody = 4096, MaxCustom = 16384;
 
-    [GeneratedRegex("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")] private static partial Regex DnsLabelRx();
-    [GeneratedRegex("^[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?$")] private static partial Regex UpstreamLabelRx();
-    [GeneratedRegex(@"^/[A-Za-z0-9._~%@:+,;=!$&'()/-]*$")] private static partial Regex PrefixRx();
-    [GeneratedRegex(@"^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[^\s{}]*)?$")] private static partial Regex AbsoluteUrlRx();
+    [GeneratedRegex("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\z")] private static partial Regex DnsLabelRx();
+    [GeneratedRegex("^[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?\\z")] private static partial Regex UpstreamLabelRx();
+    [GeneratedRegex(@"^/[A-Za-z0-9._~%@:+,;=!$&'()/-]*\z")] private static partial Regex PrefixRx();
+    [GeneratedRegex(@"^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[^\s{}]*)?\z")] private static partial Regex AbsoluteUrlRx();
 
     public static bool IsDomainName(string? s)
     {
@@ -92,9 +92,9 @@ public static partial class ProxyValidator
         }
     }
 
-    [GeneratedRegex("^[0-9]{1,20}$")] private static partial Regex DigitsRx();
-    [GeneratedRegex(@"^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,24}$")] private static partial Regex EmailRx();
-    [GeneratedRegex(@"^/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$")] private static partial Regex PathRx();
+    [GeneratedRegex("^[0-9]{1,20}\\z")] private static partial Regex DigitsRx();
+    [GeneratedRegex(@"^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,24}\z")] private static partial Regex EmailRx();
+    [GeneratedRegex(@"^/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*\z")] private static partial Regex PathRx();
 
     /// <summary>Values that Caddy would expand as placeholders must never be free text: the customer number (the DNS module runs the replacer over it) is digits only.</summary>
     public static bool IsCustomerNumber(string? s) => s is not null && DigitsRx().IsMatch(s);

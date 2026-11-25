@@ -19,7 +19,7 @@ public static class DdnsLogic
     /// <summary>A global unicast address of the right family: not private, loopback, link-local, CGNAT, documentation, multicast, unspecified (IPv6: not ULA either).</summary>
     public static bool IsPlausible(string? text, bool v6, bool allowDocumentation = false)
     {
-        if (string.IsNullOrWhiteSpace(text) || text.Length > 45 || !IPAddress.TryParse(text.Trim(), out var ip)) return false;
+        if (string.IsNullOrWhiteSpace(text) || text.Length > 45 || text.Contains('%') || text != text.Trim() || !IPAddress.TryParse(text, out var ip) || ip.AddressFamily == AddressFamily.InterNetworkV6 && ip.ScopeId != 0) return false;   // no zone id
         if (v6)
         {
             if (ip.AddressFamily != AddressFamily.InterNetworkV6 || ip.IsIPv4MappedToIPv6) return false;
@@ -29,7 +29,7 @@ public static class DdnsLogic
             if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0D && b[3] == 0xB8) return allowDocumentation;   // 2001:db8::/32
             return (b[0] & 0xE0) == 0x20;                                                       // 2000::/3 is where global unicast lives
         }
-        if (ip.AddressFamily != AddressFamily.InterNetwork || !text.Trim().All(c => char.IsAsciiDigit(c) || c == '.') || text.Trim().Count(c => c == '.') != 3) return false;
+        if (ip.AddressFamily != AddressFamily.InterNetwork || !text.All(c => char.IsAsciiDigit(c) || c == '.') || text.Count(c => c == '.') != 3 || ip.ToString() != text) return false;   // an IPv4 address only in its canonical spelling
         var a = ip.GetAddressBytes();
         if (a[0] == 0 || a[0] == 10 || a[0] == 127 || a[0] >= 224) return false;               // unspecified, private, loopback, multicast and reserved
         if (a[0] == 172 && a[1] is >= 16 and <= 31) return false;

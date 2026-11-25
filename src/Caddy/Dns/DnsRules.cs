@@ -17,8 +17,8 @@ public static partial class DnsRules
     public const string AcmePrefix = "_acme-challenge";
     public const int MaxTxt = 255;
 
-    [GeneratedRegex(@"^(\*|[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?)$")] private static partial Regex LabelRx();
-    [GeneratedRegex(@"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*\.?$")] private static partial Regex HostRx();
+    [GeneratedRegex(@"^(\*|[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?)\z")] private static partial Regex LabelRx();
+    [GeneratedRegex(@"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*\.?\z")] private static partial Regex HostRx();
 
     public static bool IsEditable(string type) => Editable.Contains(type, StringComparer.Ordinal);
 
@@ -36,8 +36,9 @@ public static partial class DnsRules
         return labels.Select((l, i) => LabelRx().IsMatch(l) && (l != "*" || i == 0)).All(x => x);
     }
 
-    public static bool IsIPv4(string? s) => s is not null && s.Count(c => c == '.') == 3 && IPAddress.TryParse(s, out var ip) && ip.AddressFamily == AddressFamily.InterNetwork;
-    public static bool IsIPv6(string? s) => s is not null && s.Contains(':') && IPAddress.TryParse(s, out var ip) && ip.AddressFamily == AddressFamily.InterNetworkV6;
+    // an address is accepted only when it is its own canonical text (no leading zeros, no odd spelling, no zone id): what is checked is what is written
+    public static bool IsIPv4(string? s) => s is not null && s.Count(c => c == '.') == 3 && IPAddress.TryParse(s, out var ip) && ip.AddressFamily == AddressFamily.InterNetwork && ip.ToString() == s;
+    public static bool IsIPv6(string? s) => s is not null && s.Contains(':') && !s.Contains('%') && IPAddress.TryParse(s, out var ip) && ip.AddressFamily == AddressFamily.InterNetworkV6 && !ip.IsIPv4MappedToIPv6 && ip.ScopeId == 0 && ip.ToString() == s;
 
     /// <summary>The checks of one record on its own. Codes are stable and have texts in the browser; <paramref name="prefix"/> names the field in an error.</summary>
     public static void CheckRecord(DnsRecord r, Validator v, string prefix = "")

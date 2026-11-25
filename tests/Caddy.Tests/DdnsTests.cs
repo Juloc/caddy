@@ -86,6 +86,10 @@ public class DdnsLogicTests
         Assert.Equal(DdnsStep.Write, D("8.8.8.8", "8.8.8.8", last: "9.9.9.9", seen: "8.8.8.8", seenAt: T0.AddMinutes(-2), changes: old).Step);
     }
 
+    [Theory]
+    [InlineData("198.51.100.7\n")] [InlineData("198.51.100.07")] [InlineData("fe80::1%eth0")] [InlineData("2001:db8::1%1")]
+    public void Odd_spellings_and_zone_ids_are_not_plausible(string text) => Assert.False(DdnsLogic.IsPlausible(text, text.Contains(':'), allowDocumentation: true));
+
     [Fact]
     public void The_same_rules_hold_for_ipv6()
     {
