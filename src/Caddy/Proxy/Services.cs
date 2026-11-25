@@ -56,45 +56,85 @@ public sealed class PgApplyLock(NpgsqlDataSource db) : IApplyLock
 /// </summary>
 public sealed class SecretFiles(ProxyStore store, Caddy.Gate.GateService gate) : ISecretFiles
 {
-    public async Task<Result<bool>> SyncAsync(Snapshot data, ProxySettings settings, CancellationToken ct)
+    public async Task<Result<SecretSync>> SyncAsync(Snapshot data, ProxySettings settings, CancellationToken ct)
     {
         var dir = settings.SecretDirectory;
-        var changed = false;
+        var previous = new Dictionary<string, string?>(StringComparer.Ordinal);   // what the files held before this sync (null = there was none)
         try
         {
             Directory.CreateDirectory(dir);
             var wanted = new HashSet<string>(StringComparer.Ordinal);
             foreach (var provider in data.Providers.Where(p => data.Domains.Any(d => d.Enabled && d.DnsProviderId == p.Id)))
             {
-                if (await store.SecretAsync(provider.Id, ct) is not { } secret) return new Error(ErrorKind.Failed, "secrets.unreadable", $"The secret of provider '{provider.Label}' cannot be read.");
-                changed |= Write(dir, ConfigBuilder.SecretName(provider.Id, "KEY"), secret.ApiKey, wanted);
-                changed |= Write(dir, ConfigBuilder.SecretName(provider.Id, "PASS"), secret.ApiPassword, wanted);
+                if (await store.SecretAsync(provider.Id, ct) is not { } secret) return Fail(dir, previous, new Error(ErrorKind.Failed, "secrets.unreadable", $"The secret of provider '{provider.Label}' cannot be read."));
+                Write(dir, ConfigBuilder.SecretName(provider.Id, "KEY"), secret.ApiKey, wanted, previous);
+                Write(dir, ConfigBuilder.SecretName(provider.Id, "PASS"), secret.ApiPassword, wanted, previous);
             }
             // the gate's secret, only while some protected route is switched on (then the proxy reads it at every request)
             var domainsOn = data.Domains.Where(d => d.Enabled).Select(d => d.Id).ToHashSet();
-            if (data.Routes.Any(r => r.Enabled && r.Protected && domainsOn.Contains(r.DomainId))) changed |= Write(dir, "GATE_SECRET", await gate.SecretAsync(ct), wanted);
-            foreach (var old in Directory.EnumerateFiles(dir).Where(f => (Path.GetFileName(f).StartsWith("DNSP_") || Path.GetFileName(f) == "GATE_SECRET") && !wanted.Contains(Path.GetFileName(f)))) { File.Delete(old); changed = true; }
-            return changed;
+            if (data.Routes.Any(r => r.Enabled && r.Protected && domainsOn.Contains(r.DomainId))) Write(dir, "GATE_SECRET", await gate.SecretAsync(ct), wanted, previous);
+            var stale = Directory.EnumerateFiles(dir).Where(f => IsOurs(Path.GetFileName(f)) && !wanted.Contains(Path.GetFileName(f))).ToList();
+            return new SecretSync(previous.Count > 0 || stale.Count > 0,
+                _ => { Restore(dir, previous); return Task.CompletedTask; },
+                _ => { foreach (var f in stale) File.Delete(f); if (stale.Count > 0) SyncDirectory(dir); return Task.CompletedTask; });
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            return new Error(ErrorKind.Failed, "secrets.write_failed", e.Message);
+            return Fail(dir, previous, new Error(ErrorKind.Failed, "secrets.write_failed", e.Message));
         }
     }
 
-    private static bool Write(string dir, string name, string value, HashSet<string> wanted)
+    private static bool IsOurs(string name) => name.StartsWith("DNSP_", StringComparison.Ordinal) || name == "GATE_SECRET";
+
+    /// <summary>A sync that stops half way puts back what it had changed.</summary>
+    private static Error Fail(string dir, Dictionary<string, string?> previous, Error error) { try { Restore(dir, previous); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* the original error is the one to report */ } return error; }
+
+    private static void Restore(string dir, Dictionary<string, string?> previous)
+    {
+        foreach (var (name, content) in previous)
+        {
+            var path = Path.Combine(dir, name);
+            if (content is null) { if (File.Exists(path)) File.Delete(path); }
+            else Replace(dir, name, content);
+        }
+        if (previous.Count > 0) SyncDirectory(dir);
+    }
+
+    private static void Write(string dir, string name, string value, HashSet<string> wanted, Dictionary<string, string?> previous)
     {
         wanted.Add(name);
         var path = Path.Combine(dir, name);
-        if (File.Exists(path) && File.ReadAllText(path) == value) return false;
+        var before = File.Exists(path) ? File.ReadAllText(path) : null;
+        if (before == value) return;
+        previous[name] = before;
+        Replace(dir, name, value);
+        SyncDirectory(dir);
+    }
+
+    /// <summary>Temp file, written and flushed to disk, then renamed over the old one. A temp file left by an earlier failure (read-only, 0440) is removed first, or it would block the write.</summary>
+    private static void Replace(string dir, string name, string value)
+    {
+        var path = Path.Combine(dir, name);
         var temp = path + ".tmp";
-        var mode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead;   // 0640 while it is written, 0440 when it is in place
-        var options = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write };
-        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = mode;
-        using (var fs = new FileStream(temp, options)) fs.Write(System.Text.Encoding.UTF8.GetBytes(value));
+        if (File.Exists(temp)) File.Delete(temp);
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead;   // 0640 while it is written, 0440 when it is in place
+        using (var fs = new FileStream(temp, options)) { fs.Write(System.Text.Encoding.UTF8.GetBytes(value)); fs.Flush(flushToDisk: true); }
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temp, UnixFileMode.UserRead | UnixFileMode.GroupRead);
         File.Move(temp, path, overwrite: true);
-        return true;
+    }
+
+    [System.Runtime.InteropServices.DllImport("libc", SetLastError = true)] private static extern int open(string path, int flags);
+    [System.Runtime.InteropServices.DllImport("libc", SetLastError = true)] private static extern int fsync(int fd);
+    [System.Runtime.InteropServices.DllImport("libc", SetLastError = true)] private static extern int close(int fd);
+
+    /// <summary>Flushes the directory entry (the rename) to disk. Best effort on other systems.</summary>
+    private static void SyncDirectory(string dir)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var fd = open(dir, 0 /* O_RDONLY */);
+        if (fd < 0) return;
+        try { fsync(fd); } finally { close(fd); }
     }
 }
 
