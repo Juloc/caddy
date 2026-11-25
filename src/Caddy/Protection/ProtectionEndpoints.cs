@@ -23,8 +23,8 @@ internal static class ProtectionEndpoints
 
         app.MapGet("/api/blocks", async (int? limit, string? cursor, BlockService b, HttpContext ctx) =>
         {
-            var (active, history) = await b.ListAsync(PageRequest.From(limit, cursor), ctx.RequestAborted);
-            return new { active, history };
+            var (active, history) = await b.ListAsync(PageRequest.From(limit, cursor), ctx.RequestAborted, activeLimit: 100);
+            return new { active, history, activeTotal = await b.ActiveTotalAsync(ctx.RequestAborted) };
         });
 
         app.MapPost("/api/blocks", async (BlockBody body, BlockService b, HttpContext ctx) =>

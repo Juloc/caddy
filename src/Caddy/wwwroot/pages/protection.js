@@ -44,7 +44,7 @@ function suggestions(s, admin, refresh) {
   return h('section', { class: 'stack s' }, h('h2', { class: 'section-title', text: t('prot.suggest') }), h('p', { class: 'muted', text: t('prot.suggestHint') }), h('ul', { class: 'list' }, s.suggestions.map(row)));
 }
 
-function blocksSection({ active, history }, admin, refresh) {
+function blocksSection({ active, history, activeTotal }, admin, refresh) {
   const release = async (b) => { try { await api('DELETE', '/api/blocks/' + b.id); toast(t('prot.released'), { kind: 'ok' }); refresh(); } catch (e) { toast(errorText(e), { kind: 'danger' }); } };
   const never = async (b) => {
     if (!await confirmDialog({ title: t('prot.neverTitle'), text: t('prot.neverText', { address: b.address }), confirmLabel: t('prot.never') })) return;
@@ -61,7 +61,7 @@ function blocksSection({ active, history }, admin, refresh) {
   return h('section', { class: 'stack s' },
     h('div', { class: 'cluster between' }, h('h2', { class: 'section-title', text: t('prot.blocks') }),
       admin ? h('button', { class: 'btn ghost', type: 'button', onclick: () => blockDialog('', '', refresh) }, icon('plus'), t('prot.new')) : null),
-    active.length ? h('ul', { class: 'list' }, active.map(row))
+    active.length ? h('ul', { class: 'list' }, active.map(row), activeTotal > active.length ? h('li', null, h('p', { class: 'muted', text: t('prot.showing', { n: active.length, total: activeTotal }) })) : null)
       : emptyState({ icon: 'shield', title: t('prot.noBlocks'), text: t('prot.noBlocksText') }),
     history.items.length ? h('details', { class: 'stack s' }, h('summary', { text: t('prot.history', { n: history.items.length }) }),
       h('ul', { class: 'list' }, history.items.map((b) => h('li', null, h('div', { class: 'row' }, h('div', { class: 'row-main' }, h('span', { class: 'row-title', text: b.address }),

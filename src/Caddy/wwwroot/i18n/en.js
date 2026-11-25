@@ -643,4 +643,5 @@ export default {
   "err.protection.no_config": "The proxy has no configuration to reload.",
   "err.protection.reload_failed": "The proxy did not take the configuration again.",
   "prot.noGuard": "The configuration that runs now has no guard: no block and no limit holds, and your own addresses are not exempt. Apply the configuration on the Routes page to bring it back.",
+  "prot.showing": "Showing the {n} that end first, of {total}.",
 };

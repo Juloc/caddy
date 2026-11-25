@@ -312,4 +312,26 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
         Assert.Null(await _blocks.AutoBlockAsync(new RuleHit("scanner", "172.22.0.1", 9, 0), 15, default));
         Assert.True((await Block("172.23.0.1")).Ok);
     }
+
+    [Fact]
+    public async Task Automatic_blocks_are_capped_per_run_and_in_total_and_the_file_is_written_once_per_run()
+    {
+        await Setup();
+        var now = DateTimeOffset.UtcNow; var clock = new ManualTime(now);
+        _blocks = new BlockService(_t.Db, _settings, clock, NullLogger<BlockService>.Instance) { FilePath = BlockFile };
+        _protection = new ProtectionService(_t.Db, _blocks, clock, NullLogger<ProtectionService>.Instance) { EventFile = Path.Combine(_dir, "events.json") };
+        await _settings.SetInstanceAsync(ProtectionSettings.AutoEnabled, "true");
+        var log = string.Concat(Enumerable.Range(0, 40).SelectMany(c => Enumerable.Range(0, 6).Select(i => Line("198.51.100." + (100 + c), "/.env", 404))));
+        File.WriteAllText(Path.Combine(_dir, "access.json"), log);
+        await new Caddy.Statistics.AccessLogReader(_t.Db, new Caddy.Statistics.StatsStore(_t.Db, clock), _protection, _settings, clock, NullLogger<Caddy.Statistics.AccessLogReader>.Instance) { File = Path.Combine(_dir, "access.json") }.CycleAsync(default);
+        await _protection.EvaluateAsync(default);
+        Assert.Equal(ProtectionService.MaxNewPerRun, await _t.Db.ScalarAsync<long>("select count(*) from blocks where source = 'auto'", default));      // 40 clients broke the rule, 20 were blocked
+        Assert.Equal(ProtectionService.MaxNewPerRun, FileText().Split('\n', StringSplitOptions.RemoveEmptyEntries).Length);
+        await _protection.EvaluateAsync(default);
+        Assert.Equal(40, await _t.Db.ScalarAsync<long>("select count(*) from blocks where source = 'auto'", default));                                  // the rest at the next run
+        // the total cap
+        await _t.Db.ExecAsync("insert into blocks (id, address, reason, source, created_at, expires_at, actor_name) select gen_random_uuid(), ('10.' || (g / 250) || '.' || (g % 250) || '.1')::inet, 'x', 'auto', now(), now() + interval '1 hour', 'auto' from generate_series(1, 470) g", default);
+        Assert.Null(await _blocks.AutoBlockAsync(new RuleHit("scanner", "198.51.100.250", 9, 0), 15, default));
+        Assert.Equal(100, (await _blocks.ListAsync(new PageRequest(50, null), default, activeLimit: 100)).Active.Count);
+    }
 }
