@@ -52,7 +52,12 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
         if (live.Digest == digest) return;
         if (await revisions.FindUnfinishedAsync(digest, ct) is { } unfinished)
         {
-            await revisions.SealAppliedAsync(unfinished.Id, digest, ct);
+            // the proxy runs what that revision loaded, but nobody verified it (the apply was cut off): it is checked now, before it is called applied
+            var data = await revisions.DataAsync(unfinished.Id, ct);
+            var settings = await settingsSource.ReadAsync(ct);
+            var problem = data is null ? ("verify.config_differs", "The data of the revision is gone.") : (await VerifyAsync(new ProxyConfig("", digest), data, settings, ct)).Failure;
+            if (problem is { } p) await revisions.SetStateAsync(unfinished.Id, "failed", p.Item1, p.Item2, ct);
+            else await revisions.SealAppliedAsync(unfinished.Id, digest, ct);
             return;
         }
         if (live.RevisionId is null) await revisions.AdoptAsync(await snapshots.ReadAsync(ct), Canonical.Normalize(liveJson), digest, ct);
@@ -60,10 +65,15 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
 
     private static bool IsEmpty(string json) => string.IsNullOrWhiteSpace(json) || json.Trim() == "null";
 
-    public async Task<Result<ApplyOutcome>> ApplyAsync(ApplyRequest req, CancellationToken ct)
+    /// <summary>The longest an apply may run once it has the lock. Its steps never follow the request that started it: a closed tab must not leave a load without its verify and its rollback.</summary>
+    public TimeSpan MaxDuration { get; init; } = TimeSpan.FromMinutes(5);
+
+    public async Task<Result<ApplyOutcome>> ApplyAsync(ApplyRequest req, CancellationToken requestToken)
     {
-        await using var held = await applyLock.TryAcquireAsync(ct);
+        await using var held = await applyLock.TryAcquireAsync(requestToken);
         if (held is null) return Error.Conflict("apply.busy", "Another apply is running.");
+        using var own = new CancellationTokenSource(MaxDuration);
+        var ct = own.Token;
         var steps = new Steps(_clock);
         steps.Add("lock", "ok");
 
