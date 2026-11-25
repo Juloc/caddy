@@ -321,6 +321,7 @@ export default {
   "route.customText": "Caddy text for this route",
   "route.customTextHint": "The usual directives of a route, for example header, rewrite, reverse_proxy, respond. It is checked by Caddy before it is saved.",
   "route.customWarning": "Free text: it is checked, but what it does inside its own route is up to you.",
+  "warning.host.mixed": "{subject} has protected and open routes. A protection by path is only as strong as the service’s reading of paths; protect the whole host if you can.",
   "warning.route.custom": "{subject} has a custom text: look at what it does in the details.",
   "field.custom.empty": "Write the text.",
   "field.custom.too_long": "The text is too long.",

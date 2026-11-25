@@ -91,13 +91,14 @@ public static class ConfigBuilder
             .ThenBy(x => x.Route.Position)
             .ThenBy(x => x.Route.Id);
 
+        var protectedHosts = ordered.Where(x => x.Route.Protected).Select(x => x.Host).ToHashSet(StringComparer.Ordinal);
         var list = new JsonArray();
         // first of all, for every host and every route: a client cannot bring the headers the gate speaks in (they would reach an upstream as if the proxy had set them),
         // and the doors of the gate are not reachable from outside at all (the secret is the second line, not the only one)
         list.Add(new JsonObject { ["handle"] = new JsonArray(new JsonObject { ["handler"] = "headers", ["request"] = new JsonObject { ["delete"] = new JsonArray(GateHeaders.Select(h => (JsonNode)h).ToArray()) } }) });
         list.Add(new JsonObject { ["match"] = new JsonArray(new JsonObject { ["path"] = new JsonArray("/api/gate", "/api/gate/*") }), ["handle"] = new JsonArray(Static(404, "Not found")), ["terminal"] = true });
         foreach (var host in ordered.Where(x => x.Route.Protected).Select(x => x.Host).Distinct(StringComparer.Ordinal)) foreach (var gateRoute in GateRoutes(host, settings)) list.Add(gateRoute);
-        foreach (var (r, _, host) in ordered) list.Add(RouteJson(r, host, settings));
+        foreach (var (r, _, host) in ordered) list.Add(RouteJson(r, host, settings, protectedHosts));
         list.Add(new JsonObject { ["handle"] = new JsonArray(Static(404, "Not found")) });   // a host nobody owns
 
         return new JsonObject
@@ -121,7 +122,8 @@ public static class ConfigBuilder
         };
     }
 
-    private static readonly string[] GateHeaders = ["Remote-User", "X-Gate-Secret", "X-Gate-Host", "X-Gate-Client"];
+    // the underscore spellings too: some upstreams (CGI-style) treat Remote_User like Remote-User
+    private static readonly string[] GateHeaders = ["Remote-User", "X-Gate-Secret", "X-Gate-Host", "X-Gate-Client", "Remote_User", "X_Gate_Secret", "X_Gate_Host", "X_Gate_Client"];
 
     /// <summary>The secret of the gate as the proxy reads it: from the file the app writes next to the DNS secrets, at every request. It is not in the document.</summary>
     public static string GateSecretPlaceholder(ProxySettings s) => "{file." + s.ProxySecretDirectory + "/GATE_SECRET}";
@@ -182,22 +184,25 @@ public static class ConfigBuilder
                     ["match"] = new JsonArray(new JsonObject { ["not"] = new JsonArray(new JsonObject { ["vars"] = new JsonObject { ["{http.reverse_proxy.header.Remote-User}"] = new JsonArray("") } }) }),
                 }),
         });
-        var dropCookies = new JsonObject
-        {
-            ["handler"] = "headers",
-            ["request"] = new JsonObject { ["replace"] = new JsonObject { ["Cookie"] = new JsonArray(new JsonObject { ["search_regexp"] = @"(?:^|;\s*)__Host-gate(?:-nonce)?=[^;]*", ["replace"] = "" }) } },
-        };
-        return new JsonArray(check, dropCookies);
+        return new JsonArray(check, DropGateCookies());
     }
 
-    private static JsonObject RouteJson(RouteData r, string host, ProxySettings settings)
+    /// <summary>Takes the gate's cookies out of the request (whatever the case of their names), so they never reach an upstream.</summary>
+    private static JsonObject DropGateCookies() => new()
+    {
+        ["handler"] = "headers",
+        ["request"] = new JsonObject { ["replace"] = new JsonObject { ["Cookie"] = new JsonArray(new JsonObject { ["search_regexp"] = @"(?i)(?:^|;\s*)__Host-gate(?:-nonce)?=[^;]*", ["replace"] = "" }) } },
+    };
+
+    private static JsonObject RouteJson(RouteData r, string host, ProxySettings settings, HashSet<string> protectedHosts)
     {
         var matcher = new JsonObject { ["host"] = new JsonArray(host) };
         if (r.PathPrefix != "/") matcher["path"] = new JsonArray(r.PathPrefix, r.PathPrefix + "/*");
         return new JsonObject
         {
             ["match"] = new JsonArray(matcher),
-            ["handle"] = r.Protected ? Concat(GateHandlers(r, settings), Handlers(r)) : Handlers(r),
+            // on a host that has a protected route the others lose the gate's cookies as well: the cookie is the host's, not the route's
+            ["handle"] = r.Protected ? Concat(GateHandlers(r, settings), Handlers(r)) : settings is { } && protectedHosts.Contains(host) ? Concat(new JsonArray(DropGateCookies()), Handlers(r)) : Handlers(r),
             ["terminal"] = true,
         };
     }

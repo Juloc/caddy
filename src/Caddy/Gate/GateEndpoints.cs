@@ -19,7 +19,7 @@ internal static class GateEndpoints
     public static ApiDoor Door { get; } = new(Prefix, ctx => ctx.RequestServices.GetRequiredService<GateService>().DoorAsync(ctx), 4096);
 
     private static string Client(HttpContext ctx) => System.Net.IPAddress.TryParse(ctx.Request.Headers["X-Gate-Client"].FirstOrDefault(), out var ip) ? ip.ToString() : "unknown";
-    private static string? Cookie(HttpContext ctx, string name) => ctx.Request.Cookies.TryGetValue(name, out var v) ? v : null;
+    private static string? Cookie(HttpContext ctx, string name) => GateRules.CookieValue(ctx.Request.Headers.Cookie.Select(c => c ?? ""), name);
 
     internal static void SetCookie(HttpContext ctx, string name, string value, TimeSpan life) =>
         ctx.Response.Cookies.Append(name, value, new CookieOptions

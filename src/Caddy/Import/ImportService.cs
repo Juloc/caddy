@@ -70,7 +70,7 @@ public sealed class ImportService(NpgsqlDataSource db)
             {
                 domainIds[d.OldId] = existing;
                 actions.Add(new("domain.update", d.Name));
-                if (!dryRun) await conn.ExecAsync(tx, "update domains set cert_plan = $2, cover_apex = $3, challenge = $4, dns_provider_id = $5, enabled = $6 where id = $1", ct, existing, d.CertPlan, d.CoverApex, d.Challenge, provider, d.Enabled);
+                if (!dryRun) await conn.ExecAsync(tx, "update domains set cert_plan = $2, cover_apex = $3, challenge = $4, dns_provider_id = $5, enabled = case when $6 then enabled else enabled end where id = $1", ct, existing, d.CertPlan, d.CoverApex, d.Challenge, provider, d.Enabled);
                 continue;
             }
             if (await Scalar<Guid?>(conn, tx, "select id from domains where name = $1", ct, d.Name) is { } same)
@@ -98,7 +98,7 @@ public sealed class ImportService(NpgsqlDataSource db)
             {
                 actions.Add(new("route.update", subject));
                 if (!dryRun) await conn.ExecAsync(tx,
-                    "update routes set domain_id = $2, label = $3, path_prefix = $4, kind = $5, position = $6, enabled = $7, cert_source = $8, upstream_host = $9, upstream_port = $10, upstream_tls = $11, upstream_tls_skip_verify = $12, preserve_host = $13, redirect_target = $14, redirect_permanent = $15, custom_text = $16, custom_adapted = $17::text::jsonb, answer_status = $18, answer_body = $19, note = $20, protected = $21, updated_at = now() where id = $1",
+                    "update routes set domain_id = $2, label = $3, path_prefix = $4, kind = $5, position = $6, enabled = case when $7 then enabled else enabled end, cert_source = $8, upstream_host = $9, upstream_port = $10, upstream_tls = $11, upstream_tls_skip_verify = $12, preserve_host = $13, redirect_target = $14, redirect_permanent = $15, custom_text = $16, custom_adapted = $17::text::jsonb, answer_status = $18, answer_body = $19, note = $20, protected = case when $21 then protected else protected end, updated_at = now() where id = $1",
                     ct, [existing, domainId, .. args]);
                 continue;
             }

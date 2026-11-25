@@ -52,6 +52,19 @@ public static class GateRules
     public static string Pack(string host, string returnPath, string nonce) =>
         System.Buffers.Text.Base64Url.EncodeToString(Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(new { host, ret = returnPath, n = nonce })));
 
+    /// <summary>The value of a cookie by its exact name (case counts: the proxy's removal of the cookies is case-insensitive, so a differently written name must not count here).</summary>
+    public static string? CookieValue(IEnumerable<string> cookieHeaders, string name)
+    {
+        foreach (var header in cookieHeaders)
+            foreach (var part in header.Split(';'))
+            {
+                var p = part.AsSpan().Trim();
+                var eq = p.IndexOf('=');
+                if (eq > 0 && p[..eq].SequenceEqual(name)) return p[(eq + 1)..].ToString();
+            }
+        return null;
+    }
+
     public static byte[] Hash(string token) => SHA256.HashData(Encoding.UTF8.GetBytes(token));
 
     /// <summary>A comparison that takes the same time wherever the texts differ: both are hashed first, so the length does not leak either.</summary>
