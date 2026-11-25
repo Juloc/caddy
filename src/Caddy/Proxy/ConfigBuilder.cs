@@ -38,6 +38,7 @@ public static class ConfigBuilder
 
         // values Caddy would expand or dial must be plain: the settings are checked again here, whatever stored them
         if (settings.AcmeEmail is { } mail && !ProxyValidator.IsEmail(mail)) return Error.Invalid("settings.invalid", "The e-mail address is not valid.");
+        if (settings.GuardAllowlist?.Any(x => !Protection.AddressRules.IsAddressOrNetwork(x)) == true || settings.GuardTrustedProxy?.Any(x => !Protection.AddressRules.IsAddressOrNetwork(x)) == true) return Error.Invalid("settings.invalid", "An address list is not valid.");
         if (!CustomRoutes.PlainDial(settings.AppUpstream)) return Error.Invalid("settings.invalid", "The address of the app is not a host and a port.");
         if (settings.AcmeIssuer == "acme" && string.IsNullOrEmpty(settings.AcmeDirectory))   // a directory override is the development setup, where no authority is contacted
         {
@@ -101,6 +102,8 @@ public static class ConfigBuilder
 
         var protectedHosts = ordered.Where(x => x.Route.Protected).Select(x => x.Host).ToHashSet(StringComparer.Ordinal);
         var list = new JsonArray();
+        // the guard: the limiter and the block list, for every request on every host, before anything else (the module itself is unchanged: section 5)
+        if (settings.GuardEnabled) list.Add(new JsonObject { ["handle"] = new JsonArray(GuardHandler(settings)) });
         // first of all, for every host and every route: a client cannot bring the headers the gate speaks in (they would reach an upstream as if the proxy had set them),
         // and the doors of the gate are not reachable from outside at all (the secret is the second line, not the only one)
         list.Add(new JsonObject { ["handle"] = new JsonArray(new JsonObject { ["handler"] = "headers", ["request"] = new JsonObject { ["delete"] = new JsonArray(GateHeaders.Select(h => (JsonNode)h).ToArray()) } }) });
@@ -131,6 +134,18 @@ public static class ConfigBuilder
     }
 
     // the underscore spellings too: some upstreams (CGI-style) treat Remote_User like Remote-User
+    private static JsonObject GuardHandler(ProxySettings s)
+    {
+        var h = new JsonObject
+        {
+            ["handler"] = "caddy_ui_guard", ["requests"] = s.GuardRequests, ["window"] = s.GuardWindow, ["burst"] = s.GuardBurst, ["block"] = s.GuardBlock,
+            ["blocklist_file"] = s.GuardBlocklistFile, ["event_log"] = s.GuardEventLog,
+        };
+        if (s.GuardTrustedProxy is { Count: > 0 } t) h["trusted_proxy"] = new JsonArray(t.Select(x => (JsonNode)x).ToArray());
+        if (s.GuardAllowlist is { Count: > 0 } a) h["allowlist"] = new JsonArray(a.Select(x => (JsonNode)x).ToArray());
+        return h;
+    }
+
     private static readonly string[] GateHeaders = ["Remote-User", "X-Gate-Secret", "X-Gate-Host", "X-Gate-Client", "Remote_User", "X_Gate_Secret", "X_Gate_Host", "X_Gate_Client"];
 
     /// <summary>The secret of the gate as the proxy reads it: from the file the app writes next to the DNS secrets, at every request. It is not in the document.</summary>
@@ -324,7 +339,7 @@ public static class ConfigBuilder
             ["access"] = new JsonObject
             {
                 ["include"] = new JsonArray("http.log.access." + AccessLogger),
-                ["writer"] = new JsonObject { ["output"] = "file", ["filename"] = settings.LogFile, ["roll"] = true, ["roll_size_mb"] = 100, ["roll_keep"] = 10 },
+                ["writer"] = new JsonObject { ["output"] = "file", ["filename"] = settings.LogFile, ["mode"] = "0640", ["roll"] = true, ["roll_size_mb"] = 100, ["roll_keep"] = 10 },   // 0640: the app reads the log through the shared group
                 // what must never be written: removed before the line exists (the old app cleaned afterwards)
                 ["encoder"] = new JsonObject
                 {

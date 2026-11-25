@@ -1,0 +1,82 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Text.Json;
+using Base.Web.Settings;
+
+namespace Caddy.Protection;
+
+/// <summary>Addresses and networks as the owner writes them: "203.0.113.5", "2001:db8::1", "198.51.100.0/24".</summary>
+public static class AddressRules
+{
+    public static IPAddress? Normalize(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text) || text.Length > 45 || !IPAddress.TryParse(text.Trim(), out var ip)) return null;
+        if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+        if (ip.AddressFamily == AddressFamily.InterNetwork && text.Trim().Count(c => c == '.') != 3) return null;   // "1.2" is not an address here
+        return ip;
+    }
+
+    public static bool IsAddressOrNetwork(string? s)
+    {
+        if (string.IsNullOrWhiteSpace(s) || s.Length > 60) return false;
+        if (!s.Contains('/')) return Normalize(s) is not null;
+        var parts = s.Split('/');
+        return parts.Length == 2 && Normalize(parts[0]) is { } ip && int.TryParse(parts[1], out var bits) && bits >= 0 && bits <= (ip.AddressFamily == AddressFamily.InterNetwork ? 32 : 128);
+    }
+
+    public static bool InNetworks(IPAddress ip, IEnumerable<string> list)
+    {
+        foreach (var item in list)
+        {
+            if (!item.Contains('/')) { if (Normalize(item) is { } one && one.Equals(ip)) return true; continue; }
+            var parts = item.Split('/');
+            if (parts.Length == 2 && Normalize(parts[0]) is { } net && int.TryParse(parts[1], out var bits) && net.AddressFamily == ip.AddressFamily && new IPNetwork(net, bits).Contains(ip)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>An address that can be blocked: not unspecified, not multicast, not the IPv4 broadcast.</summary>
+    public static bool IsBlockable(IPAddress ip) =>
+        !ip.Equals(IPAddress.Any) && !ip.Equals(IPAddress.IPv6Any) && !ip.Equals(IPAddress.Broadcast) && !ip.IsIPv6Multicast && !(ip.AddressFamily == AddressFamily.InterNetwork && ip.GetAddressBytes()[0] >= 224);
+}
+
+/// <summary>The settings of protection (ARCHITECTURE.md, section 10); a missing value means the default. The lowest values a rule accepts keep every rule above a single request.</summary>
+public sealed record ProtectionSettings(IReadOnlyList<string> Allowlist, bool AutoOn, int AutoMinutes, Thresholds Rules)
+{
+    public const string Allow = "protection.allowlist", AutoEnabled = "protection.auto.enabled", AutoLength = "protection.auto.minutes",
+        RateOn = "protection.rate.enabled", RatePerMinute = "protection.rate.perMinute", RateMinutes = "protection.rate.minutes",
+        ErrorsOn = "protection.errors.enabled", ErrorsMin = "protection.errors.minRequests", ErrorsPercent = "protection.errors.percent",
+        ScannerOn = "protection.scanner.enabled", ScannerHits = "protection.scanner.hits", ScannerExtra = "protection.scanner.extraPaths",
+        AgentOn = "protection.agent.enabled", AgentMin = "protection.agent.minRequests",
+        GuardOn = "guard.enabled", GuardRequests = "guard.requests", GuardWindow = "guard.window", GuardBurst = "guard.burst", GuardBlock = "guard.block", GuardTrusted = "guard.trustedProxy";
+
+    public const int DefaultAutoMinutes = 15, MaxAutoMinutes = 1440;
+
+    public static IReadOnlyList<SettingRule> Rules_ { get; } =
+    [
+        SettingRule.TextList(Allow, SettingScope.Instance, 50, 60, AddressRules.IsAddressOrNetwork),
+        SettingRule.Bool(AutoEnabled, SettingScope.Instance), SettingRule.Int(AutoLength, SettingScope.Instance, 1, MaxAutoMinutes),
+        SettingRule.Bool(RateOn, SettingScope.Instance), SettingRule.Int(RatePerMinute, SettingScope.Instance, 60, 100000), SettingRule.Int(RateMinutes, SettingScope.Instance, 2, 10),
+        SettingRule.Bool(ErrorsOn, SettingScope.Instance), SettingRule.Int(ErrorsMin, SettingScope.Instance, 20, 10000), SettingRule.Int(ErrorsPercent, SettingScope.Instance, 50, 100),
+        SettingRule.Bool(ScannerOn, SettingScope.Instance), SettingRule.Int(ScannerHits, SettingScope.Instance, 3, 1000),
+        SettingRule.TextList(ScannerExtra, SettingScope.Instance, 50, 100, s => s.StartsWith('/') || s.StartsWith('.')),
+        SettingRule.Bool(AgentOn, SettingScope.Instance), SettingRule.Int(AgentMin, SettingScope.Instance, 10, 10000),
+        SettingRule.Bool(GuardOn, SettingScope.Instance), SettingRule.Int(GuardRequests, SettingScope.Instance, 10, 100000), SettingRule.OneOf(GuardWindow, SettingScope.Instance, "30s", "1m", "5m"),
+        SettingRule.Int(GuardBurst, SettingScope.Instance, 0, 100000), SettingRule.OneOf(GuardBlock, SettingScope.Instance, "1m", "5m", "15m", "1h"),
+        SettingRule.TextList(GuardTrusted, SettingScope.Instance, 20, 60, AddressRules.IsAddressOrNetwork),
+    ];
+
+    private static bool Bool(IReadOnlyDictionary<string, string> s, string key, bool def) => s.TryGetValue(key, out var v) ? v == "true" : def;
+    private static int Int(IReadOnlyDictionary<string, string> s, string key, int def) => s.TryGetValue(key, out var v) && int.TryParse(v, out var n) ? n : def;
+    private static string[] List(IReadOnlyDictionary<string, string> s, string key) => s.TryGetValue(key, out var v) ? JsonSerializer.Deserialize<string[]>(v) ?? [] : [];
+
+    public static ProtectionSettings Read(IReadOnlyDictionary<string, string> s)
+    {
+        var d = new Thresholds();
+        return new ProtectionSettings([.. List(s, Allow).Where(AddressRules.IsAddressOrNetwork)], Bool(s, AutoEnabled, false), Math.Clamp(Int(s, AutoLength, DefaultAutoMinutes), 1, MaxAutoMinutes),
+            new Thresholds(Bool(s, RateOn, d.RateOn), Math.Max(60, Int(s, RatePerMinute, d.RatePerMinute)), Math.Clamp(Int(s, RateMinutes, d.RateMinutes), 2, 10),
+                Bool(s, ErrorsOn, d.ErrorsOn), Math.Max(20, Int(s, ErrorsMin, d.ErrorsMinRequests)), Math.Clamp(Int(s, ErrorsPercent, d.ErrorsPercent), 50, 100),
+                Bool(s, ScannerOn, d.ScannerOn), Math.Max(3, Int(s, ScannerHits, d.ScannerHits)), List(s, ScannerExtra),
+                Bool(s, AgentOn, d.AgentOn), Math.Max(10, Int(s, AgentMin, d.AgentMinRequests))));
+    }
+}

@@ -46,6 +46,13 @@ public static class ProxySettingRules
     {
         string? Str(string key) => stored.TryGetValue(key, out var j) ? JsonDocument.Parse(j).RootElement.GetString() : null;
         return new ProxySettings(
+            GuardEnabled: !stored.TryGetValue(Caddy.Protection.ProtectionSettings.GuardOn, out var gOn) || gOn == "true",
+            GuardRequests: stored.TryGetValue(Caddy.Protection.ProtectionSettings.GuardRequests, out var gReq) && int.TryParse(gReq, out var gr) ? gr : 300,
+            GuardWindow: stored.TryGetValue(Caddy.Protection.ProtectionSettings.GuardWindow, out var gWin) ? JsonDocument.Parse(gWin).RootElement.GetString() ?? "1m" : "1m",
+            GuardBurst: stored.TryGetValue(Caddy.Protection.ProtectionSettings.GuardBurst, out var gBur) && int.TryParse(gBur, out var gb) ? gb : 60,
+            GuardBlock: stored.TryGetValue(Caddy.Protection.ProtectionSettings.GuardBlock, out var gBlk) ? JsonDocument.Parse(gBlk).RootElement.GetString() ?? "15m" : "15m",
+            GuardTrustedProxy: stored.TryGetValue(Caddy.Protection.ProtectionSettings.GuardTrusted, out var gTr) ? JsonSerializer.Deserialize<string[]>(gTr) : null,
+            GuardAllowlist: stored.TryGetValue(Caddy.Protection.ProtectionSettings.Allow, out var gAl) ? JsonSerializer.Deserialize<string[]>(gAl) : null,
             DdnsServicesV4: stored.TryGetValue(DdnsServicesV4, out var d4) ? JsonSerializer.Deserialize<string[]>(d4) : null,
             DdnsServicesV6: stored.TryGetValue(DdnsServicesV6, out var d6) ? JsonSerializer.Deserialize<string[]>(d6) : null,
             CustomHandlers: stored.TryGetValue(CustomHandlers, out var customJson) ? JsonSerializer.Deserialize<string[]>(customJson) : null,

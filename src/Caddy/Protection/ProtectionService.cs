@@ -1,0 +1,146 @@
+using System.Text.Json;
+using Base.Core;
+using Base.Data;
+using Microsoft.Extensions.Hosting;
+using Npgsql;
+
+namespace Caddy.Protection;
+
+public sealed record SuggestionView(string Address, IReadOnlyList<RuleHit> Hits);
+public sealed record EventView(DateTimeOffset At, string Kind, string? Address, string? Host, string? Reason);
+public sealed record ProtectionStatus(bool AutoOn, int AutoMinutes, int ActiveBlocks, int LimitedToday, int LimiterBlocksToday, int ClientsLimitedToday, IReadOnlyList<EventView> Events, IReadOnlyList<SuggestionView> Suggestions, string? FileError, int Overflow);
+
+/// <summary>
+/// What the guard logged and what the access log shows (ARCHITECTURE.md, section 10): the events are stored (90 days), the counters of the last 15 minutes live in memory only,
+/// the rating runs over them every 30 seconds. With the switch off its hits are only suggestions; with it on, every hit of an enabled rule makes a short block.
+/// </summary>
+public sealed class ProtectionService(NpgsqlDataSource db, BlockService blocks, TimeProvider clock, ILogger<ProtectionService> log)
+{
+    public string EventFile { get; init; } = "/run/caddy-guard/events.json";
+    public string AccessFile { get; init; } = "/var/log/caddy/access.json";
+    private readonly ClientCounters _counters = new();
+    private readonly object _gate = new();
+    private IReadOnlyList<SuggestionView> _suggestions = [];
+
+    private async Task<TailCheckpoint?> CheckpointAsync(string source, CancellationToken ct) =>
+        await db.FirstAsync("select head_hash, head_len, byte_offset from log_checkpoints where source = $1", r => new TailCheckpoint(r.GetFieldValue<byte[]>(0), r.GetInt32(1), r.GetInt64(2)), ct, source);
+
+    private Task SaveAsync(string source, TailCheckpoint c, CancellationToken ct) =>
+        db.ExecAsync("insert into log_checkpoints (source, head_hash, head_len, byte_offset, updated_at) values ($1, $2, $3, $4, now()) on conflict (source) do update set head_hash = excluded.head_hash, head_len = excluded.head_len, byte_offset = excluded.byte_offset, updated_at = now()",
+            ct, source, c.HeadHash, c.HeadLen, c.Offset);
+
+    /// <summary>Reads what the guard module wrote since the last time and stores it as events. The file is emptied when it is read to its end and has grown large.</summary>
+    public async Task<int> IngestEventsAsync(CancellationToken ct)
+    {
+        var cp = await CheckpointAsync("guard-events", ct);
+        var total = 0;
+        for (var round = 0; round < 3; round++)
+        {
+            var r = LogTail.Read(EventFile, cp);
+            foreach (var line in r.Lines)
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(line); var e = doc.RootElement;
+                    var ip = AddressRules.Normalize(e.TryGetProperty("client_ip", out var c) ? c.GetString() : null);
+                    var at = e.TryGetProperty("ts", out var t) && DateTimeOffset.TryParse(t.GetString(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var when) ? when : clock.GetUtcNow();
+                    string? S(string n) => e.TryGetProperty(n, out var p) ? p.GetString() : null;
+                    await db.ExecAsync("insert into security_events (at, kind, address, host, endpoint, reason) values ($1, $2, $3::inet, $4, $5, $6)", ct, at, (S("kind") ?? "?")[..Math.Min(30, (S("kind") ?? "?").Length)], ip?.ToString(), Clip(S("host"), 253), Clip(S("endpoint"), 300), Clip(S("reason"), 200));
+                    total++;
+                }
+                catch (JsonException) { }
+            }
+            cp = r.Checkpoint; await SaveAsync("guard-events", cp, ct);
+            if (!r.More) break;
+        }
+        if (cp is { } done && File.Exists(EventFile) && new FileInfo(EventFile).Length is > 4 << 20 && new FileInfo(EventFile).Length == done.Offset)
+        {
+            try { File.WriteAllBytes(EventFile, []); await db.ExecAsync("delete from log_checkpoints where source = 'guard-events'", ct); } catch (IOException) { }
+        }
+        return total;
+    }
+
+    private static string? Clip(string? s, int n) => s is null ? null : s.Length <= n ? s : s[..n];
+
+    /// <summary>Reads the access log since the last time into the counters (memory only). No request body is in it, and the cookie is already removed by the log's own filter.</summary>
+    public async Task<int> IngestAccessAsync(CancellationToken ct, IReadOnlyList<string>? scannerExtra = null)
+    {
+        var cp = await CheckpointAsync("access", ct);
+        var total = 0;
+        for (var round = 0; round < 3; round++)
+        {
+            var r = LogTail.Read(AccessFile, cp, startFromEnd: cp is null ? 1 << 20 : null);
+            lock (_gate)
+            {
+                _counters.ScannerExtra = scannerExtra;
+                foreach (var line in r.Lines) if (AccessLogParser.TryParse(line) is { } e) { _counters.Add(e); total++; }
+            }
+            cp = r.Checkpoint; await SaveAsync("access", cp, ct);
+            if (!r.More) break;
+        }
+        return total;
+    }
+
+    /// <summary>The rating over the counters. Returns the hits of clients that are still active, not allow-listed, not trusted and not blocked; with the switch on it also makes the blocks.</summary>
+    public async Task<IReadOnlyList<SuggestionView>> EvaluateAsync(CancellationToken ct)
+    {
+        var s = await blocks.SettingsAsync(ct);
+        var now = clock.GetUtcNow();
+        IReadOnlyList<ClientWindow> windows;
+        lock (_gate) { _counters.ScannerExtra = s.Rules.ScannerExtra; windows = _counters.Snapshot(now); }
+        var (active, _) = await blocks.ListAsync(new PageRequest(1, null), ct);
+        var blocked = active.Select(b => b.Address).ToHashSet();
+        var trusted = (await blocks.TrustedAsync(ct)).Select(t => t.Address).ToHashSet();
+        var result = new List<SuggestionView>();
+        foreach (var w in windows.Where(w => ProtectionRules.IsActive(w, now)))
+        {
+            var ip = AddressRules.Normalize(w.Client);
+            if (ip is null || blocked.Contains(ip.ToString()) || trusted.Contains(ip.ToString()) || AddressRules.InNetworks(ip, s.Allowlist) || !AddressRules.IsBlockable(ip)) continue;
+            var hits = ProtectionRules.Evaluate(w, s.Rules, now);
+            if (hits.Count == 0) continue;
+            result.Add(new SuggestionView(ip.ToString(), hits));
+            if (s.AutoOn && await blocks.AutoBlockAsync(hits[0], s.AutoMinutes, ct) is not null) log.LogInformation("Automatic block by rule {Rule}", hits[0].Rule);
+        }
+        if (s.AutoOn) result.RemoveAll(x => true);   // made into blocks: the page lists them as blocks, not as suggestions
+        _suggestions = result;
+        return result;
+    }
+
+    public async Task<ProtectionStatus> StatusAsync(CancellationToken ct)
+    {
+        var s = await blocks.SettingsAsync(ct);
+        var (active, _) = await blocks.ListAsync(new PageRequest(1, null), ct);
+        var from = clock.GetUtcNow().UtcDateTime.Date;
+        var counts = await db.FirstAsync("select count(*) filter (where kind = 'rate_limit')::int, count(*) filter (where kind = 'blocked')::int, count(distinct address)::int from security_events where at >= $1", r => (r.GetInt32(0), r.GetInt32(1), r.GetInt32(2)).ToTuple(), ct, new DateTimeOffset(from, TimeSpan.Zero));
+        var events = await db.QueryAsync("select at, kind, address::text, host, reason from security_events order by at desc limit 15", r => new EventView(r.Time(0), r.GetString(1), r.IsDBNull(2) ? null : Strip(r.GetString(2)), r.TextOrNull(3), r.TextOrNull(4)), ct);
+        return new ProtectionStatus(s.AutoOn, s.AutoMinutes, active.Count, counts!.Item1, counts.Item2, counts.Item3, events, _suggestions, blocks.FileError, _counters.Overflow);
+    }
+
+    private static string Strip(string inet) => inet.Contains('/') ? inet[..inet.IndexOf('/')] : inet;
+}
+
+/// <summary>Every 10 seconds the two logs are read (the length first: nothing new, nothing done), every 30 the rating runs, every minute the block file is kept right, every day the old is deleted.</summary>
+public sealed class ProtectionBackground(ProtectionService protection, BlockService blocks, TimeProvider clock, ILogger<ProtectionBackground> log) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stop)
+    {
+        try { await Task.Delay(TimeSpan.FromSeconds(8), stop); } catch (OperationCanceledException) { return; }
+        DateTimeOffset lastEval = default, lastTick = default, lastClean = default;
+        while (!stop.IsCancellationRequested)
+        {
+            try
+            {
+                var now = clock.GetUtcNow();
+                var s = await blocks.SettingsAsync(stop);
+                await protection.IngestEventsAsync(stop);
+                await protection.IngestAccessAsync(stop, s.Rules.ScannerExtra);
+                if (now - lastEval >= TimeSpan.FromSeconds(30)) { lastEval = now; await protection.EvaluateAsync(stop); }
+                if (now - lastTick >= TimeSpan.FromMinutes(1)) { lastTick = now; await blocks.TickAsync(stop); }
+                if (now - lastClean >= TimeSpan.FromDays(1)) { lastClean = now; await blocks.CleanupAsync(stop); }
+            }
+            catch (OperationCanceledException) { return; }
+            catch (Exception e) { log.LogWarning(e, "The protection loop failed"); }
+            try { await Task.Delay(TimeSpan.FromSeconds(10), stop); } catch (OperationCanceledException) { return; }
+        }
+    }
+}
