@@ -529,6 +529,53 @@ Today (milestone 1) it proves that **login and logout work with the stored secre
 3. **Typed confirmation** for the delete of a name that carries a route: *proposal:* yes, it is the one place.
 4. **Record kinds:** A, AAAA, CNAME, TXT editable, the rest read-only. *Proposal:* as written; MX would be next if the owner needs it.
 
+## 10. Milestone 4: protection (design)
+
+The guard module stays **unchanged** (section 5). What this milestone adds is the app's side of it: the guard in the configuration, the block list file, the owner's allow-list, a small rating of what hits the proxy, and one page.
+
+### The guard in the configuration
+
+One handler `caddy_ui_guard` as the **first route of the main server** (no matcher, not terminal), so every request on every host passes it before anything else. Its values come from settings (`guard.enabled` default on, `guard.requests` 300, `guard.window` 1m, `guard.burst` 60, `guard.block` 15m, `guard.trustedProxy` []), plus `allowlist` = the owner's allow-list (below), `blocklist_file` and `event_log` in a **new shared volume** `guard` (`/run/caddy-guard/` in both containers, the same fixed numbers as the other shared folders: setgid, group 1900). A change of these values is a configuration change and goes through the normal apply (preview, verify, rollback). **The block list needs no apply**: the module re-reads its file when the file's modification time changes (it looks at most every 2 seconds).
+
+*What the unchanged module does by itself, said plainly:* besides the file it limits by a token bucket and, **after 3 violations in a row, blocks that address in its memory** for `block` (and for 1 hour after 6, 24 hours after 10: hard-coded). That is the limiter's own escalation, not this app's automatic block; it cannot be switched off by configuration and cannot be released from the app (a restart of the proxy forgets it, the allow-list exempts). The app **shows** it (the event `blocked` with the reason "temporarily blocked after repeated rate-limit violations" in "what was limited today") and says that it is the limiter's. The 429 answers carry `Retry-After`; a block-list entry answers 403 with `Retry-After`.
+
+### Blocks
+
+Table `blocks` (section 1, with `rule` and `note` added): address, reason, source (`manual`, `auto`, `import`), created, **expires (never null)**, released, actor. By hand: an address (exact; networks are not supported by the module), a reason (required), a duration (minutes to 365 days, **always with an end**). Release is one tap; the list shows active blocks first with why and until when, imported ones marked ("from the old app"), then the released and expired ones for 90 days (the retention of section 6: an address is personal data). The old app's active exact-address blocks are imported (an old block without an expiry gets 30 days; networks are listed as not supported).
+
+**The file** (`blocklist.txt`, the module's format, read in its code: `address|RFC 3339 expiry|reason`, one exact address per line): rewritten from the table whenever a block is made, released or expires and at most once a minute for expiries; written to a temp file in the same folder, flushed to disk, renamed over the old one, the folder flushed, then **parsed back** with the module's own rules and compared with what was meant; a mismatch is an error shown on the page and the previous file is kept. Lines for an address in the allow-list or in the trusted list are never written. An expired line is also ignored by the module, so a missed rewrite never keeps a block longer than its end.
+
+**Never block the owner.** (1) `protection.allowlist`: the owner's own addresses and networks (settings, validated as addresses or CIDR). It goes into the guard's `allowlist` (never limited, never blocked) and into the app: a manual block of an allow-listed address is refused. (2) The address the **current session** comes from (the base's client address, as the trusted proxies say) can never be blocked: the request is refused with a clear message ("this is the address you are using now"). (3) A small `trusted` list ("never block this address again"): filled by one tap on an automatic block or a suggestion; it is **app-side only** (no apply): the app never writes a block for it and the rating skips it. It does not exempt the address from the limiter (only the allow-list does, because that is the module's configuration). Both lists are shown on the page.
+
+### The rating
+
+A **pure function** `ProtectionRules.Evaluate(window, thresholds) -> hits`, over what a small bounded **access-log tail reader** counts per client **in memory only**, in per-minute buckets of the last 15 minutes: requests, answers 404, answers 401 or 403, hits on scanner paths, and the user-agent class. (The log reader of milestone 5 does not exist yet; this reader is the first piece of it, with the same limits: wake every 10 s, a look at the file's length first, at most 8 MiB per cycle, lines up to 64 KiB, complete lines only, a position kept in `log_checkpoints` with the hash of the file's first 4 KiB, memory bounded by 10,000 clients, the rest counted as "other"; milestone 5 extends it, it does not replace it.) **Nothing per client is stored** by the rating; what is stored is a block (with its reason), a security event (90 days), and the trusted list. The reader never reads a request body (the log has none).
+
+Four named rules, each alone testable, each with a switch and thresholds in the settings (defaults in brackets; the lowest values the setting accepts are bounded so that **no rule can fire on a single request**):
+
+| Rule | Fires when, within the window | Defaults (minimum accepted) |
+|---|---|---|
+| `rate` | the average per minute over the last N minutes reaches P requests (a sustained flood below the limiter's own burst) | P 400 (60), N 3 (2) |
+| `errors` | at least M requests and a share of S percent or more of them were 404, 401 or 403 | M 40 (20), S 80 (50) |
+| `scanner` | H requests hit paths on the scanner list (`/.env`, `/.git/`, `/wp-login.php`, `/wp-admin`, `/xmlrpc.php`, `/phpmyadmin`, `/cgi-bin/`, `/vendor/phpunit`, `/etc/passwd`, `..%2f`, and a list the owner may extend) | H 5 (3) |
+| `agent` | at least M requests came with an **empty** user agent or one of a short list of known attack tools (`sqlmap`, `nikto`, `masscan`, `zgrab`, `nmap`, `acunetix`, `dirbuster`, `gobuster`, `wpscan`); ordinary scripting clients such as curl are **not** on it | M 20 (10) |
+
+Each hit says the rule, the numbers ("92 % of 130 requests were 404, 401 or 403 in 15 minutes") and the address. No outside lookup, no learning, no score: a rule fires or it does not.
+
+**Automatic blocks are off** (`protection.auto.enabled`, default off, a switch with a plain warning). **Off:** the rating still runs and the page shows its hits as **suggestions** ("block for 15 minutes", one tap, by hand, as a manual block with the rule as its reason). **On:** every hit of an enabled rule creates a block with source `auto`, the rule and the numbers as reason, and a length of `protection.auto.minutes` (default 15, at most 1440); a second hit of the same address while blocked changes nothing; an address that is allow-listed, trusted or the owner's current one is skipped. Every automatic block is listed with "Release" and "Never block this address again" (release + trusted).
+
+### What this milestone must not do
+
+Read request bodies (the log has none); store more per client than section 6 allows (counters live in memory for 15 minutes; blocks and events are kept 90 days after they end, then deleted by the daily clean-up); slow a request down (the rating works from the log after the fact; the guard module is the only thing in the request path and is unchanged); block on one request (every rule has a minimum count above one; an automatic block needs a rule, never a single answer).
+
+### Pages and endpoints
+
+The navigation gets the fourth entry **Protection** (it has content now). One page, phone first: *what was limited today* (counts of limited requests and of limiter blocks, the latest events with address, host and reason), *blocks* (active first, with why and until when; add a block in a dialog; release; imported marked), *suggestions* or *automatic blocks* depending on the switch, *the rules* (four tiles with a switch and their numbers), *my addresses* (allow-list and trusted). Endpoints (writes admin): `GET /api/protection`, `GET|POST /api/blocks`, `DELETE /api/blocks/{id}`, `POST /api/blocks/{id}/trust`, `GET|POST|DELETE /api/protection/trusted`, `GET /api/protection/events`; settings through the existing instance-settings endpoints.
+
+### Tests and proof
+
+Pure and unit-tested: each rule alone with its boundaries, the window (old buckets fall out), the scanner and agent lists, the thresholds' minimums, the block-list file (format, escaping of the reason, atomic write, parse back, expiry, allow-list and trusted lines left out), the rule "cannot block yourself or an allow-listed address", the automatic block (off: none; on: length and cap, skip lists), the tail reader (partial line, rotation, line too long, per-cycle limit). **By running against the test Caddy** (`dev/smoke-protection.sh`): a blocked address gets 403 with `Retry-After` and passes again within the file's reload after release; the limiter answers 429 with `Retry-After` (with a deliberately low limit); an allow-listed address is never limited or blocked; with the app stopped the last block list keeps working; the automatic rules, once switched on, block a scanner made of a few requests to scanner paths and leave an ordinary client alone.
+
 ## Open points: decided by the orchestrator (2026-11-24)
 
 1. **Reading the real installation: not yet.** The orchestrator asks the owner when milestone 1 runs against the test Caddy. Until then the import is built and tested against the fixture.
