@@ -148,4 +148,36 @@ public class CustomRouteTests
         Assert.StartsWith("https://route.invalid {\n\troute {\n", w);
         Assert.EndsWith("\n\t}\n}\n", w);
     }
+
+    [Theory]
+    // lb_retry_match becomes load_balancing.retry_match: a CEL expression there can read a file or the environment through ph(req, "file.…"), a yes/no oracle on secrets
+    [InlineData("""[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:1"}],"load_balancing":{"retry_match":[{"expression":"ph(req, 'file./run/caddy-ui-secrets/GATE_SECRET') == 'x'"}]}}]}]""", "reverse_proxy: load_balancing")]
+    [InlineData("""[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:1"}],"load_balancing":{"retry_match":[{"file":{"try_files":["/etc/passwd"]}}]}}]}]""", "reverse_proxy: load_balancing")]
+    [InlineData("""[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:1"}],"health_checks":{"active":{"uri":"/x"}}}]}]""", "reverse_proxy: health_checks")]
+    [InlineData("""[{"handle":[{"handler":"headers","response":{"require":{"status_code":[200]}}}]}]""", "headers.response: require")]
+    [InlineData("""[{"handle":[{"handler":"encode","match":{"status_code":[200]}}]}]""", "encode: match")]
+    [InlineData("""[{"handle":[{"handler":"static_response","body":"x","unknown_key":1}]}]""", "static_response: unknown_key")]
+    [InlineData("""[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:1"}],"transport":{"protocol":"http","tls":{"root_ca_pem_files":["/etc/passwd"]}}}]}]""", "transport.tls: root_ca_pem_files")]
+    [InlineData("""[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:1"}],"transport":{"protocol":"http","forward_proxy_url":"http://x"}}]}]""", "transport: forward_proxy_url")]
+    [InlineData("""[{"handle":[{"handler":"subroute","routes":[],"errors":{"routes":[{"handle":[{"handler":"vars"}],"x":1}]}}]}]""", "route: x")]
+    [InlineData("""[{"foo":1,"handle":[{"handler":"vars"}]}]""", "route: foo")]
+    public void A_key_that_nobody_listed_is_refused_at_every_place(string routes, string detail)
+    {
+        var r = CustomRoutes.Inspect(Empty, Doc(routes), []);
+        Assert.False(r.Ok); Assert.Equal("custom.key", r.Error!.Code); Assert.Equal(detail, r.Error.Message);
+    }
+
+    [Fact]
+    public void A_handler_the_owner_added_is_not_restricted_by_keys_but_still_by_name()
+    {
+        var routes = Doc("""[{"handle":[{"handler":"file_server","root":"/srv"}]}]""");
+        Assert.Equal("custom.handler", Code(routes));
+        Ok(routes, ["file_server"]);
+    }
+
+    [Fact]
+    public void A_route_level_match_must_be_a_list_of_matcher_sets()
+    {
+        Assert.False(CustomRoutes.Inspect(Empty, Doc("""[{"match":{"path":["/a"]},"handle":[{"handler":"vars"}]}]"""), []).Ok);
+    }
 }

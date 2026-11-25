@@ -111,6 +111,9 @@ for case in "second site|respond ok\n}\n}\nhttps://other.invalid {\nroute {\nres
             "backtick import|`import` /etc/hostname|custom.import" \
             "continued import|import\\\n/etc/hostname|custom.import" \
             "import in a block|route {\n\"import\" /etc/hostname\n}|custom.import" \
+            "retry match|reverse_proxy upstream-a:9000 {\nlb_retry_match {\nexpression {http.request.host} == \"x\"\n}\n}|custom\\.(key|syntax|matcher)" \
+            "health checks|reverse_proxy upstream-a:9000 {\nhealth_uri /up\n}|custom\\.key" \
+            "load balancing|reverse_proxy upstream-a:9000 upstream-b:9000 {\nlb_policy random\n}|custom\\.key" \
             "env placeholder|respond {env.HOME}|custom.placeholder" \
             "dollar placeholder|respond {\$HOME}|custom.placeholder" \
             "file_server|file_server|custom.handler" \
@@ -120,7 +123,7 @@ for case in "second site|respond ok\n}\n}\nhttps://other.invalid {\nroute {\nres
             "global option|respond ok\n}\n}\n{\nadmin off\n}\nhttps://x.invalid {\nroute {|custom.syntax"; do
   IFS='|' read -r name text want <<<"$case"
   out=$(custom "bad-${name// /-}" "$(printf '%b' "$text")")
-  echo "$out" | grep -q "\"fields\":{\"customText\":\"$want\"}" && pass "refused ($name): $want" || fail "custom '$name' not refused as $want: $(echo "$out" | head -c 200)"
+  echo "$out" | grep -qE "\"fields\":\{\"customText\":\"$want\"\}" && pass "refused ($name): $want" || fail "custom '$name' not refused as $want: $(echo "$out" | head -c 200)"
 done
 rc=$(api POST /api/proxy/apply '{}')
 echo "      apply: $(echo "$rc" | field 'd["state"]')"

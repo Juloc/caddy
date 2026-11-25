@@ -54,7 +54,8 @@ public static partial class CustomRoutes
         if (inner is null || Inner(empty) is null || !SameOutsideTheText(empty, real)) return Fail("custom.outside", "The text reaches outside its route.");
         var allowed = new HashSet<string>(Handlers.Concat(extraHandlers), StringComparer.Ordinal);
         var routes = inner["routes"] as JsonArray ?? [];
-        if (Walk(routes, allowed) is { } problem) return problem;
+        if (Structure(routes, allowed, 0) is { } problem) return problem;
+        if (Walk(routes, allowed) is { } stringProblem) return stringProblem;
         return routes.DeepClone().AsArray();
     }
 
@@ -110,6 +111,99 @@ public static partial class CustomRoutes
                 return HasPlaceholder(s) ? Fail("custom.placeholder", "Environment and file placeholders are not allowed.") : null;
             default: return null;
         }
+    }
+
+    // ---------- the structure: a named set of keys at every place, never a hunt for single bad keys (a key that nobody listed is refused)
+
+    private static readonly string[] RouteKeys = ["match", "handle", "terminal", "group"];
+    private static readonly string[] ResponseRuleKeys = ["match", "status_code", "routes"];
+    private static readonly string[] TransportKeys = ["protocol", "tls", "dial_timeout", "response_header_timeout", "read_timeout", "write_timeout", "versions"];
+    private static readonly string[] TlsKeys = ["insecure_skip_verify", "server_name"];   // no root_ca_pem_files and the like: they read files of the proxy's container
+    private static readonly string[] HeaderOps = ["set", "add", "delete", "replace", "deferred"];
+
+    /// <summary>The keys each allowed handler may have. A handler the owner added by setting has no list (it was opened knowingly); <c>vars</c> takes free names by design.</summary>
+    private static readonly Dictionary<string, string[]?> Schema = new(StringComparer.Ordinal)
+    {
+        ["reverse_proxy"] = ["upstreams", "headers", "transport", "handle_response", "flush_interval", "rewrite"],   // no load_balancing (retry_match), no health_checks, no dynamic_upstreams
+        ["static_response"] = ["status_code", "body", "headers", "close", "abort"],
+        ["headers"] = ["request", "response"],
+        ["rewrite"] = ["method", "uri", "strip_path_prefix", "strip_path_suffix", "uri_substring", "path_regexp"],
+        ["encode"] = ["encodings", "prefer", "minimum_length"],   // no match
+        ["request_body"] = ["max_size"],
+        ["subroute"] = ["routes", "errors"],
+        ["vars"] = null,
+        ["error"] = ["error", "status_code"],
+    };
+
+    private static Error? Keys(JsonObject o, IEnumerable<string> allowedKeys, string where)
+    {
+        var set = allowedKeys.ToHashSet(StringComparer.Ordinal);
+        foreach (var (key, _) in o) if (!set.Contains(key)) return Fail("custom.key", $"{where}: {key}");
+        return null;
+    }
+
+    /// <summary>Routes (of the text, of a subroute, of an error list, of a handle_response): their keys, matchers and handlers, each by its own list.</summary>
+    private static Error? Structure(JsonNode? node, HashSet<string> allowed, int depth)
+    {
+        if (depth > 12) return Fail("custom.key", "too deep");
+        if (node is null) return null;
+        if (node is not JsonArray routes) return Fail("custom.key", "routes");
+        foreach (var item in routes)
+        {
+            if (item is not JsonObject route) return Fail("custom.key", "route");
+            if (Keys(route, RouteKeys, "route") is { } k) return k;
+            if (route["match"] is { } match && (match is not JsonArray || CheckMatch(match) is not null)) return CheckMatch(match) ?? Fail("custom.key", "match");
+            if (route["handle"] is { } handle)
+            {
+                if (handle is not JsonArray list) return Fail("custom.key", "handle");
+                foreach (var h in list) if (Handler(h as JsonObject, allowed, depth) is { } e) return e;
+            }
+        }
+        return null;
+    }
+
+    private static Error? Handler(JsonObject? h, HashSet<string> allowed, int depth)
+    {
+        if (h is null || h["handler"]?.GetValue<string>() is not { } name) return Fail("custom.key", "handler");
+        if (!allowed.Contains(name)) return Fail("custom.handler", name);
+        if (Schema.TryGetValue(name, out var keys) && keys is not null)
+        {
+            if (name == "reverse_proxy" && h.ContainsKey("dynamic_upstreams")) return Fail("custom.upstream", "dynamic upstreams");
+            if (Keys(h, keys.Append("handler"), name) is { } k) return k;
+        }
+        switch (name)
+        {
+            case "subroute":
+                if (Structure(h["routes"], allowed, depth + 1) is { } r) return r;
+                if (h["errors"] is JsonObject errors) { if (Keys(errors, ["routes"], "errors") is { } ek) return ek; if (Structure(errors["routes"], allowed, depth + 1) is { } er) return er; }
+                break;
+            case "headers":
+                foreach (var side in new[] { "request", "response" })
+                    if (h[side] is JsonObject ops && Keys(ops, HeaderOps, "headers." + side) is { } hk) return hk;
+                break;
+            case "reverse_proxy":
+                if (h["upstreams"] is JsonArray ups)
+                    foreach (var u in ups)
+                    {
+                        if (u is not JsonObject uo || Keys(uo, ["dial", "max_requests"], "upstream") is { } uk) return Fail("custom.key", "upstream");
+                        if (uo["dial"]?.GetValue<string>() is { } dial && !PlainDial(dial)) return Fail("custom.upstream", dial);
+                    }
+                if (h["transport"] is JsonObject tr)
+                {
+                    if (tr["protocol"]?.GetValue<string>() is { } proto && proto != "http") return Fail("custom.transport", proto);
+                    if (Keys(tr, TransportKeys, "transport") is { } tk) return tk;
+                    if (tr["tls"] is JsonObject tls && Keys(tls, TlsKeys, "transport.tls") is { } tlk) return tlk;
+                }
+                if (h["handle_response"] is JsonArray rules)
+                    foreach (var rule in rules)
+                    {
+                        if (rule is not JsonObject ro || Keys(ro, ResponseRuleKeys, "handle_response") is { } rk) return Fail("custom.key", "handle_response");
+                        if (ro["match"] is { } rm && CheckMatch(rm) is { } me) return me;
+                        if (Structure(ro["routes"], allowed, depth + 1) is { } re) return re;
+                    }
+                break;
+        }
+        return null;
     }
 
     /// <summary>A matcher set is a list of objects whose keys are matcher names; a response matcher (of handle_response) is one object.</summary>
