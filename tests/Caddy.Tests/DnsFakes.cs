@@ -14,10 +14,11 @@ internal sealed class FakeDns : IDnsClient
     public List<DnsRecord> Zone = [new("1", "@", "A", null, "203.0.113.200"), new("2", "app", "A", null, "203.0.113.21")];
     public int Lists, Updates; public List<RecordOp> Sent = []; public Error? Failure; public bool DropWrites, RefuseDeletes, FailReads; public HashSet<string> MissingZones = [];
     public Task<Result<ZoneInfo>> ZoneAsync(DnsAccount a, string d, CancellationToken ct) => Task.FromResult(MissingZones.Contains(d) ? (Result<ZoneInfo>)new Error(ErrorKind.Failed, "dns.zone_not_found", "x") : new ZoneInfo(d, 3600, "1"));
-    public Task<Result<DnsRecord[]>> RecordsAsync(DnsAccount a, string d, CancellationToken ct) { Lists++; if (FailReads && Updates > 0) return Task.FromResult<Result<DnsRecord[]>>(new Error(ErrorKind.Failed, "dns.unreachable", "x")); return Task.FromResult(Failure is { } f ? (Result<DnsRecord[]>)f : Zone.ToArray()); }
-    public Task<Result<DnsRecord[]>> UpdateAsync(DnsAccount a, string d, IReadOnlyList<RecordOp> ops, CancellationToken ct)
+    public async Task<Result<DnsRecord[]>> RecordsAsync(DnsAccount a, string d, CancellationToken ct) { Lists++; if (OnList is { } hook) { OnList = null; await hook(); } if (FailReads && Updates > 0) return new Error(ErrorKind.Failed, "dns.unreachable", "x"); return Failure is { } f ? (Result<DnsRecord[]>)f : Zone.ToArray(); }
+    public async Task<Result<DnsRecord[]>> UpdateAsync(DnsAccount a, string d, IReadOnlyList<RecordOp> ops, CancellationToken ct)
     {
         Updates++;
+        if (OnUpdate is { } hook) await hook();
         if (!DropWrites) foreach (var o in ops)
         {
             // like the real provider (and the fake one in dev/): a record that carries an id overwrites the record with that id, whatever the operation says
@@ -30,9 +31,9 @@ internal sealed class FakeDns : IDnsClient
             }
             else if (o.Kind == RecordOpKind.Create) Zone.Add(o.After! with { Id = "n" + Zone.Count });
         }
-        return Task.FromResult<Result<DnsRecord[]>>(Zone.ToArray());
+        return Zone.ToArray();
     }
-    public SemaphoreSlim Lock = new(1, 1); public bool ChallengeAppears;
+    public SemaphoreSlim Lock = new(1, 1); public bool ChallengeAppears; public Func<Task>? OnList, OnUpdate;
     public async Task<Result<T>> ExclusiveAsync<T>(DnsAccount a, Func<IDnsClient, Task<Result<T>>> work, CancellationToken ct)
     {
         if (Failure is { Code: "dns.login_failed" } login) return login;

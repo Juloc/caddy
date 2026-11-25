@@ -119,4 +119,23 @@ public sealed class DnsServiceTests : IClassFixture<TestDb>
         await _t.Db.ExecAsync("update dns_changes set provider_id = $2 where id = $1", default, change, other);   // the change was made at another provider than the domain's
         Assert.Equal("dns.not_undoable", (await _svc.UndoPreviewAsync(change, default)).Error!.Code);
     }
+
+    [Fact]
+    public async Task The_history_row_exists_before_the_send_so_a_crash_leaves_a_trace()
+    {
+        await Setup();
+        long during = -1;
+        _dns.OnUpdate = async () => during = await _t.Db.ScalarAsync<long>("select count(*) from dns_changes where result = 'sending'", default);
+        await Apply(Create(new DnsRecord(null, "blog", "A", null, "203.0.113.30")));
+        Assert.Equal(1, during);                                                                  // it was there while the provider was being written to
+        Assert.Equal(0, await _t.Db.ScalarAsync<long>("select count(*) from dns_changes where result = 'sending'", default));   // and it ends in a result
+        Assert.Equal(1, await _t.Db.ScalarAsync<long>("select count(*) from dns_changes where result = 'applied'", default));
+    }
+
+    [Fact]
+    public void An_account_does_not_print_its_key_or_its_password()
+    {
+        var text = new DnsAccount(Guid.NewGuid(), "12345", "https://p.example.com", "the-key-1234", "the-password-5678", false).ToString();
+        Assert.DoesNotContain("the-key-1234", text); Assert.DoesNotContain("the-password-5678", text);
+    }
 }

@@ -7,7 +7,11 @@ namespace Caddy.Dns;
 public sealed record DnsRecord(string? Id, string Name, string Type, int? Priority, string Destination);
 
 /// <summary>What the client needs to speak to one provider account (the secret is decrypted for one operation and not kept).</summary>
-public sealed record DnsAccount(Guid ProviderId, string CustomerNumber, string Endpoint, string ApiKey, string ApiPassword, bool AllowPlainHttp);
+public sealed record DnsAccount(Guid ProviderId, string CustomerNumber, string Endpoint, string ApiKey, string ApiPassword, bool AllowPlainHttp)
+{
+    /// <summary>A record prints all its fields; this one holds a key and a password, so it prints neither (a log line or an exception text must never carry them).</summary>
+    public override string ToString() => $"DnsAccount {{ ProviderId = {ProviderId}, CustomerNumber = {CustomerNumber}, Endpoint = {Endpoint}, ApiKey = ***, ApiPassword = *** }}";
+}
 
 public sealed record ZoneInfo(string Name, int? Ttl, string? Serial);
 

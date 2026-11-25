@@ -584,4 +584,5 @@ export default {
   "records.result.unknown": "The provider's answer could not be read back, so it is not known what it holds now. Look at the list; this change can still be undone.",
   "ddns.detail.ddns.services_invalid": "the two address services are not two different services; check the setting",
   "provider.write.failedClean": "The test did not finish. Nothing was left behind.",
+  "records.result.sending": "The change was being sent when the app stopped. Look at the list to see what the provider holds.",
 };
