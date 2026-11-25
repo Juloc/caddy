@@ -1,14 +1,16 @@
 /* Domains and certificates: the domains with their certificate plan, the DNS providers that can prove a name, and (slice 1e) the list of certificates. */
 import { t } from '/base/i18n.js';
-import { h, icon, api, field, passwordField, switchField, formValues, showErrors, clearErrors, openDialog, confirmDialog, toast, emptyState, errorText, ApiError, badge } from '/base/base.js';
+import { h, icon, api, field, passwordField, switchField, formValues, showErrors, clearErrors, openDialog, confirmDialog, toast, emptyState, errorText, ApiError, badge, notice } from '/base/base.js';
 import { loadAll, pendingBar, getStatus } from './common.js';
 import { certificatesSection } from './certificates.js';
+import { ddnsSection } from './ddns.js';
 
 export async function domainsPage(pages) {
   const [domains, providers, status] = await Promise.all([loadAll('/api/domains'), loadAll('/api/dns-providers'), getStatus()]);
   pendingBar(status.pendingChanges);
   const refresh = () => pages.refresh();
   const certs = await certificatesSection(refresh);
+  const ddns = await ddnsSection(domains, refresh);
   const providerName = (id) => (providers.find((p) => p.id === id) || {}).label || '';
 
   /* ----- domains ----- */
@@ -63,19 +65,41 @@ export async function domainsPage(pages) {
 
   /* ----- DNS providers ----- */
   function providerRow(p) {
+    // "Test connection": the login, and every domain of this provider as a readable zone of the account. It cannot prove that writing is allowed (that is the next button).
     const test = async (e) => {
-      e.currentTarget.disabled = true;
+      const btn = e.currentTarget; btn.disabled = true;
       try {
         const r = await api('POST', `/api/dns-providers/${p.id}/test`);
-        toast(r.ok ? t('provider.test.ok') : t('provider.test.failed', { message: r.message || r.code }), { kind: r.ok ? 'ok' : 'danger' });
-      } catch (err) { toast(errorText(err), { kind: 'danger' }); } finally { e.currentTarget.disabled = false; }
+        const lines = r.code ? [h('li', null, icon('x-circle'), h('span', { text: t('err.' + r.code) || r.code }))]
+          : r.domains.map((d) => h('li', null, icon(d.ok ? 'check-circle' : 'x-circle'), h('span', { text: d.ok ? t('provider.test.zoneOk', { name: d.domain, n: d.records }) : t('provider.test.zoneBad', { name: d.domain, reason: t('err.' + d.code) || d.code }) })));
+        openDialog({ title: t('provider.test.title', { name: p.label }), body: h('div', { class: 'stack' }, notice(r.ok ? t('provider.test.ok') : t('provider.test.failedShort'), r.ok ? 'ok' : 'danger'),
+          h('ul', { class: 'changes' }, r.ok && !lines.length ? [h('li', { text: t('provider.test.noDomain') })] : lines), h('p', { class: 'muted', text: t('provider.test.notWrite') })),
+          actions: [{ label: t('common.close'), kind: 'ghost' }] });
+      } catch (err) { toast(errorText(err), { kind: 'danger' }); } finally { btn.disabled = false; }
+    };
+    const testWrite = () => {
+      const mine = domains.filter((d) => d.dnsProviderId === p.id && d.enabled);
+      if (!mine.length) { toast(t('provider.test.noDomain'), { kind: 'danger' }); return; }
+      const form = h('form', { class: 'form' }, notice(t('provider.write.hint'), 'warn'), field({ label: t('route.domain'), name: 'domainId', type: 'select', value: mine[0].id, options: mine.map((d) => [d.id, d.name]) }));
+      const result = h('div', { class: 'stack s' });
+      form.append(result);
+      openDialog({ title: t('provider.write.title', { name: p.label }), body: form, actions: [{ label: t('common.close'), kind: 'ghost' },
+        { label: t('provider.write.run'), kind: 'primary', run: async () => {
+          try {
+            const r = await api('POST', `/api/dns-providers/${p.id}/test-write`, { domainId: formValues(form).domainId });
+            result.replaceChildren(notice(r.ok ? t('provider.write.ok') : t('provider.write.failed', { left: r.left || '' }), r.ok ? 'ok' : 'danger'),
+              h('ul', { class: 'changes' }, r.steps.map((x) => h('li', { text: t('provider.write.step.' + x) || x }))));
+          } catch (err) { result.replaceChildren(notice(errorText(err), 'danger')); }
+          return false;
+        } }] });
     };
     return h('li', null, h('div', { class: 'row' },
       h('span', { class: 'row-lead' }, icon('key')),
       h('button', { class: 'row-main row-button', type: 'button', onclick: () => editProvider(p) },
         h('span', { class: 'row-title', text: p.label }),
         h('span', { class: 'row-sub', text: t('provider.customer', { number: p.customerNumber }) })),
-      h('span', { class: 'row-end' }, p.hasSecret ? null : badge(t('provider.noSecret'), 'warn'), h('button', { class: 'btn outline', type: 'button', onclick: test }, icon('refresh'), t('provider.test')))));
+      h('span', { class: 'row-end' }, p.hasSecret ? null : badge(t('provider.noSecret'), 'warn'), h('button', { class: 'btn outline', type: 'button', onclick: test }, icon('refresh'), t('provider.test')),
+        h('button', { class: 'btn ghost', type: 'button', onclick: testWrite }, icon('edit'), t('provider.write')))));
   }
 
   function editProvider(provider) {
@@ -108,7 +132,7 @@ export async function domainsPage(pages) {
     body: h('div', { class: 'page stack l' },
       domains.length ? h('section', { class: 'stack s' }, h('h2', { class: 'section-title', text: t('domains.list') }), h('ul', { class: 'list' }, domains.map(domainRow)))
         : emptyState({ icon: 'globe', title: t('domains.empty.title'), text: t('domains.empty.text'), action: { label: t('domains.new'), icon: 'plus', run: () => editDomain(null) } }),
-      certs,
+      certs, ddns,
       h('section', { class: 'stack s' },
         h('div', { class: 'cluster between' }, h('h2', { class: 'section-title', text: t('providers.title') }), h('button', { class: 'btn ghost', type: 'button', onclick: () => editProvider(null) }, icon('plus'), t('provider.new'))),
         providers.length ? h('ul', { class: 'list' }, providers.map(providerRow)) : h('p', { class: 'muted', text: t('providers.empty') }))),

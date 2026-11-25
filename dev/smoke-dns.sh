@@ -78,6 +78,51 @@ bad=$(api PUT "/api/dns-providers/$P" '{"label":"fake","customerNumber":"1","end
 api PUT "/api/dns-providers/$P" '{"label":"fake","customerNumber":"1","endpoint":"http://fake-dns:8053/","apiKey":"smoke-key","apiPassword":"smoke-pass"}' >/dev/null
 api GET /api/dns/$D/records | grep -q '"records"' && pass "and works again with the right details" || fail "restore"
 
+echo "== test connection and test writing"
+tc=$(api POST /api/dns-providers/$P/test); echo "      $(echo "$tc" | field '[d["ok"], d["domains"]]')"
+[ "$(echo "$tc" | field 'd["ok"]')" = "True" ] && [ "$(echo "$tc" | field 'd["domains"][0]["domain"]')" = "example.com" ] && pass "test connection: the login works and the domain is a readable zone of the account" || fail "test connection: $tc"
+BEFORE=$(zone); tw=$(api POST /api/dns-providers/$P/test-write "{\"domainId\":\"$D\"}")
+[ "$(echo "$tw" | field 'd["ok"]')" = "True" ] && [ "$(zone)" = "$BEFORE" ] && pass "test writing made a record, read it back, deleted it, and the zone is as it was ($(echo "$tw" | field 'd["steps"]'))" || fail "test write: $tw"
+fake "zone/example.com" "$(fake zone/example.com | python3 -c 'import sys,json; r=json.load(sys.stdin); r.append({"hostname":"_caddy-write-test","type":"TXT","destination":"somebody-elses"}); print(json.dumps(r))')" POST >/dev/null
+tw=$(api POST /api/dns-providers/$P/test-write "{\"domainId\":\"$D\"}"); echo "$tw" | grep -q 'dns.write_test_exists' && has somebody-elses && pass "test writing refuses when a record of that name exists, and leaves it alone" || fail "write test exists: $tw"
+fake reset '' POST >/dev/null
+fake mode '{"mode":"partial"}' POST >/dev/null; fake mode '{"mode":"none"}' POST >/dev/null
+
+echo "== DDNS: two fake address services, the job, its states (this part waits for the minute intervals)"
+fake reset '' POST >/dev/null
+api PUT /api/instance-settings/ddns.servicesV4 '{"value":["http://fake-dns:8053/ipa","http://fake-dns:8053/ipb"]}' >/dev/null
+fake ip '{"A":"198.51.100.7","B":"198.51.100.7"}' POST >/dev/null
+waitfor() { local i; for i in $(seq 1 "$2"); do eval "$1" && return 0; sleep 1; done; return 1; }
+job() { api GET /api/ddns-jobs | python3 -c "import sys,json; j=[x for x in json.load(sys.stdin)['items'] if x['name']=='$1'][0]; print(j['$2'])"; }
+bad=$(api POST /api/ddns-jobs '{"domainId":"'$D'","name":"home","recordType":"A","intervalSeconds":60}'); echo "$bad" | grep -q 'ddns.confirm_required' && pass "a job is not made without confirming its first run" || fail "no confirm: $bad"
+for n in '*' '_acme-challenge' 'a b'; do api POST /api/ddns-jobs/preview "{\"domainId\":\"$D\",\"name\":\"$n\",\"recordType\":\"A\"}" | grep -q '"error"' || fail "job name '$n' accepted"; done; pass "a wildcard, the module's name and a bad name are refused"
+pvj=$(api POST /api/ddns-jobs/preview '{"domainId":"'$D'","name":"home","recordType":"A"}'); [ "$(echo "$pvj" | field 'd["action"]')" = "create" ] && pass "the first run is previewed: it would create the record with the address both services give" || fail "job preview: $pvj"
+has home && fail "the preview wrote" || pass "(the preview wrote nothing)"
+api POST /api/ddns-jobs '{"domainId":"'$D'","name":"home","recordType":"A","intervalSeconds":60,"confirm":true}' >/dev/null
+waitfor "has home" 30 && pass "the job ran at once and created the record (read back)" || fail "job did not run"
+[ "$(job home state)" = "ok" ] && [ "$(job home lastValue)" = "198.51.100.7" ] && pass "state ok, last value kept" || fail "job state"
+api GET "/api/dns/changes?domain=$D" | grep -q '"kind":"ddns"' && pass "the write is in the history, by ddns" || fail "history"
+HID=$(fake zone/example.com | field '[r["id"] for r in d if r["hostname"]=="home"][0]')
+api POST /api/dns/$D/preview "{\"ops\":[{\"kind\":\"delete\",\"before\":{\"id\":\"$HID\",\"name\":\"home\",\"type\":\"A\",\"destination\":\"198.51.100.7\"}}]}" | grep -q 'dns.owned_by_job' && pass "a record a job keeps cannot be changed by hand" || fail "owned by job"
+api POST /api/ddns-jobs '{"domainId":"'$D'","name":"app","recordType":"A","intervalSeconds":60,"confirm":true}' >/dev/null
+waitfor "[ \"\$(job app state)\" = changed_elsewhere ]" 30 && pass "a record with somebody else's value is not overwritten: the job stops with changed_elsewhere" || fail "foreign value: $(job app state)"
+fake zone/example.com | grep -q '192.0.2.20' && pass "(the foreign value is still there)" || fail "foreign value overwritten"
+APPJ=$(api GET /api/ddns-jobs | field '[x["id"] for x in d["items"] if x["name"]=="app"][0]')
+api PUT /api/ddns-jobs/$APPJ '{"intervalSeconds":60,"enabled":true,"keepOnMyAddress":true}' >/dev/null; api POST /api/ddns-jobs/$APPJ/resume >/dev/null
+waitfor "fake zone/example.com | grep -q 198.51.100.7.*app\|app.*198.51.100.7" 30; waitfor "[ \"\$(job app lastValue)\" = 198.51.100.7 ]" 30 && pass "with 'keep this name on my address' and a resume the job takes the record over" || fail "keep: $(job app state) $(job app lastValue)"
+echo "      the next minute: two services that disagree, then a steady address (the provider must not be asked)"
+fake ip '{"A":"198.51.100.7","B":"198.51.100.8"}' POST >/dev/null
+waitfor "[ \"\$(job home state)\" = uncertain ]" 90 && pass "services that disagree: the job is uncertain and changes nothing" || fail "uncertain: $(job home state)"
+fake zone/example.com | grep -q '198.51.100.8' && fail "wrote an uncertain address" || pass "(nothing was written)"
+fake ip '{"A":"198.51.100.7","B":"198.51.100.7"}' POST >/dev/null
+waitfor "[ \"\$(job home state)\" = ok ]" 90 && pass "and it recovers by itself when they agree" || fail "recover"
+L1=$(fake stats | field 'd.get("infoDnsRecords",0)'); sleep 70; L2=$(fake stats | field 'd.get("infoDnsRecords",0)')
+[ "$L1" = "$L2" ] && pass "a steady address costs no call to the provider ($L2 reads before and after a full interval)" || fail "provider asked while steady ($L1 -> $L2)"
+echo "      a new address: seen once, then twice a minute later, then written"
+fake ip '{"A":"198.51.100.9","B":"198.51.100.9"}' POST >/dev/null
+waitfor "[ \"\$(api GET /api/ddns-jobs | field '[x[\"stateDetail\"] for x in d[\"items\"] if x[\"name\"]==\"home\"][0]')\" = 'seen 198.51.100.9' ]" 90 && fake zone/example.com | grep -q '198.51.100.9' && fail "written at the first sight" || pass "the first sight is not written"
+waitfor "fake zone/example.com | grep -q '\"198.51.100.9\"'" 150 && pass "the second sight, a minute later, is written and read back" || fail "never written: $(job home state)"
+
 echo
 if [ $fails = 0 ]; then echo "ALL OK"; else echo "$fails FAILED"; fi
 exit $fails

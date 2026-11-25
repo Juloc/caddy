@@ -27,7 +27,7 @@ builder.AddBase(new BaseAppOptions("caddy", "Caddy", typeof(Program).Assembly)
     Doors = [GateEndpoints.Door],
 });
 builder.Services.AddSingleton<ProxyStore>();
-builder.Services.AddSingleton<ProviderTester>();
+builder.Services.AddSingleton<ProviderChecks>();
 builder.Services.AddSingleton<IDnsClient, NetcupClient>();
 builder.Services.AddSingleton<DnsService>();
 builder.Services.AddSingleton<IAddressFinder, AddressFinder>();

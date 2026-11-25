@@ -12,6 +12,7 @@ export async function overviewPage(pages) {
   if (status.banner === 'failed') notices.push(notice(t('overview.failed'), 'danger'));
   if (status.banner === 'unknown') notices.push(notice(t('overview.unknown'), 'danger'));
   if (status.drift) notices.push(notice(t('overview.drift'), 'warn'));
+  if (status.ddnsTrouble) notices.push(h('a', { class: 'banner-link', href: '#/domains' }, notice(tp('ddns.trouble', status.ddnsTrouble), 'warn')));
 
   const facts = h('dl', { class: 'facts' },
     h('dt', { text: t('overview.proxy') }), h('dd', null, status.reachable ? badge(t('overview.answers'), 'ok') : badge(t('overview.silent'), 'danger')),

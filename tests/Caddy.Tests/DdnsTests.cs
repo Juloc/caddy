@@ -110,8 +110,8 @@ public sealed class DdnsRunnerTests : IClassFixture<TestDb>
     private sealed class FakeDns : IDnsClient
     {
         public List<DnsRecord> Zone = [new("1", "@", "A", null, "203.0.113.200"), new("2", "app", "A", null, "203.0.113.21")];
-        public int Lists, Updates; public Error? Failure; public bool DropWrites;
-        public Task<Result<ZoneInfo>> ZoneAsync(DnsAccount a, string d, CancellationToken ct) => Task.FromResult<Result<ZoneInfo>>(new ZoneInfo(d, 3600, "1"));
+        public int Lists, Updates; public Error? Failure; public bool DropWrites, RefuseDeletes; public HashSet<string> MissingZones = [];
+        public Task<Result<ZoneInfo>> ZoneAsync(DnsAccount a, string d, CancellationToken ct) => Task.FromResult(MissingZones.Contains(d) ? (Result<ZoneInfo>)new Error(ErrorKind.Failed, "dns.zone_not_found", "x") : new ZoneInfo(d, 3600, "1"));
         public Task<Result<DnsRecord[]>> RecordsAsync(DnsAccount a, string d, CancellationToken ct) { Lists++; return Task.FromResult(Failure is { } f ? (Result<DnsRecord[]>)f : Zone.ToArray()); }
         public Task<Result<DnsRecord[]>> UpdateAsync(DnsAccount a, string d, IReadOnlyList<RecordOp> ops, CancellationToken ct)
         {
@@ -120,11 +120,11 @@ public sealed class DdnsRunnerTests : IClassFixture<TestDb>
             {
                 if (o.Kind == RecordOpKind.Create) Zone.Add(o.After! with { Id = "n" + Zone.Count });
                 else if (o.Kind == RecordOpKind.Update) Zone[Zone.FindIndex(z => z.Id == o.Before!.Id)] = o.After!;
-                else Zone.RemoveAll(z => z.Id == o.Before!.Id);
+                else if (!RefuseDeletes) Zone.RemoveAll(z => z.Id == o.Before!.Id);
             }
             return Task.FromResult<Result<DnsRecord[]>>(Zone.ToArray());
         }
-        public Task<Result> LoginAsync(DnsAccount a, CancellationToken ct) => Task.FromResult(Result.Success);
+        public Task<Result> LoginAsync(DnsAccount a, CancellationToken ct) => Task.FromResult(Failure is { } f ? (Result)f : Result.Success);
     }
     private sealed class FakeFinder : IAddressFinder { public string? A = "198.51.100.7", B = "198.51.100.7"; public int Asked; public Task<AddressAnswers> FindAsync(bool v6, bool plain, CancellationToken ct) { Asked++; return Task.FromResult(new AddressAnswers(A, B)); } }
     private sealed class Settings : IProxySettingsSource { public Task<ProxySettings> ReadAsync(CancellationToken ct) => Task.FromResult(new ProxySettings(AcmeIssuer: "internal")); }
@@ -132,7 +132,7 @@ public sealed class DdnsRunnerTests : IClassFixture<TestDb>
     private readonly TestDb _t;
     private readonly ManualTime _clock = new(DateTimeOffset.UtcNow);
     private readonly FakeDns _dns = new(); private readonly FakeFinder _finder = new();
-    private DdnsRunner _runner = null!; private Guid _domain, _provider;
+    private DdnsRunner _runner = null!; private ProviderChecks _checks = null!; private Guid _domain, _provider;
 
     public DdnsRunnerTests(TestDb t) { _t = t; }
 
@@ -145,6 +145,7 @@ public sealed class DdnsRunnerTests : IClassFixture<TestDb>
         _provider = (await store.CreateProviderAsync("main", "12345", "", "key", "pass")).Value.Id;
         _domain = (await store.CreateDomainAsync(new DomainData(Guid.Empty, "example.com", "single", true, "dns", _provider, true))).Value.Id;
         _runner = new DdnsRunner(_t.Db, store, _dns, _finder, new Settings(), _clock, NullLogger<DdnsRunner>.Instance);
+        _checks = new ProviderChecks(_t.Db, store, _dns, new Settings());
     }
 
     private async Task<DdnsJob> Job(string name = "app", string type = "A", bool keep = false)
@@ -310,5 +311,53 @@ public sealed class DdnsRunnerTests : IClassFixture<TestDb>
         _finder.B = "8.8.8.8";
         Assert.Equal("uncertain", (await _runner.PreviewAsync(_domain, "home", "A", false, default)).Value.Action);
         Assert.Equal(0, _dns.Updates);                                      // a preview writes nothing
+    }
+
+    [Fact]
+    public async Task Test_connection_proves_the_login_and_that_every_domain_of_the_provider_is_a_readable_zone_of_the_account()
+    {
+        await Setup();
+        var ok = await _checks.TestAsync(_provider, default);
+        Assert.True(ok!.Ok); Assert.Equal(("example.com", true, 2), (ok.Domains[0].Domain, ok.Domains[0].Ok, ok.Domains[0].Records));
+        _dns.MissingZones.Add("example.com");
+        var zone = await _checks.TestAsync(_provider, default);
+        Assert.False(zone!.Ok); Assert.Equal("dns.zone_not_found", zone.Domains[0].Code);
+        _dns.Failure = new Error(ErrorKind.Failed, "dns.login_failed", "x");
+        Assert.Equal("dns.login_failed", (await _checks.TestAsync(_provider, default))!.Code);
+        Assert.Null(await _checks.TestAsync(Guid.NewGuid(), default));
+        Assert.Equal(0, _dns.Updates);                                       // the connection test writes nothing
+    }
+
+    [Fact]
+    public async Task Test_writing_makes_one_record_reads_it_back_deletes_it_and_leaves_the_zone_as_it_was()
+    {
+        await Setup();
+        var before = _dns.Zone.ToArray();
+        var r = await _checks.TestWriteAsync(_provider, _domain, null, "owner", default);
+        Assert.True(r.Value.Ok); Assert.Equal(["create:ok", "delete:ok"], r.Value.Steps.ToArray()); Assert.Null(r.Value.Left);
+        Assert.Equal(before.Select(x => x.Destination), _dns.Zone.Select(x => x.Destination));
+        Assert.Equal(1, await _t.Db.ScalarAsync<long>("select count(*) from dns_changes where kind = 'test' and result = 'applied'", default));
+    }
+
+    [Fact]
+    public async Task Test_writing_refuses_when_a_record_of_that_name_already_exists_and_never_deletes_what_it_did_not_make()
+    {
+        await Setup();
+        _dns.Zone.Add(new("77", ProviderChecks.TestName, "TXT", null, "somebody-elses"));
+        var r = await _checks.TestWriteAsync(_provider, _domain, null, "owner", default);
+        Assert.Equal("dns.write_test_exists", r.Error!.Code);
+        Assert.Contains(_dns.Zone, z => z.Id == "77"); Assert.Equal(0, _dns.Updates);
+        _dns.Zone.Clear(); _dns.Zone.Add(new("78", ProviderChecks.TestName.ToUpperInvariant(), "A", null, "192.0.2.1"));   // another type, another spelling: refused too
+        Assert.Equal("dns.write_test_exists", (await _checks.TestWriteAsync(_provider, _domain, null, "owner", default)).Error!.Code);
+    }
+
+    [Fact]
+    public async Task Test_writing_says_which_record_is_left_when_the_delete_fails_and_only_works_for_a_domain_of_that_provider()
+    {
+        await Setup();
+        _dns.RefuseDeletes = true;
+        var r = await _checks.TestWriteAsync(_provider, _domain, null, "owner", default);
+        Assert.False(r.Value.Ok); Assert.Equal("delete:failed", r.Value.Steps[^1]); Assert.Contains(ProviderChecks.TestName, r.Value.Left);
+        Assert.False((await _checks.TestWriteAsync(_provider, Guid.NewGuid(), null, "owner", default)).Ok);
     }
 }
