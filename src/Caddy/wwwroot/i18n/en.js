@@ -582,4 +582,5 @@ export default {
   "imp.block.exists": "Block {subject}: this address is blocked already",
   "field.dns.update_changes_name": "A record keeps its name and type; a change of either is a new record.",
   "records.result.unknown": "The provider's answer could not be read back, so it is not known what it holds now. Look at the list; this change can still be undone.",
+  "ddns.detail.ddns.services_invalid": "the two address services are not two different services; check the setting",
 };

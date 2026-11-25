@@ -41,7 +41,8 @@ public sealed class NetcupClient : IDnsClient
     {
         try
         {
-            using var res = await http.PostAsync(endpoint, new StringContent(new JsonObject { ["action"] = action, ["param"] = param }.ToJsonString(), Encoding.UTF8, "application/json"), ct);
+            using var request = new HttpRequestMessage(HttpMethod.Post, endpoint) { Content = new StringContent(new JsonObject { ["action"] = action, ["param"] = param }.ToJsonString(), Encoding.UTF8, "application/json") };
+            using var res = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);   // the answer is read below with its own limit, not buffered whole first
             if ((int)res.StatusCode == 429) return (null, Fail("dns.rate_limited"));
             if ((int)res.StatusCode is >= 300 and < 400) return (null, Fail("dns.provider_error"));   // a redirect is never followed
             await using var stream = await res.Content.ReadAsStreamAsync(ct);
@@ -65,7 +66,7 @@ public sealed class NetcupClient : IDnsClient
         await gate.WaitAsync(ct);
         try
         {
-            using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(10) };
+            using var http = Outbound.Client(account.AllowPlainHttp, TimeSpan.FromSeconds(10), MaxAnswer);
             var login = Param(account); login["apipassword"] = account.ApiPassword;
             var (body, error) = await Call(http, endpoint, "login", login, ct);
             if (error is not null) return error;

@@ -4,7 +4,7 @@ using System.Text;
 namespace Caddy.Dns;
 
 /// <summary>What the two services answered (null: no usable answer).</summary>
-public sealed record AddressAnswers(string? A, string? B);
+public sealed record AddressAnswers(string? A, string? B, string? Problem = null);
 
 public interface IAddressFinder { Task<AddressAnswers> FindAsync(bool v6, bool allowPlainHttp, CancellationToken ct); }
 
@@ -22,11 +22,21 @@ public sealed class AddressFinder(Caddy.Proxy.IProxySettingsSource settings) : I
     public async Task<AddressAnswers> FindAsync(bool v6, bool allowPlainHttp, CancellationToken ct)
     {
         var s = await settings.ReadAsync(ct);
-        var urls = (v6 ? s.DdnsServicesV6 : s.DdnsServicesV4) is { Count: >= 2 } own ? own : (v6 ? DefaultV6 : DefaultV4);
-        using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(5) };
-        var answers = await Task.WhenAll(urls.Take(2).Select(u => Ask(http, u, allowPlainHttp, Timeout, ct)));
+        var own = v6 ? s.DdnsServicesV6 : s.DdnsServicesV4;
+        string[] urls;
+        if (own is null || own.Count == 0) urls = v6 ? DefaultV6 : DefaultV4;
+        else
+        {
+            // a list of one entry (or of two names of one host) is a mistake, not a reason to fall back to the defaults: two independent services must agree
+            urls = [.. own.DistinctBy(HostOf, StringComparer.OrdinalIgnoreCase).Take(2)];
+            if (urls.Length < 2) return new AddressAnswers(null, null, "ddns.services_invalid");
+        }
+        using var http = Outbound.Client(allowPlainHttp, Timeout + TimeSpan.FromSeconds(1), 1024);
+        var answers = await Task.WhenAll(urls.Select(u => Ask(http, u, allowPlainHttp, Timeout, ct)));
         return new AddressAnswers(answers[0], answers[1]);
     }
+
+    private static string HostOf(string url) => Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.Host : url;
 
     private static async Task<string?> Ask(HttpClient http, string url, bool allowPlainHttp, TimeSpan timeout, CancellationToken stop)
     {
