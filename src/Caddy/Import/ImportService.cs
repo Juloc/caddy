@@ -17,7 +17,7 @@ public sealed record ImportReport(bool DryRun, IReadOnlyList<ReportItem> Actions
 /// The connection string comes from the administrator for one call and is never stored or logged. Running it twice changes nothing the second time:
 /// <c>import_map</c> remembers which old row became which new row.
 /// </summary>
-public sealed class ImportService(NpgsqlDataSource db)
+public sealed class ImportService(NpgsqlDataSource db, Caddy.Protection.BlockService blockService, TimeProvider clock)
 {
     private static async Task<T?> Scalar<T>(NpgsqlConnection conn, NpgsqlTransaction tx, string sql, CancellationToken ct, params object?[] args)
     {
@@ -25,7 +25,7 @@ public sealed class ImportService(NpgsqlDataSource db)
         return await cmd.ExecuteScalarAsync(ct) is { } v and not DBNull ? (T)v : default;
     }
 
-    private const string Provider = "dns_providers", Domain = "managed_domains", Route = "managed_routes";
+    private const string Provider = "dns_providers", Domain = "managed_domains", Route = "managed_routes", Block = "ip_block_rules";
 
     public async Task<Result<ImportReport>> RunAsync(NpgsqlConnectionStringBuilder connection, bool dryRun, CancellationToken ct)
     {
@@ -115,7 +115,26 @@ public sealed class ImportService(NpgsqlDataSource db)
             }
         }
 
-        if (dryRun) await tx.RollbackAsync(ct); else await tx.CommitAsync(ct);
+        // blocks: marked as imported, never longer than a year, an old one without an end gets 30 days; the owner's own addresses and the never-block list are not touched
+        var prot = Caddy.Protection.ProtectionSettings.Read(await new Base.Web.Settings.SettingsStore(db).GetInstanceAsync(ct));
+        var now = clock.GetUtcNow();
+        foreach (var b in plan.Blocks)
+        {
+            var subject = b.Address; var address = Caddy.Protection.AddressRules.Normalize(b.Address)!;
+            if (await Mapped(Block, b.OldId) is not null) { actions.Add(new("block.update", subject)); continue; }   // made before: kept as it is (a release here stays released)
+            if (Caddy.Protection.AddressRules.InNetworks(address, prot.Allowlist) || await Scalar<bool>(conn, tx, "select exists (select 1 from block_trusted where address = $1::inet)", ct, subject)) { skipped.Add(new("block.protected", subject)); continue; }
+            if (await Scalar<bool>(conn, tx, "select exists (select 1 from blocks where address = $1::inet and released_at is null and expires_at > $2)", ct, subject, now)) { skipped.Add(new("block.exists", subject)); continue; }
+            var expires = b.ExpiresAt is { } e ? (e > now.AddDays(365) ? now.AddDays(365) : e) : now.AddDays(30);
+            var id = Ids.New();
+            actions.Add(new("block.create", subject, b.ExpiresAt is null ? "30" : null));
+            if (!dryRun)
+            {
+                await conn.ExecAsync(tx, "insert into blocks (id, address, reason, source, rule, rule_numbers, created_at, expires_at, actor_id, actor_name) values ($1, $2::inet, $3, 'import', null, '{}', $4, $5, null, 'import')", ct, id, subject, b.Reason.Length == 0 ? "imported" : b.Reason, now, expires);
+                await Remember(Block, b.OldId, id);
+            }
+        }
+
+        if (dryRun) await tx.RollbackAsync(ct); else { await tx.CommitAsync(ct); if (plan.Blocks.Count > 0) await blockService.SyncFileAsync(ct); }
         return new ImportReport(dryRun, actions, skipped, plan.Notes);
     }
 
@@ -141,11 +160,12 @@ public sealed class ImportService(NpgsqlDataSource db)
             r => new OldDomain(r.GetGuid(0), r.GetString(1), r.GetBoolean(2), r.GetString(3), r.IsDBNull(4) ? null : r.GetGuid(4), Json(r, 5)));
         var routes = await Q("select r.id, r.name, r.domain_id, r.subdomain, r.host, r.kind, r.enabled, r.sort_order, r.certificate_mode, r.access_group_id, g.name, r.config_json::text from caddy_ui.managed_routes r left join caddy_ui.access_groups g on g.id = r.access_group_id",
             r => new OldRoute(r.GetGuid(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetGuid(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetBoolean(6), r.GetInt32(7), r.GetString(8), r.IsDBNull(9) ? null : r.GetGuid(9), r.TextOrNull(10), Json(r, 11)));
-        var blocks = await Q("select count(*)::int from caddy_ui.ip_block_rules where enabled and released_at is null and (expires_at is null or expires_at > now())", r => r.GetInt32(0));
+        var blocks = await Q("select id, address_or_network::text, coalesce(reason, ''), expires_at from caddy_ui.ip_block_rules where enabled and released_at is null and (expires_at is null or expires_at > now()) order by created_at",
+            r => new OldBlock(r.GetGuid(0), r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetFieldValue<DateTimeOffset>(3)));
         var groups = await Q("select count(*)::int from caddy_ui.access_groups", r => r.GetInt32(0));
         var credentials = await Q("select count(*)::int from caddy_ui.access_credentials", r => r.GetInt32(0));
         await tx.RollbackAsync(ct);   // nothing to keep: the transaction only read
-        return new OldData(providers, domains, routes, blocks[0], groups[0], credentials[0]);
+        return new OldData(providers, domains, routes, blocks, groups[0], credentials[0]);
     }
 }
 

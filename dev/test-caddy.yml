@@ -14,13 +14,14 @@ services:
       - -c
       - |
         set -e
-        for d in admin config data secrets logs; do mkdir -p /v/$$d; chown 1900:1900 /v/$$d; chmod 2770 /v/$$d; done
+        for d in admin config data secrets logs guard; do mkdir -p /v/$$d; chown 1900:1900 /v/$$d; chmod 2770 /v/$$d; done
     volumes:
       - admin:/v/admin
       - config:/v/config
       - data:/v/data
       - secrets:/v/secrets
       - logs:/v/logs
+      - guard:/v/guard
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, FSETID]   # FSETID: keep the setgid bit on the shared folders
@@ -42,6 +43,7 @@ services:
       - data:/data
       - secrets:/run/caddy-ui-secrets:ro
       - logs:/var/log/caddy
+      - guard:/run/caddy-guard
     ports:
       - "127.0.0.1:18443:443"
       - "127.0.0.1:18080:80"
@@ -80,6 +82,7 @@ services:
       - admin:/run/caddy-admin
       - secrets:/run/caddy-secrets
       - logs:/var/log/caddy:ro
+      - guard:/run/caddy-guard
 
 volumes:
   admin:
@@ -87,3 +90,4 @@ volumes:
   data:
   secrets:
   logs:
+  guard:

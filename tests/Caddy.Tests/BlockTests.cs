@@ -159,9 +159,11 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
             """{"ts":"2026-11-25T12:00:05Z","kind":"blocked","client_ip":"198.51.100.9","host":"app.example.com","endpoint":"/y","reason":"temporarily blocked after repeated rate-limit violations"}""" + "\nnot json\n");
         Assert.Equal(2, await _protection.IngestEventsAsync(default));
         Assert.Equal(0, await _protection.IngestEventsAsync(default));                            // read once
-        File.AppendAllText(Path.Combine(_dir, "events.json"), """{"ts":"2026-11-25T12:01:00Z","kind":"rate_limit","client_ip":"198.51.100.10","host":"h","endpoint":"/","reason":"r"}""" + "\n");
-        Assert.Equal(1, await _protection.IngestEventsAsync(default));
-        Assert.Equal(3, await _t.Db.ScalarAsync<long>("select count(*) from security_events", default));
+        File.AppendAllText(Path.Combine(_dir, "events.json"), """{"ts":"2026-11-25T12:01:00Z","kind":"rate_limit","client_ip":"198.51.100.10","host":"h","endpoint":"/","reason":"r"}""" + "\n" + """{"ts":"2026-11-25T12:02:00Z","kind":"blocked","client_ip":"198.51.100.11","host":"h","endpoint":"/","reason":"noisy"}""" + "\n");
+        Assert.Equal(2, await _protection.IngestEventsAsync(default));
+        Assert.Equal(4, await _t.Db.ScalarAsync<long>("select count(*) from security_events", default));
+        Assert.Equal(1, await _t.Db.ScalarAsync<long>("select count(*) from security_events where kind = 'blocked'", default));   // the limiter's own escalation
+        Assert.Equal(1, await _t.Db.ScalarAsync<long>("select count(*) from security_events where kind = 'list_block'", default));
     }
 
     private static string Line(string ip, string path, int status, string ua = "Firefox") =>

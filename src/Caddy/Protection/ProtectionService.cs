@@ -45,7 +45,7 @@ public sealed class ProtectionService(NpgsqlDataSource db, BlockService blocks, 
                     var ip = AddressRules.Normalize(e.TryGetProperty("client_ip", out var c) ? c.GetString() : null);
                     var at = e.TryGetProperty("ts", out var t) && DateTimeOffset.TryParse(t.GetString(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var when) ? when : clock.GetUtcNow();
                     string? S(string n) => e.TryGetProperty(n, out var p) ? p.GetString() : null;
-                    await db.ExecAsync("insert into security_events (at, kind, address, host, endpoint, reason) values ($1, $2, $3::inet, $4, $5, $6)", ct, at, (S("kind") ?? "?")[..Math.Min(30, (S("kind") ?? "?").Length)], ip?.ToString(), Clip(S("host"), 253), Clip(S("endpoint"), 300), Clip(S("reason"), 200));
+                    await db.ExecAsync("insert into security_events (at, kind, address, host, endpoint, reason) values ($1, $2, $3::inet, $4, $5, $6)", ct, at, KindOf(S("kind"), S("reason")), ip?.ToString(), Clip(S("host"), 253), Clip(S("endpoint"), 300), Clip(S("reason"), 200));
                     total++;
                 }
                 catch (JsonException) { }
@@ -58,6 +58,14 @@ public sealed class ProtectionService(NpgsqlDataSource db, BlockService blocks, 
             try { File.WriteAllBytes(EventFile, []); await db.ExecAsync("delete from log_checkpoints where source = 'guard-events'", ct); } catch (IOException) { }
         }
         return total;
+    }
+
+    /// <summary>The module says "blocked" both for its own escalation (a client that kept hitting the limit) and for a request answered from the block list; they are told apart by the reason.</summary>
+    private static string KindOf(string? kind, string? reason)
+    {
+        kind ??= "?";
+        if (kind == "blocked" && !(reason ?? "").StartsWith("temporarily blocked", StringComparison.Ordinal)) kind = "list_block";
+        return kind.Length <= 30 ? kind : kind[..30];
     }
 
     private static string? Clip(string? s, int n) => s is null ? null : s.Length <= n ? s : s[..n];
@@ -122,8 +130,26 @@ public sealed class ProtectionService(NpgsqlDataSource db, BlockService blocks, 
 /// <summary>Every 10 seconds the two logs are read (the length first: nothing new, nothing done), every 30 the rating runs, every minute the block file is kept right, every day the old is deleted.</summary>
 public sealed class ProtectionBackground(ProtectionService protection, BlockService blocks, TimeProvider clock, ILogger<ProtectionBackground> log) : BackgroundService
 {
+    /// <summary>
+    /// At the start: the guard opens its event file as the proxy's user and would make it readable for that user only, so the app makes it first (group may read and write),
+    /// and the block list is written from the table, so a restart of the app or of the proxy always finds the list that is true now.
+    /// </summary>
+    private async Task PrepareAsync(CancellationToken stop)
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(protection.EventFile)!;
+            if (!Directory.Exists(dir)) return;                       // a stack without the shared folder: the guard is not in use
+            if (!File.Exists(protection.EventFile)) File.WriteAllBytes(protection.EventFile, []);
+            if (OperatingSystem.IsLinux()) File.SetUnixFileMode(protection.EventFile, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.GroupWrite);
+            await blocks.SyncFileAsync(stop);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { log.LogWarning(e, "The shared folder of the guard could not be prepared"); }
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        await PrepareAsync(stop);
         try { await Task.Delay(TimeSpan.FromSeconds(8), stop); } catch (OperationCanceledException) { return; }
         DateTimeOffset lastEval = default, lastTick = default, lastClean = default;
         while (!stop.IsCancellationRequested)
