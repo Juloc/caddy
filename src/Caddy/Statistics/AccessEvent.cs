@@ -34,6 +34,7 @@ public static class AccessLine
     /// <summary>Reads one line of the access log; null when it is not one (a partial line, another logger, no client or no status).</summary>
     public static AccessEvent? TryParse(string line)
     {
+        if (line.Contains(Caddy.Protection.LogTail.TruncatedMarker, StringComparison.Ordinal)) return TryParseTruncated(line);
         try
         {
             using var doc = JsonDocument.Parse(line);
@@ -53,6 +54,32 @@ public static class AccessLine
             return new AccessEvent(ts, Caddy.Protection.SafeText.Clean(client, 64), Caddy.Protection.SafeText.Clean(host, 253).ToLowerInvariant(), Caddy.Protection.SafeText.Clean(method, 10), Caddy.Protection.SafeText.Clean(Shorten(uri), 130), Caddy.Protection.SafeText.Clean(uri, MaxPath), status, bytes, ms, Caddy.Protection.SafeText.Clean(ua, 200), Caddy.Protection.SafeText.Clean(type, 80));
         }
         catch (JsonException) { return null; }
+    }
+
+    private static string Field(string text, string name, bool quoted)
+    {
+        var key = "\"" + name + "\":";
+        var at = text.IndexOf(key, StringComparison.Ordinal); if (at < 0) return "";
+        at += key.Length;
+        if (quoted) { if (at >= text.Length || text[at] != '"') return ""; var end = text.IndexOf('"', at + 1); return end < 0 ? "" : text[(at + 1)..end]; }
+        var stop = at; while (stop < text.Length && (char.IsAsciiDigit(text[stop]) || text[stop] is '.' or '-' or 'e' or 'E' or '+')) stop++;
+        return text[at..stop];
+    }
+
+    /// <summary>A line that was too long (padded headers): its beginning has who and what, its end has the answer. Counted as a request; the user agent is unknown, so it is not judged.</summary>
+    private static AccessEvent? TryParseTruncated(string line)
+    {
+        var cut = line.IndexOf(Caddy.Protection.LogTail.TruncatedMarker, StringComparison.Ordinal);
+        string head = line[..cut], tail = line[(cut + 1)..];
+        var client = Field(head, "client_ip", true); if (client.Length == 0) client = Field(head, "remote_ip", true);
+        if (client.Length == 0 || !int.TryParse(Field(tail, "status", false), out var status)) return null;
+        var ts = double.TryParse(Field(head, "ts", false), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var seconds) ? DateTimeOffset.FromUnixTimeMilliseconds((long)(seconds * 1000)) : DateTimeOffset.UtcNow;
+        var uri = Field(head, "uri", true); var host = Field(head, "host", true);
+        var colon = host.LastIndexOf(':'); if (colon > 0 && !host.EndsWith(']') && host[(colon + 1)..].All(char.IsAsciiDigit)) host = host[..colon];
+        long.TryParse(Field(tail, "size", false), out var bytes);
+        var ms = double.TryParse(Field(tail, "duration", false), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var secs) ? (int)Math.Clamp(secs * 1000, 0, int.MaxValue) : 0;
+        var P = Caddy.Protection.SafeText.Clean;
+        return new AccessEvent(ts, P(client, 64), P(host, 253).ToLowerInvariant(), P(Field(head, "method", true), 10), P(Shorten(uri), 130), P(uri, MaxPath), status, bytes, ms, "(long line)", "");
     }
 
     private static string Header(JsonElement parent, string group, string name) =>

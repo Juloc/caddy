@@ -15,7 +15,9 @@ public sealed record TailResult(IReadOnlyList<string> Lines, TailCheckpoint Chec
 /// </summary>
 public static class LogTail
 {
-    public const int MaxBytes = 8 << 20, MaxLine = 64 << 10, HeadBytes = 4096;
+    public const int MaxBytes = 8 << 20, MaxLine = 64 << 10, HeadBytes = 4096, HeadChars = 4096, TailChars = 2048;
+    /// <summary>Between the kept beginning and the kept end of a line that was too long (a control character: it cannot occur in a JSON line).</summary>
+    public const string TruncatedMarker = "\u0001";
 
     private static byte[] Head(FileStream fs, int length)
     {
@@ -59,7 +61,10 @@ public static class LogTail
             if (buffer[i] == '\n')
             {
                 var len = i - start;
-                if (len > MaxLine) skipped++; else if (len > 0) lines.Add(Encoding.UTF8.GetString(buffer, start, len).TrimEnd('\r'));
+                // a line longer than the limit is not read whole and not dropped: its beginning (who, what) and its end (the answer) are kept, joined by a marker, so a client cannot hide from the
+                // rating by padding its headers (review of milestone 4, point 9); it is counted as skipped too
+                if (len > MaxLine) { skipped++; lines.Add(Encoding.UTF8.GetString(buffer, start, HeadChars) + TruncatedMarker + Encoding.UTF8.GetString(buffer, start + len - TailChars, TailChars)); }
+                else if (len > 0) lines.Add(Encoding.UTF8.GetString(buffer, start, len).TrimEnd('\r'));
                 start = i + 1;
             }
         var hl = (int)Math.Min(HeadBytes, length);

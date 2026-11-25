@@ -32,6 +32,24 @@ public class StatsPureTests
     [InlineData("GET", 404, "text/html", false)] [InlineData("GET", 200, "text/html; charset=utf-8", true)] [InlineData("GET", 200, "", false)]
     public void A_page_view_is_a_get_answered_ok_with_html(string method, int status, string type, bool view) => Assert.Equal(view, AccessLine.TryParse(Line(method: method, status: status, type: type))!.IsPageView);
 
+    [Fact]
+    public void A_line_padded_with_headers_is_counted_from_its_beginning_and_its_end_and_never_hidden()
+    {
+        var pad = string.Concat(Enumerable.Repeat("\"X-Pad\":[\"" + new string('a', 1000) + "\"],", 100));          // 100 kB of header
+        var line = "{\"level\":\"info\",\"ts\":1764072000.5,\"request\":{\"remote_ip\":\"198.51.100.9\",\"method\":\"GET\",\"host\":\"app.example.com:443\",\"uri\":\"/.env\",\"headers\":{" + pad + "\"User-Agent\":[\"x\"]}},\"duration\":0.5,\"size\":77,\"status\":404,\"resp_headers\":{\"Server\":[\"Caddy\"]}}";
+        var dir = Path.Combine(Path.GetTempPath(), "caddy-lt-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "a.json"), line + "\n");
+            var r = LogTail.Read(Path.Combine(dir, "a.json"), null);
+            Assert.Equal(1, r.Skipped); Assert.Single(r.Lines);
+            var e = AccessLine.TryParse(r.Lines[0])!;
+            Assert.Equal(("198.51.100.9", "app.example.com", "/.env", 404, 77L, 500), (e.Client, e.Host, e.RawPath, e.Status, e.Bytes, e.DurationMs));
+            Assert.Equal("(long line)", e.UserAgent);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     [Theory]
     [InlineData("not json")] [InlineData("{}")] [InlineData("""{"request":{},"status":200}""")] [InlineData("""{"request":{"remote_ip":"1.2.3.4"}}""")]
     public void A_line_that_is_not_an_access_line_is_nothing(string line) => Assert.Null(AccessLine.TryParse(line));
