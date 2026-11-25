@@ -170,7 +170,7 @@ func ctl(w http.ResponseWriter, r *http.Request) {
 		return
 	case strings.HasPrefix(path, "zone/"):
 		d := strings.TrimPrefix(path, "zone/")
-		if r.Method == http.MethodPut {
+		if r.Method != http.MethodGet {
 			var recs []record
 			_ = json.NewDecoder(r.Body).Decode(&recs)
 			for i := range recs {
