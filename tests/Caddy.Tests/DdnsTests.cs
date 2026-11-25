@@ -313,6 +313,24 @@ public sealed class DdnsRunnerTests : IClassFixture<TestDb>
     }
 
     [Fact]
+    public async Task Changing_a_job_changes_only_what_is_sent_and_keeping_the_name_on_my_address_needs_the_look_again()
+    {
+        await Setup();
+        var job = await Job("home", "A", keep: false);
+        await _runner.UpdateAsync(job.Id, 120, false, null, false, default);                 // interval and "switched off" only
+        var after = (await _runner.FindAsync(job.Id, default))!;
+        Assert.Equal((120, false, false), (after.IntervalSeconds, after.Enabled, after.KeepOnMyAddress));
+        await _runner.UpdateAsync(job.Id, null, null, null, false, default);                 // an empty body changes nothing: it does not switch the job on
+        after = (await _runner.FindAsync(job.Id, default))!;
+        Assert.Equal((120, false), (after.IntervalSeconds, after.Enabled));
+        var refused = await _runner.UpdateAsync(job.Id, null, null, true, false, default);   // keep on: not without the look at the first run
+        Assert.Equal("ddns.confirm_required", refused.Error!.Code);
+        Assert.False((await _runner.FindAsync(job.Id, default))!.KeepOnMyAddress);
+        Assert.True((await _runner.UpdateAsync(job.Id, null, null, true, true, default)).Ok);
+        Assert.True((await _runner.FindAsync(job.Id, default))!.KeepOnMyAddress);
+    }
+
+    [Fact]
     public async Task A_refused_login_stops_the_job_instead_of_trying_again_and_again_and_an_unreachable_provider_backs_off()
     {
         await Setup();

@@ -69,9 +69,13 @@ public sealed class DdnsRunner(NpgsqlDataSource db, ProxyStore store, IDnsClient
         return (await FindAsync(id, ct))!;
     }
 
-    public async Task<Result<DdnsJob?>> UpdateAsync(Guid id, int intervalSeconds, bool enabled, bool keep, CancellationToken ct)
+    /// <summary>Changes only what is sent (a missing field stays as it is). Switching "keep on my address" on lets the job overwrite a value somebody else set, so it needs the first-run look again (<paramref name="confirmed"/>).</summary>
+    public async Task<Result<DdnsJob?>> UpdateAsync(Guid id, int? interval, bool? enable, bool? keepOnMyAddress, bool confirmed, CancellationToken ct)
     {
+        if (await FindAsync(id, ct) is not { } job) return (DdnsJob?)null;
+        var intervalSeconds = interval ?? job.IntervalSeconds; var enabled = enable ?? job.Enabled; var keep = keepOnMyAddress ?? job.KeepOnMyAddress;
         if (intervalSeconds is < 60 or > 86400) return new Validator().Also(x => x.Fail("intervalSeconds", Validator.OutOfRange)).Error!;
+        if (keep && !job.KeepOnMyAddress && !confirmed) return Error.Invalid("ddns.confirm_required", "Look at what the job would do and confirm it.");
         await db.ExecAsync("update ddns_jobs set interval_seconds = $2, enabled = $3, keep_on_my_address = $4, next_run_at = least(next_run_at, $5) where id = $1", ct, id, intervalSeconds, enabled, keep, clock.GetUtcNow());
         Poke();
         return await FindAsync(id, ct);

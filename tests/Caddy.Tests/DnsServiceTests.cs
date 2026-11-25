@@ -138,4 +138,17 @@ public sealed class DnsServiceTests : IClassFixture<TestDb>
         var text = new DnsAccount(Guid.NewGuid(), "12345", "https://p.example.com", "the-key-1234", "the-password-5678", false).ToString();
         Assert.DoesNotContain("the-key-1234", text); Assert.DoesNotContain("the-password-5678", text);
     }
+
+    [Fact]
+    public async Task A_route_of_another_domain_row_inside_the_same_zone_is_found_when_a_record_is_deleted()
+    {
+        await Setup();
+        var store = new ProxyStore(_t.Db, new SecretBox(Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))));
+        var sub = (await store.CreateDomainAsync(new DomainData(Guid.Empty, "sub.example.com", "single", true, "dns", _provider, true))).Value;
+        await store.CreateRouteAsync(new RouteData(Guid.NewGuid(), sub.Id, "app", "/", "proxy", 0, true, "inherit", "up", 9000, false, false, false, null, false, null, null, null, null));
+        _dns.Zone.Add(new("9", "app.sub", "A", null, "203.0.113.40"));                          // the record of app.sub.example.com, in the zone example.com
+        var p = await _svc.PreviewAsync(_domain, [new RecordOp(RecordOpKind.Delete, _dns.Zone.Last(), null)], default);
+        Assert.Contains(p.Value.Warnings, w => w.Code == "dns.route_name" && w.Subject == "app.sub.example.com");
+        Assert.Equal(["app.sub.example.com"], p.Value.ConfirmNames);                             // and the name has to be typed
+    }
 }

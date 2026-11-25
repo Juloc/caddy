@@ -46,7 +46,15 @@ export async function ddnsSection(domains, refresh) {
     const save = async () => {
       clearErrors(form);
       try {
-        if (job) await api('PUT', '/api/ddns-jobs/' + job.id, body());
+        if (job) {
+          // switching "keep on my address" on lets the job overwrite what somebody else set: the first run is looked at again
+          if (body().keepOnMyAddress && !job.keepOnMyAddress) {
+            const action = await preview();
+            if (!action) return false;
+            if (!await confirmDialog({ title: t('ddns.confirmTitle'), text: t('ddns.first.' + action, { address: '', existing: '' }), confirmLabel: t('common.save') })) return false;
+          }
+          await api('PUT', '/api/ddns-jobs/' + job.id, { ...body(), confirm: true });
+        }
         else {
           const action = await preview();                                   // the first run is looked at before the job exists
           if (!action) return false;
