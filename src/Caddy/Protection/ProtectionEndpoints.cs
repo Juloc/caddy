@@ -33,6 +33,16 @@ internal static class ProtectionEndpoints
         app.MapPost("/api/blocks/{id:guid}/trust", async (Guid id, BlockService b, HttpContext ctx) =>
             await b.TrustAsync(id, "after a block", ctx.RequestAborted) ? Results.NoContent() : Error.NotFound().ToHttp()).RequireRole(Roles.Admin);
 
+        // a load of the configuration creates the guard anew and so clears the blocks the limiter made by itself (they live in the proxy's memory)
+        app.MapPost("/api/protection/reload-limiter", async (Caddy.Proxy.IProxyGateway gateway, HttpContext ctx) =>
+        {
+            var live = await gateway.ReadConfigAsync(ctx.RequestAborted);
+            if (!live.Ok) return live.Error!.ToHttp();
+            if (live.Value.Trim() == "null") return Error.Conflict("protection.no_config", "The proxy has no configuration to reload.").ToHttp();
+            var r = await gateway.LoadAsync(live.Value, force: true, ctx.RequestAborted);
+            return r.Outcome == Caddy.Proxy.LoadOutcome.Loaded ? Results.NoContent() : Error.Conflict("protection.reload_failed", "The proxy did not take the configuration again.").ToHttp();
+        }).RequireRole(Roles.Admin);
+
         app.MapGet("/api/protection/trusted", async (BlockService b, HttpContext ctx) => new { items = await b.TrustedAsync(ctx.RequestAborted) });
 
         app.MapPost("/api/protection/trusted", async (TrustedBody body, BlockService b, HttpContext ctx) =>

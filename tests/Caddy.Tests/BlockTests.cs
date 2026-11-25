@@ -284,4 +284,18 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
         var later = new BlockService(_t.Db, _settings, later31, NullLogger<BlockService>.Instance, new OwnerAddresses(_t.Db, later31)) { FilePath = BlockFile };
         Assert.True((await later.CreateManualAsync("203.0.113.90", "x", 60, null, null, "owner", default)).Ok);
     }
+
+    [Fact]
+    public async Task The_addresses_the_limiter_blocks_now_are_listed_from_its_own_events_and_end_when_its_time_does()
+    {
+        await Setup();
+        var t = _clock.GetUtcNow().UtcDateTime.ToString("o");
+        File.WriteAllText(Path.Combine(_dir, "events.json"),
+            "{\"ts\":\"" + t + "\",\"kind\":\"blocked\",\"client_ip\":\"198.51.100.9\",\"host\":\"h\",\"endpoint\":\"/\",\"reason\":\"temporarily blocked after repeated rate-limit violations\",\"retry_after\":900}\n" +
+            "{\"ts\":\"" + t + "\",\"kind\":\"blocked\",\"client_ip\":\"198.51.100.10\",\"host\":\"h\",\"endpoint\":\"/\",\"reason\":\"temporarily blocked after repeated rate-limit violations\",\"retry_after\":30}\n");
+        await _protection.IngestEventsAsync(default);
+        Assert.Equal(["198.51.100.10", "198.51.100.9"], (await _protection.StatusAsync(default)).LimiterBlocks.Select(b => b.Address).Order().ToArray());
+        _clock.Advance(TimeSpan.FromMinutes(5));
+        Assert.Equal(["198.51.100.9"], (await _protection.StatusAsync(default)).LimiterBlocks.Select(b => b.Address).ToArray());
+    }
 }

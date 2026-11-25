@@ -47,9 +47,9 @@ public static class ProxySettingRules
         string? Str(string key) => stored.TryGetValue(key, out var j) ? JsonDocument.Parse(j).RootElement.GetString() : null;
         return new ProxySettings(
             GuardEnabled: !stored.TryGetValue(Caddy.Protection.ProtectionSettings.GuardOn, out var gOn) || gOn == "true",
-            GuardRequests: stored.TryGetValue(Caddy.Protection.ProtectionSettings.GuardRequests, out var gReq) && int.TryParse(gReq, out var gr) ? gr : 300,
+            GuardRequests: stored.TryGetValue(Caddy.Protection.ProtectionSettings.GuardRequests, out var gReq) && int.TryParse(gReq, out var gr) ? Math.Max(Caddy.Protection.ProtectionSettings.MinGuardRequests, gr) : 300,
             GuardWindow: stored.TryGetValue(Caddy.Protection.ProtectionSettings.GuardWindow, out var gWin) ? JsonDocument.Parse(gWin).RootElement.GetString() ?? "1m" : "1m",
-            GuardBurst: stored.TryGetValue(Caddy.Protection.ProtectionSettings.GuardBurst, out var gBur) && int.TryParse(gBur, out var gb) ? gb : 60,
+            GuardBurst: stored.TryGetValue(Caddy.Protection.ProtectionSettings.GuardBurst, out var gBur) && int.TryParse(gBur, out var gb) ? Math.Max(Caddy.Protection.ProtectionSettings.MinGuardBurst, gb) : 60,
             GuardBlock: stored.TryGetValue(Caddy.Protection.ProtectionSettings.GuardBlock, out var gBlk) ? JsonDocument.Parse(gBlk).RootElement.GetString() ?? "15m" : "15m",
             GuardTrustedProxy: stored.TryGetValue(Caddy.Protection.ProtectionSettings.GuardTrusted, out var gTr) ? JsonSerializer.Deserialize<string[]>(gTr) : null,
             GuardAllowlist: stored.TryGetValue(Caddy.Protection.ProtectionSettings.Allow, out var gAl) ? JsonSerializer.Deserialize<string[]>(gAl) : null,

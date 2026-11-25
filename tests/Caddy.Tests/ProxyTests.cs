@@ -298,9 +298,9 @@ public class GuardConfigTests
     [Fact]
     public void The_guard_is_the_first_route_with_the_limits_the_allow_list_and_the_two_files()
     {
-        var g = First(Doc(new ProxySettings(GuardRequests: 50, GuardWindow: "5m", GuardBurst: 5, GuardBlock: "1h", GuardAllowlist: ["203.0.113.5", "198.51.100.0/24"], GuardTrustedProxy: ["192.0.2.0/24"])))["handle"]![0]!;
+        var g = First(Doc(new ProxySettings(GuardRequests: 150, GuardWindow: "5m", GuardBurst: 35, GuardBlock: "1h", GuardAllowlist: ["203.0.113.5", "198.51.100.0/24"], GuardTrustedProxy: ["192.0.2.0/24"])))["handle"]![0]!;
         Assert.Equal("caddy_ui_guard", (string)g["handler"]!);
-        Assert.Equal((50, "5m", 5, "1h"), ((int)g["requests"]!, (string)g["window"]!, (int)g["burst"]!, (string)g["block"]!));
+        Assert.Equal((150, "5m", 35, "1h"), ((int)g["requests"]!, (string)g["window"]!, (int)g["burst"]!, (string)g["block"]!));
         Assert.Equal(["203.0.113.5", "198.51.100.0/24"], g["allowlist"]!.AsArray().Select(x => (string)x!).ToArray());
         Assert.Equal("/run/caddy-guard/blocklist.txt", (string)g["blocklist_file"]!); Assert.Equal("/run/caddy-guard/events.json", (string)g["event_log"]!);
         Assert.Null(First(Doc(new ProxySettings()))["handle"]![0]!["allowlist"]);                      // no empty list in the document
@@ -320,5 +320,21 @@ public class GuardConfigTests
     public void The_access_log_file_is_group_readable_so_that_the_app_can_read_it()
     {
         Assert.Equal("0640", (string)Doc(new ProxySettings())["logging"]!["logs"]!["access"]!["writer"]!["mode"]!);
+    }
+
+    [Theory]
+    [InlineData("30s", "10m", false)] [InlineData("30s", "5m", true)] [InlineData("30s", "1m", true)] [InlineData("1m", "15m", true)] [InlineData("1m", "1h", false)] [InlineData("5m", "1h", true)] [InlineData("x", "1m", false)]
+    public void A_block_may_last_at_most_twenty_windows(string window, string block, bool ok) => Assert.Equal(ok, Caddy.Protection.ProtectionSettings.PairOk(window, block));
+
+    [Fact]
+    public void The_limiter_cannot_be_set_below_its_floors_or_to_a_pair_that_escalates()
+    {
+        var d = new DomainData(Guid.NewGuid(), "example.com", "single", true, "http", null, true);
+        Assert.Equal("guard.floor", ConfigBuilder.Build(new Snapshot([], [d], []), new ProxySettings(GuardRequests: 100)).Error!.Code);
+        Assert.Equal("guard.floor", ConfigBuilder.Build(new Snapshot([], [d], []), new ProxySettings(GuardBurst: 10)).Error!.Code);
+        Assert.Equal("guard.pair", ConfigBuilder.Build(new Snapshot([], [d], []), new ProxySettings(GuardWindow: "30s", GuardBlock: "1h")).Error!.Code);
+        Assert.True(ConfigBuilder.Build(new Snapshot([], [d], []), new ProxySettings(GuardRequests: 120, GuardBurst: 30)).Ok);
+        // the stored values are floored too, whatever the database holds
+        Assert.Equal((120, 30), (ProxySettingRules.Read(new Dictionary<string, string> { ["guard.requests"] = "5", ["guard.burst"] = "0" }).GuardRequests, ProxySettingRules.Read(new Dictionary<string, string> { ["guard.requests"] = "5", ["guard.burst"] = "0" }).GuardBurst));
     }
 }

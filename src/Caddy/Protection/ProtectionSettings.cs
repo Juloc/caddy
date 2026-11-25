@@ -60,6 +60,13 @@ public sealed record ProtectionSettings(IReadOnlyList<string> Allowlist, bool Au
         GuardOn = "guard.enabled", GuardRequests = "guard.requests", GuardWindow = "guard.window", GuardBurst = "guard.burst", GuardBlock = "guard.block", GuardTrusted = "guard.trustedProxy";
 
     public const int DefaultAutoMinutes = 15, MaxAutoMinutes = 1440;
+    /// <summary>The floors of the limiter: one limiter serves every host, so settings that refuse ordinary visitors would lock out everybody (review of milestone 4, point 4).</summary>
+    public const int MinGuardRequests = 120, MinGuardBurst = 30;
+
+    public static TimeSpan ParseSpan(string s) => s switch { "30s" => TimeSpan.FromSeconds(30), "1m" => TimeSpan.FromMinutes(1), "5m" => TimeSpan.FromMinutes(5), "15m" => TimeSpan.FromMinutes(15), "1h" => TimeSpan.FromHours(1), _ => TimeSpan.Zero };
+
+    /// <summary>A block may last at most 20 windows: a short window with a long block escalates to a long block after a few harmless bursts.</summary>
+    public static bool PairOk(string window, string block) => ParseSpan(window) is { } w && w > TimeSpan.Zero && ParseSpan(block) is { } b && b > TimeSpan.Zero && b <= w * 20;
 
     public static IReadOnlyList<SettingRule> Rules_ { get; } =
     [
@@ -70,8 +77,8 @@ public sealed record ProtectionSettings(IReadOnlyList<string> Allowlist, bool Au
         SettingRule.Bool(ScannerOn, SettingScope.Instance), SettingRule.Int(ScannerHits, SettingScope.Instance, 3, 1000),
         SettingRule.TextList(ScannerExtra, SettingScope.Instance, 50, 100, s => s.StartsWith('/') || s.StartsWith('.')),
         SettingRule.Bool(AgentOn, SettingScope.Instance), SettingRule.Int(AgentMin, SettingScope.Instance, 10, 10000),
-        SettingRule.Bool(GuardOn, SettingScope.Instance), SettingRule.Int(GuardRequests, SettingScope.Instance, 10, 100000), SettingRule.OneOf(GuardWindow, SettingScope.Instance, "30s", "1m", "5m"),
-        SettingRule.Int(GuardBurst, SettingScope.Instance, 0, 100000), SettingRule.OneOf(GuardBlock, SettingScope.Instance, "1m", "5m", "15m", "1h"),
+        SettingRule.Bool(GuardOn, SettingScope.Instance), SettingRule.Int(GuardRequests, SettingScope.Instance, MinGuardRequests, 100000), SettingRule.OneOf(GuardWindow, SettingScope.Instance, "30s", "1m", "5m"),
+        SettingRule.Int(GuardBurst, SettingScope.Instance, MinGuardBurst, 100000), SettingRule.OneOf(GuardBlock, SettingScope.Instance, "1m", "5m", "15m", "1h"),
         SettingRule.TextList(GuardTrusted, SettingScope.Instance, 20, 60, AddressRules.IsAddressOrNetwork),
     ];
 
