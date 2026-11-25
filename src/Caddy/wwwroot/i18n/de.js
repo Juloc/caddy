@@ -534,7 +534,7 @@ export default {
   "prot.rule.agent": "{a} Anfragen von einem bekannten Angriffswerkzeug",
   "prot.settings": "Einstellungen zum Schutz",
   "prot.auto": "Automatisch sperren",
-  "prot.autoHint": "Standardmäßig aus. Wenn an, wird ein Client, der eine Regel verletzt, sofort für kurze Zeit gesperrt.",
+  "prot.autoHint": "Standardmäßig aus. Wenn an, wird ein Client, der eine Regel verletzt, sofort für kurze Zeit gesperrt. Die eigenen Sperren des Begrenzers nach wiederholten Verstößen (1 Stunde, 24 Stunden) gehören nicht zu diesem Schalter: Sie lassen sich hier weder abschalten noch aufheben und enden von selbst.",
   "prot.autoMinutes": "Automatische Sperre dauert (Minuten)",
   "prot.autoMinutesHint": "Zwischen 1 und 1440 (24 Stunden).",
   "prot.rules": "Regeln",

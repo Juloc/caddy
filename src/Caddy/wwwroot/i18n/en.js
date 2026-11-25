@@ -533,7 +533,7 @@ export default {
   "prot.rule.agent": "{a} requests from a known attack tool",
   "prot.settings": "Protection settings",
   "prot.auto": "Block automatically",
-  "prot.autoHint": "Off by default. When on, a client that breaks a rule is blocked at once, for a short time.",
+  "prot.autoHint": "Off by default. When on, a client that breaks a rule is blocked at once, for a short time. The limiter's own blocks after repeated violations (1 hour, 24 hours) are not part of this switch: they cannot be switched off or released here and end by themselves.",
   "prot.autoMinutes": "Automatic block lasts (minutes)",
   "prot.autoMinutesHint": "Between 1 and 1440 (24 hours).",
   "prot.rules": "Rules",
