@@ -49,6 +49,25 @@ public sealed class StatsStore(NpgsqlDataSource db, TimeProvider clock)
 
     public void ForgetCache() => _dict.Clear();
 
+    // ---------- hosts: only names of this app's data become rows, everything else is one "other" (a client chooses its Host header)
+    public const string OtherHost = "other";
+    private HashSet<string> _domains = []; private DateTimeOffset _domainsAt;
+
+    private async Task<HashSet<string>> DomainsAsync(CancellationToken ct)
+    {
+        if (clock.GetUtcNow() - _domainsAt < TimeSpan.FromMinutes(1) && _domains.Count > 0) return _domains;
+        _domains = [.. (await db.QueryAsync("select lower(name) from domains", r => r.GetString(0), ct))];
+        _domainsAt = clock.GetUtcNow();
+        return _domains;
+    }
+
+    private static bool Owned(string host, HashSet<string> domains)
+    {
+        if (domains.Contains(host)) return true;
+        for (var dot = host.IndexOf('.'); dot >= 0; dot = host.IndexOf('.', dot + 1)) if (domains.Contains(host[(dot + 1)..])) return true;
+        return false;
+    }
+
     // ---------- partitions
     private static string PartitionName(DateOnly day) => "stat_request_" + day.ToString("yyyyMMdd");
     private readonly HashSet<DateOnly> _partitions = [];
@@ -87,6 +106,8 @@ public sealed class StatsStore(NpgsqlDataSource db, TimeProvider clock)
         var rows = 0;
         if (events.Count > 0)
         {
+            var domains = await DomainsAsync(ct);
+            events = [.. events.Select(e => Owned(e.Host, domains) ? e : e with { Host = OtherHost })];
             await ResolveAsync(conn, tx, events.SelectMany(e => new (short, string)[] { (KindHost, e.Host), (KindPath, e.Path), (KindClient, e.Client), (KindMethod, e.Method) }), ct);
             var days = events.Select(e => Today(e.At)).Distinct().Where(d => level1 && d >= today.AddDays(-Level1Days + 1) && d <= today.AddDays(1)).ToList();
             foreach (var d in days) await EnsurePartitionAsync(conn, tx, d, ct);
