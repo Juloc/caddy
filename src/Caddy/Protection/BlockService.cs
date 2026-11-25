@@ -44,10 +44,12 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
 
     public async Task<ProtectionSettings> SettingsAsync(CancellationToken ct) => ProtectionSettings.Read(await settings.GetInstanceAsync(ct));
 
-    public async Task<(List<BlockView> Active, Page<BlockView> History)> ListAsync(PageRequest page, CancellationToken ct)
+    public async Task<long> ActiveTotalAsync(CancellationToken ct) => await db.ScalarAsync<long>("select count(*) from blocks where released_at is null and expires_at > $1", ct, clock.GetUtcNow());
+
+    public async Task<(List<BlockView> Active, Page<BlockView> History)> ListAsync(PageRequest page, CancellationToken ct, int activeLimit = 500)
     {
         var now = clock.GetUtcNow();
-        var active = await db.QueryAsync($"select {Columns} from blocks where released_at is null and expires_at > $1 order by expires_at", Read, ct, now);
+        var active = await db.QueryAsync($"select {Columns} from blocks where released_at is null and expires_at > $1 order by expires_at limit $2", Read, ct, now, activeLimit);
         Guid? after = Cursor.TryDecode(page.Cursor, out var id) ? id : null;
         var rows = await db.QueryAsync($"select {Columns} from blocks where not (released_at is null and expires_at > $1) and ($2::uuid is null or id < $2) order by id desc limit $3", Read, ct, now, after, page.Limit + 1);
         return (active, Page<BlockView>.From(rows, page.Limit, b => Cursor.Encode(b.Id)));
@@ -76,22 +78,26 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
         return await InsertAsync(ip!, why, "manual", null, [], clock.GetUtcNow().AddMinutes(minutes!.Value), actorId, actorName, ct);
     }
 
-    private async Task<Result<BlockView>> InsertAsync(IPAddress ip, string reason, string source, string? rule, int[] numbers, DateTimeOffset expires, Guid? actorId, string actorName, CancellationToken ct)
+    private async Task<Result<BlockView>> InsertAsync(IPAddress ip, string reason, string source, string? rule, int[] numbers, DateTimeOffset expires, Guid? actorId, string actorName, CancellationToken ct, bool sync = true)
     {
         var id = Ids.New();
         await db.ExecAsync("insert into blocks (id, address, reason, source, rule, rule_numbers, created_at, expires_at, actor_id, actor_name) values ($1, $2::inet, $3, $4, $5, $6, $7, $8, $9, $10)",
             ct, id, ip.ToString(), reason, source, rule, numbers, clock.GetUtcNow(), expires, actorId, actorName);
         _dirty = true;
-        await SyncFileAsync(ct);
+        if (sync) await SyncFileAsync(ct);
         return (await db.FirstAsync($"select {Columns} from blocks where id = $1", Read, ct, id))!;
     }
 
     /// <summary>An automatic block (only called when the switch is on): short, with the rule and its numbers as the reason, never for an allow-listed, trusted or blocked address.</summary>
-    public async Task<BlockView?> AutoBlockAsync(RuleHit hit, int minutes, CancellationToken ct)
+    /// <summary>At most this many automatic blocks are active at once (a flood of addresses must not grow the list without end).</summary>
+    public const int MaxAutoActive = 500;
+
+    public async Task<BlockView?> AutoBlockAsync(RuleHit hit, int minutes, CancellationToken ct, bool sync = true)
     {
+        if (await db.ScalarAsync<long>("select count(*) from blocks where source = 'auto' and released_at is null and expires_at > $1", ct, clock.GetUtcNow()) >= MaxAutoActive) return null;
         if (AddressRules.Normalize(hit.Client) is not { } ip || !AddressRules.IsBlockable(ip)) return null;
         if (await ProtectedReasonAsync(ip, await SettingsAsync(ct), ct) is not null || await ActiveFor(ip, ct) is not null) return null;
-        var r = await InsertAsync(ip, RuleSentences.English(hit), "auto", hit.Rule, [hit.A, hit.B], clock.GetUtcNow().AddMinutes(Math.Clamp(minutes, 1, ProtectionSettings.MaxAutoMinutes)), null, "auto", ct);
+        var r = await InsertAsync(ip, RuleSentences.English(hit), "auto", hit.Rule, [hit.A, hit.B], clock.GetUtcNow().AddMinutes(Math.Clamp(minutes, 1, ProtectionSettings.MaxAutoMinutes)), null, "auto", ct, sync);
         return r.Ok ? r.Value : null;
     }
 

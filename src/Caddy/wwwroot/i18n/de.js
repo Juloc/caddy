@@ -643,4 +643,5 @@ export default {
   "err.protection.no_config": "Der Proxy hat keine Konfiguration zum Neuladen.",
   "err.protection.reload_failed": "Der Proxy hat die Konfiguration nicht noch einmal angenommen.",
   "prot.noGuard": "Die Konfiguration, die jetzt läuft, hat keinen Wächter: Keine Sperre und keine Grenze gilt, und deine eigenen Adressen sind nicht ausgenommen. Wende die Konfiguration auf der Seite Routen an, um ihn zurückzubringen.",
+  "prot.showing": "Gezeigt werden die {n}, die zuerst enden, von {total}.",
 };

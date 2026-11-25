@@ -17,6 +17,8 @@ public sealed record ProtectionStatus(bool AutoOn, int AutoMinutes, int ActiveBl
 /// </summary>
 public sealed class ProtectionService(NpgsqlDataSource db, BlockService blocks, TimeProvider clock, ILogger<ProtectionService> log)
 {
+    /// <summary>At most this many automatic blocks are made in one run of the rating.</summary>
+    public const int MaxNewPerRun = 20;
     public string EventFile { get; init; } = "/run/caddy-guard/events.json";
     /// <summary>Lines of the guard's event file that could not be stored (counted, never fatal).</summary>
     public long SkippedEvents { get; private set; }
@@ -98,7 +100,7 @@ public sealed class ProtectionService(NpgsqlDataSource db, BlockService blocks, 
         var blocked = active.Select(b => b.Address).ToHashSet();
         var trusted = (await blocks.TrustedAsync(ct)).Select(t => t.Address).ToHashSet();
         var ownerKeys = await blocks.OwnerKeysAsync(ct);
-        var result = new List<SuggestionView>();
+        var result = new List<SuggestionView>(); var made = 0;
         foreach (var w in windows.Where(w => ProtectionRules.IsActive(w, now)))
         {
             var ip = AddressRules.Normalize(w.Client);
@@ -106,8 +108,9 @@ public sealed class ProtectionService(NpgsqlDataSource db, BlockService blocks, 
             var hits = ProtectionRules.Evaluate(w, s.Rules, now);
             if (hits.Count == 0) continue;
             result.Add(new SuggestionView(ip.ToString(), hits));
-            if (s.AutoOn && await blocks.AutoBlockAsync(hits[0], s.AutoMinutes, ct) is not null) log.LogInformation("Automatic block by rule {Rule}", hits[0].Rule);
+            if (s.AutoOn && made < MaxNewPerRun && await blocks.AutoBlockAsync(hits[0], s.AutoMinutes, ct, sync: false) is not null) { made++; log.LogInformation("Automatic block by rule {Rule}", hits[0].Rule); }
         }
+        if (made > 0) await blocks.SyncFileAsync(ct);   // the file is written once per run, not once per block
         if (s.AutoOn) result.RemoveAll(x => true);   // made into blocks: the page lists them as blocks, not as suggestions
         _suggestions = result;
         return result;
@@ -116,7 +119,7 @@ public sealed class ProtectionService(NpgsqlDataSource db, BlockService blocks, 
     public async Task<ProtectionStatus> StatusAsync(CancellationToken ct)
     {
         var s = await blocks.SettingsAsync(ct);
-        var (active, _) = await blocks.ListAsync(new PageRequest(1, null), ct);
+        var activeCount = (int)await blocks.ActiveTotalAsync(ct);
         var from = clock.GetUtcNow().UtcDateTime.Date;
         var counts = await db.FirstAsync("select count(*) filter (where kind = 'rate_limit')::int, count(*) filter (where kind = 'blocked')::int, count(distinct address)::int from security_events where at >= $1", r => (r.GetInt32(0), r.GetInt32(1), r.GetInt32(2)).ToTuple(), ct, new DateTimeOffset(from, TimeSpan.Zero));
         var events = await db.QueryAsync("select at, kind, address::text, host, reason from security_events order by at desc limit 15", r => new EventView(r.Time(0), r.GetString(1), r.IsDBNull(2) ? null : Strip(r.GetString(2)), r.TextOrNull(3), r.TextOrNull(4)), ct);
@@ -124,7 +127,7 @@ public sealed class ProtectionService(NpgsqlDataSource db, BlockService blocks, 
         var now = clock.GetUtcNow();
         var limiter = await db.QueryAsync("select address::text, max(at + make_interval(secs => retry_after)) from security_events where kind = 'blocked' and retry_after is not null and address is not null and at + make_interval(secs => retry_after) > $1 group by address order by 2 desc limit 50",
             r => new LimiterBlock(Strip(r.GetString(0)), r.Time(1)), ct, now);
-        return new ProtectionStatus(s.AutoOn, s.AutoMinutes, active.Count, counts!.Item1, counts.Item2, counts.Item3, events, _suggestions, blocks.FileError, _counters.Overflow, limiter);
+        return new ProtectionStatus(s.AutoOn, s.AutoMinutes, activeCount, counts!.Item1, counts.Item2, counts.Item3, events, _suggestions, blocks.FileError, _counters.Overflow, limiter);
     }
 
     private static string Strip(string inet) => inet.Contains('/') ? inet[..inet.IndexOf('/')] : inet;
