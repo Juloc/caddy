@@ -21,7 +21,7 @@ export async function protectionPage(me) {
     const [status, blocks, trusted, stored] = await Promise.all([api('GET', '/api/protection'), api('GET', '/api/blocks'), api('GET', '/api/protection/trusted'),
       admin ? api('GET', '/api/instance-settings').then((r) => r.settings) : Promise.resolve({})]);
     root.replaceChildren(...[summary(status), status.fileError ? notice(t('prot.fileError'), 'warn') : null,
-      suggestions(status, admin, load), blocksSection(blocks, admin, load), eventsSection(status.events),
+      suggestions(status, admin, load), blocksSection(blocks, admin, load), limiterSection(status, admin, load), eventsSection(status.events),
       admin ? rulesCard(stored, load) : null, admin ? trustedCard(trusted.items, load) : null].filter(Boolean));
   };
   await load();
@@ -68,6 +68,19 @@ function blocksSection({ active, history }, admin, refresh) {
         h('span', { class: 'row-sub', text: [why(b), b.releasedAt ? t('prot.releasedAgo', { ago: fmtAgo(b.releasedAt) }) : t('prot.ranOut', { ago: fmtAgo(b.expiresAt) })].join(' · ') }))))))) : null);
 }
 
+function limiterSection(s, admin, refresh) {
+  if (!s.limiterBlocks.length) return null;
+  const reload = async () => {
+    if (!await confirmDialog({ title: t('prot.reloadTitle'), text: t('prot.reloadText'), confirmLabel: t('prot.reload'), danger: true })) return;
+    try { await api('POST', '/api/protection/reload-limiter'); toast(t('prot.reloaded'), { kind: 'ok' }); refresh(); } catch (e) { toast(errorText(e), { kind: 'danger' }); }
+  };
+  return h('section', { class: 'stack s' }, h('div', { class: 'cluster between' }, h('h2', { class: 'section-title', text: t('prot.limiterNow') }),
+      admin ? h('button', { class: 'btn outline', type: 'button', onclick: reload }, icon('refresh'), t('prot.reload')) : null),
+    h('p', { class: 'muted', text: t('prot.limiterNowHint') }),
+    h('ul', { class: 'list' }, s.limiterBlocks.map((b) => h('li', null, h('div', { class: 'row' }, h('span', { class: 'row-lead' }, icon('clock')),
+      h('div', { class: 'row-main' }, h('span', { class: 'row-title', text: b.address }), h('span', { class: 'row-sub', text: until({ expiresAt: b.until }) })))))));
+}
+
 function blockDialog(address, reason, refresh) {
   const form = h('form', { class: 'form' },
     field({ label: t('prot.address'), name: 'address', value: address, hint: t('prot.addressHint'), autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', inputmode: 'text' }),
@@ -106,7 +119,7 @@ function rulesCard(s, refresh) {
     h('h3', { class: 'card-title', text: t('prot.limiter') }),
     switchField({ label: t('prot.limiterOn'), hint: t('prot.limiterHint'), name: 'guard.enabled', checked: sw('guard.enabled', true) }),
     h('div', { class: 'grid2' },
-      field({ label: t('prot.g.requests'), name: 'guard.requests', type: 'number', value: s['guard.requests'] ?? 300, min: 10, max: 100000, inputmode: 'numeric' }),
+      field({ label: t('prot.g.requests'), name: 'guard.requests', type: 'number', value: s['guard.requests'] ?? 300, min: 120, max: 100000, inputmode: 'numeric', hint: t('prot.g.floor') }),
       field({ label: t('prot.g.window'), name: 'guard.window', type: 'select', value: s['guard.window'] ?? '1m', options: [['30s', '30 s'], ['1m', '1 min'], ['5m', '5 min']] })),
     field({ label: t('prot.allow'), name: 'protection.allowlist', type: 'textarea', rows: 3, value: (s['protection.allowlist'] || []).join('\n'), hint: t('prot.allowHint'), autocapitalize: 'none', spellcheck: 'false' }),
     h('div', { class: 'cluster' }, h('button', { class: 'btn primary', type: 'submit' }, t('common.save'))),

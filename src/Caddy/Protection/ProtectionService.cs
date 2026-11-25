@@ -8,7 +8,8 @@ namespace Caddy.Protection;
 
 public sealed record SuggestionView(string Address, IReadOnlyList<RuleHit> Hits);
 public sealed record EventView(DateTimeOffset At, string Kind, string? Address, string? Host, string? Reason);
-public sealed record ProtectionStatus(bool AutoOn, int AutoMinutes, int ActiveBlocks, int LimitedToday, int LimiterBlocksToday, int ClientsLimitedToday, IReadOnlyList<EventView> Events, IReadOnlyList<SuggestionView> Suggestions, string? FileError, int Overflow);
+public sealed record LimiterBlock(string Address, DateTimeOffset Until);
+public sealed record ProtectionStatus(bool AutoOn, int AutoMinutes, int ActiveBlocks, int LimitedToday, int LimiterBlocksToday, int ClientsLimitedToday, IReadOnlyList<EventView> Events, IReadOnlyList<SuggestionView> Suggestions, string? FileError, int Overflow, IReadOnlyList<LimiterBlock> LimiterBlocks);
 
 /// <summary>
 /// What the guard logged and what the access log shows (ARCHITECTURE.md, section 10): the events are stored (90 days), the counters of the last 15 minutes live in memory only,
@@ -47,7 +48,8 @@ public sealed class ProtectionService(NpgsqlDataSource db, BlockService blocks, 
                     var ip = AddressRules.Normalize(e.TryGetProperty("client_ip", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null);
                     var at = e.TryGetProperty("ts", out var t) && t.ValueKind == JsonValueKind.String && DateTimeOffset.TryParse(t.GetString(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var when) ? when : clock.GetUtcNow();
                     string? S(string n) => e.TryGetProperty(n, out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() : null;
-                    await db.ExecAsync("insert into security_events (at, kind, address, host, endpoint, reason) values ($1, $2, $3::inet, $4, $5, $6)", ct, at, KindOf(S("kind"), S("reason")), ip?.ToString(), Clip(S("host"), 253), Clip(S("endpoint"), 300), Clip(S("reason"), 200));
+                    int? retry = e.TryGetProperty("retry_after", out var ra) && ra.ValueKind == JsonValueKind.Number && ra.TryGetInt32(out var rs) ? Math.Clamp(rs, 0, 31_536_000) : null;
+                    await db.ExecAsync("insert into security_events (at, kind, address, host, endpoint, reason, retry_after) values ($1, $2, $3::inet, $4, $5, $6, $7)", ct, at, KindOf(S("kind"), S("reason")), ip?.ToString(), Clip(S("host"), 253), Clip(S("endpoint"), 300), Clip(S("reason"), 200), retry);
                     total++;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException) { SkippedEvents++; }
@@ -118,7 +120,11 @@ public sealed class ProtectionService(NpgsqlDataSource db, BlockService blocks, 
         var from = clock.GetUtcNow().UtcDateTime.Date;
         var counts = await db.FirstAsync("select count(*) filter (where kind = 'rate_limit')::int, count(*) filter (where kind = 'blocked')::int, count(distinct address)::int from security_events where at >= $1", r => (r.GetInt32(0), r.GetInt32(1), r.GetInt32(2)).ToTuple(), ct, new DateTimeOffset(from, TimeSpan.Zero));
         var events = await db.QueryAsync("select at, kind, address::text, host, reason from security_events order by at desc limit 15", r => new EventView(r.Time(0), r.GetString(1), r.IsDBNull(2) ? null : Strip(r.GetString(2)), r.TextOrNull(3), r.TextOrNull(4)), ct);
-        return new ProtectionStatus(s.AutoOn, s.AutoMinutes, active.Count, counts!.Item1, counts.Item2, counts.Item3, events, _suggestions, blocks.FileError, _counters.Overflow);
+        // the addresses the limiter itself blocks now: its own events say for how long (the guard's escalation lives in the proxy's memory and ends by itself or with a reload)
+        var now = clock.GetUtcNow();
+        var limiter = await db.QueryAsync("select address::text, max(at + make_interval(secs => retry_after)) from security_events where kind = 'blocked' and retry_after is not null and address is not null and at + make_interval(secs => retry_after) > $1 group by address order by 2 desc limit 50",
+            r => new LimiterBlock(Strip(r.GetString(0)), r.Time(1)), ct, now);
+        return new ProtectionStatus(s.AutoOn, s.AutoMinutes, active.Count, counts!.Item1, counts.Item2, counts.Item3, events, _suggestions, blocks.FileError, _counters.Overflow, limiter);
     }
 
     private static string Strip(string inet) => inet.Contains('/') ? inet[..inet.IndexOf('/')] : inet;
