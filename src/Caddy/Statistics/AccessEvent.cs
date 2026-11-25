@@ -51,10 +51,15 @@ public static class AccessLine
             var type = Header(root, "resp_headers", "Content-Type");
             var bytes = root.TryGetProperty("size", out var sz) && sz.TryGetInt64(out var b) ? b : 0;
             var ms = root.TryGetProperty("duration", out var d) && d.TryGetDouble(out var secs) ? (int)Math.Clamp(secs * 1000, 0, int.MaxValue) : 0;
-            return new AccessEvent(ts, Caddy.Protection.SafeText.Clean(client, 64), Caddy.Protection.SafeText.Clean(host, 253).ToLowerInvariant(), Caddy.Protection.SafeText.Clean(method, 10), Caddy.Protection.SafeText.Clean(Shorten(uri), 130), Caddy.Protection.SafeText.Clean(uri, MaxPath), status, bytes, ms, Caddy.Protection.SafeText.Clean(ua, 200), Caddy.Protection.SafeText.Clean(type, 80));
+            return new AccessEvent(ts, Caddy.Protection.SafeText.Clean(client, 64), Caddy.Protection.SafeText.Clean(host, 253).ToLowerInvariant(), Method(method), Caddy.Protection.SafeText.Clean(Shorten(uri), 130), Caddy.Protection.SafeText.Clean(uri, MaxPath), status, bytes, ms, Caddy.Protection.SafeText.Clean(ua, 200), Caddy.Protection.SafeText.Clean(type, 80));
         }
         catch (JsonException) { return null; }
     }
+
+    private static readonly HashSet<string> Methods = new(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "CONNECT", "TRACE"], StringComparer.Ordinal);
+
+    /// <summary>A method of the fixed list, else "other": an attacker-chosen method would otherwise make a new row of the statistics that is kept for ever.</summary>
+    public static string Method(string? method) => method is not null && Methods.Contains(method.ToUpperInvariant()) ? method.ToUpperInvariant() : "other";
 
     private static string Field(string text, string name, bool quoted)
     {
@@ -79,7 +84,7 @@ public static class AccessLine
         long.TryParse(Field(tail, "size", false), out var bytes);
         var ms = double.TryParse(Field(tail, "duration", false), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var secs) ? (int)Math.Clamp(secs * 1000, 0, int.MaxValue) : 0;
         var P = Caddy.Protection.SafeText.Clean;
-        return new AccessEvent(ts, P(client, 64), P(host, 253).ToLowerInvariant(), P(Field(head, "method", true), 10), P(Shorten(uri), 130), P(uri, MaxPath), status, bytes, ms, "(long line)", "");
+        return new AccessEvent(ts, P(client, 64), P(host, 253).ToLowerInvariant(), Method(Field(head, "method", true)), P(Shorten(uri), 130), P(uri, MaxPath), status, bytes, ms, "(long line)", "");
     }
 
     private static string Header(JsonElement parent, string group, string name) =>

@@ -51,6 +51,10 @@ public class StatsPureTests
     }
 
     [Theory]
+    [InlineData("get", "GET")] [InlineData("POST", "POST")] [InlineData("PURGE", "other")] [InlineData("A" , "other")] [InlineData("", "other")]
+    public void A_method_is_one_of_a_fixed_list_or_other(string method, string expected) => Assert.Equal(expected, AccessLine.Method(method));
+
+    [Theory]
     [InlineData("not json")] [InlineData("{}")] [InlineData("""{"request":{},"status":200}""")] [InlineData("""{"request":{"remote_ip":"203.0.113.4"}}""")]
     public void A_line_that_is_not_an_access_line_is_nothing(string line) => Assert.Null(AccessLine.TryParse(line));
 
@@ -82,6 +86,8 @@ public sealed class StatsStoreTests : IClassFixture<TestDb>
     {
         _t.SkipIfMissing();
         foreach (var p in await _t.Db.QueryAsync("select inhrelid::regclass::text from pg_inherits where inhparent = 'stat_request'::regclass", r => r.GetString(0), default)) await _t.Db.ExecAsync($"drop table {p}", default);
+        await _t.Db.ExecAsync("truncate domains, dns_providers cascade", default);
+        await _t.Db.ExecAsync("insert into domains (id, name, cert_plan, cover_apex, challenge, enabled) values ($1, 'example.com', 'single', true, 'http', true)", default, Guid.NewGuid());
         await _t.Db.ExecAsync("truncate stat_dict, stat_hourly, stat_daily, stat_daily_top, stat_meta, log_checkpoints", default);
         _store = new StatsStore(_t.Db, _clock); _query = new StatsQuery(_t.Db, _store, _clock);
     }
@@ -184,5 +190,14 @@ public sealed class StatsStoreTests : IClassFixture<TestDb>
         Assert.Null(await _query.ViewAsync("2h", null, default));
         var month = (await _query.ViewAsync("30d", null, default))!;
         Assert.Equal(4, month.Totals.Requests); Assert.Equal("day", month.Granularity); Assert.Equal("daily", month.TopSource);
+    }
+
+    [Fact]
+    public async Task A_host_that_is_not_in_the_data_of_the_app_is_one_other_bucket_and_creates_no_rows_of_its_own()
+    {
+        await Setup();
+        await _store.WriteAsync([Ev(host: "a.example.com"), Ev(host: "example.com"), Ev(host: "evil1.attacker.test"), Ev(host: "evil2.attacker.test"), Ev(host: "203.0.113.5"), Ev(host: "notexample.com")], Cp, true, default);
+        Assert.Equal(["a.example.com", "example.com", "other"], (await _t.Db.QueryAsync("select value from stat_dict where kind = 1 order by 1", r => r.GetString(0), default)).ToArray());
+        Assert.Equal(4, await Count("select requests from stat_hourly where host = (select id from stat_dict where value = 'other')"));
     }
 }
