@@ -121,6 +121,23 @@ The drafts showed different action cells because they were made one by one. In t
 - **Erster Start:** "Einrichten", a three-step marker, set-up code (placeholder "Einrichtungscode aus dem Log des Containers"), user name, password, then "Weiter: zweiter Faktor".
 - **Buttons do not flash or change their shape when pressed** (the base's buttons round their corners differently on press today; that goes). The main button uses the soft style ("Sanft"), not bright cyan.
 
+## Handy (decided 2026-11-26)
+
+- **Bottom menu: one floating white pill you swipe sideways**, holding all pages (Übersicht, Routen, Domains, Anbieter, Schutz, Statistik, Einstellungen); about 68 px per item, the current page scrolls to the middle, the edges fade softly.
+- **The main action sits as a bar in the middle above the menu**, like on wide screens ("+ Route", next to it "Anwenden (n)" when changes wait); pages without an action have none.
+- **Filters, tabs, periods:** one row you swipe sideways, never two wrapped rows.
+- **Number boxes** become a swipeable strip of small boxes, so the chart is quickly in view.
+- **Tables become lists** with two lines (name with its symbols above, target or reason below, the switch or one main action on the right). Routes keep their tree: subdomains and paths indented.
+- **Domains** become one compact card each: ring, name, plan, three chips to tap (Zertifikate, DNS, DDNS).
+- Dialogs open as a sheet from below.
+- **Nothing in the app's chrome can be selected as text** (menu, tabs, buttons, chips, row heads), above all on the phone; text that is content stays selectable where copying makes sense (addresses, hosts, values, log lines).
+
+## The base as the shared design (owner, 2026-11-26)
+
+- The base is the family's design and component project: **every base version contains all components**, complete and in our own style; apps take a version as a whole and keep it until they sync the next one.
+- **A good PWA base** belongs to it: installable, its own icon and splash, the right theme colour per app, sensible offline behaviour (the shell loads, data says it is offline), updates without stale files.
+- Each app adds only its definition (name, accent, its pages); components are never built in an app if another app could need them.
+
 ## Statistik (decided 2026-11-26: live beside)
 
 - **Filters on top**, not in a bottom bar (the bottom bar is for actions): the period as tabs (24 Stunden, 7 Tage, 30 Tage, 90 Tage, 1 Jahr) and a **host picker with a search field** (typing filters the list; each host with its count). A chosen host shows as a removable chip "Nur app.example.com ×".
@@ -132,7 +149,6 @@ The drafts showed different action cells because they were made one by one. In t
 
 ## Still to go through
 
-- **The phone:** every page once more at 375 px (navigation pill, tables turning into lists, dialogs as sheets from below).
 - **DNS records and DDNS in detail** (the record dialog with its preview and undo, the DDNS dialog and its first-run preview).
 
 ## After the interface: the technical side (owner, 2026-11-26)
