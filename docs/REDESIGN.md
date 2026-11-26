@@ -67,6 +67,28 @@ Drafts are throw-away files outside the repository; what counts is written here.
 - **Own dropdown** everywhere: a button with the value and a chevron, the open list styled too (rounded, shadow, the chosen entry tinted with a check). This and every other control fix goes into the base so all apps get it.
 - Bug to fix in the build: an open dialog stays on screen when the page changes.
 
+## Schutz (decided 2026-11-26)
+
+- **Head:** four quiet number boxes with a tonal icon each: Sperren aktiv, gesperrt abgelehnt (heute), über dem Tempolimit abgelehnt (heute), Vorschläge offen. No live dot, no unexplained curve.
+- Under them **one explained chart:** "Abgelehnte Anfragen heute, pro Stunde", hours on the axis, a legend with two colours of one hue (raspberry strong: "gesperrt", raspberry light: "über dem Tempolimit"); hovering a bar says "09–10 Uhr: 8 gesperrt, 120 über dem Tempolimit".
+- **Tabs:** Sperren (n) | Vorschläge (n) | Ereignisse | Regeln | Ausnahmen (n).
+  - Sperren: table Adresse (mono), Grund, Von (Regel / Tempolimit / von Hand, with icon), Seit, Endet in (text and a thin bar of the time left), buttons "Aufheben" (tonal) and "Nie mehr" (quiet; opens a small confirm: release and add to Ausnahmen).
+  - Vorschläge: one quiet line on top ("Diese Adressen haben eine Regel getroffen, die nur vorschlägt. Gesperrt ist noch nichts."), table Adresse, Regel, Was, Wann, buttons "Sperren" (strong) and "Ignorieren" (quiet).
+  - Ereignisse: live table Zeit, Adresse, Was (gesperrt abgelehnt / über dem Tempolimit), Anfrage.
+  - **Regeln as a table** (Regel with tonal icon, Wenn, Dann, Heute, Aktiv switch). **Every rule is a sentence**; its numbers are small fields that can be changed in place (no edit button). "Dann" is a chip: "ablehnen (429)" for the Tempolimit, "vorschlagen", or "sperren 1 Std." (raspberry). A click on the row opens the big dialog (all numbers, path or tool lists, Dann as choice "Nur vorschlagen / Sperren" with the duration, on the right who the rule hit today; Deaktivieren bottom left).
+  - The rules: **Tempolimit** (more than n requests per minute, up to m at once; then refuse the excess with 429; repeat offenders are blocked briefly by the guard itself), Dauerfeuer, Fast nur Fehler, Scanner, Angriffswerkzeug.
+  - Ausnahmen: table Adresse, Was, Herkunft (automatisch: server, DDNS, signed-in devices; von Hand), "Entfernen" for own ones.
+- **No global "Automatisch sperren" switch any more:** each rule chooses "vorschlagen" or "sperren" with a duration. **Needs a server change** (today one switch and one duration for all rules).
+- Bottom bar only on Sperren ("Adresse sperren") and Ausnahmen ("+ Ausnahme"). Dialog "Adresse sperren": address (placeholder "IPv4, IPv6 oder Netz"), reason, duration as choice buttons (15 Min. … 30 Tage); right "Was passiert" (403 until when; own addresses and front proxies are never blocked; release any time).
+- **Live without jitter:** live updates change only the numbers and rows that changed; never rebuild the page under the pointer (a re-render every second made buttons wobble).
+- Terms: Sperren, Aufheben, Vorschläge, Ausnahmen, Tempolimit, "gesperrt" / "über dem Tempolimit" abgelehnt.
+
+## Colour style of the controls (decided 2026-11-26: "Sanft")
+
+- Menu selection, selected tab, primary buttons, row buttons and the bottom bar use **one** treatment: the soft cyan surface (`--accent-soft`) with its dark text. Bright cyan only for switches that are on, the ring and charts. Quiet buttons have no surface.
+- Tabs sit in a white rounded bar with a light shadow; the bottom bar is a white rounded card (radius like the tabs), not a glass pill.
+- Row buttons are one small own style (34 px, radius 11, bold): tonal, strong, quiet.
+
 ## Wishes for the base
 
 See also `docs/IDEAS.md`. These go into the base repository (the shared design of the app family) and come back with `scripts/sync-base.sh`:
@@ -80,4 +102,4 @@ See also `docs/IDEAS.md`. These go into the base repository (the shared design o
 
 ## Pages still to decide
 
-Anbieter (own page, see Domains), Schutz (blocks, rules, own addresses, gate), Statistik (built once, owner found it ugly; goes through again), Einstellungen, sign-in and gate pages, import.
+Anbieter (own page, see Domains), Statistik (built once, owner found it ugly; goes through again), Einstellungen, sign-in and gate pages, import.
