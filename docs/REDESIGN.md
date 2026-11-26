@@ -174,14 +174,18 @@ Every function of the wide screen exists on the phone; nothing is left out, only
 
 ## Still to go through
 
-Nothing: every page is decided (2026-11-26). Next: the technical plan and then the one build plan.
+Nothing: every page and the technical side are decided (2026-11-26). Next: the one build plan.
 
-## After the interface: the technical side (owner, 2026-11-26)
+## After the interface: the technical side (decided 2026-11-26)
 
-To plan once the interface is decided, before building:
-- **Nobody looking:** as little CPU and memory as possible (measured in M5: about 0.45 % of a core idle, memory not flat; the goal is lower and flat).
-- **Someone looking:** live views cost only while open and visible, update only what changed, no polling of hidden pages.
-- **Logs and statistics:** whether PostgreSQL (today: day partitions, hourly and daily sums) stays the right store, or something better suited (for example a column store or plain files per day) costs less CPU, memory and disk for the same answers. Compare with measurements, not by opinion.
+Measured on the test stack with no page open (2026-11-26): the app 0.07 % of one core (20 ms in 30 s), 127 MB resident; Caddy about 20 MB; PostgreSQL's main process about 21 MB plus a few MB per connection. From M5: 100 requests per second cost 0.30 % of a core (0.64 % with the live log open); a backlog of one million lines 18 % of a core for 82 s; single requests take 116 MB per million rows in PostgreSQL, hour and day sums about 370 bytes a row.
+
+1. **Logs and statistics move into DuckDB**, a column store embedded in the app (a file next to the app's data, no container, nothing running while idle, SQL as today). Everything read from the access log goes there: single requests, hour and day sums, the guard's events, the live ring stays in memory. PostgreSQL keeps settings, routes, domains, DNS, blocks, accounts and the reader's checkpoint if it must stay transactional with something there (to be decided in the plan: the checkpoint moves with the rows into DuckDB so they stay one transaction). Expected: about 10–20 MB per million requests instead of 116 MB; to be shown by measurement in the build.
+   - **CODE-02 is a MUST** ("a new package is a change to this rule"): DuckDB's .NET package (`DuckDB.NET.Data`, with its native library) needs a **change of CODE-02 in the base repository** first; the reason goes into `docs/DECISIONS.md` and the base's rule text. Nothing is added here before that.
+   - Retention and the ceiling stay as decided (single requests 7 days, hour sums 90 days, day sums forever, `stats.maxMegabytes`), now applied to the DuckDB file; old days are dropped whole.
+2. **The app's memory goes down with frugal .NET settings:** workstation GC, `GCConserveMemory`, a heap hard limit; target below 80 MB idle. If it holds, the settings become the base's default for every app.
+3. **Live pages use one stream per open, visible page that sends only changes**, fed from memory (the reader's counters and ring), never a database query per tick; closed or hidden, the stream closes.
+4. **Fixed, measurable targets with a script every build passes:** idle app below 0.1 % of a core and below 80 MB; PostgreSQL below 100 MB; an open live page below 2 % of a core; the script measures and says passed or not, and the numbers go into `docs/STATE.md`.
 
 ## How it gets built (owner, 2026-11-26)
 
@@ -199,6 +203,7 @@ See also `docs/IDEAS.md`. These go into the base repository (the shared design o
 3. Bold text on every button.
 4. A floating pill as bottom navigation, and a bottom pill for the main action of a page.
 5. Hair lines for rows in cards.
-6. Buttons keep their shape and colour on press (no corner change, no flash); the main button in the soft style.
-7. The controls of "Dialogs and controls" (inputs, own dropdown with a styled list, toggles, big centred dialogs). Every fix of a component goes into the base, so all apps of the family get it.
+6. CODE-02: allow DuckDB's .NET package for logs and statistics (see the technical side).
+7. Buttons keep their shape and colour on press (no corner change, no flash); the main button in the soft style.
+8. The controls of "Dialogs and controls" (inputs, own dropdown with a styled list, toggles, big centred dialogs). Every fix of a component goes into the base, so all apps of the family get it.
 

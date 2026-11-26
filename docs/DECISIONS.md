@@ -33,3 +33,8 @@ The owner ruled out rewriting the two modules; the orchestrator allowed a **bug 
 
 Tests are in `guard_test.go` (run with `docker run --rm -v "$PWD":/src -w /src golang:1.25-alpine go test ./guard/`; `go vet` has an older complaint about `CaddyModule` copying the mutex, not touched). `caddy/NOTICE` says what changed. The app does not write /64 lines yet (open: blocks of a whole /64 from the page).
 
+
+
+## Logs and statistics in DuckDB (owner, 2026-11-26; waits for the base)
+
+The owner chose an embedded column store for everything read from Caddy's access log, after a comparison of PostgreSQL (row store, already there), DuckDB (column store in the app), VictoriaLogs (a log server as its own container) and ClickHouse (too heavy for a private proxy). Reasons: much less disk per request (expected 10–20 MB instead of 116 MB per million), nothing running while idle, SQL stays. **CODE-02 (MUST) allows no new package**; the change of the rule is asked for in the base repository first, and nothing is added here until the base allows it. Until then the statistics stay in PostgreSQL as built in milestone 5.
