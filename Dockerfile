@@ -23,6 +23,8 @@ WORKDIR /app
 COPY --from=build /app .
 # BASE_DATA: the folder for the server's own key file; a volume in the Compose file, so it survives an update (AUTH-04)
 ENV ASPNETCORE_HTTP_PORTS=8080 BASE_DATA=/data
+# Frugal memory (measured in docs/STATE.md): workstation GC, not concurrent, conserve memory, heap limit 192 MB (0xC000000), a 4 MB first generation, no dynamic PGO
+ENV DOTNET_gcServer=0 DOTNET_gcConcurrent=0 DOTNET_GCConserveMemory=7 DOTNET_GCHeapHardLimit=0xC000000 DOTNET_GCgen0size=0x400000 DOTNET_TieredPGO=0
 RUN mkdir /data && chown $APP_UID /data
 USER $APP_UID
 EXPOSE 8080
