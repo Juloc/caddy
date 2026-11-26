@@ -60,13 +60,14 @@ public static class BlockList
         var temp = path + "." + Guid.NewGuid().ToString("N")[..12] + ".tmp";   // a name of its own: two writers never share a temporary file
         // two rows for one address are one line, the later end wins
         lines = [.. lines.GroupBy(l => l.Address).Select(g => g.OrderByDescending(l => l.ExpiresAt).First())];
+        var written = Encoding.UTF8.GetBytes(Format(lines));
         var previous = File.Exists(path) ? File.ReadAllBytes(path) : null;
         try
         {
             Directory.CreateDirectory(dir);
             var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
             if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.GroupWrite;
-            using (var fs = new FileStream(temp, options)) { fs.Write(Encoding.UTF8.GetBytes(Format(lines))); fs.Flush(flushToDisk: true); }
+            using (var fs = new FileStream(temp, options)) { fs.Write(written); fs.Flush(flushToDisk: true); }
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temp, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.GroupWrite);
             File.Move(temp, path, overwrite: true);
             SyncDirectory(dir);
@@ -77,7 +78,9 @@ public static class BlockList
         var wanted = lines.Where(l => l.ExpiresAt > now).ToDictionary(l => l.Address);
         var same = back.Count == wanted.Count && wanted.All(w => back.TryGetValue(w.Key, out var b) && Math.Abs((b.ExpiresAt - w.Value.ExpiresAt).TotalMilliseconds) < 1);
         if (same) return null;
-        // what the module reads must be what was meant, or what it read before: put back by a temporary file and a rename, never by writing into the live file
+        // what the module reads must be what was meant, or what it read before: put back by a temporary file and a rename, never by writing into the live file.
+        // Only when the file is still the one written here: another writer may have replaced it since, and its newer file must not be overwritten by an older one.
+        if (!File.Exists(path) || !File.ReadAllBytes(path).AsSpan().SequenceEqual(written)) return "parse-back differs";
         if (previous is null) File.Delete(path);
         else
         {
