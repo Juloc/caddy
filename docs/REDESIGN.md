@@ -174,6 +174,7 @@ Every function of the wide screen exists on the phone; nothing is left out, only
 
 ## Still to go through
 
+Nothing: every page is decided (2026-11-26). Next: the technical plan and then the one build plan.
 
 ## After the interface: the technical side (owner, 2026-11-26)
 
