@@ -103,6 +103,13 @@ Drafts are throw-away files outside the repository; what counts is written here.
 - **The phone:** every page once more at 375 px (navigation pill, tables turning into lists, dialogs as sheets from below).
 - **DNS records and DDNS in detail** (the record dialog with its preview and undo, the DDNS dialog and its first-run preview), **Anbieter**, **Einstellungen** (with Import), sign-in and gate pages.
 
+## After the interface: the technical side (owner, 2026-11-26)
+
+To plan once the interface is decided, before building:
+- **Nobody looking:** as little CPU and memory as possible (measured in M5: about 0.45 % of a core idle, memory not flat; the goal is lower and flat).
+- **Someone looking:** live views cost only while open and visible, update only what changed, no polling of hidden pages.
+- **Logs and statistics:** whether PostgreSQL (today: day partitions, hourly and daily sums) stays the right store, or something better suited (for example a column store or plain files per day) costs less CPU, memory and disk for the same answers. Compare with measurements, not by opinion.
+
 ## How it gets built (owner, 2026-11-26)
 
 1. **One plan first**, made from this file, before any code.
