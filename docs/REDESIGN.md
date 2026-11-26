@@ -89,6 +89,15 @@ Drafts are throw-away files outside the repository; what counts is written here.
 - Tabs sit in a white rounded bar with a light shadow; the bottom bar is a white rounded card (radius like the tabs), not a glass pill.
 - Row buttons are one small own style (34 px, radius 11, bold): tonal, strong, quiet.
 
+## Anbieter (decided 2026-11-26: own menu entry, a table whose rows fold open)
+
+- **Own entry in the menu**, "Anbieter" with the key icon, between Domains and Schutz (six entries; on the phone the pill's items get a little narrower).
+- **A table:** fold chevron, Zugang (a small tonal letter mark, name, provider and customer number), Domains as chips, Lesen and Schreiben as state with time ("vor 2 Min.", "Login abgelehnt · vor 1 Std.", "nie getestet"), a **"Testen"** button (reads, then writes a test record and deletes it; the states change in place while it runs) and an edit button.
+- **A row folds open** (several at once) to the details: left the account (provider, customer number, "API-Key gespeichert, verschlüsselt", domains), right the **last calls to the provider** with time, state and what was done ("Einträge gelesen", "DDNS geprüft", "Zertifikat: TXT gesetzt, entfernt", the error in words), and the count this week.
+- **Dialog:** provider as tiles (netcup; Cloudflare and Hetzner shown as "später", not selectable), name ("Wie du ihn nennst"), customer number, API key and password (placeholder "leer lassen = bleibt wie er ist" when editing), a note that they are stored encrypted and never shown again and that saving reads once to check. Löschen bottom left, disabled with the reason while domains use the account.
+- Empty page: "Noch kein DNS-Anbieter" with one line on what it is for; the bottom bar "+ Anbieter".
+- Needs from the server: the list of recent provider calls per account (today the calls are not kept as a list).
+
 ## Statistik (decided 2026-11-26: live beside)
 
 - **Filters on top**, not in a bottom bar (the bottom bar is for actions): the period as tabs (24 Stunden, 7 Tage, 30 Tage, 90 Tage, 1 Jahr) and a **host picker with a search field** (typing filters the list; each host with its count). A chosen host shows as a removable chip "Nur app.example.com ×".
@@ -101,7 +110,7 @@ Drafts are throw-away files outside the repository; what counts is written here.
 ## Still to go through
 
 - **The phone:** every page once more at 375 px (navigation pill, tables turning into lists, dialogs as sheets from below).
-- **Anbieter** (its page), **Einstellungen** (with Import), sign-in and gate pages.
+- **DNS records and DDNS in detail** (the record dialog with its preview and undo, the DDNS dialog and its first-run preview), **Einstellungen** (with Import), sign-in and gate pages.
 
 ## After the interface: the technical side (owner, 2026-11-26)
 
@@ -116,17 +125,6 @@ To plan once the interface is decided, before building:
 2. **Components go into the base first**, in our own style, with an entry in the catalogue (KIT-02): input, own dropdown with search, toggle, big dialog / bottom sheet, tabs, tables (also as tree with folding), row buttons (tonal, strong, quiet), number box with icon, stacked bar chart with legend and hover box, live feed, the white bottom action bar, the floating navigation pill. The base gets a new version; caddy takes it with `scripts/sync-base.sh`.
 3. **Each app has its own definition** (accent colour and the like) on top of the shared components, so an app is built quickly and changed easily, and every app gets component fixes with the next sync.
 4. Then the pages of caddy, page by page against this file; built and changed by an agent at medium effort.
-
-## DNS-Einträge and DDNS in detail (2026-11-26; owner had no preference, my defaults)
-
-- They stay in the domain card (columns). "alle n Einträge" opens the big dialog with tabs **Einträge | Verlauf**; a line says when the list was read from the provider and the TTL.
-- **Change directly in the table:** a click on a value turns it into a field; the bin marks a row for deletion; changes collect, coloured (changed cyan, deleted raspberry and struck through, new green), each with "zurück". A bar at the bottom of the dialog: "n Änderungen · Verwerfen · Prüfen". Nothing goes to the provider before "Prüfen".
-- **Prüfen und schreiben** (big dialog): left the changes in words; for names that serve a site (a route or the domain itself) the name has to be typed to confirm; right how long until it is seen everywhere (TTL), read back afterwards, undo in the history. Button "Schreiben". Then the result: done and read back / partly / not applied / unknown.
-- Records kept by DDNS show "über DDNS" and cannot be changed here.
-- New record: type (own dropdown), name with the placeholder "leer = example.com" and ".example.com" after it, value with a placeholder fitting the type; right "Was passiert".
-- **Verlauf:** rows with a dot (read back / not read back), what changed, when, who (or "automatisch" for DDNS), and "Rückgängig".
-- **DDNS** rows in the card: name with type chip, address, state with icon (Aktuell; Adresse unsicher; Ändert sich zu oft; Anderswo geändert: value, stopped; Anbieter nicht erreichbar, next try), when checked. **DDNS dialog:** Typ (A / AAAA / beide), Name, "Prüfen alle" as buttons (1 Min., 5 Min., 15 Min., 1 Std.), "Fremde Werte überschreiben"; right the first run (your address now, agreed by two services; what the first run will do) or, for an existing one, its state explained; "Weitermachen" when stopped because it was changed elsewhere; Löschen bottom left.
-- **DNS-Anbieter: own page in the menu** ("Anbieter"), confirmed again.
 
 ## Wishes for the base
 
