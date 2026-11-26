@@ -56,6 +56,17 @@ Drafts are throw-away files outside the repository; what counts is written here.
 - **Verlauf: a timeline.** Days as headings ("Heute", "Gestern", date); per apply a card on a line with a round node (green applied, amber rolled back, raspberry refused), the host or "n Änderungen", time and person, each change as one line, the reason for a failure in a quiet box, a "back to this version" icon on applied ones. **No bottom pill on the Verlauf tab.**
 - **Import** of the old Caddyfile moves to Einstellungen (and is offered on an empty route page).
 
+## Domains (decided 2026-11-26: strips with the head on top)
+
+- One card per domain, side by side parts instead of everything under each other; the page may use more width than the usual content width (about 1320 px).
+- **Head row** of each card: a ring with the days until the next certificate runs out (cyan, amber under 14 days, raspberry "!" when one has run out), the name, quiet chips (Wildcard or Einzeln, DNS or HTTP with the provider, number of routes), then buttons for statistics of the domain, edit, and `⋮`.
+- **Below, three columns next to each other** (one under the other on the phone): **Zertifikate** (name, days left as a coloured mark, a check-again button on hover), **DNS-Einträge** (wider: type as a small mono chip, name, value; a symbol when the record belongs to a route or to DDNS; `+`), **DDNS** (name, address, last check; `+`). Up to five rows each, then "alle n anzeigen" opens the part in a big dialog with its full table.
+- A domain without DNS provider says so in the DNS column ("Kein DNS-Anbieter · verbinden"); no DDNS says "Keiner · einrichten".
+- **Dialogs:** Domain (name; Zertifikat as two choice tiles Wildcard / Einzeln; Domain selbst mit abdecken; Nachweis as two tiles DNS / HTTP; DNS-Anbieter as a dropdown with "+ Neuer Anbieter"); Löschen and Deaktivieren at the bottom left, no Aktiv switch. DNS-Eintrag (type, name with the placeholder "leer = example.com", value, TTL; on the right "Was passiert" in words: the new record, how long until it is visible everywhere, read back afterwards, undo for 24 hours; button "Schreiben").
+- **DNS-Anbieter leave this page** and get **their own page in the menu** ("Anbieter"): the accounts with state (last read), "Lesen testen", "Schreiben testen", a dialog with provider, name, customer number, API key and password (placeholder "leer lassen = bleibt wie er ist"; stored encrypted, never shown again).
+- **Own dropdown** everywhere: a button with the value and a chevron, the open list styled too (rounded, shadow, the chosen entry tinted with a check). This and every other control fix goes into the base so all apps get it.
+- Bug to fix in the build: an open dialog stays on screen when the page changes.
+
 ## Wishes for the base
 
 See also `docs/IDEAS.md`. These go into the base repository (the shared design of the app family) and come back with `scripts/sync-base.sh`:
@@ -65,7 +76,8 @@ See also `docs/IDEAS.md`. These go into the base repository (the shared design o
 3. Bold text on every button.
 4. A floating pill as bottom navigation, and a bottom pill for the main action of a page.
 5. Hair lines for rows in cards.
+6. The controls of "Dialogs and controls" (inputs, own dropdown with a styled list, toggles, big centred dialogs). Every fix of a component goes into the base, so all apps of the family get it.
 
 ## Pages still to decide
 
-Domains (certificates, DNS records, DDNS), Schutz (blocks, rules, own addresses, gate), Statistik (built once, owner found it ugly; goes through again), Einstellungen, sign-in and gate pages, import.
+Anbieter (own page, see Domains), Schutz (blocks, rules, own addresses, gate), Statistik (built once, owner found it ugly; goes through again), Einstellungen, sign-in and gate pages, import.
