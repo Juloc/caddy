@@ -32,6 +32,30 @@ Drafts are throw-away files outside the repository; what counts is written here.
 - The certificate warning leaves the top of every page; it lives in this head and its tile.
 - Bottom pill: `+ Route`, and `Anwenden (n)` when changes wait.
 
+## Dialogs and controls (decided 2026-11-26, for the whole app)
+
+- No side panels. An action opens a **big centred dialog** that shows everything at once (two columns on wide screens, a sheet from below on the phone). Solid surface, never see-through. No "Mehr" expanders.
+- **Controls of our own:** rounded (about 14 px), a soft shadow, a faint edge, little contrast; focus as a soft cyan ring. Selects with their own chevron (no native look), toggles of our own (light track, white knob, cyan when on). No underlined Material inputs.
+- **Explanations go into the placeholder** of the field, not as a line under it. Labels are short.
+- **Terms:** the usual technical words (Reverse Proxy, Redirect, Respond, Caddyfile); "Ziel" instead of "Upstream"; "Login davor" instead of "Gate"; **Aktiv / Deaktiviert** (buttons "Deaktivieren" / "Aktivieren") instead of an/aus.
+- Saving a route has a checkbox **"Sofort anwenden"**, on by default; unticked, the change waits for "Anwenden (n)".
+- "Aktivieren/Deaktivieren" and "Löschen" sit at the bottom left of the dialog, not as a switch in the form.
+
+## Routen (decided 2026-11-26)
+
+- Reiter **Routen | Verlauf** on top; next to it a search field and a segmented filter (Alle, Wartet (n), Mit Login, Deaktiviert).
+- **A table as a tree, one block per domain, folding.** The domain row has only: fold chevron, name, number of routes, `+` (new route in this domain), `⋮` (Domain bearbeiten, Statistik der Domain, DNS-Einträge, Domain löschen) and a switch for the whole domain. A deactivated domain greys every row under it. No certificate and no dates in the domain row.
+- **Levels:** the domain itself (its own route, or a quiet "keine eigene Route" with `+`) at the top; **subdomains one level under it**; paths of a host one more level under the host. Tree lines show how they hang together.
+- Host shown as **sub** bold + `.domain` grey; the domain itself bold; `*` for all names.
+- Columns: checkbox, host (with kind icon in a small tonal square), target (a redirect shows its target as a chip; hovering it lights up the target row), requests today, a statistics button (opens Statistik filtered to the host) and an edit button, the Aktiv switch.
+- **Markers as symbols, not boxes:** a lock for "Login davor", a small cyan dot for "noch nicht angewendet" (text on hover), amber clock with days when the certificate runs out soon.
+- Selecting rows shows a dark pill at the bottom: "n gewählt · Aktivieren · Deaktivieren · Löschen".
+- On the phone: one card per domain with the rows as a list (icon, host, target, statistics, switch).
+- **Route dialog:** left column Host (segmented: Subdomain / Domain selbst / Alle (*); subdomain field and domain select; the resulting address shown below in a cyan box), Pfad (empty by default, placeholder "leer = alles, oder z. B. /api"), Zertifikat (select), Login davor; right column Typ as four tiles (Reverse Proxy, Redirect, Respond, Caddyfile) and only the fields of that type (Reverse Proxy: Ziel host and port, HTTPS zum Ziel, Zertifikat des Ziels nicht prüfen, Host-Header weitergeben).
+- **Anwenden** is a big dialog too: left the changes in words, a note (certificate covered or to be ordered) and the steps (Prüfen, Anwenden, Kontrolle) running visibly; right the technical JSON change.
+- **Verlauf: a timeline.** Days as headings ("Heute", "Gestern", date); per apply a card on a line with a round node (green applied, amber rolled back, raspberry refused), the host or "n Änderungen", time and person, each change as one line, the reason for a failure in a quiet box, a "back to this version" icon on applied ones. **No bottom pill on the Verlauf tab.**
+- **Import** of the old Caddyfile moves to Einstellungen (and is offered on an empty route page).
+
 ## Wishes for the base
 
 See also `docs/IDEAS.md`. These go into the base repository (the shared design of the app family) and come back with `scripts/sync-base.sh`:
@@ -44,4 +68,4 @@ See also `docs/IDEAS.md`. These go into the base repository (the shared design o
 
 ## Pages still to decide
 
-Routen (with apply and history), Domains (certificates, DNS records, DDNS), Schutz (blocks, rules, own addresses, gate), Statistik (built once, owner found it ugly; goes through again), Einstellungen, sign-in and gate pages, import.
+Domains (certificates, DNS records, DDNS), Schutz (blocks, rules, own addresses, gate), Statistik (built once, owner found it ugly; goes through again), Einstellungen, sign-in and gate pages, import.
