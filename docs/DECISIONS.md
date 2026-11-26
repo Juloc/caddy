@@ -35,6 +35,17 @@ Tests are in `guard_test.go` (run with `docker run --rm -v "$PWD":/src -w /src g
 
 
 
-## Logs and statistics in DuckDB (owner, 2026-11-26; waits for the base)
+## Logs and statistics in DuckDB (owner, 2026-11-26; built 2026-11-27)
 
-The owner chose an embedded column store for everything read from Caddy's access log, after a comparison of PostgreSQL (row store, already there), DuckDB (column store in the app), VictoriaLogs (a log server as its own container) and ClickHouse (too heavy for a private proxy). Reasons: much less disk per request (expected 10–20 MB instead of 116 MB per million), nothing running while idle, SQL stays. **CODE-02 (MUST) allows no new package**; the change of the rule is asked for in the base repository first, and nothing is added here until the base allows it. Until then the statistics stay in PostgreSQL as built in milestone 5.
+The owner chose an embedded column store for everything read from Caddy's access log, after a comparison of PostgreSQL (row store, already there), DuckDB (column store in the app), VictoriaLogs (a log server as its own container) and ClickHouse (too heavy for a private proxy). Reasons: much less disk per request (measured: 116 MB became about 15 MB per million), nothing running while idle, SQL stays. The base's CODE-02 allows `DuckDB.NET.Data` for logs and statistics since base 0.3.5. Built with these choices:
+
+- **Package `DuckDB.NET.Data.Full`**, not `DuckDB.NET.Data` alone: the plain package carries no native library and needs a second package for it; the "Full" one is the same managed code with the native library for linux-x64 and arm64 (and others, which the Dockerfile deletes). It is one reference, in the app only (never in `base/`).
+- **One file `stats.duckdb` in `BASE_DATA`**, a single writer (the reader; the maintenance waits behind the same gate), read connections of their own for the queries.
+- **One table `requests` for level 1, not one table per day.** Dropping a day is a range delete plus `checkpoint` (cheap because the rows are in time order and whole row groups go); one table per day would make the drop a `drop table` but all queries dynamic SQL over seven tables.
+- **No dictionary table:** the column store compresses repeated texts itself; the top lists keep the text.
+- **The checkpoint moved into the file** (table `checkpoint`, the hash as hex text) so it is in the transaction with the rows. The guard's event checkpoint stays in PostgreSQL with its events.
+- **Guard events stay in PostgreSQL:** a few rows an hour, joined and counted by the protection logic with `inet` addresses; nothing to gain in a column file.
+- **A move, not a reset** of the old statistics: the sums are kept forever and the daily top lists cannot be rebuilt; `StatsMover` copies everything in one DuckDB transaction before migration 017 drops the old tables (it runs in `Program.cs`, before the migrations; a failure stops the start).
+- **The ceiling reads `pragma database_size` plus the write-ahead log**, and level 1 is the file's size minus the (estimated, 120 bytes a row) sum tables, because a column store reports no size per table. The days dropped are chosen by their share of the rows.
+- **Memory:** `memory_limit` 128 MB and 2 threads are set (the defaults are 80 % of the machine and every core). Measured: the memory is worse than with PostgreSQL (docs/STATE.md): an accepted cost of the 7-fold smaller storage, said there.
+- **SHOULD rules:** none of base/RULES.md is left unfollowed by this change.

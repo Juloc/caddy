@@ -91,8 +91,12 @@ public sealed class AccessLogReader(StatsStore stats, ProtectionService protecti
                 foreach (var e in events.TakeLast(RingSize)) { _ring.AddLast(new LiveLine(++_seq, e.At, e.Client, e.Method, e.Host, e.Path, e.Status, e.DurationMs)); if (_ring.Count > RingSize) _ring.RemoveFirst(); }
         }
         _busyMs += (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        // a backlog just ended: its lines and events were large short-lived garbage; give the memory back at once instead of keeping it until the next collection
+        if (_bigRun && !r.More) { _bigRun = false; GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true); }
+        else if (r.Lines.Count > 5000) _bigRun = true;
         return r.More;
     }
+    private bool _bigRun;
     private bool _checkHead = true;   // the first cycle after a start compares the file's head too, later cycles only its length
 
     protected override async Task ExecuteAsync(CancellationToken stop)

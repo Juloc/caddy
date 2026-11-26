@@ -1,5 +1,5 @@
 <Project>
-  <!-- Every package version stands here; projects name the package only. Runtime: Npgsql, Argon2 and the token library of Microsoft, nothing else (CODE-02). -->
+  <!-- Every package version stands here; projects name the package only. Runtime: Npgsql, Argon2, the token library of Microsoft and DuckDB for the statistics, nothing else (CODE-02). -->
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>

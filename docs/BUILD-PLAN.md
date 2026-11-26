@@ -58,8 +58,8 @@ Small changes the pages need; each with tests (TEST-01) and, where the schema ch
 
 1. **Rules choose their action:** per rule "vorschlagen" or "sperren" with a duration (replaces the one switch and one duration); migration of today's setting into every rule.
 2. **Provider call log:** the last calls per DNS account (time, what, result in words), bounded (e.g. 200 per account), no secret in it.
-3. **Live streams with changes only** for Übersicht, Schutz and Statistik: one stream per open, visible page, fed from memory, closed when hidden; the existing limits (streams, lines per second, lifetime) apply.
-4. **Logs and statistics into DuckDB** (after phase 2): the reader writes single requests, sums and guard events into one DuckDB file with its checkpoint in the same transaction; retention and ceiling as today; the statistics queries move; PostgreSQL keeps everything else. A one-time move of the existing statistics, then the old tables go (a migration).
+3. **(done 2026-11-27)** **Live streams with changes only** for Übersicht, Schutz and Statistik: one stream per open, visible page, fed from memory, closed when hidden; the existing limits (streams, lines per second, lifetime) apply.
+4. **(done 2026-11-27; the guard's events stay in PostgreSQL, see DECISIONS.md)** **Logs and statistics into DuckDB** (after phase 2): the reader writes single requests, sums and guard events into one DuckDB file with its checkpoint in the same transaction; retention and ceiling as today; the statistics queries move; PostgreSQL keeps everything else. A one-time move of the existing statistics, then the old tables go (a migration).
 5. **Frugal memory settings** in the Dockerfile.
 
 *Done when:* tests pass, migrations run on a copy of the test database, and phase 6 passes.
