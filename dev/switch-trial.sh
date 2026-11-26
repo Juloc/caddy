@@ -15,7 +15,7 @@ fails=0; pass() { echo "PASS  $*"; }; fail() { echo "FAIL  $*"; fails=$((fails+1
 api() { curl -s -b "$JAR" -H 'Content-Type: application/json' -H 'X-Base: 1' -H "Origin: $BASE" -X "$1" "$BASE$2" ${3:+-d "$3"}; }
 field() { python3 -c "import sys,json; d=json.load(sys.stdin); print(eval(sys.argv[1]))" "$1"; }
 now_ms() { python3 -c 'import time; print(int(time.time()*1000))'; }
-cleanup() { docker rm -f old-caddy >/dev/null 2>&1; kill $PROBE 2>/dev/null; }
+cleanup() { docker rm -f old-caddy >/dev/null 2>&1; [ "$PROBE" -gt 0 ] && kill $PROBE 2>/dev/null; }   # never "kill 0": that is the whole process group
 PROBE=0; trap cleanup EXIT; cleanup
 
 ask() {   # ask HOST PATH -> "status|location|body"
@@ -78,7 +78,7 @@ BACK=$(snapshot); echo "$BACK" | sed 's/^/      after the way back: /'
 [ "$BACK" = "$BEFORE" ] && pass "the same six requests are answered the same way as before the switch" || { fail "the answers differ after the way back"; diff <(echo "$BEFORE") <(echo "$BACK") | sed 's/^/      /'; }
 [ "$(curl -sk -m 3 -o /dev/null -w '%{http_code}' --resolve app.example.com:18443:127.0.0.1 https://app.example.com:18443/x)" = "200" ] && pass "and the new Caddy still answers on its own port (the new stack was not harmed, a second try is possible)" || fail "the new Caddy on 18443"
 
-kill $PROBE 2>/dev/null; PROBE=0
+[ "$PROBE" -gt 0 ] && kill $PROBE 2>/dev/null; PROBE=0
 python3 - <<'PY'
 import collections
 rows=[l.split() for l in open('/tmp/switch-probe.log') if len(l.split())==2]
