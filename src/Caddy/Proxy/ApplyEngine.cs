@@ -73,7 +73,19 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
     /// <summary>The longest an apply may run once it has the lock. Its steps never follow the request that started it: a closed tab must not leave a load without its verify and its rollback.</summary>
     public TimeSpan MaxDuration { get; init; } = TimeSpan.FromMinutes(5);
 
+    private int _applying; private long _version;
+    /// <summary>The engine's own state, in memory, for the live streams: an apply is running now; and a number that rises whenever one started or ended.</summary>
+    public bool Applying => Volatile.Read(ref _applying) > 0;
+    public long Version => Interlocked.Read(ref _version);
+
     public async Task<Result<ApplyOutcome>> ApplyAsync(ApplyRequest req, CancellationToken requestToken)
+    {
+        Interlocked.Increment(ref _applying); Interlocked.Increment(ref _version);
+        try { return await ApplyCoreAsync(req, requestToken); }
+        finally { Interlocked.Decrement(ref _applying); Interlocked.Increment(ref _version); }
+    }
+
+    private async Task<Result<ApplyOutcome>> ApplyCoreAsync(ApplyRequest req, CancellationToken requestToken)
     {
         await using var held = await applyLock.TryAcquireAsync(requestToken);
         if (held is null) return Error.Conflict("apply.busy", "Another apply is running.");

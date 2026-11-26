@@ -118,6 +118,9 @@ public sealed class StatsStore : IDisposable
         return _domains;
     }
 
+    /// <summary>The host as the file keeps it: a name of the app's data, or "other" (by the names the last write knew).</summary>
+    public string HostFor(string host) => Owned(host, _domains) ? host : OtherHost;
+
     private static bool Owned(string host, HashSet<string> domains)
     {
         if (domains.Contains(host)) return true;

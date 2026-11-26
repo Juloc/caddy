@@ -30,6 +30,8 @@ public class EndpointTests
         builder.Services.AddSingleton<CertificateService>(_ => null!);
         builder.Services.AddSingleton<RevisionStore>(_ => null!);
         builder.Services.AddSingleton<ApplyEngine>(_ => null!);
+        builder.Services.AddSingleton<ProxyStatusService>(_ => null!);
+        builder.Services.AddSingleton<ProxyLive>(_ => null!);
         builder.Services.AddSingleton<IProxyGateway>(_ => null!);
         builder.Services.AddSingleton<IProxySettingsSource>(_ => null!);
         builder.Services.AddSingleton<Caddy.Statistics.StatsQuery>(_ => null!);
@@ -45,6 +47,7 @@ public class EndpointTests
         app.MapDdns();
         app.MapProtection();
         Caddy.Statistics.StatsEndpoints.MapStats(app);
+        Caddy.Live.LiveEndpoints.MapLive(app);
         return [.. ((IEndpointRouteBuilder)app).DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>()];
     }
 
@@ -70,7 +73,7 @@ public class EndpointTests
     }
 
     [Theory]
-    [InlineData("/api/protection")] [InlineData("/api/blocks")] [InlineData("/api/protection/trusted")] [InlineData("/api/stats")] [InlineData("/api/stats/live")] [InlineData("/api/stats/reader")]
+    [InlineData("/api/protection")] [InlineData("/api/blocks")] [InlineData("/api/protection/trusted")] [InlineData("/api/stats")] [InlineData("/api/stats/live")] [InlineData("/api/stats/reader")] [InlineData("/api/live/protection")] [InlineData("/api/live/stats")]
     [InlineData("/api/dns/{domainId:guid}/records")] [InlineData("/api/dns/changes")]
     public void Reads_that_return_addresses_or_cost_a_provider_login_demand_the_administrator_too(string pattern)
     {

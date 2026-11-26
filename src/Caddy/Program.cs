@@ -36,7 +36,9 @@ builder.Services.AddSingleton<IDnsClient>(sp => new LoggedDnsClient(new NetcupCl
 builder.Services.AddSingleton<DnsService>();
 builder.Services.AddSingleton<OwnerAddresses>();
 builder.Services.AddSingleton<BlockService>();
-builder.Services.AddSingleton<ProtectionService>();
+builder.Services.AddSingleton(sp => { var p = ActivatorUtilities.CreateInstance<ProtectionService>(sp); sp.GetRequiredService<BlockService>().Changed += p.MarkLiveDirty; return p; });
+builder.Services.AddSingleton<ProxyStatusService>();
+builder.Services.AddSingleton<ProxyLive>();
 builder.Services.AddHostedService<ProtectionBackground>();
 // the statistics: one DuckDB file in the data folder of the app (BASE_DATA), next to the key file
 builder.Services.AddSingleton(sp => new Caddy.Statistics.StatsStore(sp.GetRequiredService<Npgsql.NpgsqlDataSource>(), sp.GetRequiredService<TimeProvider>(), Path.Combine(builder.Configuration["BASE_DATA"] ?? "data", "stats.duckdb")));
@@ -77,6 +79,12 @@ app.Use(async (ctx, next) =>
         try { await ctx.RequestServices.GetRequiredService<OwnerAddresses>().SeenAsync(ctx.Connection.RemoteIpAddress, ctx.RequestAborted); } catch (Exception) { /* never fails a request */ }
     await next();
 });
+// a successful write through the API says "look again" to the live view of the proxy (it is rebuilt then, not per tick)
+app.Use(async (ctx, next) =>
+{
+    await next();
+    if (!HttpMethods.IsGet(ctx.Request.Method) && ctx.Response.StatusCode < 300 && ctx.Request.Path.StartsWithSegments("/api")) ctx.RequestServices.GetRequiredService<ProxyLive>().Touch();
+});
 app.MapBase();
 app.MapProxyData();
 app.MapProxyApply();
@@ -86,6 +94,7 @@ app.MapDns();
 app.MapDdns();
 app.MapProtection();
 Caddy.Statistics.StatsEndpoints.MapStats(app);
+Caddy.Live.LiveEndpoints.MapLive(app);
 app.Run();
 return 0;
 

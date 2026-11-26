@@ -16,6 +16,8 @@ public sealed record ProtectionStatus(IReadOnlyList<RuleActionView> RuleActions,
 /// What the guard logged and what the access log shows (ARCHITECTURE.md, section 10): the events are stored (90 days), the counters of the last 15 minutes live in memory only,
 /// the rating runs over them every 30 seconds. Each rule has its own action: "suggest" (its hits are only suggestions) or "block" (a hit of an enabled rule makes a block of the rule's own length).
 /// </summary>
+public sealed record ProtectionLiveView(ProtectionStatus Status, IReadOnlyList<BlockView> LastBlocks, int[] LimitedHours);
+
 public sealed class ProtectionService(NpgsqlDataSource db, BlockService blocks, TimeProvider clock, ILogger<ProtectionService> log)
 {
     /// <summary>At most this many automatic blocks are made in one run of the rating.</summary>
@@ -26,6 +28,28 @@ public sealed class ProtectionService(NpgsqlDataSource db, BlockService blocks, 
     private readonly ClientCounters _counters = new();
     private readonly object _gate = new();
     private IReadOnlyList<SuggestionView> _suggestions = [];
+
+    // ---------- the live view: kept in memory, rebuilt (a few queries) only when something changed, never per tick of a stream
+    private ProtectionLiveView? _live; private volatile bool _liveDirty = true; private DateOnly _liveDay;
+    private readonly SemaphoreSlim _liveGate = new(1, 1);
+    public void MarkLiveDirty() => _liveDirty = true;
+
+    public async Task<ProtectionLiveView> LiveAsync(CancellationToken ct)
+    {
+        var day = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        if (_live is not null && !_liveDirty && day == _liveDay) return _live;
+        await _liveGate.WaitAsync(ct);
+        try
+        {
+            if (_live is not null && !_liveDirty && day == _liveDay) return _live;
+            _liveDirty = false; _liveDay = day;
+            var status = await StatusAsync(ct);
+            var hours = new int[24];
+            foreach (var (h, n) in await db.QueryAsync("select extract(hour from at)::int, count(*)::int from security_events where at >= $1 and kind in ('rate_limit', 'blocked') group by 1", r => (r.GetInt32(0), r.GetInt32(1)), ct, new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero))) hours[h] = n;
+            return _live = new ProtectionLiveView(status, await blocks.RecentActiveAsync(3, ct), hours);
+        }
+        finally { _liveGate.Release(); }
+    }
 
     private async Task<TailCheckpoint?> CheckpointAsync(string source, CancellationToken ct) =>
         await db.FirstAsync("select head_hash, head_len, byte_offset from log_checkpoints where source = $1", r => new TailCheckpoint(r.GetFieldValue<byte[]>(0), r.GetInt32(1), r.GetInt64(2)), ct, source);
@@ -58,6 +82,7 @@ public sealed class ProtectionService(NpgsqlDataSource db, BlockService blocks, 
                 catch (Exception ex) when (ex is not OperationCanceledException) { SkippedEvents++; }
             }
             cp = r.Checkpoint; await SaveAsync("guard-events", cp, ct);
+            if (r.Lines.Count > 0) MarkLiveDirty();
             if (!r.More) break;
         }
         if (cp is { } done && File.Exists(EventFile) && new FileInfo(EventFile).Length is > 4 << 20 && new FileInfo(EventFile).Length == done.Offset)
@@ -117,6 +142,7 @@ public sealed class ProtectionService(NpgsqlDataSource db, BlockService blocks, 
             result.Add(new SuggestionView(ip.ToString(), hits));
         }
         if (made > 0) await blocks.SyncFileAsync(ct);   // the file is written once per run, not once per block
+        if (JsonSerializer.Serialize(result) != JsonSerializer.Serialize(_suggestions)) MarkLiveDirty();
         _suggestions = result;
         return result;
     }

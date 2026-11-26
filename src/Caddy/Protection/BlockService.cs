@@ -140,11 +140,19 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
     /// </summary>
     private readonly SemaphoreSlim _sync = new(1, 1);
 
+    /// <summary>Raised after every change of the blocks (they all end in the file's rewrite): the live view of protection takes it as "look again".</summary>
+    public event Action? Changed;
+
     public async Task SyncFileAsync(CancellationToken ct)
     {
         await _sync.WaitAsync(ct);   // one writer at a time: the whole of reading the table and writing the file
         try { await SyncLockedAsync(ct); } finally { _sync.Release(); }
+        Changed?.Invoke();
     }
+
+    /// <summary>The newest blocks that are in force (the overview shows three).</summary>
+    public Task<List<BlockView>> RecentActiveAsync(int n, CancellationToken ct) =>
+        db.QueryAsync($"select {Columns} from blocks where released_at is null and expires_at > $1 order by created_at desc limit $2", Read, ct, clock.GetUtcNow(), n);
 
     private async Task SyncLockedAsync(CancellationToken ct)
     {
