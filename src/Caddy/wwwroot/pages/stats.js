@@ -25,6 +25,8 @@ function change(now, before, { good = null, points = false } = {}) {   // good: 
   return h('span', { class: 'delta ' + cls, text: (diff > 0 ? '+' : '−') + fmtNumber(Math.abs(diff), Math.abs(diff) < 10 ? 1 : 0) + (points ? ' ' + t('stats.pts') : ' %') });
 }
 
+/** A size set through the style object: the page's CSP does not allow a style attribute in the markup. */
+const sized = (el, prop, value) => { el.style[prop] = value; return el; };
 const TYPES = ['all', 'ok', 'redirect', 'client', 'server'];
 const KEY = { ok: 's2', redirect: 's3', client: 's4', server: 's5' };
 /** What one point counts for the chosen type of answer. */
@@ -63,7 +65,7 @@ function overview(view, state) {
     kids.length = 0;
     pts.forEach((p) => {
       const parts = type === 'all' ? [['ok', amount(p, 'ok')], ['redirect', p.s3], ['client', p.s4], ['server', p.s5]] : [[type, amount(p, type)]];
-      const bar = h('div', { class: 'bar', style: `height: ${(amount(p, type) / max * 100).toFixed(2)}%` }, parts.map(([k, v]) => v > 0 ? h('i', { class: 'b-' + k, style: `flex: ${v} 1 0` }) : null));
+      const bar = sized(h('div', { class: 'col' }, parts.map(([k, v]) => v > 0 ? sized(h('i', { class: 'b-' + k }), 'flex', `${v} 1 0`) : null)), 'height', `${(amount(p, type) / max * 100).toFixed(2)}%`);
       kids.push(bar);
     });
     bars.className = 'bars' + (n > 150 ? ' dense' : n > 60 ? ' tight' : '');
@@ -89,7 +91,7 @@ function ranked(title, rows, figure, { mono = true } = {}) {
   if (!rows.length) return null;
   const top = Math.max(1, ...rows.map((r) => r.weight));
   return h('section', { class: 'card flush rank-card' }, h('div', { class: 'card-head' }, h('h2', { class: 'card-title', text: title })),
-    h('ol', { class: 'rank' }, rows.map((r) => h('li', null, h('span', { class: 'rank-bar', style: `width: ${(r.weight / top * 100).toFixed(1)}%` }),
+    h('ol', { class: 'rank' }, rows.map((r) => h('li', null, sized(h('span', { class: 'rank-bar' }), 'width', `${(r.weight / top * 100).toFixed(1)}%`),
       h('span', { class: 'rank-key' + (mono ? ' mono' : ''), text: r.key }), h('span', { class: 'rank-val', text: figure(r) })))));
 }
 

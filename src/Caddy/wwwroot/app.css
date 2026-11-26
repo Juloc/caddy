@@ -74,10 +74,10 @@ details.card > summary { cursor: pointer; font-weight: 600; }
 .hero .badge.warn { background: var(--warn-soft); color: var(--on-warn-soft); }
 .bars { display: flex; align-items: flex-end; gap: 3px; height: 9rem; touch-action: pan-y; cursor: crosshair; }
 .bars.tight { gap: 1px; } .bars.dense { gap: 0; }
-.bar { flex: 1 1 0; min-width: 0; min-height: 3px; display: flex; flex-direction: column-reverse; overflow: hidden; border-radius: var(--r-s) var(--r-s) 2px 2px; background: var(--accent-soft); transition: opacity var(--dur) linear; }
-.bar i { display: block; min-height: 2px; }
-.bars.dense .bar, .bars.tight .bar { border-radius: 2px 2px 0 0; }
-.bars:has(.hot) .bar:not(.hot) { opacity: .45; }
+.col { flex: 1 1 0; min-width: 0; min-height: 3px; display: flex; flex-direction: column-reverse; overflow: hidden; border-radius: var(--r-s) var(--r-s) 2px 2px; background: var(--accent-soft); transition: opacity var(--dur) linear; }
+.col i { display: block; min-height: 2px; }
+.bars.dense .col, .bars.tight .col { border-radius: 2px 2px 0 0; }
+.bars:has(.hot) .col:not(.hot) { opacity: .45; }
 .chart-x { display: flex; justify-content: space-between; margin-top: calc(var(--s2) * -1); font-size: var(--text-xs); color: var(--text-2); }
 .hero .chip[aria-pressed="true"] { background: var(--accent-soft); color: var(--on-accent-soft); border-color: transparent; }
 /* period and host: a glass pill above the bottom bar, like the floating bar of the kit */
