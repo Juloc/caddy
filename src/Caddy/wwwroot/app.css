@@ -48,36 +48,14 @@ details.card > summary { cursor: pointer; font-weight: 600; }
 .seg-scroll { overflow-x: auto; max-width: 100%; scrollbar-width: none; }
 .mono { font-family: var(--font-mono); font-size: .86em; word-break: break-all; }
 .small { font-size: var(--text-s); }
-.stats-bar { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--s3); }
-.kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); }
-@media (min-width: 760px) { .kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-.kpi { display: flex; flex-direction: column; gap: 2px; padding: var(--s3) var(--s4); background: var(--glass); border: 1px solid var(--glass-edge); border-radius: var(--r-l); box-shadow: var(--shadow-1); border-left: 3px solid var(--accent); }
-.kpi.warn { border-left-color: var(--warn); } .kpi.danger { border-left-color: var(--danger); }
-.kpi-label { font-size: var(--text-xs); text-transform: uppercase; letter-spacing: .06em; color: var(--text-2); }
-.kpi-value { font: 700 var(--text-xl)/1.15 var(--font); font-variant-numeric: tabular-nums; }
-.kpi-sub { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: baseline; font-size: var(--text-xs); color: var(--text-2); min-height: 1.2em; }
 .delta { font-weight: 700; font-variant-numeric: tabular-nums; } .delta.up { color: var(--ok); } .delta.down { color: var(--danger); } .delta.flat { color: var(--text-2); }
 .b-ok { fill: var(--accent); background: var(--accent); } .b-redirect { fill: color-mix(in oklab, var(--text) 38%, transparent); background: color-mix(in oklab, var(--text) 38%, transparent); }
 .b-client { fill: var(--warn); background: var(--warn); } .b-server { fill: var(--danger); background: var(--danger); }
-.chart { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s2); }
-.chart-y { display: flex; flex-direction: column; justify-content: space-between; height: 10rem; font-size: var(--text-xs); color: var(--text-2); text-align: right; font-variant-numeric: tabular-nums; }
-.chart-plot svg { display: block; width: 100%; height: 10rem; }
-.chart .grid { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.chart .hit { fill: transparent; } .chart g:hover .hit { fill: color-mix(in oklab, var(--text) 8%, transparent); }
-.chart-x { display: flex; justify-content: space-between; margin-top: var(--s1); font-size: var(--text-xs); color: var(--text-2); }
-.shares { display: grid; gap: var(--s2); }
-.share-bar { display: flex; height: .6rem; border-radius: var(--r-full); overflow: hidden; background: var(--line); gap: 2px; }
-.share-bar span { min-width: 3px; }
-.legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s1) var(--s4); margin: 0; padding: 0; list-style: none; font-size: var(--text-s); }
-@media (min-width: 760px) { .legend { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-.legend li { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s2); align-items: center; min-width: 0; }
-.legend .dot { width: .6rem; height: .6rem; border-radius: var(--r-full); flex: none; align-self: center; }
-.legend-name { color: var(--text-2); } .legend-n { grid-column: 2; font-variant-numeric: tabular-nums; font-weight: 600; }
 .rank-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
 @media (min-width: 900px) { .rank-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .rank { list-style: none; margin: 0; padding: 0 0 var(--s2); }
 .rank li { position: relative; display: flex; align-items: baseline; gap: var(--s3); padding: var(--s2) var(--s4); min-height: 2.2rem; }
-.rank-bar { position: absolute; inset: 2px auto 2px 0; background: var(--accent-soft); border-radius: 0 var(--r-s) var(--r-s) 0; z-index: 0; }
+.rank-bar { position: absolute; inset: 3px auto 3px var(--s2); max-width: calc(100% - var(--s4)); background: var(--accent-soft); border-radius: var(--r-full); z-index: 0; }
 .rank-key, .rank-val { position: relative; z-index: 1; }
 .rank-key { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; word-break: normal; }
 .rank-val { flex: none; font-variant-numeric: tabular-nums; font-size: var(--text-s); color: var(--text-2); }
@@ -87,3 +65,23 @@ details.card > summary { cursor: pointer; font-weight: 600; }
 .live-status.b-redirect { color: var(--text-2); } .live-status.b-client { color: var(--warn); } .live-status.b-server { color: var(--danger); }
 .live-req { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; word-break: normal; } .live-meta { color: var(--text-2); font-size: var(--text-xs); }
 .reader-line { text-align: center; }
+
+/* the statistics card: a big number, soft bars (a bar over which the pointer rests or the finger lies shows its own number), chips for the kinds of answer */
+.stats { padding-bottom: calc(var(--s7) + var(--s5)); }
+.hero-line { display: flex; align-items: baseline; gap: var(--s3); flex-wrap: wrap; }
+.hero-n { font: 700 3rem/1.05 var(--font); letter-spacing: -1.2px; font-variant-numeric: tabular-nums; }
+.hero-label { font-size: var(--text-s); min-height: 1.4em; }
+.hero .badge.warn { background: var(--warn-soft); color: var(--on-warn-soft); }
+.bars { display: flex; align-items: flex-end; gap: 3px; height: 9rem; touch-action: pan-y; cursor: crosshair; }
+.bars.tight { gap: 1px; } .bars.dense { gap: 0; }
+.bar { flex: 1 1 0; min-width: 0; min-height: 3px; display: flex; flex-direction: column-reverse; overflow: hidden; border-radius: var(--r-s) var(--r-s) 2px 2px; background: var(--accent-soft); transition: opacity var(--dur) linear; }
+.bar i { display: block; min-height: 2px; }
+.bars.dense .bar, .bars.tight .bar { border-radius: 2px 2px 0 0; }
+.bars:has(.hot) .bar:not(.hot) { opacity: .45; }
+.chart-x { display: flex; justify-content: space-between; margin-top: calc(var(--s2) * -1); font-size: var(--text-xs); color: var(--text-2); }
+.hero .chip[aria-pressed="true"] { background: var(--accent-soft); color: var(--on-accent-soft); border-color: transparent; }
+/* period and host: a glass pill above the bottom bar, like the floating bar of the kit */
+.stats-pill { position: fixed; z-index: 30; left: var(--s3); right: var(--s3); margin-inline: auto; width: fit-content; max-width: min(640px, calc(100vw - 24px)); bottom: calc(var(--tabs-h) + var(--s3) + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: var(--s2); padding: var(--s1); border: 1px solid var(--glass-edge); border-radius: var(--r-full); background: var(--glass-strong); backdrop-filter: var(--blur-bar); -webkit-backdrop-filter: var(--blur-bar); box-shadow: var(--shadow-2); }
+.stats-pill .seg { border: 0; background: none; box-shadow: none; }
+.pill-select { width: auto; max-width: 9rem; min-height: calc(var(--control-h) - 8px); border-radius: var(--r-full); padding-block: 0; }
+@media (min-width: 900px) { .stats-pill { bottom: var(--s5); left: calc(var(--side-w) + var(--s3)); } }
