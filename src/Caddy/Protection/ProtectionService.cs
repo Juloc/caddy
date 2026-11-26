@@ -9,11 +9,12 @@ namespace Caddy.Protection;
 public sealed record SuggestionView(string Address, IReadOnlyList<RuleHit> Hits);
 public sealed record EventView(DateTimeOffset At, string Kind, string? Address, string? Host, string? Reason);
 public sealed record LimiterBlock(string Address, DateTimeOffset Until);
-public sealed record ProtectionStatus(bool AutoOn, int AutoMinutes, int ActiveBlocks, int LimitedToday, int LimiterBlocksToday, int ClientsLimitedToday, IReadOnlyList<EventView> Events, IReadOnlyList<SuggestionView> Suggestions, string? FileError, int Overflow, IReadOnlyList<LimiterBlock> LimiterBlocks, bool? GuardLive = null);
+public sealed record RuleActionView(string Rule, string Action, int BlockMinutes);
+public sealed record ProtectionStatus(IReadOnlyList<RuleActionView> RuleActions, int ActiveBlocks, int LimitedToday, int LimiterBlocksToday, int ClientsLimitedToday, IReadOnlyList<EventView> Events, IReadOnlyList<SuggestionView> Suggestions, string? FileError, int Overflow, IReadOnlyList<LimiterBlock> LimiterBlocks, bool? GuardLive = null);
 
 /// <summary>
 /// What the guard logged and what the access log shows (ARCHITECTURE.md, section 10): the events are stored (90 days), the counters of the last 15 minutes live in memory only,
-/// the rating runs over them every 30 seconds. With the switch off its hits are only suggestions; with it on, every hit of an enabled rule makes a short block.
+/// the rating runs over them every 30 seconds. Each rule has its own action: "suggest" (its hits are only suggestions) or "block" (a hit of an enabled rule makes a block of the rule's own length).
 /// </summary>
 public sealed class ProtectionService(NpgsqlDataSource db, BlockService blocks, TimeProvider clock, ILogger<ProtectionService> log)
 {
@@ -107,11 +108,15 @@ public sealed class ProtectionService(NpgsqlDataSource db, BlockService blocks, 
             if (ip is null || blocked.Contains(ip.ToString()) || trusted.Contains(ip.ToString()) || AddressRules.InNetworks(ip, s.Allowlist) || s.TrustedProxies is { Count: > 0 } tp && AddressRules.InNetworks(ip, tp) || ownerKeys.Contains(AddressRules.PrefixKey(ip)) || !AddressRules.IsBlockable(ip)) continue;
             var hits = ProtectionRules.Evaluate(w, s.Rules, now);
             if (hits.Count == 0) continue;
+            var blocking = hits.FirstOrDefault(h => s.ActionOf(h.Rule).Block);
+            if (blocking is not null)   // a rule that blocks decides; the hit is made into a block, so the page lists it as a block, not as a suggestion
+            {
+                if (made < MaxNewPerRun && await blocks.AutoBlockAsync(blocking with { Client = ip.ToString() }, s.ActionOf(blocking.Rule).Minutes, ct, sync: false) is not null) { made++; log.LogInformation("Automatic block by rule {Rule}", blocking.Rule); }
+                continue;
+            }
             result.Add(new SuggestionView(ip.ToString(), hits));
-            if (s.AutoOn && made < MaxNewPerRun && await blocks.AutoBlockAsync(hits[0] with { Client = ip.ToString() }, s.AutoMinutes, ct, sync: false) is not null) { made++; log.LogInformation("Automatic block by rule {Rule}", hits[0].Rule); }
         }
         if (made > 0) await blocks.SyncFileAsync(ct);   // the file is written once per run, not once per block
-        if (s.AutoOn) result.RemoveAll(x => true);   // made into blocks: the page lists them as blocks, not as suggestions
         _suggestions = result;
         return result;
     }
@@ -127,7 +132,7 @@ public sealed class ProtectionService(NpgsqlDataSource db, BlockService blocks, 
         var now = clock.GetUtcNow();
         var limiter = await db.QueryAsync("select address::text, max(at + make_interval(secs => retry_after)) from security_events where kind = 'blocked' and retry_after is not null and address is not null and at + make_interval(secs => retry_after) > $1 group by address order by 2 desc limit 50",
             r => new LimiterBlock(Strip(r.GetString(0)), r.Time(1)), ct, now);
-        return new ProtectionStatus(s.AutoOn, s.AutoMinutes, activeCount, counts!.Item1, counts.Item2, counts.Item3, events, _suggestions, blocks.FileError, _counters.Overflow, limiter);
+        return new ProtectionStatus([.. ProtectionSettings.RuleNames.Select(r => new RuleActionView(r, s.ActionOf(r).Block ? ProtectionSettings.ActBlock : ProtectionSettings.ActSuggest, s.ActionOf(r).Minutes))], activeCount, counts!.Item1, counts.Item2, counts.Item3, events, _suggestions, blocks.FileError, _counters.Overflow, limiter);
     }
 
     private static string Strip(string inet) => inet.Contains('/') ? inet[..inet.IndexOf('/')] : inet;
