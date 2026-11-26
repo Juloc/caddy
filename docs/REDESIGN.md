@@ -111,6 +111,16 @@ Drafts are throw-away files outside the repository; what counts is written here.
 
 The drafts showed different action cells because they were made one by one. In the build every table has the same action column: right-aligned, at most one tonal text button for the main action of the row (Testen, Aufheben, Sperren), otherwise quiet icon buttons (statistics, edit) in the same order and size; the Aktiv switch, where there is one, is the last column.
 
+## Anmelde- und Gate-Seiten (decided 2026-11-26: a card in the middle, for every app)
+
+- One white card in the middle (radius 28, soft shadow) on the page background; on the phone the card fills the width. **For all apps of the family: into the base**; an app sets only its name, its line ("Caddy · Proxy von example.com") and its colour.
+- **Anmelden:** app mark, "Anmelden", one line; "Mit dem Hub anmelden" (neutral button) on top, "oder mit eigenem Konto", then user name, password, code (placeholders, no labels under the fields), the main button "Anmelden"; at the bottom language and light/dark as quiet text buttons.
+- **Vor einer geschützten Seite:** the same, with the target in a soft cyan box ("notes.example.com · danach geht es direkt dorthin") and the button "Weiter zu notes.example.com".
+- **Weiterleitung:** a round soft icon turning, "Angemeldet", "Du wirst zu notes.example.com weitergeleitet …".
+- **Nicht erlaubt:** raspberry soft icon, "Hier nicht erlaubt", one sentence naming the host, buttons "Anderes Konto" and "Zu Caddy". **Link abgelaufen:** clock icon, one sentence, button "notes.example.com neu öffnen". Every other gate error says its reason in one sentence the same way.
+- **Erster Start:** "Einrichten", a three-step marker, set-up code (placeholder "Einrichtungscode aus dem Log des Containers"), user name, password, then "Weiter: zweiter Faktor".
+- **Buttons do not flash or change their shape when pressed** (the base's buttons round their corners differently on press today; that goes). The main button uses the soft style ("Sanft"), not bright cyan.
+
 ## Statistik (decided 2026-11-26: live beside)
 
 - **Filters on top**, not in a bottom bar (the bottom bar is for actions): the period as tabs (24 Stunden, 7 Tage, 30 Tage, 90 Tage, 1 Jahr) and a **host picker with a search field** (typing filters the list; each host with its count). A chosen host shows as a removable chip "Nur app.example.com ×".
@@ -123,7 +133,7 @@ The drafts showed different action cells because they were made one by one. In t
 ## Still to go through
 
 - **The phone:** every page once more at 375 px (navigation pill, tables turning into lists, dialogs as sheets from below).
-- **DNS records and DDNS in detail** (the record dialog with its preview and undo, the DDNS dialog and its first-run preview), sign-in and gate pages.
+- **DNS records and DDNS in detail** (the record dialog with its preview and undo, the DDNS dialog and its first-run preview).
 
 ## After the interface: the technical side (owner, 2026-11-26)
 
@@ -148,5 +158,6 @@ See also `docs/IDEAS.md`. These go into the base repository (the shared design o
 3. Bold text on every button.
 4. A floating pill as bottom navigation, and a bottom pill for the main action of a page.
 5. Hair lines for rows in cards.
-6. The controls of "Dialogs and controls" (inputs, own dropdown with a styled list, toggles, big centred dialogs). Every fix of a component goes into the base, so all apps of the family get it.
+6. Buttons keep their shape and colour on press (no corner change, no flash); the main button in the soft style.
+7. The controls of "Dialogs and controls" (inputs, own dropdown with a styled list, toggles, big centred dialogs). Every fix of a component goes into the base, so all apps of the family get it.
 
