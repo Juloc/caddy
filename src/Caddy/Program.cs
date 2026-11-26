@@ -31,7 +31,8 @@ builder.AddBase(new BaseAppOptions("caddy", "Caddy", typeof(Program).Assembly)
 });
 builder.Services.AddSingleton<ProxyStore>();
 builder.Services.AddSingleton<ProviderChecks>();
-builder.Services.AddSingleton<IDnsClient, NetcupClient>();
+builder.Services.AddSingleton<ProviderCallLog>();
+builder.Services.AddSingleton<IDnsClient>(sp => new LoggedDnsClient(new NetcupClient(), sp.GetRequiredService<ProviderCallLog>()));
 builder.Services.AddSingleton<DnsService>();
 builder.Services.AddSingleton<OwnerAddresses>();
 builder.Services.AddSingleton<BlockService>();

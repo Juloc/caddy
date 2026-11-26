@@ -21,6 +21,7 @@ public class EndpointTests
         builder.Services.AddSingleton<ProxyStore>(_ => null!);
         builder.Services.AddSingleton<Caddy.Dns.ProviderChecks>(_ => null!);
         builder.Services.AddSingleton<Caddy.Dns.DnsService>(_ => null!);
+        builder.Services.AddSingleton<Caddy.Dns.ProviderCallLog>(_ => null!);
         builder.Services.AddSingleton<Caddy.Protection.BlockService>(_ => null!);
         builder.Services.AddSingleton<Caddy.Protection.ProtectionService>(_ => null!);
         builder.Services.AddSingleton<Caddy.Dns.DdnsRunner>(_ => null!);

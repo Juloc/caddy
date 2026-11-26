@@ -26,6 +26,7 @@ public sealed class ProviderChecks(NpgsqlDataSource db, ProxyStore store, IDnsCl
 
     public async Task<ProviderTestResult?> TestAsync(Guid providerId, CancellationToken ct)
     {
+        ProviderCallLog.Purpose.Value = "test";
         if (await store.FindProviderAsync(providerId, ct) is null) return null;
         if (await AccountAsync(providerId, ct) is not { } account) return new(false, "secrets.unreadable", []);
         // the login and every zone are one hold of the account's lock with one login
@@ -46,6 +47,7 @@ public sealed class ProviderChecks(NpgsqlDataSource db, ProxyStore store, IDnsCl
 
     public async Task<Result<WriteTestResult>> TestWriteAsync(Guid providerId, Guid domainId, Guid? actorId, string actorName, CancellationToken ct)
     {
+        ProviderCallLog.Purpose.Value = "test";
         if (await store.FindDomainAsync(domainId, ct) is not { Enabled: true } domain || domain.DnsProviderId != providerId) return Error.Invalid("dns.no_provider", "This domain does not use this provider.");
         if (await AccountAsync(providerId, ct) is not { } account) return Error.Invalid("secrets.unreadable", "The stored secret cannot be read.");
         return await client.ExclusiveAsync<WriteTestResult>(account, c => WriteTestLocked(c, account, domain, providerId, actorId, actorName, ct), ct);
