@@ -189,7 +189,7 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
         Assert.Contains(suggestions[0].Hits, h => h.Rule == "scanner");
         Assert.Empty((await _blocks.ListAsync(new PageRequest(50, null), default)).Active);        // nothing was blocked
 
-        await _settings.SetInstanceAsync(ProtectionSettings.AutoEnabled, "true");
+        await AllRulesBlock();
         await _protection.EvaluateAsync(default);
         var active = (await _blocks.ListAsync(new PageRequest(50, null), default)).Active;
         Assert.Equal(["198.51.100.50"], active.Select(b => b.Address).ToArray());                // the scanner, not the ordinary client
@@ -199,7 +199,47 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
 
         await _settings.SetInstanceAsync(ProtectionSettings.RateOn, "false");   // a rule that is switched off is never evaluated
         var st = await _protection.StatusAsync(default);
-        Assert.True(st.AutoOn); Assert.Equal(1, st.ActiveBlocks);
+        Assert.All(st.RuleActions, a => Assert.Equal("block", a.Action)); Assert.Equal(1, st.ActiveBlocks);
+    }
+
+    private async Task AllRulesBlock(int minutes = 15) { foreach (var r in ProtectionSettings.RuleNames) { await _settings.SetInstanceAsync(ProtectionSettings.ActionKey(r), "\"block\""); await _settings.SetInstanceAsync(ProtectionSettings.MinutesKey(r), minutes.ToString()); } }
+
+    [Fact]
+    public async Task Each_rule_chooses_its_own_action_and_length()
+    {
+        await Setup();
+        var clock = new ManualTime(DateTimeOffset.UtcNow);
+        _blocks = new BlockService(_t.Db, _settings, clock, NullLogger<BlockService>.Instance) { FilePath = BlockFile };
+        _protection = new ProtectionService(_t.Db, _blocks, clock, NullLogger<ProtectionService>.Instance) { EventFile = Path.Combine(_dir, "events.json") };
+        await _settings.SetInstanceAsync(ProtectionSettings.ActionKey("scanner"), "\"block\"");
+        await _settings.SetInstanceAsync(ProtectionSettings.MinutesKey("scanner"), "120");
+        // the scanner blocks; the rate rule only suggests
+        File.WriteAllText(Path.Combine(_dir, "access.json"), string.Concat(Enumerable.Range(0, 6).Select(i => Line("198.51.100.70", "/.env", 404))) + string.Concat(Enumerable.Range(0, 1300).Select(i => Line("198.51.100.71", "/p" + i, 200))));
+        await new Caddy.Statistics.AccessLogReader(_t.Db, new Caddy.Statistics.StatsStore(_t.Db, clock), _protection, _settings, clock, NullLogger<Caddy.Statistics.AccessLogReader>.Instance) { File = Path.Combine(_dir, "access.json") }.CycleAsync(default);
+        var s = await _protection.EvaluateAsync(default);
+        var active = (await _blocks.ListAsync(new PageRequest(50, null), default)).Active;
+        Assert.Equal(["198.51.100.70"], active.Select(b => b.Address).ToArray());
+        Assert.InRange((active[0].ExpiresAt - clock.GetUtcNow()).TotalMinutes, 119, 120.1);
+        Assert.DoesNotContain(s, x => x.Address == "198.51.100.70");                       // blocked, not suggested
+        var st = await _protection.StatusAsync(default);
+        Assert.Equal(("block", 120), (st.RuleActions.Single(a => a.Rule == "scanner").Action, st.RuleActions.Single(a => a.Rule == "scanner").BlockMinutes));
+        Assert.Equal("suggest", st.RuleActions.Single(a => a.Rule == "rate").Action);
+    }
+
+    [Fact]
+    public async Task The_old_switch_and_length_move_into_every_rule_by_the_migration()
+    {
+        await Setup();
+        var sql = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "../../../../../src/Caddy/Migrations/015_rule_actions.sql"));
+        await _t.Db.ExecAsync("insert into instance_settings (key, value) values ('protection.auto.enabled', 'true'::jsonb), ('protection.auto.minutes', '45'::jsonb) on conflict (key) do update set value = excluded.value", default);
+        await _t.Db.ExecAsync(sql, default);
+        var s = ProtectionSettings.Read(await _settings.GetInstanceAsync(default));
+        Assert.All(ProtectionSettings.RuleNames, r => Assert.Equal(new RuleAction(true, 45), s.ActionOf(r)));
+        Assert.Equal(0, await _t.Db.ScalarAsync<long>("select count(*) from instance_settings where key like 'protection.auto.%'", default));
+        await _t.Db.ExecAsync("insert into instance_settings (key, value) values ('protection.auto.enabled', 'false'::jsonb)", default);   // switch off: every rule suggests (nothing is written)
+        await _t.Db.ExecAsync("delete from instance_settings where key like 'protection.%.action'", default);
+        await _t.Db.ExecAsync(sql, default);
+        Assert.All(ProtectionSettings.RuleNames, r => Assert.False(ProtectionSettings.Read(_settings.GetInstanceAsync(default).Result).ActionOf(r).Block));
     }
 
     [Fact]
@@ -209,7 +249,7 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
         var now = DateTimeOffset.UtcNow; var clock = new ManualTime(now);
         _blocks = new BlockService(_t.Db, _settings, clock, NullLogger<BlockService>.Instance) { FilePath = BlockFile };
         _protection = new ProtectionService(_t.Db, _blocks, clock, NullLogger<ProtectionService>.Instance) { EventFile = Path.Combine(_dir, "events.json") };
-        await _settings.SetInstanceAsync(ProtectionSettings.AutoEnabled, "true");
+        await AllRulesBlock();
         await _settings.SetInstanceAsync(ProtectionSettings.Allow, """["198.51.100.60"]""");
         await _blocks.AddTrustedAsync("198.51.100.61", "mine", default);
         File.WriteAllText(Path.Combine(_dir, "access.json"), string.Concat(new[] { "198.51.100.60", "198.51.100.61", "198.51.100.62" }.SelectMany(ip => Enumerable.Range(0, 8).Select(i => Line(ip, "/wp-login.php", 404)))));
@@ -320,7 +360,7 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
         var now = DateTimeOffset.UtcNow; var clock = new ManualTime(now);
         _blocks = new BlockService(_t.Db, _settings, clock, NullLogger<BlockService>.Instance) { FilePath = BlockFile };
         _protection = new ProtectionService(_t.Db, _blocks, clock, NullLogger<ProtectionService>.Instance) { EventFile = Path.Combine(_dir, "events.json") };
-        await _settings.SetInstanceAsync(ProtectionSettings.AutoEnabled, "true");
+        await AllRulesBlock();
         var log = string.Concat(Enumerable.Range(0, 40).SelectMany(c => Enumerable.Range(0, 6).Select(i => Line("198.51.100." + (100 + c), "/.env", 404))));
         File.WriteAllText(Path.Combine(_dir, "access.json"), log);
         await new Caddy.Statistics.AccessLogReader(_t.Db, new Caddy.Statistics.StatsStore(_t.Db, clock), _protection, _settings, clock, NullLogger<Caddy.Statistics.AccessLogReader>.Instance) { File = Path.Combine(_dir, "access.json") }.CycleAsync(default);
