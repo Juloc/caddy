@@ -152,6 +152,17 @@ Every function of the wide screen exists on the phone; nothing is left out, only
 - **Einstellungen:** the same list; controls that do not fit in the row (e-mail, address fields) move under the row's name, full width; folded parts as on wide screens.
 - **Anmelden / Gate:** the card fills the width with 16 px margin; the code field opens the number keyboard.
 
+## DNS und DDNS im Detail (decided 2026-11-26)
+
+- **The domain card folds open in place** (chevron in its head, or a click on the head): closed it shows the three short summaries (Zertifikate, DNS-Einträge, DDNS); open it shows the full DNS table on the left and certificates and DDNS on the right. No separate page, no dialog for this.
+- **DNS table:** name, type chip, value (mono), "Gehört zu" (Route or DDNS as a symbol with word), edit and delete buttons; `+` and "Verlauf" in the part's head.
+- **Delete:** a dialog says what is deleted, how long until it is gone everywhere, and that it can be undone for 24 hours. **When a route or DDNS hangs on the record:** a raspberry warning naming it ("app.example.com → upstream-a:9000 hängt an diesem Eintrag …") and a **check box** "Ich weiß, dass … dann nicht mehr erreichbar ist"; the delete button stays off until it is ticked.
+- **Undo in the row:** a deleted record stays in the table struck through with "gelöscht vor n Min." and a "Rückgängig" button for 24 hours; the same undo is in the history.
+- **Change:** the dialog shows old and new value and the same warning when something hangs on it.
+- **Unclear records are marked in their row** (amber tint, "nicht bestätigt" or "woanders geändert") with a "Klären" button: not confirmed → "Beim Anbieter nachsehen" (main), "Noch einmal schicken", "Vergessen"; changed elsewhere → both values side by side, "Den Wert vom Anbieter übernehmen" (main) or "Meinen Wert wieder schreiben".
+- **History:** a "Verlauf" button in the DNS head opens the timeline of DNS changes of that domain (written, deleted with undo, not confirmed, changed elsewhere, DDNS writes).
+- **DDNS dialog:** type A / AAAA as two choices, name (placeholder "z. B. home"), "Prüfen alle" as choices (1 Min., 5 Min., 15 Min., 1 Std.), "Bestehenden Eintrag übernehmen"; on the right "Erster Lauf": the address both services agree on, what would be written, and that a new address is written only after it was seen twice a minute apart. Löschen and Pausieren / Fortsetzen bottom left.
+
 ## Statistik (decided 2026-11-26: live beside)
 
 - **Filters on top**, not in a bottom bar (the bottom bar is for actions): the period as tabs (24 Stunden, 7 Tage, 30 Tage, 90 Tage, 1 Jahr) and a **host picker with a search field** (typing filters the list; each host with its count). A chosen host shows as a removable chip "Nur app.example.com ×".
@@ -163,7 +174,6 @@ Every function of the wide screen exists on the phone; nothing is left out, only
 
 ## Still to go through
 
-- **DNS records and DDNS in detail** (the record dialog with its preview and undo, the DDNS dialog and its first-run preview).
 
 ## After the interface: the technical side (owner, 2026-11-26)
 
