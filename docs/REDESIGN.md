@@ -101,7 +101,7 @@ Drafts are throw-away files outside the repository; what counts is written here.
 ## Still to go through
 
 - **The phone:** every page once more at 375 px (navigation pill, tables turning into lists, dialogs as sheets from below).
-- **DNS records and DDNS in detail** (the record dialog with its preview and undo, the DDNS dialog and its first-run preview), **Anbieter**, **Einstellungen** (with Import), sign-in and gate pages.
+- **Anbieter** (its page), **Einstellungen** (with Import), sign-in and gate pages.
 
 ## After the interface: the technical side (owner, 2026-11-26)
 
@@ -116,6 +116,17 @@ To plan once the interface is decided, before building:
 2. **Components go into the base first**, in our own style, with an entry in the catalogue (KIT-02): input, own dropdown with search, toggle, big dialog / bottom sheet, tabs, tables (also as tree with folding), row buttons (tonal, strong, quiet), number box with icon, stacked bar chart with legend and hover box, live feed, the white bottom action bar, the floating navigation pill. The base gets a new version; caddy takes it with `scripts/sync-base.sh`.
 3. **Each app has its own definition** (accent colour and the like) on top of the shared components, so an app is built quickly and changed easily, and every app gets component fixes with the next sync.
 4. Then the pages of caddy, page by page against this file; built and changed by an agent at medium effort.
+
+## DNS-Einträge and DDNS in detail (2026-11-26; owner had no preference, my defaults)
+
+- They stay in the domain card (columns). "alle n Einträge" opens the big dialog with tabs **Einträge | Verlauf**; a line says when the list was read from the provider and the TTL.
+- **Change directly in the table:** a click on a value turns it into a field; the bin marks a row for deletion; changes collect, coloured (changed cyan, deleted raspberry and struck through, new green), each with "zurück". A bar at the bottom of the dialog: "n Änderungen · Verwerfen · Prüfen". Nothing goes to the provider before "Prüfen".
+- **Prüfen und schreiben** (big dialog): left the changes in words; for names that serve a site (a route or the domain itself) the name has to be typed to confirm; right how long until it is seen everywhere (TTL), read back afterwards, undo in the history. Button "Schreiben". Then the result: done and read back / partly / not applied / unknown.
+- Records kept by DDNS show "über DDNS" and cannot be changed here.
+- New record: type (own dropdown), name with the placeholder "leer = example.com" and ".example.com" after it, value with a placeholder fitting the type; right "Was passiert".
+- **Verlauf:** rows with a dot (read back / not read back), what changed, when, who (or "automatisch" for DDNS), and "Rückgängig".
+- **DDNS** rows in the card: name with type chip, address, state with icon (Aktuell; Adresse unsicher; Ändert sich zu oft; Anderswo geändert: value, stopped; Anbieter nicht erreichbar, next try), when checked. **DDNS dialog:** Typ (A / AAAA / beide), Name, "Prüfen alle" as buttons (1 Min., 5 Min., 15 Min., 1 Std.), "Fremde Werte überschreiben"; right the first run (your address now, agreed by two services; what the first run will do) or, for an existing one, its state explained; "Weitermachen" when stopped because it was changed elsewhere; Löschen bottom left.
+- **DNS-Anbieter: own page in the menu** ("Anbieter"), confirmed again.
 
 ## Wishes for the base
 
