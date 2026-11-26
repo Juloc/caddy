@@ -89,6 +89,27 @@ Drafts are throw-away files outside the repository; what counts is written here.
 - Tabs sit in a white rounded bar with a light shadow; the bottom bar is a white rounded card (radius like the tabs), not a glass pill.
 - Row buttons are one small own style (34 px, radius 11, bold): tonal, strong, quiet.
 
+## Statistik (decided 2026-11-26: live beside)
+
+- **Filters on top**, not in a bottom bar (the bottom bar is for actions): the period as tabs (24 Stunden, 7 Tage, 30 Tage, 90 Tage, 1 Jahr) and a **host picker with a search field** (typing filters the list; each host with its count). A chosen host shows as a removable chip "Nur app.example.com ×".
+- **Four number boxes** with a tonal icon and the change against the period before: Anfragen, Seitenaufrufe, Daten, Fehler (with "95 % unter n ms").
+- **Chart:** "Anfragen pro Stunde / pro 6 Stunden / pro Tag / pro Woche", **stacked bars whose parts sit flush** (no gaps, only the whole bar rounded on top, some air between bars), colours of one family: 2xx deep cyan, 3xx light cyan, 4xx soft amber, 5xx raspberry. A legend under the title; a click on a legend entry hides that kind. Hovering a bar shows a dark box with the time span and every kind with its number.
+- **Lists in tabs** Hosts | Pfade | Langsamste | Clients: each row rank, name (mono for paths and addresses, host small and grey), number, a second figure (data, 502, "gesperrt", "du", or a "Sperren" button), and a **thin line under the name** for the share. **A click on a host (also the host of a path) filters the whole page** to that host; clicking again clears it.
+- **Live beside it** (right column, sticky): a calm feed, one row per request with a colour dot for the kind of answer, method, host bold, path, time, status and address, duration; "Anhalten / Weiter" button. Rows are added at the top without rebuilding anything; filtered to the chosen host.
+- A quiet reader line at the bottom (read up to, storage used of the ceiling, days of single requests kept).
+
+## Still to go through
+
+- **The phone:** every page once more at 375 px (navigation pill, tables turning into lists, dialogs as sheets from below).
+- **DNS records and DDNS in detail** (the record dialog with its preview and undo, the DDNS dialog and its first-run preview), **Anbieter**, **Einstellungen** (with Import), sign-in and gate pages.
+
+## How it gets built (owner, 2026-11-26)
+
+1. **One plan first**, made from this file, before any code.
+2. **Components go into the base first**, in our own style, with an entry in the catalogue (KIT-02): input, own dropdown with search, toggle, big dialog / bottom sheet, tabs, tables (also as tree with folding), row buttons (tonal, strong, quiet), number box with icon, stacked bar chart with legend and hover box, live feed, the white bottom action bar, the floating navigation pill. The base gets a new version; caddy takes it with `scripts/sync-base.sh`.
+3. **Each app has its own definition** (accent colour and the like) on top of the shared components, so an app is built quickly and changed easily, and every app gets component fixes with the next sync.
+4. Then the pages of caddy, page by page against this file; built and changed by an agent at medium effort.
+
 ## Wishes for the base
 
 See also `docs/IDEAS.md`. These go into the base repository (the shared design of the app family) and come back with `scripts/sync-base.sh`:
@@ -100,6 +121,3 @@ See also `docs/IDEAS.md`. These go into the base repository (the shared design o
 5. Hair lines for rows in cards.
 6. The controls of "Dialogs and controls" (inputs, own dropdown with a styled list, toggles, big centred dialogs). Every fix of a component goes into the base, so all apps of the family get it.
 
-## Pages still to decide
-
-Anbieter (own page, see Domains), Statistik (built once, owner found it ugly; goes through again), Einstellungen, sign-in and gate pages, import.
