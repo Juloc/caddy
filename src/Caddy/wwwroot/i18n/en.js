@@ -652,6 +652,7 @@ export default {
   "stats.pts": "pts",
   "stats.p95": "95 % under {ms} ms",
   "stats.p95Slow": "95 % within 10 s or more",
+  "stats.kind.all": "All",
   "stats.kind.ok": "Answered",
   "stats.kind.redirect": "Redirects",
   "stats.kind.client": "Client errors",

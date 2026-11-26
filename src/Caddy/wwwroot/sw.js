@@ -2,7 +2,7 @@
  * It keeps ONLY the static shell (the files below), never an answer that needs a session: no API answer and no other page (SEC-08).
  * The shell is asked from the network first, so an update arrives at once; what was fetched is the fallback.
  * An app that adds a static file to its shell adds its path here. */
-const CACHE = 'app-v9';
+const CACHE = 'app-v10';
 const SHELL = new Set(['/', '/index.html', '/app.css', '/app.js', '/manifest.webmanifest', '/icon.svg', '/icon-maskable.svg']);
 const SHELL_FOLDERS = ['/base/', '/i18n/', '/pages/'];   // the look of the base, the texts and the pages of the app
 
