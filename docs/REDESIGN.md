@@ -98,6 +98,19 @@ Drafts are throw-away files outside the repository; what counts is written here.
 - Empty page: "Noch kein DNS-Anbieter" with one line on what it is for; the bottom bar "+ Anbieter".
 - Needs from the server: the list of recent provider calls per account (today the calls are not kept as a list).
 
+## Einstellungen (decided 2026-11-26: one list, changed in the row)
+
+- **One list of groups** under each other (like phone settings): **Für dich** (Darstellung, Anmeldung und Sicherheit, Geräte, Anmeldeverlauf), **Proxy** (Zertifikate, Login-Seite vor Routen, Statistik, Erreichbarkeit prüfen), **System** (Personen, Hub, Umzug: Import, Installation, Über Caddy). No bottom bar.
+- Each row: tonal icon, name, one short line, the current value on the right.
+- **No dialogs here. Simple settings are changed right in the row and saved on change:** Darstellung as a small segmented choice (System / Hell / Dunkel), Let's-Encrypt e-mail, address of this app for the login page, probe address as small fields, Statistik as "412 MB von [4 GB ▾]" plus its switch.
+- **Bigger parts fold open under their row** (Anmeldung und Sicherheit, Geräte, Anmeldeverlauf, Personen, Hub, Import, Installation), with their fields there; those coming from the base get the new style in the base.
+- Fields that need more than one value (certificate warning days 21 / 7, staging, public port) sit in the folded part of their row.
+- **Import** (moved here from Routen): drop or paste a Caddyfile; nothing is applied; afterwards it shows which routes and domains would come and what cannot be taken over; the last import with date and count.
+
+## Tables: one action column everywhere (owner, 2026-11-26)
+
+The drafts showed different action cells because they were made one by one. In the build every table has the same action column: right-aligned, at most one tonal text button for the main action of the row (Testen, Aufheben, Sperren), otherwise quiet icon buttons (statistics, edit) in the same order and size; the Aktiv switch, where there is one, is the last column.
+
 ## Statistik (decided 2026-11-26: live beside)
 
 - **Filters on top**, not in a bottom bar (the bottom bar is for actions): the period as tabs (24 Stunden, 7 Tage, 30 Tage, 90 Tage, 1 Jahr) and a **host picker with a search field** (typing filters the list; each host with its count). A chosen host shows as a removable chip "Nur app.example.com ×".
@@ -110,7 +123,7 @@ Drafts are throw-away files outside the repository; what counts is written here.
 ## Still to go through
 
 - **The phone:** every page once more at 375 px (navigation pill, tables turning into lists, dialogs as sheets from below).
-- **DNS records and DDNS in detail** (the record dialog with its preview and undo, the DDNS dialog and its first-run preview), **Einstellungen** (with Import), sign-in and gate pages.
+- **DNS records and DDNS in detail** (the record dialog with its preview and undo, the DDNS dialog and its first-run preview), sign-in and gate pages.
 
 ## After the interface: the technical side (owner, 2026-11-26)
 
