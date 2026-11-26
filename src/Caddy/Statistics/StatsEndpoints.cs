@@ -27,7 +27,7 @@ public sealed class StatsMaintenance(StatsStore stats, SettingsStore settings, T
     {
         var s = StatsSettings.Read(await settings.GetInstanceAsync(ct));
         if (!s.Enabled) return;
-        await stats.PartitionsMaintainAsync(ct);
+        await stats.DropOldDaysAsync(ct);
         var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
         var foldDue = forceFold || clock.GetUtcNow().UtcDateTime.Hour >= 3 && await stats.MetaAsync("last_fold", ct) != today.ToString("O");
         await stats.EnforceCeilingAsync(s.CeilingBytes, foldDue, ct);

@@ -12,5 +12,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\base\src\Base.Web\Base.Web.csproj" />
+    <!-- the embedded column store for the statistics (CODE-02 allows it for logs and statistics only); Full carries the native library -->
+    <PackageReference Include="DuckDB.NET.Data.Full" />
   </ItemGroup>
 </Project>

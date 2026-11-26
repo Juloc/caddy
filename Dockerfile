@@ -16,7 +16,8 @@ COPY ${BASE_DIR}/ui ${BASE_DIR}/ui
 COPY ${APP_DIR} ${APP_DIR}
 # The commit comes from the caller (CI); it only shows in "About". The version stands in Directory.Build.props.
 ARG COMMIT=
-RUN dotnet publish ${APP_DIR}/Caddy.csproj -c Release -o /app -p:SourceRevisionId=${COMMIT}
+RUN dotnet publish ${APP_DIR}/Caddy.csproj -c Release -o /app -p:SourceRevisionId=${COMMIT} \
+ && rm -rf /app/runtimes/win-* /app/runtimes/osx*   # DuckDB's package carries its native library for every system; the image needs the two Linux ones
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app

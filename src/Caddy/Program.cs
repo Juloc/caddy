@@ -38,7 +38,8 @@ builder.Services.AddSingleton<OwnerAddresses>();
 builder.Services.AddSingleton<BlockService>();
 builder.Services.AddSingleton<ProtectionService>();
 builder.Services.AddHostedService<ProtectionBackground>();
-builder.Services.AddSingleton<Caddy.Statistics.StatsStore>();
+// the statistics: one DuckDB file in the data folder of the app (BASE_DATA), next to the key file
+builder.Services.AddSingleton(sp => new Caddy.Statistics.StatsStore(sp.GetRequiredService<Npgsql.NpgsqlDataSource>(), sp.GetRequiredService<TimeProvider>(), Path.Combine(builder.Configuration["BASE_DATA"] ?? "data", "stats.duckdb")));
 builder.Services.AddSingleton<Caddy.Statistics.StatsQuery>();
 builder.Services.AddSingleton<Caddy.Statistics.AccessLogReader>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Caddy.Statistics.AccessLogReader>());   // the one reader of the access log
@@ -65,6 +66,8 @@ builder.Services.AddSingleton<ApplyEngine>();
 builder.Services.AddHostedService<ProxyBackground>();
 
 var app = builder.Build();
+// the old statistics move from PostgreSQL into the DuckDB file BEFORE migration 017 drops their tables; a failure stops the start (the container restarts and tries again), never loses them
+await Caddy.Statistics.StatsMover.MoveWithRetryAsync(app.Services, app.Logger);
 await app.StartBaseAsync();
 app.UseBase();
 // the addresses an administrator is seen at are never blocked (review of milestone 4, point 2): noted from a request that already passed the session guard ("base.identity" is the key the base keeps the person under)
