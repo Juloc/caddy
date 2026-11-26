@@ -22,16 +22,29 @@ public sealed class AccessLogReader(StatsStore stats, ProtectionService protecti
     private long _lines, _bytes, _busyMs, _cycles, _skipped, _gaps, _unparsed, _rows, _seq; private bool _statsOn = true;
     private readonly LinkedList<LiveLine> _ring = new(); private readonly object _ringGate = new();
     private int _watchers;
+    /// <summary>The most live streams (the live log and the page streams together) that may be open at once.</summary>
+    public const int MaxStreams = 10;
+    /// <summary>Today's numbers per host, in memory: what the live streams send (loaded from the file at the first cycle, raised by every cycle).</summary>
+    public TodayCounters Today { get; } = new(clock);
+    public long LastSeq => Interlocked.Read(ref _seq);
 
     public ReaderMeters Meters => new(_lines, _bytes, _busyMs, _cycles, _cp?.Offset ?? 0, _skipped, _gaps, _unparsed, _rows, _statsOn);
 
     /// <summary>A live stream registers while it is open (the reader then wakes every second); false when too many are open.</summary>
-    public bool TryWatch() { if (Interlocked.Increment(ref _watchers) > 5) { Interlocked.Decrement(ref _watchers); return false; } return true; }
+    public bool TryWatch() { if (Interlocked.Increment(ref _watchers) > MaxStreams) { Interlocked.Decrement(ref _watchers); return false; } return true; }
     public void Unwatch() => Interlocked.Decrement(ref _watchers);
 
     public IReadOnlyList<LiveLine> Since(long seq, int max) { lock (_ringGate) return [.. _ring.Where(l => l.Seq > seq).Take(max)]; }
-    public long LastSeq { get { lock (_ringGate) return _ring.Last?.Value.Seq ?? 0; } }
     public IReadOnlyList<LiveLine> Recent() { lock (_ringGate) return [.. _ring]; }
+
+    /// <summary>Starts today's in-memory numbers from the file (once). A live stream calls it when it opens, so an idle day shows its sums at once.</summary>
+    public async Task EnsureTodayAsync(CancellationToken ct)
+    {
+        await _todayGate.WaitAsync(ct);
+        try { await LoadTodayAsync(ct); } finally { _todayGate.Release(); }
+    }
+    private readonly SemaphoreSlim _todayGate = new(1, 1);   // a load never falls between a cycle's write and its count (that would count the cycle twice)
+    private async Task LoadTodayAsync(CancellationToken ct) { if (!Today.Loaded) Today.Load(await stats.HourlyFromAsync(DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime), ct)); }
 
     private async Task<TailCheckpoint?> LoadAsync(CancellationToken ct)
     {
@@ -54,7 +67,17 @@ public sealed class AccessLogReader(StatsStore stats, ProtectionService protecti
         foreach (var line in r.Lines) if (AccessLine.TryParse(line) is { } e) events.Add(e); else _unparsed++;
         var s = StatsSettings.Read(await settings.GetInstanceAsync(ct));
         _statsOn = s.Enabled;
-        if (s.Enabled) _rows += await stats.WriteAsync(events, r.Checkpoint, level1: true, ct);
+        if (s.Enabled)
+        {
+            await _todayGate.WaitAsync(ct);
+            try
+            {
+                await LoadTodayAsync(ct);   // the day so far, once, before this cycle is counted
+                _rows += await stats.WriteAsync(events, r.Checkpoint, level1: true, ct);
+                Today.Add(events.Select(e => e with { Host = stats.HostFor(e.Host) }));
+            }
+            finally { _todayGate.Release(); }
+        }
         else await stats.SaveCheckpointAsync(r.Checkpoint, ct);
         _cp = r.Checkpoint; _checkHead = false;
         if (r.Gap) { _gaps++; if (s.Enabled) await stats.SetMetaAsync("gap_at", clock.GetUtcNow().ToString("O"), ct); }
