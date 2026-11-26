@@ -1,9 +1,7 @@
 using System.Diagnostics;
-using Base.Data;
 using Base.Web.Settings;
 using Caddy.Protection;
 using Microsoft.Extensions.Hosting;
-using Npgsql;
 
 namespace Caddy.Statistics;
 
@@ -12,10 +10,10 @@ public sealed record ReaderMeters(long Lines, long Bytes, long BusyMs, long Cycl
 
 /// <summary>
 /// The one reader of Caddy's access log (ARCHITECTURE.md, sections 6 and 10; there is never a second one). Every 10 seconds it looks at the file's length; with nothing new it does
-/// nothing else (no read, no database call). Otherwise it reads at most 8 MiB of whole lines, writes level 1 and 2 of the statistics and the checkpoint in one transaction, and
+/// nothing else (no read, no database call). Otherwise it reads at most 8 MiB of whole lines, writes level 1 and 2 of the statistics (DuckDB) and the checkpoint in one transaction, and
 /// only then hands the same lines to the protection counters and to the live log, which is a ring of the last 200 lines in memory. While a live stream is open it wakes every second.
 /// </summary>
-public sealed class AccessLogReader(NpgsqlDataSource db, StatsStore stats, ProtectionService protection, SettingsStore settings, TimeProvider clock, ILogger<AccessLogReader> log) : BackgroundService
+public sealed class AccessLogReader(StatsStore stats, ProtectionService protection, SettingsStore settings, TimeProvider clock, ILogger<AccessLogReader> log) : BackgroundService
 {
     public string File { get; init; } = "/var/log/caddy/access.json";
     public const int RingSize = 200;
@@ -38,7 +36,7 @@ public sealed class AccessLogReader(NpgsqlDataSource db, StatsStore stats, Prote
     private async Task<TailCheckpoint?> LoadAsync(CancellationToken ct)
     {
         if (_loaded) return _cp;
-        _cp = await db.FirstAsync("select head_hash, head_len, byte_offset from log_checkpoints where source = 'access'", r => new TailCheckpoint(r.GetFieldValue<byte[]>(0), r.GetInt32(1), r.GetInt64(2)), ct);
+        _cp = await stats.CheckpointAsync(ct);
         _loaded = true; return _cp;
     }
 
@@ -57,7 +55,7 @@ public sealed class AccessLogReader(NpgsqlDataSource db, StatsStore stats, Prote
         var s = StatsSettings.Read(await settings.GetInstanceAsync(ct));
         _statsOn = s.Enabled;
         if (s.Enabled) _rows += await stats.WriteAsync(events, r.Checkpoint, level1: true, ct);
-        else await db.ExecAsync("insert into log_checkpoints (source, head_hash, head_len, byte_offset, updated_at) values ('access', $1, $2, $3, now()) on conflict (source) do update set head_hash = excluded.head_hash, head_len = excluded.head_len, byte_offset = excluded.byte_offset, updated_at = now()", ct, r.Checkpoint.HeadHash, r.Checkpoint.HeadLen, r.Checkpoint.Offset);
+        else await stats.SaveCheckpointAsync(r.Checkpoint, ct);
         _cp = r.Checkpoint; _checkHead = false;
         if (r.Gap) { _gaps++; if (s.Enabled) await stats.SetMetaAsync("gap_at", clock.GetUtcNow().ToString("O"), ct); }
         _skipped += r.Skipped; _lines += events.Count; _bytes += r.Lines.Sum(l => l.Length + 1);

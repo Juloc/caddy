@@ -180,7 +180,7 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
         _protection = new ProtectionService(_t.Db, _blocks, clock, NullLogger<ProtectionService>.Instance) { EventFile = Path.Combine(_dir, "events.json") };
         var log = string.Concat(Enumerable.Range(0, 6).Select(i => Line("198.51.100.50", "/.env", 404))) + string.Concat(Enumerable.Range(0, 30).Select(i => Line("198.51.100.51", "/page" + i, 200)));
         File.WriteAllText(Path.Combine(_dir, "access.json"), log);
-        var reader = new Caddy.Statistics.AccessLogReader(_t.Db, new Caddy.Statistics.StatsStore(_t.Db, clock), _protection, _settings, clock, NullLogger<Caddy.Statistics.AccessLogReader>.Instance) { File = Path.Combine(_dir, "access.json") };
+        var reader = new Caddy.Statistics.AccessLogReader(new Caddy.Statistics.StatsStore(_t.Db, clock, Path.Combine(_dir, "stats-" + Guid.NewGuid().ToString("N") + ".duckdb")), _protection, _settings, clock, NullLogger<Caddy.Statistics.AccessLogReader>.Instance) { File = Path.Combine(_dir, "access.json") };
         await reader.CycleAsync(default);
         Assert.Equal(36, reader.Meters.Lines);
 
@@ -215,7 +215,7 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
         await _settings.SetInstanceAsync(ProtectionSettings.MinutesKey("scanner"), "120");
         // the scanner blocks; the rate rule only suggests
         File.WriteAllText(Path.Combine(_dir, "access.json"), string.Concat(Enumerable.Range(0, 6).Select(i => Line("198.51.100.70", "/.env", 404))) + string.Concat(Enumerable.Range(0, 1300).Select(i => Line("198.51.100.71", "/p" + i, 200))));
-        await new Caddy.Statistics.AccessLogReader(_t.Db, new Caddy.Statistics.StatsStore(_t.Db, clock), _protection, _settings, clock, NullLogger<Caddy.Statistics.AccessLogReader>.Instance) { File = Path.Combine(_dir, "access.json") }.CycleAsync(default);
+        await new Caddy.Statistics.AccessLogReader(new Caddy.Statistics.StatsStore(_t.Db, clock, Path.Combine(_dir, "stats-" + Guid.NewGuid().ToString("N") + ".duckdb")), _protection, _settings, clock, NullLogger<Caddy.Statistics.AccessLogReader>.Instance) { File = Path.Combine(_dir, "access.json") }.CycleAsync(default);
         var s = await _protection.EvaluateAsync(default);
         var active = (await _blocks.ListAsync(new PageRequest(50, null), default)).Active;
         Assert.Equal(["198.51.100.70"], active.Select(b => b.Address).ToArray());
@@ -253,7 +253,7 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
         await _settings.SetInstanceAsync(ProtectionSettings.Allow, """["198.51.100.60"]""");
         await _blocks.AddTrustedAsync("198.51.100.61", "mine", default);
         File.WriteAllText(Path.Combine(_dir, "access.json"), string.Concat(new[] { "198.51.100.60", "198.51.100.61", "198.51.100.62" }.SelectMany(ip => Enumerable.Range(0, 8).Select(i => Line(ip, "/wp-login.php", 404)))));
-        await new Caddy.Statistics.AccessLogReader(_t.Db, new Caddy.Statistics.StatsStore(_t.Db, clock), _protection, _settings, clock, NullLogger<Caddy.Statistics.AccessLogReader>.Instance) { File = Path.Combine(_dir, "access.json") }.CycleAsync(default);
+        await new Caddy.Statistics.AccessLogReader(new Caddy.Statistics.StatsStore(_t.Db, clock, Path.Combine(_dir, "stats-" + Guid.NewGuid().ToString("N") + ".duckdb")), _protection, _settings, clock, NullLogger<Caddy.Statistics.AccessLogReader>.Instance) { File = Path.Combine(_dir, "access.json") }.CycleAsync(default);
         await _protection.EvaluateAsync(default);
         Assert.Equal(["198.51.100.62"], (await _blocks.ListAsync(new PageRequest(50, null), default)).Active.Select(b => b.Address).ToArray());
     }
@@ -363,7 +363,7 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
         await AllRulesBlock();
         var log = string.Concat(Enumerable.Range(0, 40).SelectMany(c => Enumerable.Range(0, 6).Select(i => Line("198.51.100." + (100 + c), "/.env", 404))));
         File.WriteAllText(Path.Combine(_dir, "access.json"), log);
-        await new Caddy.Statistics.AccessLogReader(_t.Db, new Caddy.Statistics.StatsStore(_t.Db, clock), _protection, _settings, clock, NullLogger<Caddy.Statistics.AccessLogReader>.Instance) { File = Path.Combine(_dir, "access.json") }.CycleAsync(default);
+        await new Caddy.Statistics.AccessLogReader(new Caddy.Statistics.StatsStore(_t.Db, clock, Path.Combine(_dir, "stats-" + Guid.NewGuid().ToString("N") + ".duckdb")), _protection, _settings, clock, NullLogger<Caddy.Statistics.AccessLogReader>.Instance) { File = Path.Combine(_dir, "access.json") }.CycleAsync(default);
         await _protection.EvaluateAsync(default);
         Assert.Equal(ProtectionService.MaxNewPerRun, await _t.Db.ScalarAsync<long>("select count(*) from blocks where source = 'auto'", default));      // 40 clients broke the rule, 20 were blocked
         Assert.Equal(ProtectionService.MaxNewPerRun, FileText().Split('\n', StringSplitOptions.RemoveEmptyEntries).Length);

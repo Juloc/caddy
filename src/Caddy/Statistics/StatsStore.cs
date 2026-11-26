@@ -1,8 +1,9 @@
+using System.Data.Common;
 using System.Text;
 using Base.Data;
 using Caddy.Protection;
+using DuckDB.NET.Data;
 using Npgsql;
-using NpgsqlTypes;
 
 namespace Caddy.Statistics;
 
@@ -12,15 +13,87 @@ public sealed record StatsSizes(long Level1, long Level2, long Level3, long Dict
 }
 
 /// <summary>
-/// The writer and the maintenance of the three levels (ARCHITECTURE.md, section 6). One transaction per reader cycle: the rows of level 1 (one binary COPY), the sums of level 2,
-/// the new dictionary entries and the reader's checkpoint, so a restart never counts a line twice or loses one. Level 1 is kept 7 days at most (fewer when the ceiling asks),
-/// level 2 90 days, level 3 forever; a day of level 1 is dropped as a partition, which is no row work.
+/// The writer and the maintenance of the three levels, in one DuckDB file (ARCHITECTURE.md, section 6). One transaction per reader cycle: the rows of level 1 (the DuckDB appender),
+/// the sums of level 2 and the reader's checkpoint, so a restart never counts a line twice or loses one. Level 1 is kept 7 days at most (fewer when the ceiling asks), level 2 90 days,
+/// level 3 forever. There is one writer: every write goes through one gate and one connection (the reader; the maintenance is serialized behind it); queries open their own read connections,
+/// which DuckDB serves from a snapshot while the writer works.
 /// </summary>
-public sealed class StatsStore(NpgsqlDataSource db, TimeProvider clock)
+public sealed class StatsStore : IDisposable
 {
-    public const int Level1Days = 7, Level2Days = 90, MaxDictionary = 50_000, TopCount = 20, Buckets = 12;
-    public const short KindHost = 1, KindPath = 2, KindClient = 3, KindMethod = 4;
+    public const int Level1Days = 7, Level2Days = 90, TopCount = 20, Buckets = 12;
+    /// <summary>What a row of the sum tables takes in the file, measured (docs/STATE.md): used to tell level 1 from the rest, which a column store does not report per table.</summary>
+    public const int SumRowBytes = 120;
     private static readonly int[] Bounds = [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000];
+    internal static readonly string[] SumColumns = ["requests", "page_views", "bytes", "s2", "s3", "s4", "s5", .. Enumerable.Range(0, Buckets).Select(i => "l" + i)];
+
+    private readonly NpgsqlDataSource _db; private readonly TimeProvider _clock;
+    private readonly string _connectionString, _file;
+    private readonly DuckDBConnection _writer;   // the one writer, and the anchor that keeps the database open
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    public StatsStore(NpgsqlDataSource db, TimeProvider clock, string file)
+    {
+        _db = db; _clock = clock; _file = file;
+        if (Path.GetDirectoryName(Path.GetFullPath(file)) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
+        _connectionString = "Data Source=" + file;
+        _writer = new DuckDBConnection(_connectionString); _writer.Open();
+        // frugal: the library asks for 80 % of the memory and every core by default; a private proxy needs neither
+        Exec(_writer, "set memory_limit = '128MB'"); Exec(_writer, "set threads = 2");
+        CreateSchema();
+    }
+
+    public string File => _file;
+    public void Dispose() { _writer.Dispose(); _gate.Dispose(); }
+
+    private void CreateSchema()
+    {
+        Exec(_writer, "create table if not exists requests (ts timestamp not null, host varchar not null, status smallint not null, method varchar not null, bytes bigint not null, dur integer not null, path varchar not null, client varchar not null, uaclass smallint not null, page boolean not null)");
+        var sums = string.Join(", ", SumColumns.Select(c => c + " bigint not null default 0"));
+        Exec(_writer, $"create table if not exists hourly (hour timestamp not null, host varchar not null, {sums}, primary key (hour, host))");
+        Exec(_writer, $"create table if not exists daily (day date not null, host varchar not null, {sums}, primary key (day, host))");
+        Exec(_writer, "create table if not exists daily_top (day date not null, kind smallint not null, rank smallint not null, key varchar not null, requests bigint not null, bytes bigint not null, millis integer not null, primary key (day, kind, rank))");
+        Exec(_writer, "create table if not exists meta (key varchar primary key, value varchar not null)");
+        Exec(_writer, "create table if not exists checkpoint (source varchar primary key, head_hash varchar not null, head_len integer not null, byte_offset bigint not null)");
+    }
+
+    // ---------- plain helpers (DuckDB.NET answers synchronously)
+    internal static int Exec(DuckDBConnection c, string sql, params object[] args)
+    {
+        using var cmd = c.CreateCommand(); cmd.CommandText = sql;
+        foreach (var a in args) cmd.Parameters.Add(new DuckDBParameter(a));
+        return cmd.ExecuteNonQuery();
+    }
+
+    internal static List<T> Query<T>(DuckDBConnection c, string sql, Func<DbDataReader, T> map, params object[] args)
+    {
+        using var cmd = c.CreateCommand(); cmd.CommandText = sql;
+        foreach (var a in args) cmd.Parameters.Add(new DuckDBParameter(a));
+        using var r = cmd.ExecuteReader();
+        var list = new List<T>();
+        while (r.Read()) list.Add(map(r));
+        return list;
+    }
+
+    internal static T? Scalar<T>(DuckDBConnection c, string sql, params object[] args)
+    {
+        using var cmd = c.CreateCommand(); cmd.CommandText = sql;
+        foreach (var a in args) cmd.Parameters.Add(new DuckDBParameter(a));
+        var o = cmd.ExecuteScalar();
+        if (o is null or DBNull) return default;
+        if (o is System.Numerics.BigInteger big) o = (long)big;   // sum() of integers is a 128-bit number
+        return (T)Convert.ChangeType(o, Nullable.GetUnderlyingType(typeof(T)) ?? typeof(T), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>Runs a read on a connection of its own, off the caller's thread.</summary>
+    public Task<T> ReadAsync<T>(Func<DuckDBConnection, T> read) => Task.Run(() =>
+    {
+        using var c = new DuckDBConnection(_connectionString); c.Open();
+        return read(c);
+    });
+
+    internal static DateTime Ts(DateTimeOffset t) => DateTime.SpecifyKind(t.UtcDateTime, DateTimeKind.Unspecified);
+    internal static DateTimeOffset At(object o) => o switch { DateTime d => new DateTimeOffset(DateTime.SpecifyKind(d, DateTimeKind.Utc)), DateOnly d => new DateTimeOffset(d.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero), DateTimeOffset d => d, _ => throw new InvalidCastException(o.GetType().Name) };
+    internal static DateTime DayStart(DateOnly day) => day.ToDateTime(TimeOnly.MinValue);
 
     public static int Bucket(int ms) { for (var i = 0; i < Bounds.Length; i++) if (ms <= Bounds[i]) return i; return Bounds.Length; }
 
@@ -33,31 +106,15 @@ public sealed class StatsStore(NpgsqlDataSource db, TimeProvider clock)
         return l.Contains("mozilla/") ? (short)1 : (short)0;
     }
 
-    // ---------- the dictionary: texts are stored once, a small cache keeps the busiest
-    private readonly Dictionary<(short, string), int> _dict = [];
-
-    private async Task ResolveAsync(NpgsqlConnection conn, NpgsqlTransaction tx, IEnumerable<(short Kind, string Value)> needed, CancellationToken ct)
-    {
-        var missing = needed.Where(n => !_dict.ContainsKey(n)).Distinct().ToList();
-        if (missing.Count == 0) return;
-        if (_dict.Count + missing.Count > MaxDictionary) _dict.Clear();
-        await using var cmd = conn.Cmd(tx, "insert into stat_dict (kind, value) select * from unnest($1::smallint[], $2::text[]) on conflict (kind, value) do update set value = excluded.value returning kind, value, id",
-            missing.Select(m => m.Kind).ToArray(), missing.Select(m => m.Value).ToArray());
-        await using var rd = await cmd.ExecuteReaderAsync(ct);
-        while (await rd.ReadAsync(ct)) _dict[(rd.GetInt16(0), rd.GetString(1))] = rd.GetInt32(2);
-    }
-
-    public void ForgetCache() => _dict.Clear();
-
     // ---------- hosts: only names of this app's data become rows, everything else is one "other" (a client chooses its Host header)
     public const string OtherHost = "other";
     private HashSet<string> _domains = []; private DateTimeOffset _domainsAt;
 
     private async Task<HashSet<string>> DomainsAsync(CancellationToken ct)
     {
-        if (clock.GetUtcNow() - _domainsAt < TimeSpan.FromMinutes(1) && _domains.Count > 0) return _domains;
-        _domains = [.. (await db.QueryAsync("select lower(name) from domains", r => r.GetString(0), ct))];
-        _domainsAt = clock.GetUtcNow();
+        if (_clock.GetUtcNow() - _domainsAt < TimeSpan.FromMinutes(1) && _domains.Count > 0) return _domains;
+        _domains = [.. (await _db.QueryAsync("select lower(name) from domains", r => r.GetString(0), ct))];
+        _domainsAt = _clock.GetUtcNow();
         return _domains;
     }
 
@@ -68,183 +125,212 @@ public sealed class StatsStore(NpgsqlDataSource db, TimeProvider clock)
         return false;
     }
 
-    // ---------- partitions
-    private static string PartitionName(DateOnly day) => "stat_request_" + day.ToString("yyyyMMdd");
-    private readonly HashSet<DateOnly> _partitions = [];
-
-    private async Task EnsurePartitionAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, DateOnly day, CancellationToken ct)
-    {
-        if (_partitions.Contains(day)) return;
-        var from = day.ToString("yyyy-MM-dd") + " 00:00:00+00"; var to = day.AddDays(1).ToString("yyyy-MM-dd") + " 00:00:00+00";
-        await conn.ExecAsync(tx, $"create table if not exists {PartitionName(day)} partition of stat_request for values from ('{from}') to ('{to}')", ct);   // the name and the bounds are made here from a date, never from input
-        _partitions.Add(day);
-    }
-
     private static DateOnly Today(DateTimeOffset now) => DateOnly.FromDateTime(now.UtcDateTime);
 
-    // ---------- the writer
-    private sealed class Agg
+    // ---------- the checkpoint (in the same file, so it moves with the rows)
+    public async Task<TailCheckpoint?> CheckpointAsync(CancellationToken ct = default)
     {
-        public int Requests, Pages; public long Bytes; public readonly int[] S = new int[4]; public readonly int[] L = new int[Buckets];
+        await _gate.WaitAsync(ct);
+        try
+        {
+            return Query(_writer, "select head_hash, head_len, byte_offset from checkpoint where source = 'access'", r => new TailCheckpoint(Convert.FromHexString(r.GetString(0)), r.GetInt32(1), r.GetInt64(2))).FirstOrDefault();
+        }
+        finally { _gate.Release(); }
     }
 
-    private static readonly string UpsertSql = BuildUpsert("stat_hourly", "hour");
+    private static void PutCheckpoint(DuckDBConnection c, TailCheckpoint cp) =>
+        Exec(c, "insert or replace into checkpoint (source, head_hash, head_len, byte_offset) values ('access', ?, ?, ?)", Convert.ToHexString(cp.HeadHash), cp.HeadLen, cp.Offset);
+
+    /// <summary>Statistics are off: the position still moves, so switching them on later does not read the past.</summary>
+    public async Task SaveCheckpointAsync(TailCheckpoint cp, CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct);
+        try { PutCheckpoint(_writer, cp); } finally { _gate.Release(); }
+    }
+
+    // ---------- the writer
+    private sealed class Agg { public long Requests, Pages, Bytes; public readonly long[] S = new long[4]; public readonly long[] L = new long[Buckets]; }
+
     internal static string BuildUpsert(string table, string keyColumn)
     {
-        var cols = new[] { "requests", "page_views", "bytes", "s2", "s3", "s4", "s5" }.Concat(Enumerable.Range(0, Buckets).Select(i => "l" + i)).ToArray();
-        var sb = new StringBuilder($"insert into {table} ({keyColumn}, host, {string.Join(", ", cols)}) values ($1, $2, {string.Join(", ", cols.Select((_, i) => "$" + (i + 3)))}) on conflict ({keyColumn}, host) do update set ");
-        sb.Append(string.Join(", ", cols.Select(c => $"{c} = {table}.{c} + excluded.{c}")));
+        var sb = new StringBuilder($"insert into {table} ({keyColumn}, host, {string.Join(", ", SumColumns)}) values (?, ?, {string.Join(", ", SumColumns.Select(_ => "?"))}) on conflict ({keyColumn}, host) do update set ");
+        sb.Append(string.Join(", ", SumColumns.Select(c => $"{c} = {table}.{c} + excluded.{c}")));
         return sb.ToString();
     }
+    private static readonly string UpsertSql = BuildUpsert("hourly", "hour");
 
-    /// <summary>Writes one cycle: returns how many single requests went into level 1.</summary>
+    /// <summary>Writes one cycle in one transaction: returns how many single requests went into level 1.</summary>
     public async Task<int> WriteAsync(IReadOnlyList<AccessEvent> events, TailCheckpoint checkpoint, bool level1, CancellationToken ct)
     {
-        var now = clock.GetUtcNow(); var today = Today(now);
-        await using var conn = await db.OpenConnectionAsync(ct);
-        await using var tx = await conn.BeginTransactionAsync(ct);
-        var rows = 0;
-        if (events.Count > 0)
+        var now = _clock.GetUtcNow(); var today = Today(now);
+        var domains = events.Count > 0 ? await DomainsAsync(ct) : [];
+        await _gate.WaitAsync(ct);
+        try
         {
-            var domains = await DomainsAsync(ct);
-            events = [.. events.Select(e => Owned(e.Host, domains) ? e : e with { Host = OtherHost })];
-            await ResolveAsync(conn, tx, events.SelectMany(e => new (short, string)[] { (KindHost, e.Host), (KindPath, e.Path), (KindClient, e.Client), (KindMethod, e.Method) }), ct);
-            var days = events.Select(e => Today(e.At)).Distinct().Where(d => level1 && d >= today.AddDays(-Level1Days + 1) && d <= today.AddDays(1)).ToList();
-            foreach (var d in days) await EnsurePartitionAsync(conn, tx, d, ct);
-            if (days.Count > 0)
+            var rows = 0;
+            using var tx = _writer.BeginTransaction();
+            if (events.Count > 0)
             {
-                var keep = days.ToHashSet();
-                await using var copy = await conn.BeginBinaryImportAsync("copy stat_request (at, host, status, method, bytes, dur, path, client, uaclass, page) from stdin (format binary)", ct);
-                foreach (var e in events.Where(e => keep.Contains(Today(e.At))))
+                events = [.. events.Select(e => Owned(e.Host, domains) ? e : e with { Host = OtherHost })];
+                if (level1)
                 {
-                    await copy.StartRowAsync(ct);
-                    await copy.WriteAsync(e.At, NpgsqlDbType.TimestampTz, ct);
-                    await copy.WriteAsync(_dict[(KindHost, e.Host)], NpgsqlDbType.Integer, ct);
-                    await copy.WriteAsync((short)e.Status, NpgsqlDbType.Smallint, ct);
-                    await copy.WriteAsync((short)_dict[(KindMethod, e.Method)], NpgsqlDbType.Smallint, ct);
-                    await copy.WriteAsync(e.Bytes, NpgsqlDbType.Bigint, ct);
-                    await copy.WriteAsync(e.DurationMs, NpgsqlDbType.Integer, ct);
-                    await copy.WriteAsync(_dict[(KindPath, e.Path)], NpgsqlDbType.Integer, ct);
-                    await copy.WriteAsync(_dict[(KindClient, e.Client)], NpgsqlDbType.Integer, ct);
-                    await copy.WriteAsync(UaClass(e.UserAgent), NpgsqlDbType.Smallint, ct);
-                    await copy.WriteAsync(e.IsPageView, NpgsqlDbType.Boolean, ct);
-                    rows++;
+                    var from = today.AddDays(-Level1Days + 1); var to = today.AddDays(1);
+                    using var app = _writer.CreateAppender("requests");
+                    foreach (var e in events)
+                    {
+                        var d = Today(e.At);
+                        if (d < from || d > to) continue;
+                        var row = app.CreateRow();
+                        row.AppendValue(Ts(e.At)).AppendValue(e.Host).AppendValue((short)e.Status).AppendValue(e.Method).AppendValue(e.Bytes).AppendValue(e.DurationMs)
+                           .AppendValue(e.Path).AppendValue(e.Client).AppendValue(UaClass(e.UserAgent)).AppendValue(e.IsPageView).EndRow();
+                        rows++;
+                    }
+                    app.Close();
                 }
-                await copy.CompleteAsync(ct);
+                // level 2: sums per host and hour, upserted in the same transaction
+                var sums = new Dictionary<(DateTime Hour, string Host), Agg>();
+                foreach (var e in events)
+                {
+                    var u = e.At.UtcDateTime; var hour = new DateTime(u.Year, u.Month, u.Day, u.Hour, 0, 0, DateTimeKind.Unspecified);
+                    if (!sums.TryGetValue((hour, e.Host), out var a)) sums[(hour, e.Host)] = a = new Agg();
+                    a.Requests++; if (e.IsPageView) a.Pages++; a.Bytes += e.Bytes;
+                    if (e.Status is >= 200 and < 600) a.S[e.Status / 100 - 2]++;
+                    a.L[Bucket(e.DurationMs)]++;
+                }
+                foreach (var ((hour, host), a) in sums)
+                    Exec(_writer, UpsertSql, [hour, host, a.Requests, a.Pages, a.Bytes, a.S[0], a.S[1], a.S[2], a.S[3], .. a.L.Cast<object>()]);
             }
-            // level 2: sums per host and hour, upserted in the same transaction
-            var sums = new Dictionary<(DateTimeOffset Hour, int Host), Agg>();
-            foreach (var e in events)
-            {
-                var hour = new DateTimeOffset(e.At.UtcDateTime.Year, e.At.UtcDateTime.Month, e.At.UtcDateTime.Day, e.At.UtcDateTime.Hour, 0, 0, TimeSpan.Zero);
-                var key = (hour, _dict[(KindHost, e.Host)]);
-                if (!sums.TryGetValue(key, out var a)) sums[key] = a = new Agg();
-                a.Requests++; if (e.IsPageView) a.Pages++; a.Bytes += e.Bytes;
-                if (e.Status is >= 200 and < 600) a.S[e.Status / 100 - 2]++;
-                a.L[Bucket(e.DurationMs)]++;
-            }
-            foreach (var ((hour, host), a) in sums)
-                await conn.ExecAsync(tx, UpsertSql, ct, [hour, host, a.Requests, a.Pages, a.Bytes, a.S[0], a.S[1], a.S[2], a.S[3], .. a.L.Cast<object>()]);
+            PutCheckpoint(_writer, checkpoint);
+            tx.Commit();
+            return rows;
         }
-        await conn.ExecAsync(tx, "insert into log_checkpoints (source, head_hash, head_len, byte_offset, updated_at) values ('access', $1, $2, $3, now()) on conflict (source) do update set head_hash = excluded.head_hash, head_len = excluded.head_len, byte_offset = excluded.byte_offset, updated_at = now()",
-            ct, checkpoint.HeadHash, checkpoint.HeadLen, checkpoint.Offset);
-        await tx.CommitAsync(ct);
-        return rows;
+        finally { _gate.Release(); }
     }
+
+    /// <summary>Today's hour sums per host, to start the in-memory counters of the live streams from the file.</summary>
+    public Task<List<(DateTimeOffset Hour, string Host, long[] Values)>> HourlyFromAsync(DateOnly day, CancellationToken ct = default) => ReadAsync(c =>
+        Query(c, $"select hour, host, {string.Join(", ", SumColumns)} from hourly where hour >= ?", r => (At(r.GetValue(0)), r.GetString(1), Enumerable.Range(2, SumColumns.Length).Select(i => Convert.ToInt64(r.GetValue(i))).ToArray()), DayStart(day)));
 
     // ---------- the maintenance (hourly size check, daily fold)
     public async Task<StatsSizes> SizesAsync(CancellationToken ct)
     {
-        var l1 = await db.ScalarAsync<long>("select coalesce(sum(pg_total_relation_size(inhrelid)), 0)::bigint from pg_inherits where inhparent = 'stat_request'::regclass", ct);
-        var days = await db.ScalarAsync<long>("select count(*) from pg_inherits where inhparent = 'stat_request'::regclass", ct);
-        var l2 = await db.ScalarAsync<long>("select pg_total_relation_size('stat_hourly')", ct);
-        var l3 = await db.ScalarAsync<long>("select pg_total_relation_size('stat_daily') + pg_total_relation_size('stat_daily_top')", ct);
-        var d = await db.ScalarAsync<long>("select pg_total_relation_size('stat_dict')", ct);
-        return new StatsSizes(l1, l2, l3, d, (int)days);
+        await _gate.WaitAsync(ct);
+        try { return SizesCore(); } finally { _gate.Release(); }
     }
 
-    private async Task<List<(DateOnly Day, string Name)>> PartitionsAsync(CancellationToken ct) =>
-        [.. (await db.QueryAsync("select inhrelid::regclass::text from pg_inherits where inhparent = 'stat_request'::regclass", r => r.GetString(0), ct))
-            .Select(n => DateOnly.TryParseExact(n[^8..], "yyyyMMdd", out var d) ? (d, n) : default).Where(x => x.Item2 is not null).OrderBy(x => x.Item1)];
-
-    /// <summary>Makes today's and tomorrow's partition; drops the days older than the window.</summary>
-    public async Task<int> PartitionsMaintainAsync(CancellationToken ct)
+    private StatsSizes SizesCore()
     {
-        var today = Today(clock.GetUtcNow());
-        await using var conn = await db.OpenConnectionAsync(ct);
-        foreach (var d in new[] { today, today.AddDays(1) }) await EnsurePartitionAsync(conn, null, d, ct);
-        var dropped = 0;
-        foreach (var (day, name) in await PartitionsAsync(ct))
-            if (day < today.AddDays(-Level1Days + 1)) { await db.ExecAsync($"drop table if exists {name}", ct); _partitions.Remove(day); dropped++; }
-        if (dropped > 0) await CleanDictionaryAsync(ct);
-        return dropped;
+        // the file's blocks plus what still waits in the write-ahead log (it is folded into the file at 16 MB or at a checkpoint)
+        var used = Scalar<long>(_writer, "select used_blocks * block_size from pragma_database_size()") + (System.IO.File.Exists(_file + ".wal") ? new FileInfo(_file + ".wal").Length : 0);
+        var l2 = Scalar<long>(_writer, "select count(*) from hourly") * SumRowBytes;
+        var l3 = (Scalar<long>(_writer, "select count(*) from daily") + Scalar<long>(_writer, "select count(*) from daily_top")) * SumRowBytes;
+        var days = Scalar<int>(_writer, "select count(distinct cast(ts as date)) from requests");
+        return new StatsSizes(Math.Max(0, used - l2 - l3), l2, l3, 0, days);
+    }
+
+    /// <summary>Drops the days of level 1 that are older than the window (a whole day is one range of the time-ordered rows: whole row groups go, then the file's blocks are freed). Returns how many days went.</summary>
+    public async Task<int> DropOldDaysAsync(CancellationToken ct)
+    {
+        var cut = DayStart(Today(_clock.GetUtcNow()).AddDays(-Level1Days + 1));
+        await _gate.WaitAsync(ct);
+        try
+        {
+            var days = Scalar<int>(_writer, "select count(distinct cast(ts as date)) from requests where ts < ?", cut);
+            if (days > 0) { Exec(_writer, "delete from requests where ts < ?", cut); Exec(_writer, "checkpoint"); }
+            return days;
+        }
+        finally { _gate.Release(); }
     }
 
     /// <summary>
     /// The ceiling (setting <c>stats.maxMegabytes</c>). Level 1 may use 70 % of it; when over, the oldest days go until it is at 60 % (never today's day). Level 2 is folded into
-    /// level 3 after 90 days, after 30 when all levels together are still over the ceiling ("condensed early"). Returns how many day partitions were dropped.
+    /// level 3 after 90 days, after 30 when all levels together are still over the ceiling ("condensed early"). Returns how many days of level 1 were dropped.
     /// </summary>
     public async Task<(int Dropped, bool CondensedEarly)> EnforceCeilingAsync(long ceilingBytes, bool foldDue, CancellationToken ct)
     {
         var sizes = await SizesAsync(ct); var dropped = 0;
         if (sizes.Level1 > ceilingBytes * 0.7)
         {
-            var today = Today(clock.GetUtcNow());
-            foreach (var (day, name) in await PartitionsAsync(ct))
+            await _gate.WaitAsync(ct);
+            try
             {
-                if (sizes.Level1 <= ceilingBytes * 0.6 || day >= today) break;
-                var size = await db.ScalarAsync<long>($"select pg_total_relation_size('{name}'::regclass)", ct);
-                await db.ExecAsync($"drop table if exists {name}", ct); _partitions.Remove(day);
-                sizes = sizes with { Level1 = sizes.Level1 - size }; dropped++;
+                var today = DayStart(Today(_clock.GetUtcNow()));
+                var perDay = Query(_writer, "select cast(ts as date), count(*) from requests where ts < ? group by 1 order by 1", r => (Day: At(r.GetValue(0)).UtcDateTime, Rows: r.GetInt64(1)), today);
+                var total = Scalar<long>(_writer, "select count(*) from requests");
+                var level1 = (double)sizes.Level1;
+                foreach (var (day, rows) in perDay)
+                {
+                    if (level1 <= ceilingBytes * 0.6) break;
+                    Exec(_writer, "delete from requests where ts >= ? and ts < ?", day, day.AddDays(1));
+                    level1 -= sizes.Level1 * (rows / (double)Math.Max(1, total)); dropped++;   // the day's share of the rows is its share of the bytes
+                }
+                if (dropped > 0) { Exec(_writer, "checkpoint"); sizes = SizesCore(); }
             }
-            if (dropped > 0) await CleanDictionaryAsync(ct);
+            finally { _gate.Release(); }
         }
         var early = sizes.Total > ceilingBytes;
         if (early || foldDue) await FoldAsync(early ? 30 : Level2Days, ct);
-        await db.ExecAsync("insert into stat_meta (key, value) values ('condensed_early', $1) on conflict (key) do update set value = excluded.value", ct, early ? "1" : "0");
+        await SetMetaAsync("condensed_early", early ? "1" : "0", ct);
         return (dropped, early);
     }
 
     /// <summary>Hour sums older than <paramref name="keepDays"/> become day sums (one insert-select and one delete in one transaction), and the top lists of finished days are made while their requests still exist.</summary>
     public async Task<int> FoldAsync(int keepDays, CancellationToken ct)
     {
-        var today = Today(clock.GetUtcNow());
+        var today = Today(_clock.GetUtcNow());
         await MakeTopListsAsync(today, ct);
-        var cut = new DateTimeOffset(today.AddDays(-keepDays).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
-        var cols = new[] { "requests", "page_views", "bytes", "s2", "s3", "s4", "s5" }.Concat(Enumerable.Range(0, Buckets).Select(i => "l" + i)).ToArray();
-        var n = 0;
-        await db.InTransactionAsync(async (conn, tx) =>
+        var cut = DayStart(today.AddDays(-keepDays));
+        await _gate.WaitAsync(ct);
+        try
         {
-            n = await conn.ExecAsync(tx, $"insert into stat_daily (day, host, {string.Join(", ", cols)}) select (hour at time zone 'UTC')::date, host, {string.Join(", ", cols.Select(c => $"sum({c})"))} from stat_hourly where hour < $1 group by 1, 2 " +
-                $"on conflict (day, host) do update set {string.Join(", ", cols.Select(c => $"{c} = stat_daily.{c} + excluded.{c}"))}", ct, cut);
-            await conn.ExecAsync(tx, "delete from stat_hourly where hour < $1", ct, cut);
-        }, ct);
-        // client addresses in the top lists are personal data: 90 days
-        var purged = await db.ExecAsync("delete from stat_daily_top where kind = 3 and day < $1", ct, today.AddDays(-Level2Days));
-        if (purged > 0) await CleanDictionaryAsync(ct);
-        return n;
+            int n;
+            using (var tx = _writer.BeginTransaction())
+            {
+                n = Exec(_writer, $"insert into daily (day, host, {string.Join(", ", SumColumns)}) select cast(date_trunc('day', hour) as date), host, {string.Join(", ", SumColumns.Select(c => $"sum({c})::bigint"))} from hourly where hour < ? group by 1, 2 " +
+                    $"on conflict (day, host) do update set {string.Join(", ", SumColumns.Select(c => $"{c} = daily.{c} + excluded.{c}"))}", cut);
+                Exec(_writer, "delete from hourly where hour < ?", cut);
+                tx.Commit();
+            }
+            // client addresses in the top lists are personal data: 90 days
+            Exec(_writer, "delete from daily_top where kind = 3 and day < cast(? as date)", DayStart(today.AddDays(-Level2Days)));
+            return n;
+        }
+        finally { _gate.Release(); }
     }
 
     /// <summary>The 20 busiest paths, the 20 slowest requests and the 20 loudest clients of each finished day that level 1 still holds and that has no list yet.</summary>
     public async Task MakeTopListsAsync(DateOnly today, CancellationToken ct)
     {
-        foreach (var (day, name) in await PartitionsAsync(ct))
+        await _gate.WaitAsync(ct);
+        try
         {
-            if (day >= today || await db.ScalarAsync<bool>("select exists (select 1 from stat_daily_top where day = $1)", ct, day)) continue;
-            await db.ExecAsync($"insert into stat_daily_top (day, kind, rank, key, requests, bytes, millis) select $1, 1, (row_number() over (order by c desc))::smallint, path, c::int, b, 0 from (select path, count(*) c, sum(bytes) b from {name} group by path order by c desc limit {TopCount}) t", ct, day);
-            await db.ExecAsync($"insert into stat_daily_top (day, kind, rank, key, requests, bytes, millis) select $1, 2, (row_number() over (order by dur desc))::smallint, path, 1, bytes, dur from (select path, bytes, dur from {name} order by dur desc limit {TopCount}) t", ct, day);
-            await db.ExecAsync($"insert into stat_daily_top (day, kind, rank, key, requests, bytes, millis) select $1, 3, (row_number() over (order by c desc))::smallint, client, c::int, b, 0 from (select client, count(*) c, sum(bytes) b from {name} group by client order by c desc limit {TopCount}) t", ct, day);
+            var days = Query(_writer, "select distinct cast(ts as date) from requests where ts < ? order by 1", r => At(r.GetValue(0)).UtcDateTime, DayStart(today));
+            foreach (var day in days)
+            {
+                if (Scalar<long>(_writer, "select count(*) from daily_top where day = cast(? as date)", day) > 0) continue;
+                using var tx = _writer.BeginTransaction();
+                var lo = day; var hi = day.AddDays(1);
+                Exec(_writer, $"insert into daily_top select cast(? as date), 1, (row_number() over (order by c desc, path))::smallint, path, c, b, 0 from (select path, count(*)::bigint c, sum(bytes)::bigint b from requests where ts >= ? and ts < ? group by path order by c desc, path limit {TopCount}) t", day, lo, hi);
+                Exec(_writer, $"insert into daily_top select cast(? as date), 2, (row_number() over (order by dur desc, path))::smallint, path, 1, bytes, dur from (select path, bytes, dur from requests where ts >= ? and ts < ? order by dur desc, path limit {TopCount}) t", day, lo, hi);
+                Exec(_writer, $"insert into daily_top select cast(? as date), 3, (row_number() over (order by c desc, client))::smallint, client, c, b, 0 from (select client, count(*)::bigint c, sum(bytes)::bigint b from requests where ts >= ? and ts < ? group by client order by c desc, client limit {TopCount}) t", day, lo, hi);
+                tx.Commit();
+            }
         }
+        finally { _gate.Release(); }
     }
 
-    /// <summary>Paths and client addresses that no row uses any more go (client addresses must not outlive their rows).</summary>
-    public async Task CleanDictionaryAsync(CancellationToken ct)
+    public async Task SetMetaAsync(string key, string value, CancellationToken ct)
     {
-        await db.ExecAsync("delete from stat_dict d where d.kind in (2, 3) and not exists (select 1 from stat_request r where r.client = d.id or r.path = d.id) and not exists (select 1 from stat_daily_top t where t.key = d.id)", ct);
-        ForgetCache();
+        await _gate.WaitAsync(ct);
+        try { Exec(_writer, "insert or replace into meta (key, value) values (?, ?)", key, value); } finally { _gate.Release(); }
     }
 
-    public async Task SetMetaAsync(string key, string value, CancellationToken ct) =>
-        await db.ExecAsync("insert into stat_meta (key, value) values ($1, $2) on conflict (key) do update set value = excluded.value", ct, key, value);
-    public async Task<string?> MetaAsync(string key, CancellationToken ct) => await db.ScalarAsync<string>("select value from stat_meta where key = $1", ct, key);
+    /// <summary>Runs <paramref name="body"/> in one transaction on the writer (the one-time move from PostgreSQL).</summary>
+    internal async Task InTransactionAsync(Func<DuckDBConnection, Task> body, CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct);
+        try { using var tx = _writer.BeginTransaction(); await body(_writer); tx.Commit(); } finally { _gate.Release(); }
+    }
+
+    public Task<string?> MetaAsync(string key, CancellationToken ct) => ReadAsync(c => Scalar<string>(c, "select value from meta where key = ?", key));
 }

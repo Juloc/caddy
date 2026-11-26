@@ -72,30 +72,32 @@ public class StatsPureTests
     public void A_user_agent_is_one_of_four_classes(string ua, int cls) => Assert.Equal((short)cls, StatsStore.UaClass(ua));
 }
 
-/// <summary>The writer, the levels and the ceiling against a real database: what is kept, what is summed, what goes when.</summary>
-public sealed class StatsStoreTests : IClassFixture<TestDb>
+/// <summary>The writer, the levels and the ceiling against a real DuckDB file (the host names of the app's data come from PostgreSQL): what is kept, what is summed, what goes when.</summary>
+public sealed class StatsStoreTests : IClassFixture<TestDb>, IDisposable
 {
     private readonly TestDb _t;
     private readonly ManualTime _clock = new(new DateTimeOffset(2026, 11, 25, 12, 0, 0, TimeSpan.Zero));
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "caddy-st-" + Guid.NewGuid().ToString("N"));
     private StatsStore _store = null!; private StatsQuery _query = null!;
     private static readonly TailCheckpoint Cp = new([1, 2, 3], 3, 100);
 
     public StatsStoreTests(TestDb t) { _t = t; }
+    public void Dispose() { _store?.Dispose(); try { Directory.Delete(_dir, true); } catch (IOException) { } }
 
     private async Task Setup()
     {
         _t.SkipIfMissing();
-        foreach (var p in await _t.Db.QueryAsync("select inhrelid::regclass::text from pg_inherits where inhparent = 'stat_request'::regclass", r => r.GetString(0), default)) await _t.Db.ExecAsync($"drop table {p}", default);
         await _t.Db.ExecAsync("truncate domains, dns_providers cascade", default);
         await _t.Db.ExecAsync("insert into domains (id, name, cert_plan, cover_apex, challenge, enabled) values ($1, 'example.com', 'single', true, 'http', true)", default, Guid.NewGuid());
-        await _t.Db.ExecAsync("truncate stat_dict, stat_hourly, stat_daily, stat_daily_top, stat_meta, log_checkpoints", default);
-        _store = new StatsStore(_t.Db, _clock); _query = new StatsQuery(_t.Db, _store, _clock);
+        Open();
     }
+
+    private void Open() { _store?.Dispose(); _store = new StatsStore(_t.Db, _clock, Path.Combine(_dir, "stats.duckdb")); _query = new StatsQuery(_store, _clock); }
 
     private AccessEvent Ev(string host = "a.example.com", string path = "/p/*", int status = 200, int ms = 10, DateTimeOffset? at = null, string client = "198.51.100.1", long bytes = 1000, string type = "text/html", string method = "GET") =>
         new(at ?? _clock.GetUtcNow(), client, host, method, path, path, status, bytes, ms, "Mozilla/5.0", type);
 
-    private async Task<long> Count(string sql) => Convert.ToInt64(await _t.Db.ScalarAsync<object>(sql, default));
+    private Task<long> Count(string sql) => _store.ReadAsync(c => StatsStore.Scalar<long>(c, sql));
 
     [Fact]
     public async Task A_cycle_writes_single_requests_the_hour_sums_and_the_checkpoint_together()
@@ -103,23 +105,42 @@ public sealed class StatsStoreTests : IClassFixture<TestDb>
         await Setup();
         var rows = await _store.WriteAsync([Ev(), Ev(status: 404, ms: 600, type: "text/plain"), Ev(host: "b.example.com", status: 500, ms: 20000), Ev(path: "/api/x", type: "application/json")], Cp, true, default);
         Assert.Equal(4, rows);
-        Assert.Equal(4, await Count("select count(*) from stat_request"));
-        Assert.Equal(2, await Count("select count(*) from stat_hourly"));                         // two hosts, one hour
-        Assert.Equal((3L, 1L, 2L, 1L, 0L), await _t.Db.FirstAsync("select sum(requests), sum(page_views), sum(s2), sum(s4), sum(s5) from stat_hourly where host = (select id from stat_dict where value = 'a.example.com')", r => (r.GetInt64(0), r.GetInt64(1), r.GetInt64(2), r.GetInt64(3), r.GetInt64(4)).ToTuple(), default) is { } t ? (t.Item1, t.Item2, t.Item3, t.Item4, t.Item5) : default);
-        Assert.Equal(100, await Count("select byte_offset from log_checkpoints where source = 'access'"));
+        Assert.Equal(4, await Count("select count(*) from requests"));
+        Assert.Equal(2, await Count("select count(*) from hourly"));                         // two hosts, one hour
+        Assert.Equal(3, await Count("select requests from hourly where host = 'a.example.com'"));
+        Assert.Equal(1, await Count("select page_views from hourly where host = 'a.example.com'"));
+        Assert.Equal(2, await Count("select s2 from hourly where host = 'a.example.com'")); Assert.Equal(1, await Count("select s4 from hourly where host = 'a.example.com'")); Assert.Equal(1, await Count("select s5 from hourly where host = 'b.example.com'"));
+        Assert.Equal(100, (await _store.CheckpointAsync())!.Offset);
         await _store.WriteAsync([Ev()], Cp with { Offset = 200 }, true, default);                  // the next cycle adds to the same hour
-        Assert.Equal(4, await Count("select requests from stat_hourly where host = (select id from stat_dict where value = 'a.example.com')"));
-        Assert.Equal(200, await Count("select byte_offset from log_checkpoints where source = 'access'"));
+        Assert.Equal(4, await Count("select requests from hourly where host = 'a.example.com'"));
+        Assert.Equal(200, (await _store.CheckpointAsync())!.Offset);
     }
 
     [Fact]
-    public async Task A_line_older_than_the_window_only_counts_in_the_sums_and_a_day_is_one_partition()
+    public async Task A_cycle_that_fails_leaves_neither_rows_nor_a_moved_checkpoint_and_a_restart_finds_what_was_committed()
+    {
+        await Setup();
+        await _store.WriteAsync([Ev(), Ev()], Cp, true, default);
+        // a cycle that dies half way: the transaction is rolled back with its rows, its sums and its checkpoint
+        var bad = Ev() with { Method = null! };                                                   // the appender refuses a null text
+        await Assert.ThrowsAnyAsync<Exception>(() => _store.WriteAsync([Ev(), Ev(), bad], Cp with { Offset = 999 }, true, default));
+        Assert.Equal(2, await Count("select count(*) from requests")); Assert.Equal(2, await Count("select sum(requests) from hourly"));
+        Assert.Equal(100, (await _store.CheckpointAsync())!.Offset);
+        // after a restart (the file opened again) the committed cycle is all there is, with its position and the hash in it
+        Open();
+        var cp = (await _store.CheckpointAsync())!;
+        Assert.Equal((100L, 3), (cp.Offset, cp.HeadLen)); Assert.Equal(new byte[] { 1, 2, 3 }, cp.HeadHash);
+        Assert.Equal(2, await Count("select count(*) from requests"));
+    }
+
+    [Fact]
+    public async Task A_line_older_than_the_window_only_counts_in_the_sums()
     {
         await Setup();
         await _store.WriteAsync([Ev(at: _clock.GetUtcNow().AddDays(-10)), Ev(at: _clock.GetUtcNow().AddDays(-2)), Ev()], Cp, true, default);
-        Assert.Equal(2, await Count("select count(*) from stat_request"));                         // the ten-day-old line is not a single request any more
-        Assert.Equal(3, await Count("select sum(requests) from stat_hourly"));                     // but it is counted
-        Assert.Equal(2, await Count("select count(*) from pg_inherits where inhparent = 'stat_request'::regclass"));
+        Assert.Equal(2, await Count("select count(*) from requests"));                         // the ten-day-old line is not a single request any more
+        Assert.Equal(3, await Count("select sum(requests) from hourly"));                     // but it is counted
+        Assert.Equal(2, (await _store.SizesAsync(default)).Level1Days);
     }
 
     [Fact]
@@ -127,34 +148,37 @@ public sealed class StatsStoreTests : IClassFixture<TestDb>
     {
         await Setup();
         await _store.WriteAsync([Ev(), Ev()], Cp, level1: false, default);
-        Assert.Equal(0, await Count("select count(*) from stat_request")); Assert.Equal(2, await Count("select sum(requests) from stat_hourly"));
+        Assert.Equal(0, await Count("select count(*) from requests")); Assert.Equal(2, await Count("select sum(requests) from hourly"));
     }
 
     [Fact]
-    public async Task Old_days_are_dropped_as_partitions_and_the_addresses_in_them_go_with_them()
+    public async Task Old_days_are_dropped_whole_and_the_addresses_in_them_go_with_them()
     {
         await Setup();
         await _store.WriteAsync([Ev(client: "198.51.100.5")], Cp, true, default);
         _clock.Advance(TimeSpan.FromDays(8));
-        Assert.Equal(1, await _store.PartitionsMaintainAsync(default));
-        Assert.Equal(0, await Count("select count(*) from stat_request"));
-        Assert.Equal(0, await Count("select count(*) from stat_dict where kind = 3"));             // a client address must not outlive its rows
-        Assert.Equal(1, await Count("select sum(requests) from stat_hourly"));                     // the sums stay
+        Assert.Equal(1, await _store.DropOldDaysAsync(default));
+        Assert.Equal(0, await Count("select count(*) from requests"));
+        Assert.Equal(0, await Count("select count(*) from requests where client = '198.51.100.5'"));   // a client address must not outlive its rows
+        Assert.Equal(1, await Count("select sum(requests) from hourly"));                     // the sums stay
+        Assert.Equal(0, await _store.DropOldDaysAsync(default));
     }
 
     [Fact]
     public async Task Over_the_ceiling_the_oldest_days_of_level_one_go_first_and_never_today_and_the_sums_stay_exact()
     {
         await Setup();
-        for (var d = 5; d >= 0; d--) await _store.WriteAsync(Enumerable.Range(0, 300).Select(i => Ev(at: _clock.GetUtcNow().AddDays(-d).AddSeconds(i), path: "/p/*", client: "198.51.100." + (i % 200))).ToList(), Cp, true, default);
+        for (var d = 5; d >= 0; d--) await _store.WriteAsync(Enumerable.Range(0, 3000).Select(i => Ev(at: _clock.GetUtcNow().AddDays(-d).AddSeconds(i), path: "/p/" + (i % 500), client: "198.51.100." + (i % 200))).ToList(), Cp, true, default);
         var before = await _store.SizesAsync(default);
-        Assert.Equal(6, before.Level1Days);
-        var (dropped, early) = await _store.EnforceCeilingAsync(before.Level1 / 2, foldDue: false, default);       // level 1 alone is over 70 % of this ceiling
+        Assert.Equal(6, before.Level1Days); Assert.True(before.Level1 > 0);
+        var (dropped, _) = await _store.EnforceCeilingAsync(before.Level1 / 2, foldDue: false, default);       // level 1 alone is over 70 % of this ceiling
         Assert.True(dropped >= 1);
         var left = await _store.SizesAsync(default);
-        Assert.True(left.Level1Days >= 1);
-        Assert.True(await Count($"select count(*) from stat_request where at >= '{_clock.GetUtcNow():yyyy-MM-dd} 00:00:00+00'") > 0);   // today's day is still there
-        Assert.Equal(1800, await Count("select sum(requests) from stat_hourly"));
+        Assert.True(left.Level1Days >= 1 && left.Level1Days < 6);
+        Assert.True(await Count($"select count(*) from requests where ts >= '{_clock.GetUtcNow():yyyy-MM-dd} 00:00:00'") > 0);   // today's day is still there
+        Assert.Equal(18000, await Count("select sum(requests) from hourly"));
+        // the oldest day went first
+        Assert.Equal(0, await Count($"select count(*) from requests where ts < '{_clock.GetUtcNow().AddDays(-5):yyyy-MM-dd} 23:59:59'"));   // the oldest day went
     }
 
     [Fact]
@@ -164,13 +188,13 @@ public sealed class StatsStoreTests : IClassFixture<TestDb>
         var old = _clock.GetUtcNow().AddDays(-100);
         await _store.WriteAsync([Ev(at: old, ms: 30), Ev(at: old.AddHours(1), status: 500, ms: 700), Ev(at: old.AddHours(2), host: "b.example.com")], Cp, true, default);   // level 2 only (too old for level 1)
         await _store.WriteAsync([Ev(at: _clock.GetUtcNow().AddDays(-1), path: "/hot", ms: 900), Ev(at: _clock.GetUtcNow().AddDays(-1), path: "/hot", ms: 10), Ev(at: _clock.GetUtcNow().AddDays(-1), path: "/cold")], Cp, true, default);
-        var hours = await Count("select sum(requests) from stat_hourly");
+        var hours = await Count("select sum(requests) from hourly");
         var folded = await _store.FoldAsync(90, default);
         Assert.True(folded >= 1);
-        Assert.Equal(hours, await Count("select coalesce(sum(requests),0) from stat_hourly") + await Count("select sum(requests) from stat_daily"));   // nothing lost, nothing counted twice
-        Assert.Equal(0, await Count("select count(*) from stat_hourly where hour < '2026-08-01'"));
-        Assert.Equal(("/hot", 2L), await _t.Db.FirstAsync("select p.value, t.requests from stat_daily_top t join stat_dict p on p.id = t.key where t.kind = 1 and t.rank = 1", r => (r.GetString(0), (long)r.GetInt32(1)).ToTuple(), default) is { } b ? (b.Item1, b.Item2) : default);
-        Assert.Equal("/hot", await _t.Db.ScalarAsync<string>("select p.value from stat_daily_top t join stat_dict p on p.id = t.key where t.kind = 2 and t.rank = 1", default));   // the slowest
+        Assert.Equal(hours, await Count("select coalesce(sum(requests),0) from hourly") + await Count("select sum(requests) from daily"));   // nothing lost, nothing counted twice
+        Assert.Equal(0, await Count("select count(*) from hourly where hour < '2026-08-01'"));
+        Assert.Equal(("/hot", 2L), (await _store.ReadAsync(c => StatsStore.Query(c, "select key, requests from daily_top where kind = 1 and rank = 1", r => (r.GetString(0), r.GetInt64(1))))).Single());
+        Assert.Equal("/hot", await _store.ReadAsync(c => StatsStore.Scalar<string>(c, "select key from daily_top where kind = 2 and rank = 1")));   // the slowest
     }
 
     [Fact]
@@ -184,12 +208,41 @@ public sealed class StatsStoreTests : IClassFixture<TestDb>
         Assert.Equal(["a.example.com", "b.example.com"], v.Hosts.Select(h => h.Host).Order().ToArray());
         Assert.Equal("/p/*", v.Paths[0].Key); Assert.Equal(2, v.Paths[0].Requests);
         Assert.Equal(700, v.Slowest[0].Millis); Assert.Equal("requests", v.TopSource); Assert.Equal("hour", v.Granularity);
+        Assert.Equal(4L, v.Series.Sum(p => p.Requests));                                         // the series holds all four
+        Assert.Equal("198.51.100.1", v.Clients[0].Key); Assert.Equal(4, v.Clients[0].Requests);
         var one = (await _query.ViewAsync("24h", "b.example.com", default))!;
         Assert.Equal(1, one.Totals.Requests); Assert.Single(one.Hosts);
         Assert.Equal(0, (await _query.ViewAsync("24h", "nobody.example.com", default))!.Totals.Requests);
         Assert.Null(await _query.ViewAsync("2h", null, default));
         var month = (await _query.ViewAsync("30d", null, default))!;
         Assert.Equal(4, month.Totals.Requests); Assert.Equal("day", month.Granularity); Assert.Equal("daily", month.TopSource);
+        Assert.Equal(["a.example.com", "b.example.com"], (await _query.HostsAsync(default)).ToArray());
+    }
+
+    [Fact]
+    public async Task A_view_over_days_adds_the_hour_sums_and_the_day_sums_without_overlap_and_the_top_lists_of_the_days()
+    {
+        await Setup();
+        await _store.WriteAsync([Ev(at: _clock.GetUtcNow().AddDays(-100), ms: 30), Ev(at: _clock.GetUtcNow().AddDays(-3), path: "/hot", ms: 900), Ev(at: _clock.GetUtcNow().AddDays(-2), path: "/hot")], Cp, true, default);
+        await _store.FoldAsync(90, default);                                                         // the old one is a day sum, the other two stay hour sums; the top lists of the finished days exist
+        var all = (await _query.ViewAsync("all", null, default))!;
+        Assert.Equal(3, all.Totals.Requests); Assert.Null(all.Previous); Assert.Equal(3, all.Series.Count(p => p.Requests > 0));
+        var d90 = (await _query.ViewAsync("90d", null, default))!;
+        Assert.Equal(2, d90.Totals.Requests); Assert.Equal("/hot", d90.Paths[0].Key); Assert.Equal(900, d90.Slowest[0].Millis);
+        var year = (await _query.ViewAsync("365d", null, default))!;
+        Assert.Equal(3, year.Totals.Requests);
+    }
+
+    [Fact]
+    public async Task Queries_on_read_connections_run_while_the_one_writer_writes_and_see_whole_cycles_only()
+    {
+        await Setup();
+        var writing = Task.Run(async () => { for (var i = 1; i <= 30; i++) await _store.WriteAsync(Enumerable.Range(0, 100).Select(_ => Ev()).ToList(), Cp with { Offset = i }, true, default); });
+        var seen = new List<long>();
+        while (!writing.IsCompleted) { seen.Add((await _query.ViewAsync("24h", null, default))!.Totals.Requests); await Task.Delay(5); }
+        await writing;
+        Assert.All(seen, n => Assert.Equal(0, n % 100));                                           // a cycle is seen whole or not at all
+        Assert.Equal(3000, (await _query.ViewAsync("24h", null, default))!.Totals.Requests);
     }
 
     [Fact]
@@ -197,7 +250,41 @@ public sealed class StatsStoreTests : IClassFixture<TestDb>
     {
         await Setup();
         await _store.WriteAsync([Ev(host: "a.example.com"), Ev(host: "example.com"), Ev(host: "evil1.attacker.test"), Ev(host: "evil2.attacker.test"), Ev(host: "203.0.113.5"), Ev(host: "notexample.com")], Cp, true, default);
-        Assert.Equal(["a.example.com", "example.com", "other"], (await _t.Db.QueryAsync("select value from stat_dict where kind = 1 order by 1", r => r.GetString(0), default)).ToArray());
-        Assert.Equal(4, await Count("select requests from stat_hourly where host = (select id from stat_dict where value = 'other')"));
+        Assert.Equal(["a.example.com", "example.com", "other"], (await _query.HostsAsync(default)).ToArray());
+        Assert.Equal(4, await Count("select requests from hourly where host = 'other'"));
+    }
+
+    [Fact]
+    public async Task The_statistics_of_the_old_tables_move_into_the_file_once_with_the_checkpoint_and_stay_the_same()
+    {
+        await Setup();
+        // the shape of milestone 5 in PostgreSQL (migration 017 dropped it in this schema, so it is made here the way 012 made it)
+        await _t.Db.ExecAsync("create table stat_dict (id serial primary key, kind smallint not null, value text not null, unique (kind, value))", default);
+        await _t.Db.ExecAsync($"create table stat_request (at timestamptz not null, host int not null, status smallint not null, method smallint not null, bytes bigint not null, dur int not null, path int not null, client int not null, uaclass smallint not null, page boolean not null)", default);
+        var sums = string.Join(", ", StatsStore.SumColumns.Select(c => c + " bigint not null default 0"));
+        await _t.Db.ExecAsync($"create table stat_hourly (hour timestamptz not null, host int not null, {sums}, primary key (hour, host))", default);
+        await _t.Db.ExecAsync($"create table stat_daily (day date not null, host int not null, {sums}, primary key (day, host))", default);
+        await _t.Db.ExecAsync("create table stat_daily_top (day date not null, kind smallint not null, rank smallint not null, key int not null, requests int not null, bytes bigint not null, millis int not null, primary key (day, kind, rank))", default);
+        await _t.Db.ExecAsync("create table stat_meta (key text primary key, value text not null)", default);
+        await _t.Db.ExecAsync("insert into stat_dict (kind, value) values (1, 'a.example.com'), (2, '/p/*'), (3, '198.51.100.1'), (4, 'GET')", default);
+        var at = _clock.GetUtcNow().AddHours(-1);
+        await _t.Db.ExecAsync("insert into stat_request values ($1, 1, 200, 4, 500, 12, 2, 3, 1, true), ($1, 1, 404, 4, 100, 30, 2, 3, 0, false)", default, at);
+        await _t.Db.ExecAsync("insert into stat_hourly (hour, host, requests, page_views, bytes, s2, s4, l2, l3) values ($1, 1, 2, 1, 600, 1, 1, 1, 1)", default, new DateTimeOffset(at.Year, at.Month, at.Day, at.Hour, 0, 0, TimeSpan.Zero));
+        await _t.Db.ExecAsync("insert into stat_daily (day, host, requests, bytes) values ('2026-01-01', 1, 7, 70)", default);
+        await _t.Db.ExecAsync("insert into stat_daily_top values ('2026-01-01', 1, 1, 2, 7, 70, 0)", default);
+        await _t.Db.ExecAsync("insert into stat_meta values ('gap_at', 'x')", default);
+        await _t.Db.ExecAsync("insert into log_checkpoints (source, head_hash, head_len, byte_offset, updated_at) values ('access', $1, 3, 4242, now())", default, new byte[] { 9, 8, 7 });
+
+        var before = (await _query.ViewAsync("all", null, default))!;
+        Assert.Equal(0, before.Totals.Requests);
+        var n = await StatsMover.MoveAsync(_t.Db, _store, default);
+        Assert.Equal(5, n);
+        var v = (await _query.ViewAsync("all", null, default))!;
+        Assert.Equal(9, v.Totals.Requests);                                                         // 2 hour sums + 7 in a day sum
+        Assert.Equal("2026-01-01", v.Series.First().At.ToString("yyyy-MM-dd")); Assert.Equal("gap_at x", "gap_at " + v.GapAt);
+        Assert.Equal(2, await Count("select count(*) from requests")); Assert.Equal("a.example.com", await _store.ReadAsync(c => StatsStore.Scalar<string>(c, "select host from requests limit 1")));
+        var cp = (await _store.CheckpointAsync())!; Assert.Equal(4242, cp.Offset); Assert.Equal(new byte[] { 9, 8, 7 }, cp.HeadHash);
+        Assert.Equal(0, await StatsMover.MoveAsync(_t.Db, _store, default));                       // the second time nothing happens: the marker is there
+        Assert.Equal(2, await Count("select count(*) from requests"));
     }
 }
