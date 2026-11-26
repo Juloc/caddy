@@ -66,6 +66,10 @@ internal static class ProxyEndpoints
         app.MapPost("/api/dns-providers/{id:guid}/test", async (Guid id, Caddy.Dns.ProviderChecks checks, HttpContext ctx) =>
             await checks.TestAsync(id, ctx.RequestAborted) is { } result ? Results.Ok(result) : Error.NotFound().ToHttp()).RequireRole(Roles.Admin);
 
+        // the last calls to the provider account, newest first (no secret in them)
+        app.MapGet("/api/dns-providers/{id:guid}/calls", async (Guid id, int? limit, ProxyStore store, Caddy.Dns.ProviderCallLog calls, HttpContext ctx) =>
+            await store.FindProviderAsync(id, ctx.RequestAborted) is null ? Error.NotFound().ToHttp() : Results.Ok(new { items = await calls.ListAsync(id, limit ?? 50, ctx.RequestAborted) })).RequireRole(Roles.Admin);
+
         // writes one TXT record and removes it again: asked for explicitly (the page confirms first), never by itself
         app.MapPost("/api/dns-providers/{id:guid}/test-write", async (Guid id, WriteTestBody body, Caddy.Dns.ProviderChecks checks, HttpContext ctx) =>
         {

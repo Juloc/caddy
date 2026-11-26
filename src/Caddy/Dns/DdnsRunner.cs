@@ -42,6 +42,7 @@ public sealed class DdnsRunner(NpgsqlDataSource db, ProxyStore store, IDnsClient
     /// <summary>What the first run would do, shown before a job is made: the address now, what the zone holds under that name, and whether it would create, change, keep or refuse.</summary>
     public async Task<Result<FirstLook>> PreviewAsync(Guid domainId, string name, string type, bool keep, CancellationToken ct)
     {
+        ProviderCallLog.Purpose.Value = "ddns";
         var ok = await CheckAsync(domainId, null, name, type, ct);
         if (!ok.Ok) return ok.Error!;
         var dev = await DevSetupAsync(ct); var v6 = type == "AAAA";
@@ -140,6 +141,7 @@ public sealed class DdnsRunner(NpgsqlDataSource db, ProxyStore store, IDnsClient
 
     public async Task RunAsync(DdnsJob job, CancellationToken ct)
     {
+        ProviderCallLog.Purpose.Value = "ddns";
         var now = clock.GetUtcNow(); var v6 = job.RecordType == "AAAA";
         var ok = await CheckAsync(job.DomainId, job.ProviderId, job.Name, job.RecordType, ct);   // the same rules as at save, at every run
         if (!ok.Ok) { await Fail(job, "stopped", ok.Error!.Code == "invalid" ? "ddns.not_under_domain" : ok.Error.Code, ct); return; }
