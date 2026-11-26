@@ -138,6 +138,20 @@ The drafts showed different action cells because they were made one by one. In t
 - **A good PWA base** belongs to it: installable, its own icon and splash, the right theme colour per app, sensible offline behaviour (the shell loads, data says it is offline), updates without stale files.
 - Each app adds only its definition (name, accent, its pages); components are never built in an app if another app could need them.
 
+## Handy: every function, page by page (2026-11-26)
+
+Every function of the wide screen exists on the phone; nothing is left out, only arranged differently. Checked against the drafts at 375 px; the faults seen there are listed as rules.
+
+- **Everywhere:** no horizontal scrolling of the page itself; tables never run out of the screen (they become lists); a row's main action is reachable without a hover; tooltips (chart, markers) open on tap; dialogs are sheets from below with the buttons fixed at the bottom; the bottom menu and the action bar never cover the last row (page padding below them).
+- **Übersicht:** head in one or two lines (it may grow in height on the phone only by wrapping its text, not by new content); the four tiles one under another in the order Anfragen, Schutz, Zertifikate, DDNS; their lists of three rows stay; tapping a tile opens its page.
+- **Routen:** tabs Routen | Verlauf and the filter chips in one swipeable row, search as a field above; the tree as a list per domain card (domain head with ⋮ and its switch; subdomains and paths indented; lock and cyan dot as symbols); a tap on a row opens the route as a sheet with every field of the dialog (host mode, path, certificate, login, type tiles, target fields, Sofort anwenden, Deaktivieren, Löschen); statistics of a route through the sheet's head; **selecting several**: a "Auswählen" button in the domain head or a long press on a row turns on check boxes, the dark selection bar then replaces the action bar; Verlauf as the timeline, full width; Anwenden as a sheet with the changes, the steps and the JSON folded.
+- **Domains:** one compact card per domain (ring, name, plan, ⋮); the chips Zertifikate / DNS / DDNS open a sheet with that part's full list and its "+"; DNS record and DDNS dialogs as sheets with "Was passiert" under the fields.
+- **Anbieter:** a list of accounts (letter mark, name, state line); a tap folds the details open in place (account, last calls); "Testen" and the edit button in the folded part.
+- **Schutz:** the four numbers as a swipeable strip; the chart full width with the legend under it (never squeezed next to the title); tabs as a swipeable row; Sperren and Vorschläge as two-line rows with "Aufheben" / "Sperren" on the right; Ereignisse as a calm feed; Regeln as rows with the sentence wrapped under the name, the numbers still changeable in place, the Dann chip and the switch; Ausnahmen as rows.
+- **Statistik:** host picker and period in one swipeable row; the numbers as a strip; the chart full width, legend under it, tap shows the box; the lists as tabs (Hosts, Pfade, Langsamste, Clients, **Live** as a fifth tab, since there is no column beside); tapping a host filters, the chip "Nur … ×" sits at the start of the filter row.
+- **Einstellungen:** the same list; controls that do not fit in the row (e-mail, address fields) move under the row's name, full width; folded parts as on wide screens.
+- **Anmelden / Gate:** the card fills the width with 16 px margin; the code field opens the number keyboard.
+
 ## Statistik (decided 2026-11-26: live beside)
 
 - **Filters on top**, not in a bottom bar (the bottom bar is for actions): the period as tabs (24 Stunden, 7 Tage, 30 Tage, 90 Tage, 1 Jahr) and a **host picker with a search field** (typing filters the list; each host with its count). A chosen host shows as a removable chip "Nur app.example.com ×".
