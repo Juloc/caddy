@@ -32,6 +32,9 @@ for g in $(api GET /api/app-grants | field '" ".join(x["id"] for x in d["items"]
 done
 for r in $(api GET /api/routes | field '" ".join(x["id"] for x in d["items"] if x["label"] in ("owner",))'); do api DELETE /api/routes/$r >/dev/null; done
 api POST /api/routes "{\"domainId\":\"$D\",\"label\":\"owner\",\"kind\":\"proxy\",\"upstreamHost\":\"upstream-a\",\"upstreamPort\":9000}" >/dev/null
+# a host that leads to this app itself (gate.appUpstream, app:8080): there the door of the apps is closed from outside
+for r in $(api GET /api/routes | field '" ".join(x["id"] for x in d["items"] if x["label"]=="self")'); do api DELETE /api/routes/$r >/dev/null; done
+api POST /api/routes "{\"domainId\":\"$D\",\"label\":\"self\",\"kind\":\"proxy\",\"upstreamHost\":\"app\",\"upstreamPort\":8080}" >/dev/null
 ap=$(api POST /api/proxy/apply '{"acceptDrift":true}')
 case "$(echo "$ap" | field 'd["state"]')" in applied) pass "the owner applied (this revision keeps the settings it was built with)";; noChanges) pass "the owner's state was live already";; *) fail "owner apply: $ap";; esac
 PEND0=$(api GET /api/proxy/status | field 'd["pendingChanges"]')
@@ -61,8 +64,12 @@ st=$(api GET /api/proxy/status | field 'd["pendingChanges"]'); [ "$st" = "$PEND0
 [ "$(api GET /api/routes | field 'next(x["madeByLabel"] for x in d["items"] if x["label"]=="site-x")')" = "Smoke pages" ] && pass "the route list says who made it" || fail "madeByLabel"
 c=$(api PUT /api/routes/$(api GET /api/routes | field 'next(x["id"] for x in d["items"] if x["label"]=="site-x")') '{"label":"other"}'); echo "$c" | grep -q 'route.made_by_app' && pass "the owner cannot change an app's route" || fail "owner edit: $c"
 
-echo "== the door is closed from outside"
-[ "$(proxy $HOST /api/apps/v1/grant -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $KEY")" = 404 ] && [ "$(proxy owner.example.com /api/apps/v1/routes -o /dev/null -w '%{http_code}')" = 404 ] && [ "$(proxy $HOST /API/APPS -o /dev/null -w '%{http_code}')" = 404 ] && pass "through the proxy /api/apps and /api/apps/* answer 404 on every host" || fail "door reachable through the proxy"
+echo "== the door of the apps is closed on the hosts that lead to this app, and passed through everywhere else"
+[ "$(proxy self.example.com /api/apps/v1/grant -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $KEY")" = 404 ] && [ "$(proxy self.example.com /API/APPS -o /dev/null -w '%{http_code}')" = 404 ] && pass "on a host whose route leads to this app (app:8080) /api/apps and /api/apps/* answer 404 from the proxy" || fail "door reachable through the app's own host"
+[ "$(proxy self.example.com /api/health -o /dev/null -w '%{http_code}')" = 200 ] && pass "the rest of the app's own host is untouched (/api/health answers)" || fail "app host broken"
+o=$(proxy owner.example.com /api/apps/v1/grant); echo "$o" | grep -q '^stub host=owner.example.com:18443 path=/api/apps/v1/grant' && pass "on a host that leads to another service /api/apps/* is passed through to that upstream (the hub serves its own)" || fail "not passed through: $o"
+o=$(proxy $HOST /api/apps/v1/grant); echo "$o" | grep -q "^stub host=$HOST " && pass "also on a host an app made (its upstream gets the path)" || fail "app host: $o"
+[ "$(proxy owner.example.com /api/gate/check -o /dev/null -w '%{http_code}')" = 404 ] && pass "/api/gate/* stays closed on every host" || fail "gate door"
 
 echo "== refused asks are answers"
 r=$(app PUT /routes/x.other.test '{"protected":false}'); [ "$(code "$r")" = 200 ] && echo "$(body "$r")" | grep -q '"reason":"not_in_grant"' && pass "not_in_grant" || fail "not_in_grant: $r"
@@ -81,6 +88,9 @@ NEW=$(api POST /api/app-grants/$G/rotate-key | field 'd["key"]')
 [ "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $KEY" "$DOOR/grant")" = 200 ] && pass "the old key still works (ten minutes of overlap)" || fail "old key"
 [ "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${NEW:0:-3}abc" "$DOOR/grant")" = 401 ] && pass "a wrong key: 401" || fail "wrong key after rotation"
 KEY=$NEW
+THIRD=$(api POST /api/app-grants/$G/rotate-key '{"overlap":false}' | field 'd["key"]')
+[ "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $KEY" "$DOOR/grant")" = 401 ] && [ "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $THIRD" "$DOOR/grant")" = 200 ] && pass "rotating without overlap ends the old key at once" || fail "no-overlap rotation"
+KEY=$THIRD
 
 echo "== delete the host and wait for it to go"
 r=$(app DELETE /routes/$HOST); [ "$(code "$r")" = 202 ] && echo "$(body "$r")" | grep -q '"state":"removing"' && pass "DELETE: 202 removing" || fail "DELETE: $r"
@@ -89,10 +99,19 @@ for i in $(seq 1 60); do r=$(app GET /routes/$HOST); [ "$(code "$r")" = 404 ] &&
 out=$(proxy $HOST /hello -o /dev/null -w '%{http_code}'); [ "$out" = 404 ] && pass "the proxy answers 404 for it" || fail "proxy still serves: $out"
 [ "$(code "$(app DELETE /routes/$HOST)")" = 204 ] && pass "deleting a host that is gone: 204" || fail "second delete"
 
+echo "== an ask between the owner's preview and his apply does not make the apply fail"
+pv=$(api POST /api/proxy/preview '{}' | field 'd["digest"]')
+app PUT /routes/late-x.example.com '{"protected":false}' >/dev/null
+ap=$(api POST /api/proxy/apply "{\"expect\":\"$pv\",\"acceptDrift\":true}")
+echo "$ap" | grep -q 'changed_since_preview' && fail "apply after a preview and an ask: $ap" || pass "the owner's apply with the old preview digest went through ($(echo "$ap" | field 'd.get("state")'))"
+app DELETE /routes/late-x.example.com >/dev/null
+for i in $(seq 1 60); do r=$(app GET /routes/late-x.example.com); [ "$(code "$r")" = 404 ] && break; sleep 3; done
+[ "$(code "$r")" = 404 ] && pass "late-x is gone again" || fail "late-x still there: $r"
+
 echo "== the owner's side: the audit, switching off, deleting the grant"
 d=$(api GET /api/app-grants/$G)
 n=$(echo "$d" | field 'len(d["audit"])'); [ "$n" -ge 10 ] && pass "the last calls are in the audit ($n rows, newest first)" || fail "audit rows: $n"
-res=$(echo "$d" | field '" ".join(sorted(set(a["result"] for a in d["audit"])))'); echo "$res" | grep -q 'gone' && echo "$res" | grep -q 'ok' && pass "results in the audit: $res" || fail "audit results: $res"
+res=$(echo "$d" | field '" ".join(sorted(set(a["result"] for a in d["audit"])))'); echo "$res" | grep -q 'not_found' && echo "$res" | grep -q 'ok' && pass "results in the audit: $res" || fail "audit results: $res"
 echo "$d" | grep -q "$KEY" && fail "the key is in the owner's detail" || pass "no key anywhere in the owner's view"
 api POST /api/app-grants/$G/enabled '{"enabled":false}' >/dev/null
 r=$(app PUT /routes/after.example.com '{"protected":false}'); echo "$(body "$r")" | grep -q '"reason":"grant_disabled"' && pass "a switched-off grant still authenticates and says grant_disabled" || fail "disabled: $r"
