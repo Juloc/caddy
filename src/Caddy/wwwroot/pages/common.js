@@ -1,6 +1,7 @@
 /* What the pages of the proxy part share: the status, the bar "N changes · Apply", words for changes and states. */
-import { t, tp, fmtAgo, hasKey } from '/base/i18n.js';
-import { h, icon, api, badge, floatBar } from '/base/base.js';
+import { t, tp, fmtAgo, hasKey, locale } from '/base/i18n.js';
+import { h, icon, api, badge, actionBar } from '/base/base.js';
+import { openApply } from './apply.js';
 
 export const hostOf = (domain, label) => (label ? label + '.' : '') + domain;
 export const getStatus = () => api('GET', '/api/proxy/status');
@@ -30,15 +31,50 @@ export function changeText(c) {
   return t('change.' + c.code, { subject: c.subject, fields });
 }
 
-/** The floating bar "N changes · Apply" while changes wait; closed when the page is left. */
+/** The bar at the bottom of a page: "+ Route" and, while changes wait, "Anwenden (n)". One bar per page, updated in place, closed when the page is left. */
 let bar = null;
 export function closeBar() { if (bar) { bar.el.remove(); bar = null; } }
+export function mainBar({ pending = 0, onRoute, onDone }) {
+  const actions = (n) => [
+    ...(onRoute ? [{ label: t('bar.route'), icon: 'plus', kind: 'primary', run: () => { onRoute(); return false; } }] : []),
+    ...(n ? [{ label: tp('bar.apply', n), kind: 'primary', run: () => { openApply({ onDone }); return false; } }] : []),
+  ];
+  if (bar) bar.update({ actions: actions(pending) });
+  else bar = actionBar({ actions: actions(pending) });
+  return { update: (n) => bar && bar.update({ actions: actions(n) }) };
+}
+/** Domains and the pages still to be rebuilt: the old bar "N changes · Review", now opening the apply dialog. */
 export function pendingBar(count) {
   closeBar();
   if (!count) return;
-  bar = floatBar({ text: tp('apply.pending', count), icon: 'refresh', actions: [{ label: t('apply.review'), kind: 'primary', run: () => { location.hash = '#/routes/apply'; } }] });
+  bar = actionBar({ text: tp('apply.pending', count), icon: 'refresh', actions: [{ label: t('apply.review'), kind: 'primary', run: () => { openApply({ onDone: () => location.reload() }); return false; } }] });
 }
 addEventListener('hashchange', closeBar);
+
+/** The time of day ("18:37") in the language of the page. */
+export const fmtTime = (v) => { const d = v instanceof Date ? v : new Date(v); return isNaN(d) ? '' : d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }); };
+
+const SVGNS = 'http://www.w3.org/2000/svg';
+/** A small curve of 24 hourly values (a line and a soft area under it), drawn in place: update(hours) changes only the two paths. tone: '' or 'danger'. */
+export function spark(hours = [], tone = '') {
+  const area = document.createElementNS(SVGNS, 'path'), line = document.createElementNS(SVGNS, 'path');
+  area.setAttribute('class', 'sp-area'); line.setAttribute('class', 'sp-line');
+  const el = document.createElementNS(SVGNS, 'svg');
+  el.setAttribute('class', 'spark ' + tone); el.setAttribute('viewBox', '0 0 100 32'); el.setAttribute('preserveAspectRatio', 'none'); el.setAttribute('aria-hidden', 'true'); el.setAttribute('focusable', 'false');
+  el.append(area, line);
+  function update(values) {
+    const hour = new Date().getUTCHours();
+    const v = values.slice(0, Math.max(2, hour + 1));          // today only: the hours that are still to come stay empty
+    while (v.length < 2) v.push(0);
+    const top = Math.max(1, ...v);
+    const pts = v.map((n, i) => [(i / Math.max(1, v.length - 1)) * 100, 30 - (n / top) * 26]);
+    const d = pts.map(([x, y], i) => (i ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1)).join(' ');
+    line.setAttribute('d', d);
+    area.setAttribute('d', d + ` L${pts[pts.length - 1][0].toFixed(1)} 32 L0 32 Z`);
+  }
+  update(hours);
+  return { el, update };
+}
 
 export const kindIcon = { proxy: 'bolt', redirect: 'external', answer: 'file', custom: 'sliders' };
 

@@ -20,8 +20,9 @@ builder.AddBase(new BaseAppOptions("caddy", "Caddy", typeof(Program).Assembly)
 {
     Description = new Localized("Manages a Caddy reverse proxy: domains, routes and certificates.", "Verwaltet einen Caddy-Reverse-Proxy: Domains, Routen und Zertifikate."),
     Icon = "shield",
-    AccentHue = 112,                                  // the same number as --accent-hue in wwwroot/app.css
+    AccentColor = "#00e5ff",                          // the same colour as --accent-color in wwwroot/app.css (COLOR-01)
     Start = "/",
+    ShellPaths = ["/pages/"],                         // the pages of the app belong to the offline shell
     // one person in 1.0: the owner, an administrator (SCOPE.md, decisions of 2026-11-24)
     Roles = [new AppRole("admin", new Localized("Administrator", "Administration"))],
     Migrations = [MigrationSet.FromAssembly(typeof(Program).Assembly, "app")],
