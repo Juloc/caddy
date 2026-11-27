@@ -34,9 +34,9 @@ export function changeText(c) {
 /** The bar at the bottom of a page: "+ Route" and, while changes wait, "Anwenden (n)". One bar per page, updated in place, closed when the page is left. */
 let bar = null;
 export function closeBar() { if (bar) { bar.el.remove(); bar = null; } }
-export function mainBar({ pending = 0, onRoute, onDone }) {
+export function mainBar({ pending = 0, onRoute, onDone, addLabel }) {
   const actions = (n) => [
-    ...(onRoute ? [{ label: t('bar.route'), icon: 'plus', kind: 'primary', run: () => { onRoute(); return false; } }] : []),
+    ...(onRoute ? [{ label: addLabel || t('bar.route'), icon: 'plus', kind: 'primary', run: () => { onRoute(); return false; } }] : []),
     ...(n ? [{ label: tp('bar.apply', n), kind: 'primary', run: () => { openApply({ onDone }); return false; } }] : []),
   ];
   if (bar) bar.update({ actions: actions(pending) });
