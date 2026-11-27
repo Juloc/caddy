@@ -165,7 +165,7 @@ export async function routesPage(pages, { tab = 'routes' } = {}) {
   return { title: '', body: h('div', { class: 'page wide stack' }, toolbar, empty && !domains.length ? empty : tbl.el, empty && domains.length ? empty : null) };
 }
 
-const domainBody = (d, enabled) => ({ name: d.name, certPlan: d.certPlan, coverApex: d.coverApex, challenge: d.challenge, dnsProviderId: d.dnsProviderId || null, enabled });
+const domainBody = (d, enabled) => ({ name: d.name, certPlan: d.certPlan, coverApex: d.coverApex, challenge: d.challenge, dnsProviderId: d.dnsProviderId || null, enabled, extraWildcards: d.extraWildcards || [] });
 
 /* ---------- the route dialog ---------- */
 

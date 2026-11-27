@@ -350,3 +350,5 @@ button.set-toggle > .icon:last-child { margin-left: auto; flex: none; width: 18p
   .selection-bar-text { flex-basis: 100%; margin: 0; padding-top: var(--s1); text-align: center; }
   .selection-bar .btn { padding-inline: var(--s2); }
 }
+
+.dm-extra { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-top: var(--s2); }
