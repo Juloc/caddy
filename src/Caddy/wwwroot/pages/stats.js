@@ -95,9 +95,9 @@ function ranked(title, rows, figure, { mono = true } = {}) {
       h('span', { class: 'rank-key' + (mono ? ' mono' : ''), text: r.key }), h('span', { class: 'rank-val', text: figure(r) })))));
 }
 
-export async function statsPage(me) {
+export async function statsPage(me, { host = '' } = {}) {
   const admin = me.roles.includes('admin');
-  const state = { period: '24h', host: '', type: 'all' };
+  const state = { period: '24h', host, type: 'all' };
   const root = h('div', { class: 'page stats' });
   const content = h('div', { class: 'stack l' });
   const { items: hosts } = await api('GET', '/api/stats/hosts');
@@ -110,6 +110,7 @@ export async function statsPage(me) {
     h('div', { class: 'seg-scroll' }, segmented({ name: 'period', label: t('stats.period'), value: state.period, options: PERIODS.map((p) => [p, t('stats.p.' + p)]), onchange: (v) => { state.period = v; state.type = 'all'; load(); } })),
     hosts.length > 1 ? h('select', { class: 'select pill-select', 'aria-label': t('stats.host'), onchange: (e) => { state.host = e.target.value; state.type = 'all'; load(); } },
       h('option', { value: '', text: t('stats.allHosts') }), hosts.map((x) => h('option', { value: x, text: x }))) : null);
+  const hostSelect = pill.querySelector('select'); if (hostSelect) hostSelect.value = state.host;
   root.append(content, pill);
 
   const load = async () => {
