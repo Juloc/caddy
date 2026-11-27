@@ -20,6 +20,8 @@ const full = (d, name) => (!name || name === '@' ? d.name : name + '.' + d.name)
 const matchHost = (pattern, host) => pattern === host || (pattern.startsWith('*.') && host.endsWith(pattern.slice(1)) && host.length >= pattern.length);
 /** Why a DDNS job is not fine, in words: its state detail is a code and a value ("ddns.found 192.0.2.7"). */
 const detailOf = (j) => { if (!j.stateDetail || j.state === 'ok') return ''; const [code, ...rest] = j.stateDetail.split(' '); return hasKey('ddns.detail.' + code) ? t('ddns.detail.' + code, { value: rest.join(' ') }) : ''; };
+/** The labels of the extra-wildcard field: separated by commas or spaces, lower case, without empty parts (the server decides what is valid). */
+const splitLabels = (text) => (text || '').toLowerCase().split(/[\s,;]+/).filter(Boolean);
 const quiet = (text) => h('span', { class: 'dm-quiet', text });
 const chip = (text, tone = '') => h('span', { class: ('dm-chip ' + tone).trim(), text });
 
@@ -113,7 +115,7 @@ function domainCard(d, ctx) {
 }
 
 async function setEnabled(d, enabled, done) {
-  try { await api('PUT', '/api/domains/' + d.id, { name: d.name, certPlan: d.certPlan, coverApex: d.coverApex, challenge: d.challenge, dnsProviderId: d.dnsProviderId || null, enabled }); done(); }
+  try { await api('PUT', '/api/domains/' + d.id, { name: d.name, certPlan: d.certPlan, coverApex: d.coverApex, challenge: d.challenge, dnsProviderId: d.dnsProviderId || null, enabled, extraWildcards: d.extraWildcards || [] }); done(); }
   catch (e) { toast(errorText(e), { kind: 'danger' }); }
 }
 async function deleteDomain(d, done) {
@@ -142,6 +144,7 @@ function certsPart(d, ctx, list, limit, onOpen) {
       h('span', { class: 'dm-li-main' }, h('span', { class: 'mono', text: c.subject }), quiet(c.notAfter ? t('cert.expires', { date: fmtDay(c.notAfter) }) : t('cert.notChecked'))), certChip(c),
       h('button', { class: 'btn mini quiet icon-only dm-hover', type: 'button', title: t('cert.check'), 'aria-label': t('cert.check'), onclick: (e) => check(e.currentTarget) }, icon('refresh')))))
       : h('p', { class: 'dm-empty', text: t('dm.cert.none') }),
+    d.extraWildcards && d.extraWildcards.length ? h('div', { class: 'dm-extra' }, quiet(t('domain.extra')), h('span', { class: 'dm-chips' }, d.extraWildcards.map((x) => chip('*.' + x)))) : null,
     more(list.length, limit, onOpen));
 }
 
@@ -439,24 +442,29 @@ export function domainDialog({ ctx, domain = null, onDone }) {
       const dd = providerField.querySelector('.dd'); dd.value = '';
       providerDialog({ providers, domains: ctx.domains, onDone: async () => { const fresh = await loadAll('/api/dns-providers'); const added = fresh.find((p) => !providers.some((q) => q.id === p.id)); providers.splice(0, providers.length, ...fresh); dd.setOptions(opts()); if (added) dd.value = added.id; } });
     } });
+  const extraField = field({ label: t('domain.extra'), name: 'extraWildcards', value: (initial.extraWildcards || []).join(', '), hint: '', placeholder: t('domain.extra.ph'), autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
+  const extraHint = extraField.querySelector('.field-hint');
+  const hintNow = () => { const first = splitLabels(extraField.querySelector('input').value)[0] || t('domain.extra.example'); extraHint.textContent = t('domain.extra.hint', { label: first, domain: nameField.querySelector('input').value.trim().toLowerCase() || t('domain.name.ph') }); };
+  extraField.querySelector('input').addEventListener('input', hintNow); nameField.querySelector('input').addEventListener('input', hintNow); hintNow();
   const sync = () => {
     const wild = plan === 'wildcard';
     if (wild) { challenge = 'dns'; const r = chalTiles.querySelector('input[value=dns]'); if (r) r.checked = true; }
     const http = chalTiles.querySelector('input[value=http]'); if (http) { http.disabled = wild; http.closest('.choice').classList.toggle('later', wild); }
-    apex.hidden = !wild; providerField.hidden = challenge !== 'dns';
+    apex.hidden = !wild; providerField.hidden = challenge !== 'dns'; extraField.hidden = !wild;
   };
   const form = h('form', { class: 'form' }, nameField, h('div', { class: 'stack s' }, h('span', { class: 'field-label', text: t('domain.plan') }), planTiles), apex,
-    h('div', { class: 'stack s' }, h('span', { class: 'field-label', text: t('domain.challenge') }), chalTiles), providerField);
+    h('div', { class: 'stack s' }, h('span', { class: 'field-label', text: t('domain.challenge') }), chalTiles), providerField, extraField);
   sync();
   const save = async () => {
     clearErrors(form);
     const v = formValues(form);
-    const body = { name: v.name, certPlan: plan, coverApex: plan === 'wildcard' ? !!v.coverApex : initial.coverApex, challenge, dnsProviderId: challenge === 'dns' && v.dnsProviderId && v.dnsProviderId !== '__new' ? v.dnsProviderId : null, enabled: initial.enabled };
+    const body = { name: v.name, certPlan: plan, coverApex: plan === 'wildcard' ? !!v.coverApex : initial.coverApex, challenge, dnsProviderId: challenge === 'dns' && v.dnsProviderId && v.dnsProviderId !== '__new' ? v.dnsProviderId : null, enabled: initial.enabled,
+      extraWildcards: plan === 'wildcard' && challenge === 'dns' ? splitLabels(v.extraWildcards) : [] };
     try { if (domain) await api('PUT', '/api/domains/' + domain.id, body); else await api('POST', '/api/domains', body); }
     catch (e) { if (!(e instanceof ApiError)) throw e; showErrors(form, e); return false; }
     saved = true; toast(t('domain.saved'), { kind: 'ok' });
   };
-  const toggle = async () => { try { await api('PUT', '/api/domains/' + domain.id, { name: domain.name, certPlan: domain.certPlan, coverApex: domain.coverApex, challenge: domain.challenge, dnsProviderId: domain.dnsProviderId || null, enabled: !domain.enabled }); saved = true; } catch (e) { toast(errorText(e), { kind: 'danger' }); return false; } };
+  const toggle = async () => { try { await api('PUT', '/api/domains/' + domain.id, { name: domain.name, certPlan: domain.certPlan, coverApex: domain.coverApex, challenge: domain.challenge, dnsProviderId: domain.dnsProviderId || null, enabled: !domain.enabled, extraWildcards: domain.extraWildcards || [] }); saved = true; } catch (e) { toast(errorText(e), { kind: 'danger' }); return false; } };
   const remove = async () => {
     if (!await confirmDialog({ title: t('domain.deleteTitle'), text: t('domain.deleteText', { name: domain.name }), confirmLabel: t('common.delete'), danger: true })) return false;
     try { await api('DELETE', '/api/domains/' + domain.id); toast(t('domain.deleted'), { kind: 'ok' }); openIds.delete(domain.id); saved = true; } catch (e) { toast(errorText(e), { kind: 'danger' }); return false; }
