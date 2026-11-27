@@ -33,6 +33,7 @@ export async function routesPage(pages, { tab = 'routes' } = {}) {
     if (search && !(hostOf(d.name, r.label) + r.pathPrefix).toLowerCase().includes(search.toLowerCase())) return false;
     if (filter === 'wait') return pending.has(r.id);
     if (filter === 'login') return r.protected;
+    if (filter === 'apps') return !!r.madeBy;
     if (filter === 'off') return !r.enabled || !d.enabled;
     return true;
   };
@@ -78,6 +79,7 @@ export async function routesPage(pages, { tab = 'routes' } = {}) {
   const mark = (row) => {
     const r = row.route, out = [];
     if (!r) return out;
+    if (r.madeBy) out.push(h('span', { class: 'ap-made', title: t('rt.fromApp', { name: r.madeByLabel || '' }) }, icon('grid'), h('span', { text: t('rt.fromApp', { name: r.madeByLabel || '' }) })));
     if (r.protected) out.push(h('span', { class: 'rt-mark lock', title: t('rt.mark.login'), role: 'img', 'aria-label': t('rt.mark.login') }, icon('lock')));
     if (pending.has(r.id)) out.push(h('span', { class: 'rt-mark dot', title: t('rt.mark.pending'), role: 'img', 'aria-label': t('rt.mark.pending') }));
     const c = row.kind === 'host' && certOf(hostKey(row.domain, r));
@@ -154,8 +156,9 @@ export async function routesPage(pages, { tab = 'routes' } = {}) {
   const searchField = field({ label: t('rt.search'), name: 'q', type: 'search', value: search, placeholder: t('rt.search'), labelHidden: true, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
   searchField.querySelector('input').addEventListener('input', (e) => { search = e.target.value.trim(); redraw(); });
   const waiting = pending.size ? status.pendingChanges : 0;
+  const fromApps = routes.filter((r) => r.madeBy).length;
   const filterChips = chips({ label: t('route.filter'), value: filter, onchange: (v) => { filter = v; redraw(); },
-    items: [{ value: 'all', label: t('route.filter.all') }, { value: 'wait', label: waiting ? `${t('rt.filter.wait')} (${waiting})` : t('rt.filter.wait') }, { value: 'login', label: t('rt.filter.login'), icon: 'lock' }, { value: 'off', label: t('route.filter.off') }] });
+    items: [{ value: 'all', label: t('route.filter.all') }, { value: 'wait', label: waiting ? `${t('rt.filter.wait')} (${waiting})` : t('rt.filter.wait') }, { value: 'login', label: t('rt.filter.login'), icon: 'lock' }, ...(fromApps ? [{ value: 'apps', label: `${t('rt.filter.apps')} (${fromApps})`, icon: 'grid' }] : []), { value: 'off', label: t('route.filter.off') }] });
 
   const toolbar = h('div', { class: 'rt-bar' }, tabBar, h('div', { class: 'rt-search' }, searchField), filterChips);
   const empty = !routes.length
@@ -176,6 +179,7 @@ const domainBody = (d, enabled) => ({ name: d.name, certPlan: d.certPlan, coverA
 export async function openRouteDialog({ route = null, domainId, label, onDone } = {}) {
   const domains = await loadAll('/api/domains');
   if (!domains.length) { toast(t('routes.empty.noDomain'), { kind: 'danger' }); location.hash = '#/domains'; return; }
+  if (route && route.madeBy) { openAppRouteDialog({ route, domains, onDone }); return; }
   const initial = route || { domainId: domainId || domains[0].id, label: label ?? '', pathPrefix: '/', kind: 'proxy', enabled: true, certSource: 'inherit', upstreamPort: 80, redirectPermanent: false, answerStatus: 200 };
   const nameOf = (id) => (domains.find((d) => d.id === id) || domains[0]).name;
   let mode = route ? (route.label === '*' ? 'all' : route.label === '' ? 'apex' : 'sub') : label === '' ? 'apex' : 'sub';
@@ -273,6 +277,32 @@ export async function openRouteDialog({ route = null, domainId, label, onDone } 
     },
   });
   form.addEventListener('submit', (e) => { e.preventDefault(); dlg.el.querySelector('.dialog-foot .btn.primary').click(); });
+}
+
+/* A route an app made belongs to the app: its fields are shown, not edited. The owner may switch it off or on and delete it (the app can ask for it again). */
+function openAppRouteDialog({ route, domains, onDone }) {
+  const d = domains.find((x) => x.id === route.domainId);
+  let outcome = null;
+  const toggle = async () => {
+    try { await api('PUT', '/api/routes/' + route.id, { enabled: !route.enabled }); outcome = 'saved'; }
+    catch (e) { toast(codeText(e.code, errorText(e)), { kind: 'danger' }); return false; }
+  };
+  const remove = async () => {
+    if (!await confirmDialog({ title: t('route.deleteTitle'), text: t('rt.app.deleteText', { name: route.madeByLabel || '' }), confirmLabel: t('common.delete'), danger: true })) return false;
+    try { await api('DELETE', '/api/routes/' + route.id); toast(t('route.deleted'), { kind: 'ok' }); outcome = 'deleted'; }
+    catch (e) { toast(errorText(e), { kind: 'danger' }); return false; }
+  };
+  openDialog({
+    title: t('route.edit'), size: 'm',
+    body: h('div', { class: 'stack' }, notice(t('rt.app.note', { name: route.madeByLabel || '' }), 'info'),
+      h('dl', { class: 'facts' },
+        h('dt', { text: t('rt.col.host') }), h('dd', { class: 'mono', text: hostOf(d ? d.name : '', route.label) }),
+        h('dt', { text: t('rt.col.target') }), h('dd', { class: 'mono', text: targetText(route) }),
+        h('dt', { text: t('ap.mode') }), h('dd', { text: route.protected ? t('ap.mode.protected') : t('ap.mode.public') }),
+        h('dt', { text: t('rt.app.madeBy') }), h('dd', { text: route.madeByLabel || '' }))),
+    actions: [{ label: route.enabled ? t('rt.disable') : t('rt.enable'), kind: 'ghost', side: 'start', run: toggle }, { label: t('common.delete'), kind: 'ghost danger', side: 'start', run: remove }, { label: t('common.close'), kind: 'primary' }],
+    onClose: () => { if (outcome && onDone) onDone(); },
+  });
 }
 
 /* ---------- Verlauf: a timeline of applies ---------- */

@@ -1,6 +1,6 @@
 namespace Caddy.Proxy;
 
-public sealed record ProxyLiveView(ProxyStatus Status, int Routes, int Domains, bool Applying);
+public sealed record ProxyLiveView(ProxyStatus Status, int Routes, int Domains, bool Applying, int AppRoutes = 0);
 
 /// <summary>
 /// The proxy's status for the live streams, kept in memory. It is rebuilt (the queries of <see cref="ProxyStatusService"/> and one look at the proxy) only when something says it changed:
@@ -26,7 +26,7 @@ public sealed class ProxyLive(ProxyStatusService status, ApplyEngine engine, Tim
             {
                 _dirty = false; _engineSeen = engine.Version;
                 var s = await status.ComputeAsync(ct);
-                _view = new ProxyLiveView(s.Status, s.Routes, s.Domains, engine.Applying); _at = clock.GetUtcNow();
+                _view = new ProxyLiveView(s.Status, s.Routes, s.Domains, engine.Applying, s.AppRoutes); _at = clock.GetUtcNow();
             }
             return _view with { Applying = engine.Applying };
         }
