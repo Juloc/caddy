@@ -68,3 +68,27 @@ export function whenLive(ms = 2000) {
     const off = onLive(() => { if (state.proxy) { clearTimeout(timer); off(); resolve(state); } }, { page: false });
   });
 }
+
+/**
+ * A stream of its own for one page (/api/live/protection, /api/live/stats): the same events as the overview stream (a snapshot, then only the changed keys), open while the page
+ * is visible and closed when it is hidden or left. fn(state, changedKeys, isSnapshot) runs after every event. Returns { ready, state() }: ready resolves with the first snapshot.
+ */
+export function liveStream(url, fn) {
+  let source = null, state = {}, retry = 0, timer = 0, dead = false, first;
+  const ready = new Promise((resolve) => { first = resolve; });
+  const deliver = (keys, snap) => { try { fn(state, keys, snap); } catch (e) { console.error(e); } if (snap) first(state); };
+  const close = () => { if (source) { source.close(); source = null; } };
+  function open() {
+    if (source || dead || document.hidden) return;
+    source = new EventSource(url);
+    source.addEventListener('snapshot', (e) => { retry = 0; state = JSON.parse(e.data); deliver(Object.keys(state), true); });
+    source.addEventListener('change', (e) => { const d = JSON.parse(e.data); state = { ...state, ...d }; deliver(Object.keys(d), false); });
+    source.addEventListener('end', () => { close(); open(); });
+    source.onerror = () => { close(); clearTimeout(timer); if (!dead) timer = setTimeout(open, Math.min(30000, 1000 * 2 ** retry++)); };
+  }
+  const visible = () => { if (document.hidden) { close(); clearTimeout(timer); } else open(); };
+  document.addEventListener('visibilitychange', visible);
+  onPageEnd(() => { dead = true; close(); clearTimeout(timer); document.removeEventListener('visibilitychange', visible); });
+  open();
+  return { ready, state: () => state };
+}
