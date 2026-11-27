@@ -23,7 +23,7 @@ export function timeLeft(until, now = Date.now()) {
 export async function overviewPage(pages) {
   const [revs, certs, ddns, status, live] = await Promise.all([api('GET', '/api/revisions?limit=3'), api('GET', '/api/certificates'), api('GET', '/api/ddns-jobs'), getStatus(), whenLive()]);
   const data = { certs: certs.items, ddns: ddns.items, revisions: revs.items };
-  const view = { status: live.proxy ? live.proxy.status : status, routes: live.proxy ? live.proxy.routes : null, domains: live.proxy ? live.proxy.domains : null };
+  const view = { status: live.proxy ? live.proxy.status : status, routes: live.proxy ? live.proxy.routes : null, domains: live.proxy ? live.proxy.domains : null, appRoutes: live.proxy ? live.proxy.appRoutes || 0 : 0 };
   let faultSince = null;
 
   /* ---------- the head ---------- */
@@ -39,7 +39,7 @@ export async function overviewPage(pages) {
     const s = view.status, c = s.certificates || {};
     const expiring = (c.warning || 0) + (c.critical || 0);
     const applied = s.appliedAt ? t('ov.applied', { time: fmtTime(s.appliedAt) }) : '';
-    const counts = view.routes === null ? '' : [tp('ov.routes', view.routes), tp('ov.domains', view.domains)].join(' · ');
+    const counts = view.routes === null ? '' : [tp('ov.routes', view.routes), view.appRoutes ? t('ov.fromApps', { n: view.appRoutes }) : '', tp('ov.domains', view.domains)].filter(Boolean).join(' · ');
     if (!s.reachable || s.banner === 'failed' || s.banner === 'unknown') {
       const title = !s.reachable ? t('ov.fault') : s.banner === 'failed' ? t('ov.failed') : t('ov.unknown');
       const sub = [faultSince ? t('ov.since', { time: fmtTime(faultSince) }) : '', s.appliedAt ? t('ov.lastGood', { time: fmtTime(s.appliedAt) }) : ''].filter(Boolean).join(' · ');
@@ -164,7 +164,7 @@ export async function overviewPage(pages) {
   onLive((s, keys, snapshot) => {
     if (keys.includes('proxy') && s.proxy) {
       const was = view.status.reachable;
-      view.status = s.proxy.status; view.routes = s.proxy.routes; view.domains = s.proxy.domains;
+      view.status = s.proxy.status; view.routes = s.proxy.routes; view.domains = s.proxy.domains; view.appRoutes = s.proxy.appRoutes || 0;
       if (!view.status.reachable && was !== false && !faultSince) faultSince = new Date();
       if (view.status.reachable) faultSince = null;
       paintHead(); bar.update(view.status.pendingChanges);

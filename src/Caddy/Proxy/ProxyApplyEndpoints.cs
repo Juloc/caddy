@@ -8,7 +8,7 @@ namespace Caddy.Proxy;
 public sealed record ApplyRequestBody(string? Expect, bool? AcceptDrift, string? Reason);
 public sealed record BackToBody(string? Expect, bool? AcceptDrift, string? Reason);
 
-public sealed record ProxyStatusPlus(ProxyStatus Status, int Routes, int Domains);
+public sealed record ProxyStatusPlus(ProxyStatus Status, int Routes, int Domains, int AppRoutes = 0);
 public sealed record ProxyStatus(bool Reachable, Guid? LiveRevisionId, DateTimeOffset? AppliedAt, int PendingChanges, bool Drift, string Banner, IReadOnlyList<Change> Changes, CertificateSummary Certificates, int DdnsTrouble);
 public sealed record PreviewResult(string Digest, IReadOnlyList<Change> Changes, IReadOnlyList<Warning> Warnings, IReadOnlyList<DiffLine> Diff, bool Drift, bool LiveReadable);
 public sealed record RevisionView(Revision Revision, IReadOnlyList<RevisionStep> Steps);
@@ -28,7 +28,7 @@ public sealed class ProxyStatusService(ProxyStore data, RevisionStore revisions,
         var applied = live.RevisionId is { } id ? (await revisions.FindAsync(id, ct))?.AppliedAt : null;
         var changes = Changes.Compute(liveData, current);
         var status = new ProxyStatus(read.Ok, live.RevisionId, applied, changes.Count, drift, banner, changes, await certificates.SummaryAsync(ct), (await ddns.JobsAsync(ct)).Count(j => j.State is "uncertain" or "flapping" or "stopped" or "changed_elsewhere" or "error"));
-        return new ProxyStatusPlus(status, current.Routes.Count, current.Domains.Count);
+        return new ProxyStatusPlus(status, current.Routes.Count, current.Domains.Count, current.Routes.Count(r => r.MadeBy is not null));
     }
 }
 

@@ -13,6 +13,7 @@ import { gatePage, deniedPage, decode as decodeGate } from '/pages/gate.js';
 import { protectionPage } from '/pages/protection.js';
 import { statsPage } from '/pages/stats.js';
 import { providersPage } from '/pages/providers.js';
+import { appsPage } from '/pages/apps.js';
 import { clearPage, startLive, watchMenu } from '/pages/live.js';
 
 addMessages('de', de);
@@ -32,6 +33,7 @@ function run(me) {
       { label: t('nav.routes'), icon: 'list', href: '#/routes' },
       { label: t('nav.domains'), icon: 'globe', href: '#/domains' },
       { label: t('nav.providers'), icon: 'key', href: '#/providers' },
+      { label: t('nav.apps'), icon: 'grid', href: '#/apps' },
       { label: t('nav.protection'), icon: 'lock', href: '#/protection' },
       { label: t('nav.stats'), icon: 'activity', href: '#/stats' },
       { label: t('shell.settings'), icon: 'sliders', href: '#/settings', foot: true },
@@ -52,6 +54,7 @@ function run(me) {
     '/routes/history': () => routesPage(pages, { tab: 'history' }),
     '/domains': () => domainsPage(pages),
     '/providers': () => providersPage(pages),
+    '/apps': () => appsPage(pages),
     '/domains/:id/records': (p) => domainsPage(pages, { open: p.id }),
     '/domains/:id/edit': (p) => domainsPage(pages, { edit: p.id }),
     '/protection': () => protectionPage(me),
