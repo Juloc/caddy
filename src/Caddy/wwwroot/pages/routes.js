@@ -3,7 +3,7 @@
 import { t, tp, fmtNumber, fmtDay } from '/base/i18n.js';
 import { h, icon, api, field, switchField, segmented, choiceTiles, formValues, showErrors, clearErrors, openDialog, confirmDialog, toast, emptyState, errorText, ApiError, notice } from '/base/base.js';
 import { table, tabs, chips, timeline } from '/base/parts.js';
-import { hostOf, loadAll, kindIcon, targetText, getStatus, mainBar, closeBar, codeText, fmtTime, changeText } from './common.js';
+import { hostOf, loadAll, kindIcon, targetText, getStatus, mainBar, closeBar, codeText, fmtTime, changeText, revisionTitle } from './common.js';
 import { openApply } from './apply.js';
 
 const KINDS = ['proxy', 'redirect', 'answer', 'custom'];
@@ -299,7 +299,7 @@ async function historyView(refresh) {
       const live = r.id === status.liveRevisionId;
       const reason = [codeText(r.errorCode), r.errorDetail].filter(Boolean).join(': ');
       const list = r.changes || [];
-      const title = r.reason || (list.length === 1 ? list[0].subject : list.length > 1 ? tp('rt.changesN', list.length) : t('rev.kind.' + r.kind));
+      const title = revisionTitle(r);
       day.items.push({
         state: tone[r.state] || 'danger', title, time: fmtTime(r.createdAt),
         meta: [r.actorName, t('rev.state.' + r.state)].filter(Boolean).join(' · '),

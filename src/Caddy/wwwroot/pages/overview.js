@@ -3,7 +3,7 @@
 import { t, tp, fmtNumber, fmtDay, fmtAgo } from '/base/i18n.js';
 import { h, icon, api, openDialog, toast, errorText } from '/base/base.js';
 import { flash } from '/base/parts.js';
-import { getStatus, mainBar, fmtTime, spark } from './common.js';
+import { getStatus, mainBar, fmtTime, spark, revisionTitle } from './common.js';
 import { onLive, liveState, whenLive, onPageEnd } from './live.js';
 import { openApply } from './apply.js';
 import { openRouteDialog } from './routes.js';
@@ -145,7 +145,7 @@ export async function overviewPage(pages) {
     const changed = recentSig !== null; recentSig = sig;
     recentList.replaceChildren(...(data.revisions.length ? data.revisions.map((r) => h('li', null, h('a', { class: 'ov-recent-row', href: '#/routes/history' },
       h('span', { class: 'ov-dot ' + ({ applied: 'ok', rolled_back: 'warn', rejected: 'bad', failed: 'bad', unknown: 'bad' }[r.state] || '') }),
-      h('span', { class: 'ov-row-main', text: (r.reason ? r.reason : t('rev.kind.' + r.kind)) }),
+      h('span', { class: 'ov-row-main', text: revisionTitle(r) }),
       h('span', { class: 'ov-row-end', text: fmtAgo(r.createdAt) })))) : [h('li', { class: 'ov-empty', text: t('history.empty') })]));
     if (changed) flash(recentList.firstElementChild);
   }
