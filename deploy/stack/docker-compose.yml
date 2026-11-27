@@ -84,7 +84,7 @@ services:
       retries: 20
 
   app:
-    image: ghcr.io/juloc/caddy:0.1.1
+    image: ghcr.io/juloc/caddy:0.1.2
     restart: unless-stopped
     depends_on:
       db:
@@ -123,7 +123,7 @@ services:
       retries: 3
 
   caddy:
-    image: ghcr.io/juloc/caddy-proxy:0.1.1
+    image: ghcr.io/juloc/caddy-proxy:0.1.2
     restart: unless-stopped
     depends_on:
       caddy-init:
