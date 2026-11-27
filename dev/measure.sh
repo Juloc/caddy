@@ -120,6 +120,8 @@ import sys
 s0,s1,n=map(int,sys.argv[1:4])
 print("RESULT storage: stats.duckdb (and its write-ahead log) %.1f MB -> %.1f MB for %d lines = %.1f MB per million requests (no numeric target; PostgreSQL before: 116 MB)" % (s0/1048576,s1/1048576,n,(s1-s0)/1048576/max(n,1)*1e6))
 PY
+FAILED_CYCLES=$($DC logs app 2>&1 | grep -c "The access log reader failed")
+verdict "the access log reader never failed during the run" "$([ "$FAILED_CYCLES" = 0 ] && echo 1 || echo 0)" "$FAILED_CYCLES failed cycles in the app's log"
 echo "== settled: anonymous $(mb "$(anon)") MB, RSS $(mb "$(rss)") MB, PostgreSQL $(mb "$(dbmem | cut -d" " -f1)") MB"
 echo "== $FAILS target(s) failed"
 exit $((FAILS>0))
