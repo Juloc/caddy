@@ -10,7 +10,7 @@ public sealed record ProviderRequest(string? Label, string? CustomerNumber, stri
 {
     public override string ToString() => $"ProviderRequest {{ Label = {Label}, CustomerNumber = {CustomerNumber}, Endpoint = {Endpoint}, ApiKey = ***, ApiPassword = *** }}";   // a request body must not print its secrets
 }
-public sealed record DomainRequest(string? Name, string? CertPlan, bool? CoverApex, string? Challenge, Guid? DnsProviderId, bool? Enabled);
+public sealed record DomainRequest(string? Name, string? CertPlan, bool? CoverApex, string? Challenge, Guid? DnsProviderId, bool? Enabled, IReadOnlyList<string>? ExtraWildcards = null);
 public sealed record RouteRequest(
     Guid? DomainId, string? Label, string? PathPrefix, string? Kind, int? Position, bool? Enabled, string? CertSource,
     string? UpstreamHost, int? UpstreamPort, bool? UpstreamTls, bool? UpstreamTlsSkipVerify, bool? PreserveHost,
@@ -178,7 +178,8 @@ internal static class ProxyEndpoints
         var name = v.Text("name", body.Name, ProxyValidator.MaxHost).ToLowerInvariant();
         var plan = v.OneOf("certPlan", body.CertPlan, ["single", "wildcard"]);
         var challenge = body.Challenge is null && plan == "single" ? "http" : v.OneOf("challenge", body.Challenge, ["http", "dns"]);
-        var domain = new DomainData(id, name, plan, body.CoverApex ?? true, challenge, body.DnsProviderId, body.Enabled ?? true);
+        var domain = new DomainData(id, name, plan, body.CoverApex ?? true, challenge, body.DnsProviderId, body.Enabled ?? true,
+            [.. (body.ExtraWildcards ?? []).Select(x => (x ?? "").Trim().ToLowerInvariant())]);
         if (v.Ok) ProxyValidator.CheckDomain(domain, [.. (await store.ProvidersPageAsync(new PageRequest(PageRequest.MaxLimit, null), ct)).Items.Select(p => new ProviderData(p.Id, p.Kind, p.Label, p.CustomerNumber, p.Endpoint, p.HasSecret))], v);
         return v.Error is { } e ? (null, e) : (domain, null);
     }

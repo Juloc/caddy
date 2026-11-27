@@ -78,8 +78,8 @@ public sealed class ProxyStore(NpgsqlDataSource db, SecretBox box)
 
     // ---------- domains
 
-    private const string DomainColumns = "id, name, cert_plan, cover_apex, challenge, dns_provider_id, enabled";
-    private static DomainData ReadDomain(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetBoolean(3), r.GetString(4), r.IsDBNull(5) ? null : r.GetGuid(5), r.GetBoolean(6));
+    private const string DomainColumns = "id, name, cert_plan, cover_apex, challenge, dns_provider_id, enabled, extra_wildcards";
+    private static DomainData ReadDomain(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetBoolean(3), r.GetString(4), r.IsDBNull(5) ? null : r.GetGuid(5), r.GetBoolean(6), r.GetFieldValue<string[]>(7));
 
     public Task<List<DomainData>> DomainsAsync(CancellationToken ct = default) =>
         db.QueryAsync($"select {DomainColumns} from domains order by name", ReadDomain, ct);
@@ -99,8 +99,8 @@ public sealed class ProxyStore(NpgsqlDataSource db, SecretBox box)
         var id = Ids.New();
         try
         {
-            return (await db.FirstAsync($"insert into domains (id, name, cert_plan, cover_apex, challenge, dns_provider_id, enabled) values ($1, $2, $3, $4, $5, $6, $7) returning {DomainColumns}",
-                ReadDomain, ct, id, d.Name, d.CertPlan, d.CoverApex, d.Challenge, d.DnsProviderId, d.Enabled))!;
+            return (await db.FirstAsync($"insert into domains (id, name, cert_plan, cover_apex, challenge, dns_provider_id, enabled, extra_wildcards) values ($1, $2, $3, $4, $5, $6, $7, $8) returning {DomainColumns}",
+                ReadDomain, ct, id, d.Name, d.CertPlan, d.CoverApex, d.Challenge, d.DnsProviderId, d.Enabled, d.Extra.ToArray()))!;
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("domain.name_taken", "This domain exists."); }
     }
@@ -109,8 +109,8 @@ public sealed class ProxyStore(NpgsqlDataSource db, SecretBox box)
     {
         try
         {
-            return await db.FirstAsync($"update domains set name = $2, cert_plan = $3, cover_apex = $4, challenge = $5, dns_provider_id = $6, enabled = $7 where id = $1 returning {DomainColumns}",
-                ReadDomain, ct, d.Id, d.Name, d.CertPlan, d.CoverApex, d.Challenge, d.DnsProviderId, d.Enabled);
+            return await db.FirstAsync($"update domains set name = $2, cert_plan = $3, cover_apex = $4, challenge = $5, dns_provider_id = $6, enabled = $7, extra_wildcards = $8 where id = $1 returning {DomainColumns}",
+                ReadDomain, ct, d.Id, d.Name, d.CertPlan, d.CoverApex, d.Challenge, d.DnsProviderId, d.Enabled, d.Extra.ToArray());
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("domain.name_taken", "This domain exists."); }
     }

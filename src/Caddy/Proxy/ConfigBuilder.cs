@@ -79,7 +79,11 @@ public static class ConfigBuilder
         foreach (var d in domains.Values)
         {
             var names = managed[d.Id] = new SortedSet<string>(StringComparer.Ordinal);
-            if (d.CertPlan == "wildcard") { names.Add("*." + d.Name); if (d.CoverApex) names.Add(d.Name); }
+            if (d.CertPlan == "wildcard")
+            {
+                names.Add("*." + d.Name); if (d.CoverApex) names.Add(d.Name);
+                foreach (var x in d.Extra) names.Add($"*.{x}.{d.Name}");   // the extra wildcards: routes "a.x" are covered by these (same policy, same DNS issuer)
+            }
         }
         foreach (var (r, d) in routes)
             if (ProxyValidator.ResolveCertificate(d, r).OwnName is { } own) managed[d.Id].Add(own);

@@ -76,6 +76,8 @@ public class DnsRuleTests
         Assert.Equal("dns.reserved", Code(Do(Delete("6"))));
         Assert.Equal("dns.reserved", Code(Do(Create(R("", "_acme-challenge", "TXT", "x")))));
         Assert.Equal("dns.reserved", Code(Do(Create(R("", "_acme-challenge.app", "TXT", "x")))));
+        Assert.Equal("dns.reserved", Code(Do(Create(R("", "_acme-challenge.os", "TXT", "x")))));   // below an extra wildcard label (*.os.example.com)
+        Assert.True(DnsRules.IsHidden(R("9", "_acme-challenge.os", "TXT", "x")));
         Assert.True(DnsRules.IsHidden(Zone[5])); Assert.False(DnsRules.IsHidden(Zone[0]));
     }
 
