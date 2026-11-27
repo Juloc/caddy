@@ -644,11 +644,11 @@ One table `app_grants` (one key per grant) and `routes.made_by` as a foreign key
 
 ### As built (milestone 7, decided 2026-11-27)
 
-The owner's decisions: the apps get **a place of their own, "Apps", in the menu** (draft A: built like "Anbieter", a table of grants whose row folds open to the app's routes and its last calls, "+ App verbinden" in the bar at the bottom); `pages` gets a grant with **a bare `*` on `juloc.de`** ("jeder freie Name") plus the exact label `preview` on `pages.juloc.de`. Everything above stays the contract; this part says how it is built.
+The owner's decisions: the apps get **a place of their own, "Apps", in the menu** (draft A: built like "Anbieter", a table of grants whose row folds open to the app's routes and its last calls, "+ App verbinden" in the bar at the bottom); `pages` gets a grant with **a bare `*` on `example.com`** ("jeder freie Name") plus the exact label `preview` on `pages.example.com`. Everything above stays the contract; this part says how it is built.
 
 **One code for a name that is not free.** `name_unavailable` stays one code for "taken by the owner, taken by another app, covered by the owner's wildcard route, reserved" (so a key cannot map the owner's host names). `pages` maps it to its "name not free" line.
 
-**Several domains, one list of patterns.** A grant lists domains (`app_grant_domains`) and one list of patterns that applies to each of them; a host belongs to the longest listed domain it ends with. A pattern never contains a dot: `preview` on the domain `pages.juloc.de` gives `preview.pages.juloc.de`; the label part of an ask (the host minus the domain) is exactly one label.
+**Several domains, one list of patterns.** A grant lists domains (`app_grant_domains`) and one list of patterns that applies to each of them; a host belongs to the longest listed domain it ends with. A pattern never contains a dot: `preview` on the domain `pages.example.com` gives `preview.pages.example.com`; the label part of an ask (the host minus the domain) is exactly one label.
 
 **Data (migration 019).**
 - `app_grants`: `id`, `name` (the app's id, e.g. `pages`, unique), `label` (shown name), `upstream_host`, `upstream_port`, `upstream_tls`, `mode` (`public` or `protected`), `patterns text[]`, `any_name boolean` (the bare `*`, ticked knowingly), `max_routes` (default 20), `new_names_per_day` (default 20), `enabled`, `key_id` (the visible part), `key_hash` (SHA-256 of the whole key), `prev_key_hash` and `prev_key_until` (rotation overlap, 10 minutes), `created_at`, `updated_at`, `last_call_at`.
