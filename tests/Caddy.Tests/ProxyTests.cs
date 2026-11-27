@@ -124,6 +124,18 @@ public class ProxyTests
     }
 
     [Fact]
+    public void Netcup_gets_the_long_propagation_wait_but_a_development_authority_does_not()
+    {
+        var wild = WildcardDomain();
+        var real = Doc(Build(Snap([wild], Proxy(wild)), new ProxySettings()))["apps"]!["tls"]!["automation"]!["policies"]![0]!["issuers"]![0]!["challenges"]!["dns"]!;
+        Assert.Equal("netcup", (string)real["provider"]!["name"]!);
+        Assert.Equal(ConfigBuilder.NetcupPropagationDelay, (string)real["propagation_delay"]!);
+        Assert.Equal(ConfigBuilder.NetcupPropagationTimeout, (string)real["propagation_timeout"]!);
+        var dev = Doc(Build(Snap([wild], Proxy(wild)), new ProxySettings(AcmeDirectory: "https://acme.test/dir")))["apps"]!["tls"]!["automation"]!["policies"]![0]!["issuers"]![0]!["challenges"]!["dns"]!;
+        Assert.Null(dev["propagation_delay"]);
+    }
+
+    [Fact]
     public void A_name_the_data_does_not_own_is_refused()
     {
         var d = WildcardDomain();
