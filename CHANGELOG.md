@@ -2,6 +2,11 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
+## 0.1.2 (2026-11-27)
+
+- Overview: no stray "null" when the head has no button.
+- Import: the notes on protected routes and access groups say what happens now (protected routes arrive with "Needs sign-in", switched off).
+
 ## 0.1.1 (2026-11-27)
 
 - Netcup: the DNS challenge waits 10 minutes for the TXT record and checks for up to 15 (Caddy's default 2 minutes failed every certificate order on the real installation).
