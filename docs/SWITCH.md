@@ -73,3 +73,7 @@ So on the test stack each move costs **about two seconds without answers**. On t
 - Typing the DNS provider's credentials.
 - The first sign-in and the second factor.
 - Whether a difference found by the comparison is acceptable.
+
+## Done on the real installation (2026-11-27)
+
+Done as above, with these differences: the stack is named `proxy` (the old one is `caddy`); the import read a copy of only the five tables it needs (the old schema held 3.7 GB of statistics); the staging certificate was skipped because the provider test (read and write) passed, and the first real orders showed the Netcup wait problem fixed in 0.1.1; the switch ran detached on the host (`~/proxy/switch.sh`, with an automatic way back after 60 s without an answer), because the terminal used for it itself went through the proxy. Gap: 12.8 s. Details in STATE.md.
