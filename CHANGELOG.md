@@ -2,6 +2,12 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
+## 0.2.0 (2026-11-27)
+
+- Milestone 7: apps of the family ask for their own routes. The owner connects an app on the new page "Apps" (domains, names, public or protected, limits, a key shown once); the app calls `/api/apps/v1` on the internal network; its routes are applied from the live state only, never with the owner's unapplied work, and show as "von <app>" in Routen. Independent security review, its 17 findings fixed.
+- Domains: "Weitere Wildcards" (*.X.<domain>) on a wildcard domain, routes like `preview.pages` covered by them.
+- DDNS can keep a wildcard record (`*`) on the address; a domain inside another domain's zone says so instead of failing.
+
 ## 0.1.3 (2026-11-27)
 
 - Proxy routes keep open WebSockets and streams for up to an hour after an apply (`stream_close_delay`); before, every apply cut all terminals and remote desktops going through the proxy.
