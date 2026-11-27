@@ -80,7 +80,9 @@ internal sealed class FakeData : ISnapshotSource, IProxySettingsSource, ISecretF
     public bool SecretsChanged; public Error? SecretError; public int Restored, Committed;
     public Task<Snapshot> ReadAsync(CancellationToken ct) => Task.FromResult(Data);
     Task<ProxySettings> IProxySettingsSource.ReadAsync(CancellationToken ct) => Task.FromResult(new ProxySettings());
-    public Task<Result<SecretSync>> SyncAsync(Snapshot data, ProxySettings settings, CancellationToken ct) =>
+    public bool WouldChangeSecrets { get; set; }
+    public Task<Result<SecretSync>> SyncAsync(Snapshot data, ProxySettings settings, CancellationToken ct, bool readOnly = false) =>
+        readOnly && WouldChangeSecrets ? Task.FromResult<Result<SecretSync>>(new Error(ErrorKind.Conflict, "secrets.would_change", "x")) :
         Task.FromResult(SecretError is { } e ? (Result<SecretSync>)e : new SecretSync(SecretsChanged, _ => { Restored++; return Task.CompletedTask; }, _ => { Committed++; return Task.CompletedTask; }));
 }
 

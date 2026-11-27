@@ -92,7 +92,8 @@ internal static class ProxyApplyEndpoints
 
     internal static async Task<IResult> Preview(Snapshot snapshot, RevisionStore revisions, IProxyGateway gateway, IProxySettingsSource settingsSource, CancellationToken ct)
     {
-        var built = ConfigBuilder.Build(snapshot, await settingsSource.ReadAsync(ct));
+        var settings = await settingsSource.ReadAsync(ct);
+        var built = ConfigBuilder.Build(snapshot, settings);
         if (!built.Ok) return built.Error!.ToHttp();
         var read = await gateway.ReadConfigAsync(ct);
         var live = await revisions.LiveAsync(ct);
@@ -100,7 +101,7 @@ internal static class ProxyApplyEndpoints
         var drift = read.Ok && liveJson != "null" && (live.Digest is not null && Canonical.Digest(liveJson) != live.Digest || live.Adopt);
         var before = await revisions.LiveDataAsync(ct);
         var diff = Changes.LineDiff(liveJson == "null" ? "" : Changes.Pretty(liveJson), Changes.Pretty(built.Value.Json));
-        return Results.Ok(new PreviewResult(built.Value.Digest, Changes.Compute(before, snapshot), Changes.Warnings(before, snapshot), diff, drift, read.Ok));
+        return Results.Ok(new PreviewResult(ConfigBuilder.ExpectDigest(snapshot, settings, built.Value.Digest), Changes.Compute(before, snapshot), Changes.Warnings(before, snapshot), diff, drift, read.Ok));
     }
 
     /// <summary>
@@ -112,7 +113,7 @@ internal static class ProxyApplyEndpoints
         if (await revisions.FindAsync(id, ct) is null || await revisions.DataAsync(id, ct) is not { } old) return Error.NotFound();
         var now = await store.SnapshotAsync(ct);
         if (old.Domains.Any(d => d.DnsProviderId is { } p && now.Providers.All(x => x.Id != p))) return Error.Conflict("back_to.provider_missing", "A DNS provider of that revision no longer exists.");
-        return new Snapshot(now.Providers, old.Domains, old.Routes);
+        return new Snapshot(now.Providers, old.Domains, await store.RestorableRoutesAsync(old.Routes, ct));
     }
 
     private static Validator Also(this Validator v, Action<Validator> act) { act(v); return v; }

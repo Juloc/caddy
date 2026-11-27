@@ -133,6 +133,64 @@ public class AppRuleTests
     [InlineData("*.os.example.com", "a.os.example.com", true)] [InlineData("*.os.example.com", "a.example.com", false)] [InlineData("a.example.com", "a.example.com", false)]
     public void An_owners_wildcard_covers_one_label(string route, string host, bool covers) => Assert.Equal(covers, AppRules.WildcardCovers(route, host));
 
+    [Fact]
+    public void A_key_at_its_limit_learns_nothing_about_taken_names_and_the_name_of_any_domain_is_taken()
+    {
+        var taken = new WorldRoute("site-b.example.com", null);
+        Assert.Equal("limit_reached", AppRules.Check(Grant(max: 1), "site-b.example.com", false, World(inUse: 1, routes: taken)));          // the limit first: a taken name is not told
+        Assert.Equal("name_unavailable", AppRules.Check(Grant(max: 3), "site-b.example.com", false, World(inUse: 1, routes: taken)));
+        // a domain of the installation that this grant does not hold: its name as a host under a domain of the grant
+        var only = Grant() with { DomainIds = [Example.Id] };
+        Assert.Equal("name_unavailable", AppRules.Check(only with { AnyName = true }, "pages.example.com", false, World()));
+        Assert.Equal("invalid_host", AppRules.Check(only with { AnyName = true }, "example.com", false, World()));
+    }
+
+    [Fact]
+    public void A_new_route_whose_name_the_owner_took_meanwhile_is_not_added_and_is_told()
+    {
+        var owner = Route() with { Id = Guid.NewGuid(), Label = "site-a", MadeBy = null };                       // site-a.example.com, the owner's, live
+        var wild = Route() with { Id = Guid.NewGuid(), Label = "*", MadeBy = null };
+        var asked = Route() with { Id = Guid.NewGuid() };
+        var same = AppApplyPlan.Build(Live(owner), [Row(asked)], new Dictionary<Guid, bool> { [G] = true });
+        Assert.Equal([asked.Id], same.Collided.Select(c => c.Id)); Assert.Empty(same.Items); Assert.Single(same.Data.Routes);
+        var covered = AppApplyPlan.Build(Live(wild), [Row(asked)], new Dictionary<Guid, bool> { [G] = true });
+        Assert.Single(covered.Collided);
+    }
+
+    [Fact]
+    public void Two_domain_rows_that_make_the_same_host_are_a_duplicate_for_the_validator()
+    {
+        var inner = new DomainData(Guid.NewGuid(), "a.example.com", "single", true, "http", null, true);
+        RouteData R(DomainData d, string label) => new(Guid.NewGuid(), d.Id, label, "/", "proxy", 0, true, "inherit", "up", 9000, false, false, false, null, false, null, null, null, null);
+        var snapshot = new Snapshot([], [Example, inner], [R(Example, "x.a"), R(inner, "x")]);                    // both are x.a.example.com
+        Assert.NotNull(ProxyValidator.Validate(snapshot));
+        Assert.Null(ProxyValidator.Validate(new Snapshot([], [Example, inner], [R(Example, "x.a"), R(inner, "y")])));
+    }
+
+    [Fact]
+    public void The_digest_the_owner_previews_does_not_change_when_an_app_adds_a_route()
+    {
+        var d = Example;
+        RouteData R(string label, Guid? by) => new(Guid.NewGuid(), d.Id, label, "/", "proxy", 0, true, "inherit", "up", 9000, false, false, false, null, false, null, null, null, null, MadeBy: by);
+        var owner = R("own", null);
+        var before = new Snapshot([], [d], [owner]);
+        var after = new Snapshot([], [d], [owner, R("site-a", G)]);
+        string Expect(Snapshot x) => ConfigBuilder.ExpectDigest(x, new ProxySettings(), ConfigBuilder.Build(x, new ProxySettings()).Value.Digest);
+        Assert.Equal(Expect(before), Expect(after));
+        Assert.NotEqual(ConfigBuilder.Build(before, new ProxySettings()).Value.Digest, ConfigBuilder.Build(after, new ProxySettings()).Value.Digest);
+        Assert.NotEqual(Expect(before), Expect(new Snapshot([], [d], [owner, R("other", null)])));                  // a route of the owner's own still changes it
+    }
+
+    [Fact]
+    public void The_limiter_holds_at_most_a_fixed_number_of_entries_and_the_audit_of_wrong_keys_is_rationed()
+    {
+        var limiter = new AppLimiter(new ManualTime(DateTimeOffset.Parse("2026-11-27T10:00:10Z")));
+        for (var i = 0; i < AppLimiter.MaxEntries; i++) Assert.True(limiter.Request("key" + i, out _));
+        Assert.Equal(AppLimiter.RequestsPerMinute, Enumerable.Range(0, 100).Count(i => limiter.Request("invented" + i, out _)));   // the table is full: new keys share one bucket, nothing grows
+        var ok = Enumerable.Range(0, 100).Count(_ => limiter.AuditUnauthorized());
+        Assert.Equal(AppLimiter.UnauthorizedAuditPerMinute, ok);
+    }
+
     // ---------- the key
 
     [Fact]
@@ -282,20 +340,25 @@ public class AppRuleTests
     // ---------- the door is not reachable from outside
 
     [Fact]
-    public void The_proxy_answers_404_for_the_door_of_the_apps_before_any_route_on_every_host()
+    public void The_proxy_answers_404_for_the_door_of_the_apps_only_on_hosts_that_lead_to_this_app_and_the_gate_everywhere()
     {
         var d = new DomainData(Guid.NewGuid(), "example.com", "single", true, "http", null, true);
-        var r = new RouteData(Guid.NewGuid(), d.Id, "app", "/", "proxy", 0, true, "inherit", "up", 9000, false, false, false, null, false, null, null, null, null);
-        var built = ConfigBuilder.Build(new Snapshot([], [d], [r]), new ProxySettings());
+        RouteData R(string label, string host, int port) => new(Guid.NewGuid(), d.Id, label, "/", "proxy", 0, true, "inherit", host, port, false, false, false, null, false, null, null, null, null);
+        var built = ConfigBuilder.Build(new Snapshot([], [d], [R("self", "app", 8080), R("hub", "hub", 3000)]), new ProxySettings());
         Assert.True(built.Ok);
         var routes = JsonNode.Parse(built.Value.Json)!["apps"]!["http"]!["servers"]!["main"]!["routes"]!.AsArray();
-        var firstHostRoute = routes.Select((x, i) => (x, i)).First(t => t.x!["match"]?[0]?["host"] is not null).i;
-        var door = routes.Select((x, i) => (x, i)).Single(t => t.x!["match"]?[0]?["path"]?.AsArray().Any(p => (string?)p == "/api/apps/*") == true);
-        Assert.True(door.i < firstHostRoute);                                               // before any route of the owner
-        Assert.Null(door.x!["match"]![0]!["host"]);                                         // every host
-        var paths = door.x["match"]![0]!["path"]!.AsArray().Select(p => (string)p!).ToArray();
-        Assert.Contains("/api/apps", paths); Assert.Contains("/api/apps/*", paths); Assert.Contains("/api/gate/*", paths);
-        Assert.Equal(404, (int)door.x["handle"]![0]!["status_code"]!);
-        Assert.True((bool)door.x["terminal"]!);
+        var firstHostRoute = routes.Select((x, i) => (x, i)).First(t => t.x!["match"]?[0]?["host"] is not null && t.x["match"]![0]!["path"] is null).i;   // the first real route
+        // the gate: every host
+        var gate = routes.Single(x => x!["match"]?[0]?["path"]?.AsArray().Any(p => (string?)p == "/api/gate/*") == true)!;
+        Assert.Null(gate["match"]![0]!["host"]);
+        // the door of the apps: only the host of the route that leads to this app (app:8080), before any real route; the hub's host passes it through to its upstream
+        var door = routes.Where(x => x!["match"]?[0]?["path"]?.AsArray().Any(p => (string?)p == "/api/apps/*") == true).ToList();
+        var only = Assert.Single(door)!;
+        Assert.Equal(["self.example.com"], only["match"]![0]!["host"]!.AsArray().Select(h => (string)h!).ToArray());
+        Assert.Equal(["/api/apps", "/api/apps/*"], only["match"]![0]!["path"]!.AsArray().Select(p => (string)p!).ToArray());
+        Assert.Equal(404, (int)only["handle"]![0]!["status_code"]!);
+        Assert.True((bool)only["terminal"]!);
+        Assert.True(routes.IndexOf(only) < firstHostRoute);
+        Assert.DoesNotContain("hub.example.com\"],\"path\":[\"/api/apps", built.Value.Json);
     }
 }

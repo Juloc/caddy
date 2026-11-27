@@ -56,23 +56,33 @@ public sealed class PgApplyLock(NpgsqlDataSource db) : IApplyLock
 /// </summary>
 public sealed class SecretFiles(ProxyStore store, Caddy.Gate.GateService gate) : ISecretFiles
 {
-    public async Task<Result<SecretSync>> SyncAsync(Snapshot data, ProxySettings settings, CancellationToken ct)
+    public async Task<Result<SecretSync>> SyncAsync(Snapshot data, ProxySettings settings, CancellationToken ct, bool readOnly = false)
     {
         var dir = settings.SecretDirectory;
         var previous = new Dictionary<string, string?>(StringComparer.Ordinal);   // what the files held before this sync (null = there was none)
         try
         {
-            Directory.CreateDirectory(dir);
+            if (!readOnly) Directory.CreateDirectory(dir);
             var wanted = new HashSet<string>(StringComparer.Ordinal);
             foreach (var provider in data.Providers.Where(p => data.Domains.Any(d => d.Enabled && d.DnsProviderId == p.Id)))
             {
                 if (await store.SecretAsync(provider.Id, ct) is not { } secret) return Fail(dir, previous, new Error(ErrorKind.Failed, "secrets.unreadable", $"The secret of provider '{provider.Label}' cannot be read."));
+                if (readOnly)
+                {
+                    if (!Same(dir, ConfigBuilder.SecretName(provider.Id, "KEY"), secret.ApiKey) || !Same(dir, ConfigBuilder.SecretName(provider.Id, "PASS"), secret.ApiPassword)) return new Error(ErrorKind.Conflict, "secrets.would_change", "A secret file would change.");
+                    continue;
+                }
                 Write(dir, ConfigBuilder.SecretName(provider.Id, "KEY"), secret.ApiKey, wanted, previous);
                 Write(dir, ConfigBuilder.SecretName(provider.Id, "PASS"), secret.ApiPassword, wanted, previous);
             }
             // the gate's secret, only while some protected route is switched on (then the proxy reads it at every request)
             var domainsOn = data.Domains.Where(d => d.Enabled).Select(d => d.Id).ToHashSet();
-            if (data.Routes.Any(r => r.Enabled && r.Protected && domainsOn.Contains(r.DomainId))) Write(dir, "GATE_SECRET", await gate.SecretAsync(ct), wanted, previous);
+            if (data.Routes.Any(r => r.Enabled && r.Protected && domainsOn.Contains(r.DomainId)))
+            {
+                if (readOnly) { if (!Same(dir, "GATE_SECRET", await gate.SecretAsync(ct))) return new Error(ErrorKind.Conflict, "secrets.would_change", "A secret file would change."); }
+                else Write(dir, "GATE_SECRET", await gate.SecretAsync(ct), wanted, previous);
+            }
+            if (readOnly) return new SecretSync(false, _ => Task.CompletedTask, _ => Task.CompletedTask);   // nothing was written, and no file nobody names is deleted either
             var stale = Directory.EnumerateFiles(dir).Where(f => IsOurs(Path.GetFileName(f)) && !wanted.Contains(Path.GetFileName(f))).ToList();
             return new SecretSync(previous.Count > 0 || stale.Count > 0,
                 _ => { Restore(dir, previous); return Task.CompletedTask; },
@@ -83,6 +93,8 @@ public sealed class SecretFiles(ProxyStore store, Caddy.Gate.GateService gate) :
             return Fail(dir, previous, new Error(ErrorKind.Failed, "secrets.write_failed", e.Message));
         }
     }
+
+    private static bool Same(string dir, string name, string value) { var path = Path.Combine(dir, name); return File.Exists(path) && File.ReadAllText(path) == value; }
 
     private static bool IsOurs(string name) => name.StartsWith("DNSP_", StringComparison.Ordinal) || name == "GATE_SECRET";
 
@@ -227,27 +239,29 @@ public sealed class RevisionStore(NpgsqlDataSource db) : IRevisionStore
     {
         var existing = (await db.QueryAsync("select id from dns_providers", r => r.GetGuid(0), ct)).ToHashSet();
         if (data.Domains.Any(d => d.DnsProviderId is { } p && !existing.Contains(p))) return Error.Conflict("back_to.provider_missing", "A DNS provider of that revision no longer exists.");
+        try
+        {
         await db.InTransactionAsync(async (conn, tx) =>
         {
-            // a route of an app that goes away with this restore is the owner's deletion: the app sees "removed_by_owner" (ARCHITECTURE.md, section 11)
+            // every route an app holds becomes the owner's (or goes away) with this restore: the app sees "removed_by_owner" and may ask again (ARCHITECTURE.md, section 11)
             await conn.ExecAsync(tx,
                 """
                 insert into app_removed (grant_id, host, reason, at)
                 select r.made_by, case when r.label = '' then d.name else r.label || '.' || d.name end, 'removed_by_owner', now()
                 from routes r join domains d on d.id = r.domain_id
-                where r.made_by is not null and not r.removal_asked and r.id <> all($1)
+                where r.made_by is not null and not r.removal_asked
                 on conflict (grant_id, host) do update set reason = excluded.reason, at = excluded.at
-                """, ct, (object)data.Routes.Select(x => x.Id).ToArray());
+                """, ct);
             await conn.ExecAsync(tx, "delete from routes", ct);
             // a domain an app's grant uses stays (the grant holds it: restrict); the others are replaced by the revision's
             await conn.ExecAsync(tx, "delete from domains where id <> all($1) and id not in (select domain_id from app_grant_domains)", ct, (object)data.Domains.Select(x => x.Id).ToArray());
             foreach (var d in data.Domains)
                 await conn.ExecAsync(tx,
                     """
-                    insert into domains (id, name, cert_plan, cover_apex, challenge, dns_provider_id, enabled) values ($1, $2, $3, $4, $5, $6, $7)
+                    insert into domains (id, name, cert_plan, cover_apex, challenge, dns_provider_id, enabled, extra_wildcards) values ($1, $2, $3, $4, $5, $6, $7, $8)
                     on conflict (id) do update set name = excluded.name, cert_plan = excluded.cert_plan, cover_apex = excluded.cover_apex, challenge = excluded.challenge,
-                                                   dns_provider_id = excluded.dns_provider_id, enabled = excluded.enabled
-                    """, ct, d.Id, d.Name, d.CertPlan, d.CoverApex, d.Challenge, d.DnsProviderId, d.Enabled);
+                                                   dns_provider_id = excluded.dns_provider_id, enabled = excluded.enabled, extra_wildcards = excluded.extra_wildcards
+                    """, ct, d.Id, d.Name, d.CertPlan, d.CoverApex, d.Challenge, d.DnsProviderId, d.Enabled, d.Extra.ToArray());
             foreach (var r in data.Routes)
                 await conn.ExecAsync(tx,
                     """
@@ -257,6 +271,9 @@ public sealed class RevisionStore(NpgsqlDataSource db) : IRevisionStore
                     """, ct, r.Id, r.DomainId, r.Label, r.PathPrefix, r.Kind, r.Position, r.Enabled, r.CertSource, r.UpstreamHost, r.UpstreamPort, r.UpstreamTls,
                     r.UpstreamTlsSkipVerify, r.PreserveHost, r.RedirectTarget, r.RedirectPermanent, r.CustomText, r.CustomAdapted?.ToJsonString(), r.AnswerStatus, r.AnswerBody, r.Note, r.Protected, r.AccessGroupId, r.MadeBy);
         }, ct);
+        }
+        // a domain a grant holds has the name of another one in the revision, or a route clashes: the restore stops with nothing changed (one transaction), and says so
+        catch (PostgresException e) when (e.SqlState is PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.ForeignKeyViolation or PostgresErrorCodes.RestrictViolation) { return Error.Conflict("back_to.conflict", "The data of that revision clashes with what apps hold."); }
         return Result.Success;
     }
 }

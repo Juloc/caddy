@@ -11,7 +11,7 @@ public sealed record RouteAnswer(string Host, bool Protected, string State, stri
 public sealed record GrantAnswer(string Name, string Label, string Mode, IReadOnlyList<string> Domains, IReadOnlyList<string> Patterns, bool AnyName, int Max, int Used, int NewNamesPerDay, bool Enabled);
 
 /// <summary>What the door answers: the status, a body (none for 204 and for errors of the shape of the base) and what is written in the audit.</summary>
-public sealed record DoorResult(int Status, object? Body, string Audit, string? Host = null, int RetryAfter = 0);
+public sealed record DoorResult(int Status, object? Body, string? Audit, string? Host = null, int RetryAfter = 0);
 
 /// <summary>
 /// What the calls of the door do (ARCHITECTURE.md, section 11): ask, read, list, delete. The rules are <see cref="AppRules"/>; this class is the database around them
@@ -59,7 +59,7 @@ public sealed class AppService(AppStore store, AppLimiter limiter, AppApplier ap
     {
         if (!IsHost(host)) return Invalid(host, wantProtected);
         var grant = await store.FindRowAsync(who.Grant.Id, ct) ?? who.Grant;
-        var world = await store.WorldAsync(grant, await settings.ReadAsync(ct), ct);
+        var world = await store.WorldAsync(grant, await settings.ReadAsync(ct), await revisions.LiveDataAsync(ct), ct);
         var reason = AppRules.Check(grant.Rule, host, wantProtected, world);
         if (reason == AppReasons.InvalidHost) return Invalid(host, wantProtected);
         var held = world.Routes.Any(r => r.Host == host && r.MadeBy == grant.Id);
@@ -72,9 +72,14 @@ public sealed class AppService(AppStore store, AppLimiter limiter, AppApplier ap
         var domain = AppRules.DomainOf(world.Domains.Where(d => grant.Rule.DomainIds.Contains(d.Id)), host)!;
         var label = host[..^(domain.Name.Length + 1)];
         var retry = 0;
-        var result = await store.PutRouteAsync(grant.View, domain, label, wantProtected, () => limiter.Change(who.KeyId, out retry), ct);
+        var result = await store.PutRouteAsync(grant.View, domain, label, wantProtected, () => limiter.Change(who.KeyId, out retry), who.KeyId, who.Address, ct);
         switch (result)
         {
+            case AppStore.PutResult.GrantDisabled:   // switched off between the rules and the lock
+                return new(200, new RouteAnswer(host, wantProtected, AppStates.Refused, AppReasons.GrantDisabled, clock.GetUtcNow(), null), "refused:" + AppReasons.GrantDisabled, host);
+            case AppStore.PutResult.LimitReached:
+                if (!held) await store.RecordRefusedAsync(grant.Id, host, AppReasons.LimitReached, ct);
+                return new(200, new RouteAnswer(host, wantProtected, AppStates.Refused, AppReasons.LimitReached, clock.GetUtcNow(), null), "refused:" + AppReasons.LimitReached, host);
             case AppStore.PutResult.RateLimited: return new(429, null, "rate_limited", host, retry);
             case AppStore.PutResult.Taken:
                 await store.RecordRefusedAsync(grant.Id, host, AppReasons.NameUnavailable, ct);
@@ -82,7 +87,7 @@ public sealed class AppService(AppStore store, AppLimiter limiter, AppApplier ap
             case AppStore.PutResult.Unchanged: return new(200, await StateOfAsync(grant, host, ct), "unchanged", host);
             default:
                 applier.Poke();
-                return new(result == AppStore.PutResult.Created ? 201 : 200, await StateOfAsync(grant, host, ct), result == AppStore.PutResult.Created ? "created" : "changed", host);
+                return new(result == AppStore.PutResult.Created ? 201 : 200, await StateOfAsync(grant, host, ct), null, host);   // the audit row was written with the change
         }
     }
 
@@ -121,14 +126,16 @@ public sealed class AppService(AppStore store, AppLimiter limiter, AppApplier ap
         if (!IsHost(host)) return Invalid(host);
         var grant = await store.FindRowAsync(who.Grant.Id, ct) ?? who.Grant;
         var route = (await store.RoutesOfAsync(grant.Id, ct)).FirstOrDefault(r => r.Host == host);
-        if (route is null) { await store.DeleteRouteAsync(grant.Id, host, false, ct); return new(204, null, "gone", host); }   // a refused ask is forgotten; a host that is gone answers 204 as well
-        var live = await revisions.LiveDataAsync(ct);
-        var isLive = live is not null && live.Routes.Any(r => r.Id == route.Route.Id);
-        if (!route.RemovalAsked && !limiter.Change(who.KeyId, out var retry)) return new(429, null, "rate_limited", host, retry);
-        var done = await store.DeleteRouteAsync(grant.Id, host, isLive, ct);
-        if (done == AppStore.DeleteResult.Gone) return new(204, null, "deleted", host);
-        applier.Poke();
-        return new(202, new RouteAnswer(host, route.Route.Protected, AppStates.Removing, null, clock.GetUtcNow(), null), "removing", host);
+        if (route is null) { await store.ForgetRefusedAsync(grant.Id, host, ct); return new(204, null, "gone", host); }   // a refused ask is forgotten; a host that is gone answers 204 as well
+        if (!route.RemovalAsked)
+        {
+            var (today, cap) = await store.ChangesTodayAsync(grant.Id, ct);
+            if (today >= cap) return new(429, null, "refused:" + AppReasons.LimitReached, host, 3600);   // the changes of a day are used up (a reload of the proxy each)
+            if (!limiter.Change(who.KeyId, out var retry)) return new(429, null, "rate_limited", host, retry);
+            await store.MarkRemovalAsync(grant.Id, host, ct);
+            applier.Poke();
+        }
+        return new(202, new RouteAnswer(host, route.Route.Protected, AppStates.Removing, null, clock.GetUtcNow(), null), route.RemovalAsked ? "removing:again" : "removing", host);
     }
 
     // ---------- for the owner

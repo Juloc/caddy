@@ -41,7 +41,11 @@ public interface ISnapshotSource { Task<Snapshot> ReadAsync(CancellationToken ct
 public interface IProxySettingsSource { Task<ProxySettings> ReadAsync(CancellationToken ct); }
 
 /// <summary>Writes the provider secrets as files for Caddy's DNS module (it reads them at every load). Returns whether any file changed (then the load must be forced).</summary>
-public interface ISecretFiles { Task<Result<SecretSync>> SyncAsync(Snapshot data, ProxySettings settings, CancellationToken ct); }
+public interface ISecretFiles
+{
+    /// <param name="readOnly">Only look: when a file would be written or removed, answer <c>secrets.would_change</c> and change nothing (the apply of an app never carries the owner's unapplied credentials).</param>
+    Task<Result<SecretSync>> SyncAsync(Snapshot data, ProxySettings settings, CancellationToken ct, bool readOnly = false);
+}
 
 /// <summary>
 /// What a sync of the secret files did. Before a load files are only added or replaced, so the running configuration never names a file that is gone:

@@ -30,7 +30,7 @@ public static class AppRules
     /// <summary>At most this many certificate orders a day for a grant on domains with single certificates (the same number counts against the certificate authority's limits).</summary>
     public const int SingleCertsPerDay = 5;
 
-    /// <summary>The reason an ask is refused, or null when it is fine. Order: invalid_host, grant_disabled, not_in_grant, domain_disabled, mode_not_allowed, name_not_allowed, name_unavailable, limit_reached.</summary>
+    /// <summary>The reason an ask is refused, or null when it is fine. Order: invalid_host, grant_disabled, not_in_grant, domain_disabled, mode_not_allowed, name_not_allowed, limit_reached, name_unavailable.</summary>
     public static string? Check(GrantRule grant, string host, bool wantProtected, AppWorld world)
     {
         // 1 the shape of the name: lower case, no port, no wildcard, not the apex, exactly one label before the domain
@@ -49,20 +49,19 @@ public static class AppRules
         // 6 the name fits a pattern (or the owner ticked "any free name")
         var label = host[..^(domain.Name.Length + 1)];
         if (!Matches(grant.Patterns, grant.AnyName, label)) return AppReasons.NameNotAllowed;
-        // 7 taken (by the owner, by another app, covered by a wildcard route of the owner) or reserved: one answer for all of it, so a key cannot map the owner's names
-        if (world.Reserved.Contains(label, StringComparer.Ordinal)) return AppReasons.NameUnavailable;
-        var held = false;
-        foreach (var r in world.Routes)
-        {
-            if (r.Host == host) { if (r.MadeBy == grant.Id) held = true; else return AppReasons.NameUnavailable; }
-            else if (r.MadeBy != grant.Id && WildcardCovers(r.Host, host)) return AppReasons.NameUnavailable;
-        }
-        // 8 the maximum, the new names of a day and the certificate orders of a day (a name the grant holds already is not new)
+        // 7 the maximum, the new names of a day and the certificate orders of a day, for a name the grant does not hold yet (a name it holds is not new). Before the next check,
+        //   so that a key at its limit cannot be used to find out which names are taken.
+        var held = world.Routes.Any(r => r.Host == host && r.MadeBy == grant.Id);
         if (!held)
         {
             if (world.InUse >= grant.MaxRoutes || world.NewNamesToday >= grant.NewNamesPerDay) return AppReasons.LimitReached;
             if (domain.CertPlan == "single" && world.NewSingleCertNamesToday >= SingleCertsPerDay) return AppReasons.LimitReached;
         }
+        // 8 taken (by the owner, by another app, covered by a wildcard route of the owner, the name of any domain of the installation) or reserved: one answer for all of it,
+        //   so a key cannot map the owner's names
+        if (world.Reserved.Contains(label, StringComparer.Ordinal) || world.Domains.Any(d => d.Name == host)) return AppReasons.NameUnavailable;
+        foreach (var r in world.Routes)
+            if (r.MadeBy != grant.Id && (r.Host == host || WildcardCovers(r.Host, host))) return AppReasons.NameUnavailable;
         return null;
     }
 

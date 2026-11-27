@@ -20,6 +20,13 @@ public static class ConfigBuilder
     /// <summary>The name of the environment placeholder (and of the secret file) that holds one secret of a provider.</summary>
     public static string SecretName(Guid providerId, string part) => $"DNSP_{providerId:N}_{part}";
 
+    /// <summary>
+    /// The digest an owner's preview and apply agree on: the configuration without the routes that apps made. An app may add or change a route between the owner's preview and apply;
+    /// that must not make the apply fail with "the data changed after the preview". <paramref name="fallback"/> when the reduced data cannot be built.
+    /// </summary>
+    public static string ExpectDigest(Snapshot data, ProxySettings settings, string fallback) =>
+        data.Routes.All(r => r.MadeBy is null) ? fallback : Build(data with { Routes = [.. data.Routes.Where(r => r.MadeBy is null)] }, settings) is { Ok: true } built ? built.Value.Digest : fallback;
+
     public static Result<ProxyConfig> Build(Snapshot data, ProxySettings settings)
     {
         if (ProxyValidator.Validate(data, settings.CustomHandlers) is { } error) return error;
@@ -116,9 +123,13 @@ public static class ConfigBuilder
         // always there: with the limiter "off" it only has a very high limit, because the same handler serves the block list and the owner's allow-list (review of milestone 4, point 5)
         list.Add(new JsonObject { ["handle"] = new JsonArray(GuardHandler(settings)) });
         // first of all, for every host and every route: a client cannot bring the headers the gate speaks in (they would reach an upstream as if the proxy had set them),
-        // and the doors of the gate and of the apps are not reachable from outside at all (the secret and the keys are the second line, not the only one; the apps call the app on the internal network)
+        // and the door of the gate is not reachable from outside at all (the secret is the second line, not the only one)
         list.Add(new JsonObject { ["handle"] = new JsonArray(new JsonObject { ["handler"] = "headers", ["request"] = new JsonObject { ["delete"] = new JsonArray(GateHeaders.Select(h => (JsonNode)h).ToArray()) } }) });
-        list.Add(new JsonObject { ["match"] = new JsonArray(new JsonObject { ["path"] = new JsonArray("/api/gate", "/api/gate/*", "/api/apps", "/api/apps/*") }), ["handle"] = new JsonArray(Static(404, "Not found")), ["terminal"] = true });
+        list.Add(new JsonObject { ["match"] = new JsonArray(new JsonObject { ["path"] = new JsonArray("/api/gate", "/api/gate/*") }), ["handle"] = new JsonArray(Static(404, "Not found")), ["terminal"] = true });
+        // the door of the apps (/api/apps/v1) is this app's own: on a host whose route leads to this app it is not reachable from outside (the apps call the app on the internal network).
+        // Other hosts pass /api/apps through to their upstream: another service (the hub) serves that path itself.
+        foreach (var host in ordered.Where(x => x.Route.Kind == RouteKinds.Proxy && IsThisApp(x.Route, settings)).Select(x => x.Host).Distinct(StringComparer.Ordinal))
+            list.Add(new JsonObject { ["match"] = new JsonArray(new JsonObject { ["host"] = new JsonArray(host), ["path"] = new JsonArray("/api/apps", "/api/apps/*") }), ["handle"] = new JsonArray(Static(404, "Not found")), ["terminal"] = true });
         foreach (var host in ordered.Where(x => x.Route.Protected).Select(x => x.Host).Distinct(StringComparer.Ordinal)) foreach (var gateRoute in GateRoutes(host, settings)) list.Add(gateRoute);
         foreach (var (r, _, host) in ordered) list.Add(RouteJson(r, host, settings, protectedHosts));
         list.Add(new JsonObject { ["handle"] = new JsonArray(Static(404, "Not found")) });   // a host nobody owns
@@ -259,6 +270,10 @@ public static class ConfigBuilder
             ["terminal"] = true,
         };
     }
+
+    /// <summary>Does this proxy route lead to this app itself (the address the proxy reaches the app at, <see cref="ProxySettings.AppUpstream"/>)?</summary>
+    internal static bool IsThisApp(RouteData r, ProxySettings settings) =>
+        string.Equals($"{r.UpstreamHost}:{r.UpstreamPort}", settings.AppUpstream, StringComparison.OrdinalIgnoreCase);
 
     private static JsonArray Concat(JsonArray a, JsonArray b) { var all = new JsonArray(); foreach (var x in a.ToList()) { a.Remove(x); all.Add(x); } foreach (var x in b.ToList()) { b.Remove(x); all.Add(x); } return all; }
 

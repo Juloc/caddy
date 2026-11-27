@@ -3,7 +3,7 @@ using Microsoft.Extensions.Hosting;
 
 namespace Caddy.Apps;
 
-public enum AppRound { Nothing, Applied, Blocked, Failed, Busy, Unreachable, Unknown }
+public enum AppRound { Nothing, Applied, Blocked, Failed, Busy, Unreachable, Unknown, Stale }
 
 /// <summary>
 /// The apply of the apps (ARCHITECTURE.md, section 11): one background worker takes the asks and removals of every app, waits three seconds so that asks of a moment become one apply,
@@ -67,29 +67,48 @@ public sealed class AppApplier(AppStore store, ApplyEngine engine, IRevisionStor
     /// <summary>One round: what the apps asked since the live revision, applied as one revision. Public so a test can run it without the waiting.</summary>
     public async Task<AppRound> RunRoundAsync(CancellationToken ct)
     {
+        // an owner's apply can seal between reading the live revision and taking the lock: the engine says so (stale_base) and the round is built again from the new live one
+        for (var attempt = 0; ; attempt++)
+        {
+            var round = await RoundAsync(ct);
+            if (round != AppRound.Stale) return round;
+            if (attempt >= 2) return AppRound.Busy;
+        }
+    }
+
+    private async Task<AppRound> RoundAsync(CancellationToken ct)
+    {
         var rows = await store.AllAppRoutesAsync(ct);
         if (rows.Count == 0) { _blocked = false; return AppRound.Nothing; }
         var live = await revisions.LiveAsync(ct);
         // an old revision has no settings snapshot, and the first read of a foreign proxy has no data of ours: nothing to build from, so nothing is applied until the owner's next apply
         var settings = live.RevisionId is { } id && !live.Adopt ? await revisions.SettingsAsync(id, ct) : null;
         var data = live.RevisionId is { } id2 && !live.Adopt ? await revisions.DataAsync(id2, ct) : null;
+        // a row an app asked to delete that never went live goes at once (nothing to take out of the proxy)
+        var dead = rows.Where(r => r.RemovalAsked && (data is null || data.Routes.All(x => x.Id != r.Route.Id))).Select(r => r.Route.Id).ToList();
+        if (dead.Count > 0) { await store.DeleteRemovedAsync(dead, ct); rows = [.. rows.Where(r => !dead.Contains(r.Route.Id))]; }
+        if (rows.Count == 0) { _blocked = false; return AppRound.Nothing; }
         if (settings is null || data is null) return Block(live.RevisionId, rows.Any(r => Pending(r)));
 
         var grants = (await store.GrantsAsync(ct)).ToDictionary(g => g.Id);
         var plan = AppApplyPlan.Build(data, rows, grants.ToDictionary(g => g.Key, g => g.Value.Enabled));
-        if (plan.IsEmpty) { _blocked = false; return AppRound.Nothing; }
+        if (plan.Collided.Count > 0) await store.FailAddedAsync(plan.Collided, AppReasons.NameUnavailable, ct);   // the owner took the name since the ask
+        if (plan.Items.Count == 0 && plan.RemovedRouteIds.Count == 0) { _blocked = false; return AppRound.Nothing; }
 
         var actor = string.Join(", ", plan.Items.Select(i => grants[i.GrantId].Label).Distinct()) + " (App)";
         var reason = AppApplyPlan.Reason(plan.Items, grants.ToDictionary(g => g.Key, g => g.Value.Name));
-        var result = await engine.ApplyAsync(new ApplyRequest(null, actor, reason, Snapshot: plan.Data, Kind: "app", Settings: settings, AfterSealed: _ => { certificates?.Trigger(); return Task.CompletedTask; }), ct);
+        var result = await engine.ApplyAsync(new ApplyRequest(null, actor, reason, Snapshot: plan.Data, Kind: "app", Settings: settings, AfterSealed: _ => { certificates?.Trigger(); return Task.CompletedTask; },
+            ExpectLiveRevision: live.RevisionId, KeepSecretFiles: true), ct);
         if (!result.Ok)
         {
             switch (result.Error!.Code)
             {
                 case "apply.busy": return AppRound.Busy;
-                case "apply.drift": return Block(live.RevisionId, true);
+                case "apply.stale_base": return AppRound.Stale;
+                // the proxy was changed by hand, or the secret files are not what the live revision used (the owner has credentials that are not applied): nothing goes along
+                case "apply.drift" or "apply.secrets_changed": return Block(live.RevisionId, true);
                 case "proxy.unreachable": return AppRound.Unreachable;
-                default: await store.FailAddedAsync(plan.Added, ct); return AppRound.Failed;   // the proxy would not take it (the build refused it)
+                default: await store.FailAddedAsync(plan.Added, AppReasons.ApplyFailed, ct); return AppRound.Failed;   // the proxy would not take it (the build refused it)
             }
         }
         switch (result.Value.State)
@@ -99,7 +118,7 @@ public sealed class AppApplier(AppStore store, ApplyEngine engine, IRevisionStor
                 _blocked = false;
                 return AppRound.Applied;
             case ApplyState.Unknown: return AppRound.Unknown;
-            default: await store.FailAddedAsync(plan.Added, ct); return AppRound.Failed;   // rejected, rolled back or failed: the proxy runs what it ran before
+            default: await store.FailAddedAsync(plan.Added, AppReasons.ApplyFailed, ct); return AppRound.Failed;   // rejected, rolled back or failed: the proxy runs what it ran before
         }
     }
 
