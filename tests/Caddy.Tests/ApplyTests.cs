@@ -40,7 +40,7 @@ internal sealed class MemoryRevisions : IRevisionStore
 
     public Task<Revision> InsertAsync(NewRevision n, CancellationToken ct)
     {
-        var r = new Revision(Guid.CreateVersion7(), DateTimeOffset.UtcNow, n.ActorId, n.ActorName, n.Reason, n.Kind, n.RestoredFrom, n.State, n.ErrorCode, n.ErrorDetail, n.Digest, null);
+        var r = new Revision(Guid.CreateVersion7(), DateTimeOffset.UtcNow, n.ActorId, n.ActorName, n.Reason, n.Kind, n.RestoredFrom, n.State, n.ErrorCode, n.ErrorDetail, n.Digest, null, n.Changes);
         Items.Add((r, n.Data, n.ConfigJson));
         return Task.FromResult(r);
     }
@@ -117,6 +117,19 @@ public class ApplyTests
         Assert.Equal(["lock:ok", "read_live:ok", "build:ok", "secrets:ok", "record:ok", "load:ok", "verify:ok", "seal:ok"], StepNames());
         Assert.Equal("applied", _rev.Get(r.Value.RevisionId!.Value).State);
         Assert.Equal(ConfigBuilder.Build(_data.Data, new ProxySettings()).Value.Digest, _rev.LiveDigest);
+    }
+
+    [Fact]
+    public async Task A_revision_keeps_what_it_changed_in_words_data()
+    {
+        var first = await Apply();
+        var added = Assert.Single(_rev.Get(first.Value.RevisionId!.Value).Changes!, c => c.Code == "route.added");   // against nothing: the domain and the route are new
+        Assert.Equal("route.added", added.Code); Assert.NotNull(added.After); Assert.Null(added.Before);
+        _data.Data = Snap(Proxy("app"), Proxy("two"));
+        var second = await Apply();
+        var changes = _rev.Get(second.Value.RevisionId!.Value).Changes!;
+        Assert.DoesNotContain(changes, c => c.Code == "domain.added");                  // only what differs from the live revision, not the whole state
+        Assert.Contains(changes, c => c.Code == "route.added" && c.Subject.StartsWith("two.") && c.After == "up:9000");
     }
 
     [Fact]

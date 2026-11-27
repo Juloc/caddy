@@ -1,9 +1,9 @@
 /* Routen (REDESIGN, "Routen"): a table as a tree, one folding block per domain (the domain itself, subdomains one level under it, paths under their host), markers as symbols,
  * selection, search and filters; a second tab "Verlauf" as a timeline; the route dialog (big, two columns). Anwenden is the dialog of apply.js. */
-import { t, fmtNumber, fmtDay } from '/base/i18n.js';
+import { t, tp, fmtNumber, fmtDay } from '/base/i18n.js';
 import { h, icon, api, field, switchField, segmented, choiceTiles, formValues, showErrors, clearErrors, openDialog, confirmDialog, toast, emptyState, errorText, ApiError, notice } from '/base/base.js';
 import { table, tabs, chips, timeline } from '/base/parts.js';
-import { hostOf, loadAll, kindIcon, targetText, getStatus, mainBar, closeBar, codeText, fmtTime } from './common.js';
+import { hostOf, loadAll, kindIcon, targetText, getStatus, mainBar, closeBar, codeText, fmtTime, changeText } from './common.js';
 import { openApply } from './apply.js';
 
 const KINDS = ['proxy', 'redirect', 'answer', 'custom'];
@@ -298,10 +298,13 @@ async function historyView(refresh) {
       if (!day || day.label !== label) { day = { label, items: [] }; days.push(day); }
       const live = r.id === status.liveRevisionId;
       const reason = [codeText(r.errorCode), r.errorDetail].filter(Boolean).join(': ');
+      const list = r.changes || [];
+      const title = r.reason || (list.length === 1 ? list[0].subject : list.length > 1 ? tp('rt.changesN', list.length) : t('rev.kind.' + r.kind));
       day.items.push({
-        state: tone[r.state] || 'danger', title: r.reason || t('rev.kind.' + r.kind), time: fmtTime(r.createdAt),
+        state: tone[r.state] || 'danger', title, time: fmtTime(r.createdAt),
         meta: [r.actorName, t('rev.state.' + r.state)].filter(Boolean).join(' · '),
-        body: h('div', { class: 'rt-rev' }, reason && r.state !== 'applied' ? h('p', { class: 'rt-reason', text: reason }) : null,
+        body: h('div', { class: 'rt-rev' }, list.length ? h('ul', { class: 'rt-changes' }, list.map((c) => h('li', null, h('span', { text: changeText(c) }), c.before || c.after ? h('span', { class: 'rt-ba mono', text: [c.before, c.after].filter(Boolean).join(' → ') }) : null))) : null,
+          reason && r.state !== 'applied' ? h('p', { class: 'rt-reason', text: reason }) : null,
           h('div', { class: 'rt-rev-actions' }, h('button', { class: 'btn mini quiet icon-only', type: 'button', title: t('history.detail'), 'aria-label': t('history.detail'), onclick: () => revisionDialog(r.id, { onChange: refresh }) }, icon('info')),
             r.state === 'applied' && r.kind !== 'adopt' && !live ? h('button', { class: 'btn mini quiet icon-only', type: 'button', title: t('history.back'), 'aria-label': t('history.back'), onclick: () => backTo(r.id, refresh) }, icon('refresh')) : null,
             live ? h('span', { class: 'rt-live', text: t('rt.liveNow') }) : null)),

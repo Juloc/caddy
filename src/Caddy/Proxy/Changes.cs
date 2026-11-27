@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 namespace Caddy.Proxy;
 
 /// <summary>One change in plain words: a stable code (the browser turns it into a sentence in the person's language), what it is about, and which fields changed.</summary>
-public sealed record Change(string Code, string Subject, IReadOnlyList<string> Fields, Guid? Id = null);
+public sealed record Change(string Code, string Subject, IReadOnlyList<string> Fields, Guid? Id = null, string? Before = null, string? After = null);
 
 public sealed record Warning(string Code, string Subject);
 
@@ -36,14 +36,14 @@ public static class Changes
         var oldRoutes = before.Routes.ToDictionary(r => r.Id);
         var newRoutes = after.Routes.ToDictionary(r => r.Id);
         foreach (var r in after.Routes)
-            if (!oldRoutes.TryGetValue(r.Id, out var o)) { if (r.Enabled) list.Add(new("route.added", Label(r, newDomains), [], r.Id)); }
+            if (!oldRoutes.TryGetValue(r.Id, out var o)) { if (r.Enabled) list.Add(new("route.added", Label(r, newDomains), [], r.Id, After: Target(r))); }
             else if (Differing(o, r) is { Count: > 0 } f)
             {
-                if (o.Enabled && !r.Enabled) list.Add(new("route.disabled", Label(o, oldDomains), [], r.Id));
-                else if (!o.Enabled && r.Enabled) list.Add(new("route.enabled", Label(r, newDomains), [], r.Id));
-                else if (r.Enabled) list.Add(new("route.changed", Label(r, newDomains), f.Where(x => x != "enabled").ToArray(), r.Id));
+                if (o.Enabled && !r.Enabled) list.Add(new("route.disabled", Label(o, oldDomains), [], r.Id, Target(o)));
+                else if (!o.Enabled && r.Enabled) list.Add(new("route.enabled", Label(r, newDomains), [], r.Id, After: Target(r)));
+                else if (r.Enabled) list.Add(new("route.changed", Label(r, newDomains), f.Where(x => x != "enabled").ToArray(), r.Id, Target(o) is var tb && Target(r) is var ta && tb != ta ? tb : null, Target(o) != Target(r) ? Target(r) : null));
             }
-        foreach (var r in before.Routes.Where(r => r.Enabled && !newRoutes.ContainsKey(r.Id))) list.Add(new("route.removed", Label(r, oldDomains), [], r.Id));
+        foreach (var r in before.Routes.Where(r => r.Enabled && !newRoutes.ContainsKey(r.Id))) list.Add(new("route.removed", Label(r, oldDomains), [], r.Id, Target(r)));
 
         var oldProviders = before.Providers.ToDictionary(p => p.Id);
         foreach (var p in after.Providers)
@@ -67,6 +67,15 @@ public static class Changes
             if (g.Any(r => r.Protected) && g.Any(r => !r.Protected)) list.Add(new("host.mixed", g.Key));
         return list;
     }
+
+    /// <summary>What a route does, as one plain text that needs no language ("upstream:9000", "301 https://example.net"): the before and after of a change in the history.</summary>
+    internal static string Target(RouteData r) => r.Kind switch
+    {
+        RouteKinds.Proxy => $"{r.UpstreamHost}:{r.UpstreamPort}",
+        RouteKinds.Redirect => $"{(r.RedirectPermanent ? 301 : 302)} {r.RedirectTarget}",
+        RouteKinds.Answer => $"{r.AnswerStatus}",
+        _ => "custom",
+    };
 
     private static List<string> Differing<T>(T a, T b)
     {

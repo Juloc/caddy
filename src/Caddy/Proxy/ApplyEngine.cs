@@ -110,12 +110,14 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
 
         // 1 build
         var data = req.Snapshot ?? await snapshots.ReadAsync(ct);
+        // what this revision changes against the one that is live now: kept with it, so the history can say it in words later
+        var changes = Changes.Compute(recorded.RevisionId is { } liveId && !recorded.Adopt ? await revisions.DataAsync(liveId, ct) : null, data);
         var settings = await settingsSource.ReadAsync(ct);
         var built = ConfigBuilder.Build(data, settings);
         if (!built.Ok)
         {
             steps.Add("build", "failed", Detail(("code", built.Error!.Code)));
-            var rejected = await revisions.InsertAsync(new(req.ActorId, req.ActorName, req.Reason, req.Kind, req.RestoredFrom, data, null, "", "rejected", "build.invalid", JsonSerializer.Serialize(built.Error.Fields)), ct);
+            var rejected = await revisions.InsertAsync(new(req.ActorId, req.ActorName, req.Reason, req.Kind, req.RestoredFrom, data, null, "", "rejected", "build.invalid", JsonSerializer.Serialize(built.Error.Fields), changes), ct);
             await revisions.AddStepsAsync(rejected.Id, steps.List, ct);
             return built.Error;
         }
@@ -127,7 +129,7 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
         if (!written.Ok)
         {
             steps.Add("secrets", "failed", Detail(("code", written.Error!.Code)));
-            var refused = await revisions.InsertAsync(new(req.ActorId, req.ActorName, req.Reason, req.Kind, req.RestoredFrom, data, candidate.Json, candidate.Digest, "rejected", written.Error.Code, written.Error.Message), ct);
+            var refused = await revisions.InsertAsync(new(req.ActorId, req.ActorName, req.Reason, req.Kind, req.RestoredFrom, data, candidate.Json, candidate.Digest, "rejected", written.Error.Code, written.Error.Message, changes), ct);
             await revisions.AddStepsAsync(refused.Id, steps.List, ct);
             return new ApplyOutcome(ApplyState.Rejected, refused.Id, written.Error.Code, written.Error.Message, [], steps.List);
         }
@@ -136,7 +138,7 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
         if (candidate.Digest == liveDigest && !req.Force && !sync.Changed) return new ApplyOutcome(ApplyState.NoChanges, null, null, null, [], steps.List);
 
         // 2 record
-        var revision = await revisions.InsertAsync(new(req.ActorId, req.ActorName, req.Reason, req.Kind, req.RestoredFrom, data, candidate.Json, candidate.Digest, "applying", null, null), ct);
+        var revision = await revisions.InsertAsync(new(req.ActorId, req.ActorName, req.Reason, req.Kind, req.RestoredFrom, data, candidate.Json, candidate.Digest, "applying", null, null, changes), ct);
         steps.Add("record", "ok");
         async Task<ApplyOutcome> End(ApplyState state, string? code, string? detail, IReadOnlyList<string>? pending = null)
         {

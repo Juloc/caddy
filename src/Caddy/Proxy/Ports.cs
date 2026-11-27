@@ -56,9 +56,9 @@ public sealed record RevisionStep(int Seq, string Name, string State, System.Tex
 
 public sealed record Revision(
     Guid Id, DateTimeOffset CreatedAt, Guid? ActorId, string ActorName, string Reason, string Kind, Guid? RestoredFrom, string State,
-    string? ErrorCode, string? ErrorDetail, string Digest, DateTimeOffset? AppliedAt);
+    string? ErrorCode, string? ErrorDetail, string Digest, DateTimeOffset? AppliedAt, IReadOnlyList<Change>? Changes = null);
 
-public sealed record NewRevision(Guid? ActorId, string ActorName, string Reason, string Kind, Guid? RestoredFrom, Snapshot Data, string? ConfigJson, string Digest, string State, string? ErrorCode, string? ErrorDetail);
+public sealed record NewRevision(Guid? ActorId, string ActorName, string Reason, string Kind, Guid? RestoredFrom, Snapshot Data, string? ConfigJson, string Digest, string State, string? ErrorCode, string? ErrorDetail, IReadOnlyList<Change>? Changes = null);
 
 /// <param name="Adopt">The live revision is the first read of a running proxy: what runs there is foreign, its data are not the wanted state.</param>
 public sealed record LiveState(Guid? RevisionId, string? Digest, bool Adopt = false);
