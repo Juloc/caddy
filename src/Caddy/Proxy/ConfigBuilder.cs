@@ -11,6 +11,8 @@ namespace Caddy.Proxy;
 public static class ConfigBuilder
 {
     public const string StagingCa = "https://acme-staging-v02.api.letsencrypt.org/directory";
+    /// <summary>How long Caddy waits before it checks a new TXT record at Netcup, and how long it keeps checking (section 5; the old installation's values).</summary>
+    public const string NetcupPropagationDelay = "10m", NetcupPropagationTimeout = "15m";
     public const string MainServer = "main", CanaryServer = "canary", AccessLogger = "main";
 
     /// <summary>The name of the environment placeholder (and of the secret file) that holds one secret of a provider.</summary>
@@ -347,7 +349,15 @@ public static class ConfigBuilder
                 ["api_password"] = "{env." + SecretName(dns.Id, "PASS") + "}",
             };
             if (dns.Endpoint.Length > 0) provider["endpoint"] = dns.Endpoint;
-            issuer["challenges"] = new JsonObject { ["dns"] = new JsonObject { ["provider"] = provider } };
+            var challenge = new JsonObject { ["provider"] = provider };
+            // Netcup's name servers take minutes to serve a new TXT record; Caddy's default wait (2 minutes) ends before that and every order fails.
+            // The values the old installation used for years. Not for a development authority (AcmeDirectory), whose fake DNS answers at once.
+            if (dns.Kind == "netcup" && string.IsNullOrEmpty(settings.AcmeDirectory))
+            {
+                challenge["propagation_delay"] = NetcupPropagationDelay;
+                challenge["propagation_timeout"] = NetcupPropagationTimeout;
+            }
+            issuer["challenges"] = new JsonObject { ["dns"] = challenge };
         }
         return issuer;
     }
