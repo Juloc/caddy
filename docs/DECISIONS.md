@@ -47,7 +47,7 @@ The owner chose an embedded column store for everything read from Caddy's access
 - **Guard events stay in PostgreSQL:** a few rows an hour, joined and counted by the protection logic with `inet` addresses; nothing to gain in a column file.
 - **A move, not a reset** of the old statistics: the sums are kept forever and the daily top lists cannot be rebuilt; `StatsMover` copies everything in one DuckDB transaction before migration 017 drops the old tables (it runs in `Program.cs`, before the migrations; a failure stops the start).
 - **The ceiling reads `pragma database_size` plus the write-ahead log**, and level 1 is the file's size minus the (estimated, 120 bytes a row) sum tables, because a column store reports no size per table. The days dropped are chosen by their share of the rows.
-- **Memory:** `memory_limit` 128 MB and 2 threads are set (the defaults are 80 % of the machine and every core). Measured: the memory is worse than with PostgreSQL (docs/STATE.md): an accepted cost of the 7-fold smaller storage, said there.
+- **Memory:** `memory_limit` 256 MB and 1 thread are set (the defaults are 80 % of the machine and every core); 256 MB is a ceiling, not a reservation: 64 MB made a cycle after a fold fail every time (docs/STATE.md). The writer is open only while there is work (closed after 45 s), so an idle app holds no DuckDB memory: measured 46 MB of its own memory at idle, below PostgreSQL's earlier numbers; the peak of a large backlog is higher (about 200 MB), an accepted cost of the 6-fold smaller storage.
 - **SHOULD rules:** none of base/RULES.md is left unfollowed by this change.
 
 
