@@ -10,7 +10,6 @@ import { routesPage } from '/pages/routes.js';
 import { domainsPage } from '/pages/domains.js';
 import { settingsPage } from '/pages/settings.js';
 import { gatePage, deniedPage } from '/pages/gate.js';
-import { recordsPage } from '/pages/records.js';
 import { protectionPage } from '/pages/protection.js';
 import { statsPage } from '/pages/stats.js';
 import { providersPage } from '/pages/providers.js';
@@ -51,7 +50,8 @@ function run(me) {
     '/routes/history': () => routesPage(pages, { tab: 'history' }),
     '/domains': () => domainsPage(pages),
     '/providers': () => providersPage(pages),
-    '/domains/:id/records': (p) => recordsPage(pages, p),
+    '/domains/:id/records': (p) => domainsPage(pages, { open: p.id }),
+    '/domains/:id/edit': (p) => domainsPage(pages, { edit: p.id }),
     '/protection': () => protectionPage(me),
     '/stats': () => statsPage(me),
     '/stats/:host': (p) => statsPage(me, { host: decodeURIComponent(p.host) }),

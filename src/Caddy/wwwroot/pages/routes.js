@@ -60,7 +60,7 @@ export async function routesPage(pages, { tab = 'routes' } = {}) {
       onAdd: () => openRouteDialog({ domainId: d.id, onDone: refresh }), addLabel: t('rt.addRoute', { name: d.name }),
       onActive: async (on) => { try { await api('PUT', '/api/domains/' + d.id, domainBody(d, on)); refresh(); } catch (e) { toast(errorText(e), { kind: 'danger' }); refresh(); } },
       menu: [
-        { label: t('rt.domain.edit'), icon: 'edit', href: '#/domains' },
+        { label: t('rt.domain.edit'), icon: 'edit', href: '#/domains/' + d.id + '/edit' },
         { label: t('rt.domain.stats'), icon: 'activity', href: '#/stats/' + encodeURIComponent(d.name) },
         { label: t('rt.domain.dns'), icon: 'list', href: '#/domains/' + d.id + '/records' },
         '-',
