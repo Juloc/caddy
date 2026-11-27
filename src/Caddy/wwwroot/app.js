@@ -9,7 +9,7 @@ import { overviewPage } from '/pages/overview.js';
 import { routesPage } from '/pages/routes.js';
 import { domainsPage } from '/pages/domains.js';
 import { settingsPage } from '/pages/settings.js';
-import { gatePage, deniedPage } from '/pages/gate.js';
+import { gatePage, deniedPage, decode as decodeGate } from '/pages/gate.js';
 import { protectionPage } from '/pages/protection.js';
 import { statsPage } from '/pages/stats.js';
 import { providersPage } from '/pages/providers.js';
@@ -19,7 +19,9 @@ addMessages('de', de);
 addMessages('en', en);
 pwa();
 
-start({ icon: 'shield', onSignedIn: run });
+// a person sent here from a protected host sees where the sign-in leads
+const gateAsk = location.hash.startsWith('#/gate/') ? decodeGate(location.hash.slice(7)) : null;
+start({ icon: 'shield', line: gateAsk && gateAsk.host ? t('gate.signInFor', { host: gateAsk.host }) : undefined, onSignedIn: run });
 
 function run(me) {
   const frame = shell({
