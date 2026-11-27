@@ -84,7 +84,7 @@ services:
       retries: 20
 
   app:
-    image: ghcr.io/juloc/caddy:0.1.3
+    image: ghcr.io/juloc/caddy:0.2.0
     restart: unless-stopped
     depends_on:
       db:
@@ -113,6 +113,10 @@ services:
       - logs:/var/log/caddy:ro               # the access log, read by the one reader
       - guard:/run/caddy-guard               # the block list and the guard's event file
     # NO "ports:": the app is reached through Caddy (a route for its own host), never directly from outside.
+    networks:
+      default:
+      apps:
+        aliases: [caddy-app]                 # milestone 7: apps of the family on this shared network call http://caddy-app:8080/api/apps/v1 (a key is needed for anything)
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
     healthcheck:
@@ -123,7 +127,7 @@ services:
       retries: 3
 
   caddy:
-    image: ghcr.io/juloc/caddy-proxy:0.1.3
+    image: ghcr.io/juloc/caddy-proxy:0.2.0
     restart: unless-stopped
     depends_on:
       caddy-init:
@@ -153,10 +157,10 @@ services:
     #   - default
     #   - upstreams
 
-# networks:
-#   upstreams:
-#     external: true
-#     name: the-name-of-the-old-stacks-network
+networks:
+  apps:
+    external: true
+    name: proxy                              # a shared Docker network (create it once: docker network create proxy); upstreams of other stacks join it too
 
 volumes:
   data:          # the database, the server's key file, the database password: back this up
