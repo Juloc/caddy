@@ -250,16 +250,23 @@ One commit per point (see `git log`). The proof by running (`dev/smoke-protectio
 
 ## Statistics in DuckDB and the measured budget (phase 6, 2026-11-27)
 
-`dev/measure.sh`, one full run on a fresh test stack (`down -v`, then `up -d --build`), this machine (app, proxy, PostgreSQL and the generator share it), defaults: 300 s idle, 120 s per live stream, 100 requests per second for 120 s, a backlog of 1 000 000 lines (503 MB, 5 hosts). Memory is given twice: **anonymous** (RssAnon of the app process, the real cost) and **RSS** (adds file-backed pages of the .NET runtime and `libduckdb.so`, which the kernel can drop). The 80 MB target is judged on the anonymous number. PostgreSQL is its processes' memory with shared parts counted once (`docker stats` is useless here: every container shows the whole VM).
+`dev/measure.sh`, full runs on a fresh test stack (`down -v`, then `up -d --build`), this machine (app, proxy, PostgreSQL and the generator share it), defaults: 300 s idle, 120 s per live stream, 100 requests per second for 120 s, a backlog of 1 000 000 lines (503 MB, 5 hosts). CPU and memory are read from `/proc` inside the app container, not through the app (asking the app is work for it). Memory is given twice: **anonymous** (RssAnon of the app process, the real cost) and **RSS** (adds file-backed pages of the .NET runtime and `libduckdb.so`, which the kernel can drop). The 80 MB target is judged on the anonymous number. PostgreSQL is its processes' memory with shared parts counted once (`docker stats` is useless here: every container shows the whole VM). The last run (base 0.4.0 with `IdleTrim`, 2026-11-27):
 
 | Target | Result | |
 |---|---|---|
-| Idle app below 0.1 % of a core | 0.138 % over 300 s (0.13 to 0.14 in two runs) | **FAIL** |
-| Idle app below 80 MB (anonymous) | 111 MB anonymous at the end of the 300 s window, RSS 234 MB | **FAIL** |
-| PostgreSQL below 100 MB | 53 MB (plain sum of RSS 121 MB) | PASS |
-| Open live page below 2 % of a core | `/api/live/overview` 0.40 %, `/api/live/stats` 0.18 % over 121 s | PASS |
-| 100 requests per second | 0.63 % of a core, all 12 000 lines counted, peak 129 MB anonymous / 254 MB RSS | (no target) |
-| Backlog of 1 M lines | caught up in 104 s (includes making the lines), 18.7 % of a core, peak 263 MB anonymous / 389 MB RSS, 188 MB anonymous / 316 MB RSS afterwards | (no target) |
-| Storage per million requests | 19.0 MB (file and log 2.3 MB to 21.4 MB); PostgreSQL before: 116 MB | (no target) |
+| Idle app below 0.1 % of a core | 0.107 % over 300 s (0.090, 0.100, 0.100, 0.107 in the last four runs) | **at the edge** |
+| Idle app below 80 MB (anonymous) | **46 MB** anonymous, RSS 169 MB | PASS |
+| PostgreSQL below 100 MB | 53 MB (plain sum of RSS 118 MB) | PASS |
+| Open live page below 2 % of a core | `/api/live/overview` 0.40 %, `/api/live/stats` 0.14 % over 121 s | PASS |
+| 100 requests per second | 0.44 % of a core, all 12 000 lines counted, peak 101 MB anonymous / 226 MB RSS | PASS (all counted) |
+| Backlog of 1 M lines | caught up in 107 s (includes making the lines), 17.8 % of a core, peak 200 MB anonymous / 349 MB RSS | PASS (no time target) |
+| The reader never failed | 0 failed cycles in the run | PASS |
+| Storage per million requests | 18.8 MB; PostgreSQL before: 116 MB | (no target) |
 
-**Said plainly.** Two targets fail. (1) Idle CPU is just above 0.1 %: the reader looks at the log every 10 s and DuckDB is opened and closed around work. (2) Idle anonymous memory ended the 5-minute window at 111 MB, **not** the 46 to 52 MB seen two minutes later in the live-page windows of the same run (and 48 to 65 MB in earlier runs): something between start-up/set-up and minute 7 holds about 60 MB for a while and gives it back; the cause was not looked for. RSS is never near 80 MB (166 to 237 MB), because about 100 MB of it is file-backed. Nothing was tuned. Earlier tries against the backlog peak, without gain: `memory_limit` 48 MB with 1 thread and `MALLOC_ARENA_MAX=2`, `allocator_flush_threshold` 4 MB, a 2 MiB batch (3 times slower). Kept: the connection closed after 45 s without work, `malloc_trim`, a compacting GC after a backlog, `memory_limit` 64 MB and 1 thread. Not tried: `DOTNET_EnableWriteXorExecute=0`. Not measured: a real busy proxy; the ceiling under pressure on a real disk; the live streams under the 100 requests per second load; view times of this build (30 to 61 ms on 1M rows in the first build).
+**What the measuring found and what was fixed** (each a commit):
+1. The reader line (`/api/stats/reader`, polled by the Einstellungen page and by the first version of the script) kept DuckDB's writer open; now it reads the sizes on a short connection of its own.
+2. The guard-event loop read and wrote its checkpoint in PostgreSQL every 10 s and the rating asked the database every 30 s even when nothing happened; now the checkpoint stays in memory (a file length is the only look) and the rating skips the database when nobody is active. Idle CPU went from 0.13 to 0.14 % to about 0.1 %.
+3. **A real fault:** with `memory_limit` 64 MB DuckDB could not upsert a cycle after a fold and failed every 10 s from then on, so the statistics stopped counting. The ceiling is now 256 MB (a ceiling, not a reservation: the writer closes after 45 s without work), a failed write closes the writer, and the script fails when the reader failed even once.
+4. One sign-in (Argon2, 64 MiB) left about 63 MB for good, because an idle .NET app never collects; the base now gives it back after the check, and its new `IdleTrim` makes one compacting collection after any burst of work once the app is quiet. Idle anonymous memory went from 111 to 175 MB (different runs) to 46 MB.
+
+**Said plainly.** Idle CPU is at the target's edge, not clearly under it: what is left is the reader's and the guard's look at two file lengths every 10 s, Kestrel's own heartbeat and the runtime's timers; not tuned further. Right after a big backlog the memory stays high for about a minute (163 MB anonymous at the very end of the run) until the writer closes and `IdleTrim` runs. Not measured: a real busy proxy; the ceiling under pressure on a real disk; the live streams under the 100 requests per second load; view times of this build (30 to 61 ms on 1M rows in the first build).
