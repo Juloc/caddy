@@ -124,6 +124,14 @@ public class ProxyTests
     }
 
     [Fact]
+    public void A_proxy_route_keeps_its_open_streams_through_an_apply()
+    {
+        var wild = WildcardDomain();
+        var json = Build(Snap([wild], Proxy(wild)), new ProxySettings()).Json;
+        Assert.Contains("\"stream_close_delay\":\"" + ConfigBuilder.StreamCloseDelay + "\"", json);
+    }
+
+    [Fact]
     public void Netcup_gets_the_long_propagation_wait_but_a_development_authority_does_not()
     {
         var wild = WildcardDomain();

@@ -2,6 +2,10 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
+## 0.1.3 (2026-11-27)
+
+- Proxy routes keep open WebSockets and streams for up to an hour after an apply (`stream_close_delay`); before, every apply cut all terminals and remote desktops going through the proxy.
+
 ## 0.1.2 (2026-11-27)
 
 - Overview: no stray "null" when the head has no button.

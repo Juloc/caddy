@@ -13,6 +13,8 @@ public static class ConfigBuilder
     public const string StagingCa = "https://acme-staging-v02.api.letsencrypt.org/directory";
     /// <summary>How long Caddy waits before it checks a new TXT record at Netcup, and how long it keeps checking (section 5; the old installation's values).</summary>
     public const string NetcupPropagationDelay = "10m", NetcupPropagationTimeout = "15m";
+    /// <summary>How long an open WebSocket or stream of a proxy route lives on after an apply replaced the configuration it came through.</summary>
+    public const string StreamCloseDelay = "1h";
     public const string MainServer = "main", CanaryServer = "canary", AccessLogger = "main";
 
     /// <summary>The name of the environment placeholder (and of the secret file) that holds one secret of a provider.</summary>
@@ -273,6 +275,9 @@ public static class ConfigBuilder
         {
             ["handler"] = "reverse_proxy",
             ["upstreams"] = new JsonArray(new JsonObject { ["dial"] = $"{host}:{r.UpstreamPort}" }),
+            // an apply loads a new configuration; without this Caddy closes every open WebSocket and stream of the old one at once
+            // (terminals and remote desktops through the proxy broke at every apply, seen on the real installation 2026-11-27)
+            ["stream_close_delay"] = StreamCloseDelay,
         };
         if (r.UpstreamTls)
         {
