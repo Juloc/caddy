@@ -32,6 +32,7 @@ public sealed class StatsMaintenance(StatsStore stats, SettingsStore settings, T
         var foldDue = forceFold || clock.GetUtcNow().UtcDateTime.Hour >= 3 && await stats.MetaAsync("last_fold", ct) != today.ToString("O");
         await stats.EnforceCeilingAsync(s.CeilingBytes, foldDue, ct);
         if (foldDue) await stats.SetMetaAsync("last_fold", today.ToString("O"), ct);
+        await stats.CloseIfIdleAsync(ct);
     }
 }
 
