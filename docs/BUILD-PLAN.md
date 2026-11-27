@@ -66,7 +66,7 @@ Small changes the pages need; each with tests (TEST-01) and, where the schema ch
 
 ## Phase 6: measurement (this repository)
 
-- `dev/measure.sh` (replacing `dev/measure-stats.sh`): idle app CPU and memory, PostgreSQL memory, an open live page, 100 requests per second, a backlog of one million lines, storage per million requests; it prints passed or not against: **idle app below 0.1 % of a core and below 80 MB, PostgreSQL below 100 MB, an open live page below 2 %**.
+- `dev/measure.sh`: idle app CPU and memory, PostgreSQL memory, an open live page, 100 requests per second, a backlog of one million lines, storage per million requests; it prints passed or not against: **idle app below 0.1 % of a core and below 80 MB, PostgreSQL below 100 MB, an open live page below 2 %**.
 - The numbers go into `docs/STATE.md`, honest about what was not met.
 
 ## Who builds
