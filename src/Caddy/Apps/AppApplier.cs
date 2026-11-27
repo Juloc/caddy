@@ -1,0 +1,114 @@
+using Caddy.Proxy;
+using Microsoft.Extensions.Hosting;
+
+namespace Caddy.Apps;
+
+public enum AppRound { Nothing, Applied, Blocked, Failed, Busy, Unreachable, Unknown }
+
+/// <summary>
+/// The apply of the apps (ARCHITECTURE.md, section 11): one background worker takes the asks and removals of every app, waits three seconds so that asks of a moment become one apply,
+/// and applies at most once a minute. It builds the data from <b>the live revision's data and settings plus the changes of apps only</b>, so the owner's unapplied work never goes along,
+/// and runs the ordinary <see cref="ApplyEngine"/> (every step: lock, read live, build, secrets, verify, rollback) as a revision of kind <c>app</c>.
+/// If the live proxy has drifted, or the live revision has no settings snapshot yet (an old one), nothing is applied: the asks stay asked ("blocked_by_drift") until the owner acts.
+/// </summary>
+public sealed class AppApplier(AppStore store, ApplyEngine engine, IRevisionStore revisions, CertificateService? certificates, TimeProvider clock, ILogger<AppApplier> log) : BackgroundService
+{
+    public static readonly TimeSpan Coalesce = TimeSpan.FromSeconds(3), MinGap = TimeSpan.FromMinutes(1), RetryBlocked = TimeSpan.FromMinutes(1), RetryBusy = TimeSpan.FromSeconds(30);
+
+    private readonly SemaphoreSlim _poke = new(0);
+    private int _pending;
+    private volatile bool _urgent;
+    private volatile bool _blocked;
+    private Guid? _blockedLive;
+
+    /// <summary>The apply of apps is blocked right now, for the live revision that is live now (an owner's apply makes a new one and so ends the block).</summary>
+    public bool IsBlocked(Guid? liveRevision) => _blocked && _blockedLive == liveRevision;
+
+    /// <summary>Something asked or was removed: look at it soon. <paramref name="urgent"/> (a grant was switched off) skips the waiting.</summary>
+    public void Poke(bool urgent = false)
+    {
+        if (urgent) _urgent = true;
+        if (Interlocked.Exchange(ref _pending, 1) == 0) _poke.Release();
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stop)
+    {
+        Poke();   // asks that were waiting when the app stopped
+        var lastApply = DateTimeOffset.MinValue; var lastTrim = DateTimeOffset.MinValue;
+        while (!stop.IsCancellationRequested)
+        {
+            try
+            {
+                var poked = await _poke.WaitAsync(TimeSpan.FromHours(1), stop);
+                if (clock.GetUtcNow() - lastTrim >= TimeSpan.FromHours(1)) { lastTrim = clock.GetUtcNow(); await store.TrimAuditAsync(stop); }
+                if (!poked) continue;
+                if (!_urgent)
+                {
+                    await Task.Delay(Coalesce, stop);
+                    if (lastApply + MinGap - clock.GetUtcNow() is { Ticks: > 0 } wait) await Task.Delay(wait, stop);
+                }
+                _urgent = false; Interlocked.Exchange(ref _pending, 0);
+                var round = await RunRoundAsync(stop);
+                if (round is AppRound.Applied or AppRound.Failed) lastApply = clock.GetUtcNow();
+                if (round is AppRound.Blocked or AppRound.Unreachable or AppRound.Unknown) Later(RetryBlocked, stop);
+                else if (round == AppRound.Busy) Later(RetryBusy, stop);
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { return; }
+            catch (Exception e)
+            {
+                log.LogWarning(e, "The apply of the apps failed");
+                Later(RetryBusy, stop);
+            }
+        }
+    }
+
+    private void Later(TimeSpan wait, CancellationToken stop) => _ = Task.Delay(wait, stop).ContinueWith(t => { if (t.IsCompletedSuccessfully) Poke(); }, TaskScheduler.Default);
+
+    /// <summary>One round: what the apps asked since the live revision, applied as one revision. Public so a test can run it without the waiting.</summary>
+    public async Task<AppRound> RunRoundAsync(CancellationToken ct)
+    {
+        var rows = await store.AllAppRoutesAsync(ct);
+        if (rows.Count == 0) { _blocked = false; return AppRound.Nothing; }
+        var live = await revisions.LiveAsync(ct);
+        // an old revision has no settings snapshot, and the first read of a foreign proxy has no data of ours: nothing to build from, so nothing is applied until the owner's next apply
+        var settings = live.RevisionId is { } id && !live.Adopt ? await revisions.SettingsAsync(id, ct) : null;
+        var data = live.RevisionId is { } id2 && !live.Adopt ? await revisions.DataAsync(id2, ct) : null;
+        if (settings is null || data is null) return Block(live.RevisionId, rows.Any(r => Pending(r)));
+
+        var grants = (await store.GrantsAsync(ct)).ToDictionary(g => g.Id);
+        var plan = AppApplyPlan.Build(data, rows, grants.ToDictionary(g => g.Key, g => g.Value.Enabled));
+        if (plan.IsEmpty) { _blocked = false; return AppRound.Nothing; }
+
+        var actor = string.Join(", ", plan.Items.Select(i => grants[i.GrantId].Label).Distinct()) + " (App)";
+        var reason = AppApplyPlan.Reason(plan.Items, grants.ToDictionary(g => g.Key, g => g.Value.Name));
+        var result = await engine.ApplyAsync(new ApplyRequest(null, actor, reason, Snapshot: plan.Data, Kind: "app", Settings: settings, AfterSealed: _ => { certificates?.Trigger(); return Task.CompletedTask; }), ct);
+        if (!result.Ok)
+        {
+            switch (result.Error!.Code)
+            {
+                case "apply.busy": return AppRound.Busy;
+                case "apply.drift": return Block(live.RevisionId, true);
+                case "proxy.unreachable": return AppRound.Unreachable;
+                default: await store.FailAddedAsync(plan.Added, ct); return AppRound.Failed;   // the proxy would not take it (the build refused it)
+            }
+        }
+        switch (result.Value.State)
+        {
+            case ApplyState.Applied or ApplyState.NoChanges:
+                await store.DeleteRemovedAsync(plan.RemovedRouteIds, ct);   // the app's own writes are in the tables already; the removals go now
+                _blocked = false;
+                return AppRound.Applied;
+            case ApplyState.Unknown: return AppRound.Unknown;
+            default: await store.FailAddedAsync(plan.Added, ct); return AppRound.Failed;   // rejected, rolled back or failed: the proxy runs what it ran before
+        }
+    }
+
+    private static bool Pending(AppRouteRow r) => r.RemovalAsked || r.Route.Enabled;
+
+    private AppRound Block(Guid? live, bool anything)
+    {
+        if (!anything) return AppRound.Nothing;
+        _blockedLive = live; _blocked = true;
+        return AppRound.Blocked;
+    }
+}

@@ -3,6 +3,7 @@ using Base.Core;
 using Base.Data;
 using Base.Web;
 using Base.Web.Settings;
+using Caddy.Apps;
 using Caddy.Dns;
 using Caddy.Gate;
 using Caddy.Import;
@@ -26,9 +27,9 @@ builder.AddBase(new BaseAppOptions("caddy", "Caddy", typeof(Program).Assembly)
     // one person in 1.0: the owner, an administrator (SCOPE.md, decisions of 2026-11-24)
     Roles = [new AppRole("admin", new Localized("Administrator", "Administration"))],
     Migrations = [MigrationSet.FromAssembly(typeof(Program).Assembly, "app")],
-    Settings = [.. ProxySettingRules.All, .. ProtectionSettings.Rules_, .. Caddy.Statistics.StatsSettings.Rules],
+    Settings = [.. ProxySettingRules.All, .. ProtectionSettings.Rules_, .. Caddy.Statistics.StatsSettings.Rules, .. AppStore.Rules],
     // the gate is the one own door: the proxy proves itself with the gate secret, the session cookie never counts there (SEC-07)
-    Doors = [GateEndpoints.Door],
+    Doors = [GateEndpoints.Door, AppEndpoints.Door],
 });
 builder.Services.AddSingleton<ProxyStore>();
 builder.Services.AddSingleton<ProviderChecks>();
@@ -67,6 +68,13 @@ builder.Services.AddSingleton<IApplyLock, PgApplyLock>();
 builder.Services.AddSingleton<IProxyGateway, ProxyGateway>();
 builder.Services.AddSingleton<ApplyEngine>();
 builder.Services.AddHostedService<ProxyBackground>();
+// the apps of the family (milestone 7): the grants, the door with its limits, and the one worker that applies what the apps asked
+builder.Services.AddSingleton<AppStore>();
+builder.Services.AddSingleton<AppLimiter>();
+builder.Services.AddSingleton<AppDoor>();
+builder.Services.AddSingleton<AppService>();
+builder.Services.AddSingleton<AppApplier>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<AppApplier>());
 
 var app = builder.Build();
 // the old statistics move from PostgreSQL into the DuckDB file BEFORE migration 017 drops their tables; a failure stops the start (the container restarts and tries again), never loses them
@@ -91,6 +99,8 @@ app.MapProxyData();
 app.MapProxyApply();
 app.MapImport();
 app.MapGate();
+app.MapAppDoor();
+app.MapAppGrants();
 app.MapDns();
 app.MapDdns();
 app.MapProtection();
