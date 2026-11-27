@@ -58,7 +58,7 @@ public sealed record Revision(
     Guid Id, DateTimeOffset CreatedAt, Guid? ActorId, string ActorName, string Reason, string Kind, Guid? RestoredFrom, string State,
     string? ErrorCode, string? ErrorDetail, string Digest, DateTimeOffset? AppliedAt, IReadOnlyList<Change>? Changes = null);
 
-public sealed record NewRevision(Guid? ActorId, string ActorName, string Reason, string Kind, Guid? RestoredFrom, Snapshot Data, string? ConfigJson, string Digest, string State, string? ErrorCode, string? ErrorDetail, IReadOnlyList<Change>? Changes = null);
+public sealed record NewRevision(Guid? ActorId, string ActorName, string Reason, string Kind, Guid? RestoredFrom, Snapshot Data, string? ConfigJson, string Digest, string State, string? ErrorCode, string? ErrorDetail, IReadOnlyList<Change>? Changes = null, ProxySettings? Settings = null);
 
 /// <param name="Adopt">The live revision is the first read of a running proxy: what runs there is foreign, its data are not the wanted state.</param>
 public sealed record LiveState(Guid? RevisionId, string? Digest, bool Adopt = false);
@@ -73,6 +73,8 @@ public interface IRevisionStore
     Task SealAppliedAsync(Guid revisionId, string digest, CancellationToken ct);
     Task<LiveState> LiveAsync(CancellationToken ct);
     Task<Snapshot?> DataAsync(Guid revisionId, CancellationToken ct);
+    /// <summary>The settings the revision was built with (no secrets), or null for a revision made before they were kept.</summary>
+    Task<ProxySettings?> SettingsAsync(Guid revisionId, CancellationToken ct);
     /// <summary>A revision that was not finished (applying, unknown) whose digest is what runs now: the proxy is right and the record is behind.</summary>
     Task<Revision?> FindUnfinishedAsync(string digest, CancellationToken ct);
     /// <summary>The first read of a running proxy: a revision "adopt", applied, live.</summary>

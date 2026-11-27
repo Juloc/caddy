@@ -112,9 +112,9 @@ public static class ConfigBuilder
         // always there: with the limiter "off" it only has a very high limit, because the same handler serves the block list and the owner's allow-list (review of milestone 4, point 5)
         list.Add(new JsonObject { ["handle"] = new JsonArray(GuardHandler(settings)) });
         // first of all, for every host and every route: a client cannot bring the headers the gate speaks in (they would reach an upstream as if the proxy had set them),
-        // and the doors of the gate are not reachable from outside at all (the secret is the second line, not the only one)
+        // and the doors of the gate and of the apps are not reachable from outside at all (the secret and the keys are the second line, not the only one; the apps call the app on the internal network)
         list.Add(new JsonObject { ["handle"] = new JsonArray(new JsonObject { ["handler"] = "headers", ["request"] = new JsonObject { ["delete"] = new JsonArray(GateHeaders.Select(h => (JsonNode)h).ToArray()) } }) });
-        list.Add(new JsonObject { ["match"] = new JsonArray(new JsonObject { ["path"] = new JsonArray("/api/gate", "/api/gate/*") }), ["handle"] = new JsonArray(Static(404, "Not found")), ["terminal"] = true });
+        list.Add(new JsonObject { ["match"] = new JsonArray(new JsonObject { ["path"] = new JsonArray("/api/gate", "/api/gate/*", "/api/apps", "/api/apps/*") }), ["handle"] = new JsonArray(Static(404, "Not found")), ["terminal"] = true });
         foreach (var host in ordered.Where(x => x.Route.Protected).Select(x => x.Host).Distinct(StringComparer.Ordinal)) foreach (var gateRoute in GateRoutes(host, settings)) list.Add(gateRoute);
         foreach (var (r, _, host) in ordered) list.Add(RouteJson(r, host, settings, protectedHosts));
         list.Add(new JsonObject { ["handle"] = new JsonArray(Static(404, "Not found")) });   // a host nobody owns

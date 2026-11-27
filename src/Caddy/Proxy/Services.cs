@@ -151,8 +151,8 @@ public sealed class RevisionStore(NpgsqlDataSource db) : IRevisionStore
     {
         var id = Ids.New();
         return (await db.FirstAsync(
-            $"insert into revisions (id, actor_id, actor_name, reason, kind, restored_from, data, config, digest, state, error_code, error_detail, changes) values ($1, $2, $3, $4, $5, $6, $7::text::jsonb, $8::text::jsonb, $9, $10, $11, $12, $13::text::jsonb) returning {Columns}",
-            Read, ct, id, n.ActorId, n.ActorName, n.Reason, n.Kind, n.RestoredFrom, JsonSerializer.Serialize(n.Data, Changes.Json), n.ConfigJson, n.Digest, n.State, n.ErrorCode, n.ErrorDetail, JsonSerializer.Serialize(n.Changes ?? [], Changes.Json)))!;
+            $"insert into revisions (id, actor_id, actor_name, reason, kind, restored_from, data, config, digest, state, error_code, error_detail, changes, settings) values ($1, $2, $3, $4, $5, $6, $7::text::jsonb, $8::text::jsonb, $9, $10, $11, $12, $13::text::jsonb, $14::text::jsonb) returning {Columns}",
+            Read, ct, id, n.ActorId, n.ActorName, n.Reason, n.Kind, n.RestoredFrom, JsonSerializer.Serialize(n.Data, Changes.Json), n.ConfigJson, n.Digest, n.State, n.ErrorCode, n.ErrorDetail, JsonSerializer.Serialize(n.Changes ?? [], Changes.Json), n.Settings is null ? null : JsonSerializer.Serialize(n.Settings, Changes.Json)))!;
     }
 
     public async Task AddStepsAsync(Guid revisionId, IReadOnlyList<RevisionStep> steps, CancellationToken ct)
@@ -182,6 +182,9 @@ public sealed class RevisionStore(NpgsqlDataSource db) : IRevisionStore
 
     public async Task<Snapshot?> DataAsync(Guid revisionId, CancellationToken ct) =>
         await db.ScalarAsync<string>("select data::text from revisions where id = $1", ct, revisionId) is { } json ? JsonSerializer.Deserialize<Snapshot>(json, Changes.Json) : null;
+
+    public async Task<ProxySettings?> SettingsAsync(Guid revisionId, CancellationToken ct) =>
+        await db.ScalarAsync<string>("select settings::text from revisions where id = $1", ct, revisionId) is { } json ? JsonSerializer.Deserialize<ProxySettings>(json, Changes.Json) : null;
 
     public Task<Revision?> FindUnfinishedAsync(string digest, CancellationToken ct) =>
         db.FirstAsync($"select {Columns} from revisions where digest = $1 and state in ('applying', 'unknown') order by id desc limit 1", Read, ct, digest);
@@ -226,18 +229,33 @@ public sealed class RevisionStore(NpgsqlDataSource db) : IRevisionStore
         if (data.Domains.Any(d => d.DnsProviderId is { } p && !existing.Contains(p))) return Error.Conflict("back_to.provider_missing", "A DNS provider of that revision no longer exists.");
         await db.InTransactionAsync(async (conn, tx) =>
         {
+            // a route of an app that goes away with this restore is the owner's deletion: the app sees "removed_by_owner" (ARCHITECTURE.md, section 11)
+            await conn.ExecAsync(tx,
+                """
+                insert into app_removed (grant_id, host, reason, at)
+                select r.made_by, case when r.label = '' then d.name else r.label || '.' || d.name end, 'removed_by_owner', now()
+                from routes r join domains d on d.id = r.domain_id
+                where r.made_by is not null and not r.removal_asked and r.id <> all($1)
+                on conflict (grant_id, host) do update set reason = excluded.reason, at = excluded.at
+                """, ct, (object)data.Routes.Select(x => x.Id).ToArray());
             await conn.ExecAsync(tx, "delete from routes", ct);
-            await conn.ExecAsync(tx, "delete from domains", ct);
+            // a domain an app's grant uses stays (the grant holds it: restrict); the others are replaced by the revision's
+            await conn.ExecAsync(tx, "delete from domains where id <> all($1) and id not in (select domain_id from app_grant_domains)", ct, (object)data.Domains.Select(x => x.Id).ToArray());
             foreach (var d in data.Domains)
-                await conn.ExecAsync(tx, "insert into domains (id, name, cert_plan, cover_apex, challenge, dns_provider_id, enabled) values ($1, $2, $3, $4, $5, $6, $7)", ct, d.Id, d.Name, d.CertPlan, d.CoverApex, d.Challenge, d.DnsProviderId, d.Enabled);
+                await conn.ExecAsync(tx,
+                    """
+                    insert into domains (id, name, cert_plan, cover_apex, challenge, dns_provider_id, enabled) values ($1, $2, $3, $4, $5, $6, $7)
+                    on conflict (id) do update set name = excluded.name, cert_plan = excluded.cert_plan, cover_apex = excluded.cover_apex, challenge = excluded.challenge,
+                                                   dns_provider_id = excluded.dns_provider_id, enabled = excluded.enabled
+                    """, ct, d.Id, d.Name, d.CertPlan, d.CoverApex, d.Challenge, d.DnsProviderId, d.Enabled);
             foreach (var r in data.Routes)
                 await conn.ExecAsync(tx,
                     """
                     insert into routes (id, domain_id, label, path_prefix, kind, position, enabled, cert_source, upstream_host, upstream_port, upstream_tls, upstream_tls_skip_verify,
-                                        preserve_host, redirect_target, redirect_permanent, custom_text, custom_adapted, answer_status, answer_body, note, protected, access_group_id)
-                    values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::text::jsonb, $18, $19, $20, $21, $22)
+                                        preserve_host, redirect_target, redirect_permanent, custom_text, custom_adapted, answer_status, answer_body, note, protected, access_group_id, made_by)
+                    values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::text::jsonb, $18, $19, $20, $21, $22, (select id from app_grants where id = $23))
                     """, ct, r.Id, r.DomainId, r.Label, r.PathPrefix, r.Kind, r.Position, r.Enabled, r.CertSource, r.UpstreamHost, r.UpstreamPort, r.UpstreamTls,
-                    r.UpstreamTlsSkipVerify, r.PreserveHost, r.RedirectTarget, r.RedirectPermanent, r.CustomText, r.CustomAdapted?.ToJsonString(), r.AnswerStatus, r.AnswerBody, r.Note, r.Protected, r.AccessGroupId);
+                    r.UpstreamTlsSkipVerify, r.PreserveHost, r.RedirectTarget, r.RedirectPermanent, r.CustomText, r.CustomAdapted?.ToJsonString(), r.AnswerStatus, r.AnswerBody, r.Note, r.Protected, r.AccessGroupId, r.MadeBy);
         }, ct);
         return Result.Success;
     }
