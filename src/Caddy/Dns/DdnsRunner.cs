@@ -28,7 +28,7 @@ public sealed class DdnsRunner(NpgsqlDataSource db, ProxyStore store, IDnsClient
     public async Task<Result<(DomainData Domain, DnsAccount Account)>> CheckAsync(Guid domainId, Guid? providerOfJob, string name, string type, CancellationToken ct)
     {
         var v = new Validator();
-        // a wildcard is allowed as the whole first label ("*", "*.sub"): its record follows the address like any other (the owner's "*.juloc.de")
+        // a wildcard is allowed as the whole first label ("*", "*.sub"): its record follows the address like any other (the owner's "*.example.com")
         if (!DnsRules.IsName(name) || name.StartsWith(DnsRules.AcmePrefix, StringComparison.OrdinalIgnoreCase)) v.Fail("name", Validator.NotValid);
         if (type is not ("A" or "AAAA")) v.Fail("recordType", Validator.NotValid);
         if (v.Error is { } e) return e;
