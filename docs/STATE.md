@@ -263,3 +263,21 @@ Test stack on this machine (app, proxy, PostgreSQL and the load generator share 
 
 **Said plainly:** the storage gain is real (about 7 times). **The memory gets worse, not better:** idle 174 MB against 115 MB, and the backlog peaks near 400 MB. The targets of REDESIGN.md (idle below 80 MB, below 0.1 % of a core) are **not met** (80 MB would need DuckDB to be started only when something is written or read, which a reader that looks every 10 s does not allow; the anonymous part alone, 57 MB, is below 80). What was tried against the peak, without gain: `memory_limit` 48 MB and 1 thread with `MALLOC_ARENA_MAX=2` (peak 423 MB, 288 MB anonymous afterwards), `allocator_flush_threshold` 4 MB (anonymous 234 MB afterwards, more CPU); a forced compacting collection after a backlog (kept: it returned about 20 MB of managed heap). The heap limit stays (it was not reached). Not tried: `DOTNET_EnableWriteXorExecute=0` (would save about 24 MB of the "doublemapper" memory, at the price of a protection of the runtime), a smaller 8 MiB cycle for the reader. Not measured: 100 requests per second sustained and the open live page against this version (`dev/measure-stats.sh` has not been run); a real busy proxy; the ceiling under pressure on a real disk (the file does not shrink after deleting days, its freed blocks are reused).
 
+
+## Statistics in DuckDB: memory work (2026-11-27)
+
+The owner kept DuckDB and asked for less memory. Changes: the write connection is opened per cycle and closed after 45 s without work (`StatsStore.CloseIfIdleAsync`, called by the reader's loop and the maintenance); queries and the move open and close their own connections; DuckDB is set to `memory_limit` 64 MB and 1 thread; after a close the app runs a compacting GC and `malloc_trim(0)` so glibc returns the freed pages. Same test stack and generator as above (1M lines, 503 MB). RSS split into anonymous (real memory) and file-backed (mapped files: the runtime and `libduckdb.so`, which stays loaded once used).
+
+| | PostgreSQL (before DuckDB) | DuckDB, first build (always open) | DuckDB, open only while working |
+|---|---|---|---|
+| Idle 60 s after start, VmRSS | 114 to 116 MB | 174 MB (anon 57, file 98) | **166 MB (anon 48, file 97)** |
+| Idle 2 min after the 1M backlog, VmRSS | not measured | 232 to 254 MB (anon 110 to 133, file 99) | **187 MB (anon 65, file 99)** |
+| Backlog peak RSS (1M lines) | 269 to 317 MB | 400 to 464 MB | **331 MB** (high-water 354 MB) |
+| Backlog wall / CPU | 82 s / 14.5 s | about 100 s / 24 s | 108 s / 22.8 s |
+| Storage per million requests | 116 MB | about 15 MB | 14.95 MB file after the backlog (16.3 MB after a restart) |
+
+Other runs of the same build while choosing (backlog, then 2 min idle): `memory_limit` 64 MB with 1 thread and the 8 MiB batch (before `malloc_trim`): peak 396 MB, idle after 233 MB (anon 111). A 2 MiB batch: peak 308 MB but 285 s wall and 2 790 ticks (about 25 % more CPU, 3 times longer): **not taken**, the peak is mostly the lines and events held per batch plus the allocator, and the saving is too small for what it costs.
+
+**What is reclaimable.** File-backed 97 to 99 MB: about 30 MB of it is `libduckdb.so` pages touched once; the rest is the .NET runtime and its assemblies. These are clean mapped pages the kernel can drop under pressure, so they are cheap, but they count in VmRSS and the library is not unloaded when the connection closes. Anonymous memory is the real cost: 48 MB idle after start; after a backlog it falls from about 206 MB to 65 MB once the connection is closed and trimmed (before `malloc_trim` it stayed at 110 to 133 MB).
+
+**Targets (idle below 80 MB, 0.1 % of a core): not met.** VmRSS idle is 166 to 187 MB; the anonymous part alone (48 to 65 MB) is under 80 MB, the file-backed part is what keeps the total above it. Idle CPU was not re-measured with this build. Not done: `DOTNET_EnableWriteXorExecute=0` (not tried; it would only touch about 24 MB of the runtime's double-mapped memory, at the price of weaker protection of the runtime's code pages, and is not worth it against 98 MB of file-backed pages); the view times with this build (the login helper was lost with a restart of the session; the earlier build answered in 30 to 61 ms, and each query now also opens and closes its connection); 100 requests per second and the open live page.
