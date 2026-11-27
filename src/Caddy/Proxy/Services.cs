@@ -142,17 +142,17 @@ public sealed class SecretFiles(ProxyStore store, Caddy.Gate.GateService gate) :
 public sealed class RevisionStore(NpgsqlDataSource db) : IRevisionStore
 {
     public const int KeepConfigs = 100;
-    private const string Columns = "id, created_at, actor_id, actor_name, reason, kind, restored_from, state, error_code, error_detail, digest, applied_at";
+    private const string Columns = "id, created_at, actor_id, actor_name, reason, kind, restored_from, state, error_code, error_detail, digest, applied_at, changes::text";
 
     private static Revision Read(NpgsqlDataReader r) => new(r.GetGuid(0), r.Time(1), r.IsDBNull(2) ? null : r.GetGuid(2), r.GetString(3), r.GetString(4), r.GetString(5),
-        r.IsDBNull(6) ? null : r.GetGuid(6), r.GetString(7), r.TextOrNull(8), r.TextOrNull(9), r.GetString(10), r.IsDBNull(11) ? null : r.Time(11));
+        r.IsDBNull(6) ? null : r.GetGuid(6), r.GetString(7), r.TextOrNull(8), r.TextOrNull(9), r.GetString(10), r.IsDBNull(11) ? null : r.Time(11), r.IsDBNull(12) ? [] : JsonSerializer.Deserialize<List<Change>>(r.GetString(12), Changes.Json) ?? []);
 
     public async Task<Revision> InsertAsync(NewRevision n, CancellationToken ct)
     {
         var id = Ids.New();
         return (await db.FirstAsync(
-            $"insert into revisions (id, actor_id, actor_name, reason, kind, restored_from, data, config, digest, state, error_code, error_detail) values ($1, $2, $3, $4, $5, $6, $7::text::jsonb, $8::text::jsonb, $9, $10, $11, $12) returning {Columns}",
-            Read, ct, id, n.ActorId, n.ActorName, n.Reason, n.Kind, n.RestoredFrom, JsonSerializer.Serialize(n.Data, Changes.Json), n.ConfigJson, n.Digest, n.State, n.ErrorCode, n.ErrorDetail))!;
+            $"insert into revisions (id, actor_id, actor_name, reason, kind, restored_from, data, config, digest, state, error_code, error_detail, changes) values ($1, $2, $3, $4, $5, $6, $7::text::jsonb, $8::text::jsonb, $9, $10, $11, $12, $13::text::jsonb) returning {Columns}",
+            Read, ct, id, n.ActorId, n.ActorName, n.Reason, n.Kind, n.RestoredFrom, JsonSerializer.Serialize(n.Data, Changes.Json), n.ConfigJson, n.Digest, n.State, n.ErrorCode, n.ErrorDetail, JsonSerializer.Serialize(n.Changes ?? [], Changes.Json)))!;
     }
 
     public async Task AddStepsAsync(Guid revisionId, IReadOnlyList<RevisionStep> steps, CancellationToken ct)

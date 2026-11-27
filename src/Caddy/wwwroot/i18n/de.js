@@ -1069,4 +1069,6 @@ export default {
   "gate.otherAccount": "Anderes Konto",
   "gate.toApp": "Zu Caddy",
   "gate.signInFor": "Danach geht es weiter zu {host}.",
+  "rt.changesN.one": "1 Änderung",
+  "rt.changesN.other": "{n} Änderungen",
 };
