@@ -245,6 +245,8 @@ public sealed class StatsStoreTests : IClassFixture<TestDb>, IDisposable
         await _store.CloseIfIdleAsync(); Assert.False(_store.IsOpen);
         Assert.Equal(2, (await _query.ViewAsync("24h", null, default))!.Totals.Requests);          // a read opens its own connection and closes it
         Assert.False(_store.IsOpen);
+        Assert.True((await _store.SizesForViewAsync(default)).Level1Days >= 1);                        // looking at the sizes (the reader line, polled by a page) does not open the writer
+        Assert.False(_store.IsOpen);
         Assert.Equal(100, (await _store.CheckpointAsync())!.Offset);                               // the writer opens again, the file has all of it
         await _store.WriteAsync([Ev()], Cp with { Offset = 150 }, true, default);
         Assert.Equal(3, await Count("select count(*) from requests"));

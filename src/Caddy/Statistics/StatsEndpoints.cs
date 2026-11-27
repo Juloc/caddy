@@ -51,7 +51,7 @@ internal static class StatsEndpoints
         {
             var s = StatsSettings.Read(await settings.GetInstanceAsync(ctx.RequestAborted));
             var proc = System.Diagnostics.Process.GetCurrentProcess();
-            return new { meters = reader.Meters, sizes = await store.SizesAsync(ctx.RequestAborted), ceilingMegabytes = s.CeilingMegabytes, enabled = s.Enabled, process = new { cpuMs = (long)proc.TotalProcessorTime.TotalMilliseconds, workingSetBytes = proc.WorkingSet64, managedBytes = GC.GetTotalMemory(false), managedCommittedBytes = GC.GetGCMemoryInfo().TotalCommittedBytes } };
+            return new { meters = reader.Meters, sizes = await store.SizesForViewAsync(ctx.RequestAborted), writerOpen = store.IsOpen, ceilingMegabytes = s.CeilingMegabytes, enabled = s.Enabled, process = new { cpuMs = (long)proc.TotalProcessorTime.TotalMilliseconds, workingSetBytes = proc.WorkingSet64, managedBytes = GC.GetTotalMemory(false), managedCommittedBytes = GC.GetGCMemoryInfo().TotalCommittedBytes } };
         }).RequireRole(Roles.Admin);
 
         // runs the hourly size check and the daily fold now and says how long they took (the numbers of the budget in section 6)
