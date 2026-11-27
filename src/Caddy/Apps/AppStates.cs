@@ -34,9 +34,9 @@ public static class AppStates
 public sealed record PlanItem(string Kind, Guid GrantId, string Host, bool Protected);
 
 /// <summary>What an apply of apps changes: the new data, what is in it, and which rows are to be deleted after it succeeded or dropped after it failed.</summary>
-public sealed record AppPlan(Snapshot Data, IReadOnlyList<PlanItem> Items, IReadOnlyList<Guid> RemovedRouteIds, IReadOnlyList<(Guid Id, Guid GrantId, string Host)> Added)
+public sealed record AppPlan(Snapshot Data, IReadOnlyList<PlanItem> Items, IReadOnlyList<Guid> RemovedRouteIds, IReadOnlyList<(Guid Id, Guid GrantId, string Host)> Added, IReadOnlyList<(Guid Id, Guid GrantId, string Host)> Collided)
 {
-    public bool IsEmpty => Items.Count == 0 && RemovedRouteIds.Count == 0;
+    public bool IsEmpty => Items.Count == 0 && RemovedRouteIds.Count == 0 && Collided.Count == 0;
 }
 
 /// <summary>
@@ -57,6 +57,7 @@ public static class AppApplyPlan
         var items = new List<PlanItem>();
         var gone = new List<Guid>();
         var added = new List<(Guid, Guid, string)>();
+        var collided = new List<(Guid, Guid, string)>();
         foreach (var row in rows)
         {
             var t = row.Route;
@@ -64,7 +65,7 @@ public static class AppApplyPlan
             var at = routes.FindIndex(r => r.Id == t.Id);
             if (row.RemovalAsked)
             {
-                gone.Add(t.Id);   // live or not, the row goes once the apply succeeded
+                gone.Add(t.Id);   // live or not, the row goes once the apply succeeded (one that never went live is deleted by the worker before)
                 if (at >= 0) { routes.RemoveAt(at); items.Add(new(Removed, grant, row.Host, t.Protected)); }
                 continue;
             }
@@ -82,11 +83,14 @@ public static class AppApplyPlan
             }
             // a new route needs its domain in the live data (a domain the owner made but did not apply yet waits for the owner's apply)
             if (!domains.TryGetValue(t.DomainId, out var d) || !d.Enabled) continue;
+            // ... and its name must still be free in what runs: a name that the owner took in the meantime (by hand, or by a wildcard) is not taken from him
+            if (routes.Any(r => r.Id != t.Id && r.Enabled && domains.TryGetValue(r.DomainId, out var rd) && rd.Enabled && ProxyValidator.HostOf(rd, r) is var h && (h == row.Host || AppRules.WildcardCovers(h, row.Host))))
+            { collided.Add((t.Id, grant, row.Host)); continue; }
             routes.Add(t);
             items.Add(new(Added, grant, row.Host, t.Protected));
             added.Add((t.Id, grant, row.Host));
         }
-        return new AppPlan(new Snapshot(live.Providers, live.Domains, routes), items, gone, added);
+        return new AppPlan(new Snapshot(live.Providers, live.Domains, routes), items, gone, added, collided);
     }
 
     /// <summary>"asked for by pages: site-x.example.com (public)"; several things are joined, at most five are named.</summary>

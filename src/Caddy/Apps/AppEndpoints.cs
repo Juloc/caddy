@@ -9,8 +9,9 @@ using Caddy.Proxy;
 namespace Caddy.Apps;
 
 public sealed record AskBody(bool? Protected);
-public sealed record GrantRequest(string? Name, string? Label, string? UpstreamHost, int? UpstreamPort, bool? UpstreamTls, string? Mode, Guid[]? DomainIds, string[]? Patterns, bool? AnyName, int? MaxRoutes, int? NewNamesPerDay);
+public sealed record GrantRequest(string? Name, string? Label, string? UpstreamHost, int? UpstreamPort, bool? UpstreamTls, string? Mode, Guid[]? DomainIds, string?[]? Patterns, bool? AnyName, int? MaxRoutes, int? NewNamesPerDay, int? ChangesPerDay = null);
 public sealed record EnabledRequest(bool? Enabled);
+public sealed record RotateRequest(bool? Overlap);
 
 /// <summary>The check of the door: a key, nothing else. Never the session cookie, never X-Base (SEC-07). It writes the audit row of a call it refuses.</summary>
 public sealed class AppDoor(AppStore store, AppLimiter limiter, TimeProvider clock)
@@ -19,7 +20,7 @@ public sealed class AppDoor(AppStore store, AppLimiter limiter, TimeProvider clo
 
     public async ValueTask<bool> CheckAsync(HttpContext ctx)
     {
-        var address = ctx.ClientIp();
+        var address = Peer(ctx);
         // an address that sent too many wrong keys is not checked for a minute: it passes to the 429 of the endpoint filter
         if (limiter.Blocked(address, out var wait)) { ctx.Items[LimitedKey] = wait; return true; }
         var key = AppKeys.FromHeader(ctx.Request.Headers.Authorization.FirstOrDefault());
@@ -29,11 +30,20 @@ public sealed class AppDoor(AppStore store, AppLimiter limiter, TimeProvider clo
         var ok = grant is not null && key is not null && (AppKeys.Matches(key, grant.KeyHash) || grant.PrevKeyUntil > clock.GetUtcNow() && AppKeys.Matches(key, grant.PrevKeyHash));
         if (ok) { ctx.Items[PrincipalKey] = new AppPrincipal(grant!, keyId!, address); return true; }
         var closed = limiter.WrongKey(address);
-        await store.AuditAsync(grant?.Id, keyId ?? "", address, Trim($"{ctx.Request.Method} {ctx.Request.Path}"), null, closed ? "unauthorized:blocked" : "unauthorized", CancellationToken.None);
+        if (limiter.AuditUnauthorized())
+            await store.AuditAsync(grant?.Id, keyId ?? "", address, Trim($"{ctx.Request.Method} {ctx.Request.Path}"), null, closed ? "unauthorized:blocked" : "unauthorized", CancellationToken.None, touch: false);
         return false;   // 401, whatever was wrong: no word about the key id, the shape or the grant
     }
 
     private static string Trim(string s) => s.Length > 200 ? s[..200] : s;
+
+    public const string PeerKey = "apps.peer";
+
+    /// <summary>
+    /// The address of the one that is connected, never one that a header names: any container on the shared network can send "X-Forwarded-For", and the limits and the audit
+    /// of the door must not be steered by it. Program.cs notes the address before the base's forwarded-headers step rewrites it.
+    /// </summary>
+    public static string Peer(HttpContext ctx) => Base.Accounts.ClientAddress.Key(ctx.Items[PeerKey] as System.Net.IPAddress ?? ctx.Connection.RemoteIpAddress);
 }
 
 /// <summary>
@@ -58,7 +68,7 @@ internal static class AppEndpoints
         var who = Who(ctx);
         var r = await act(who);
         var call = ctx.GetEndpoint()?.DisplayName is { } n ? n.Split(" => ")[0] : ctx.Request.Method;
-        await ctx.RequestServices.GetRequiredService<AppStore>().AuditAsync(who.Grant.Id, who.KeyId, who.Address, call, r.Host, r.Audit, CancellationToken.None);
+        if (r.Audit is not null) await ctx.RequestServices.GetRequiredService<AppStore>().AuditAsync(who.Grant.Id, who.KeyId, who.Address, call, r.Host, r.Audit, CancellationToken.None);   // (a change was written with the change itself)
         return r.Status switch
         {
             204 => Results.StatusCode(204),
@@ -114,7 +124,7 @@ internal static class AppEndpoints
 
     // ---------- the owner's side (administrator only)
 
-    private static (GrantInput?, Error?) Check(GrantRequest b, IReadOnlyList<DomainData> domains, bool creating)
+    internal static (GrantInput?, Error?) Check(GrantRequest b, IReadOnlyList<DomainData> domains, bool creating)
     {
         var v = new Validator();
         var name = creating ? v.Text("name", b.Name, 40).ToLowerInvariant() : "";
@@ -127,14 +137,15 @@ internal static class AppEndpoints
         var ids = (b.DomainIds ?? []).Distinct().ToList();
         if (ids.Count == 0) v.Fail("domainIds", Validator.Required);
         else if (ids.Any(i => domains.All(d => d.Id != i))) v.Fail("domainIds", Validator.NotValid);
-        var patterns = (b.Patterns ?? []).Select(p => p.Trim().ToLowerInvariant()).Distinct().ToList();
+        var patterns = (b.Patterns ?? []).Select(p => p?.Trim().ToLowerInvariant() ?? "").Distinct().ToList();   // a null in the list is a pattern that is not valid, not a crash
         if (patterns.Count > 50) v.Fail("patterns", Validator.TooLong);
         else if (patterns.Any(p => !AppRules.IsValidPattern(p))) v.Fail("patterns", Validator.NotValid);   // a bare '*' is the separate tick
         var anyName = b.AnyName ?? false;
         if (patterns.Count == 0 && !anyName) v.Fail("patterns", Validator.Required);
         var max = v.Int("maxRoutes", b.MaxRoutes ?? 20, 1, 1000);
         var perDay = v.Int("newNamesPerDay", b.NewNamesPerDay ?? 20, 1, 1000);
-        return v.Error is { } e ? (null, e) : (new GrantInput(name, label, host, port, creating && (b.UpstreamTls ?? false), mode, ids, patterns, anyName, max, perDay), null);
+        var changes = v.Int("changesPerDay", b.ChangesPerDay ?? 100, 1, 5000);
+        return v.Error is { } e ? (null, e) : (new GrantInput(name, label, host, port, creating && (b.UpstreamTls ?? false), mode, ids, patterns, anyName, max, perDay, changes), null);
     }
 
     public static void MapAppGrants(this IEndpointRouteBuilder app)
@@ -175,8 +186,9 @@ internal static class AppEndpoints
             return Results.Ok(await store.FindAsync(id, ctx.RequestAborted));
         }).RequireRole(Roles.Admin);
 
-        app.MapPost("/api/app-grants/{id:guid}/rotate-key", async (Guid id, AppStore store, HttpContext ctx) =>
-            await store.RotateKeyAsync(id, ctx.RequestAborted) is { } key ? Results.Ok(new { key, overlapMinutes = (int)AppStore.KeyOverlap.TotalMinutes }) : Error.NotFound().ToHttp()).RequireRole(Roles.Admin);
+        // {"overlap": false} for a key that was stolen: the old one stops at once instead of after ten minutes
+        app.MapPost("/api/app-grants/{id:guid}/rotate-key", async (Guid id, RotateRequest? body, AppStore store, HttpContext ctx) =>
+            await store.RotateKeyAsync(id, body?.Overlap ?? true, ctx.RequestAborted) is { } key ? Results.Ok(new { key, overlapMinutes = (body?.Overlap ?? true) ? (int)AppStore.KeyOverlap.TotalMinutes : 0 }) : Error.NotFound().ToHttp()).RequireRole(Roles.Admin);
 
         app.MapDelete("/api/app-grants/{id:guid}", async (Guid id, AppStore store, HttpContext ctx) =>
         {

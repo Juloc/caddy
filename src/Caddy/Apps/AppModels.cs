@@ -8,7 +8,7 @@ public sealed record GrantDomain(Guid Id, string Name);
 /// <summary>What the owner sees of a grant: never the key or its hash, only the visible id.</summary>
 public sealed record GrantView(
     Guid Id, string Name, string Label, string UpstreamHost, int UpstreamPort, bool UpstreamTls, string Mode, IReadOnlyList<string> Patterns, bool AnyName,
-    int MaxRoutes, int NewNamesPerDay, bool Enabled, string KeyId, IReadOnlyList<GrantDomain> Domains, int RoutesUsed, DateTimeOffset? LastCallAt, DateTimeOffset CreatedAt, int Waiting = 0);
+    int MaxRoutes, int NewNamesPerDay, bool Enabled, string KeyId, IReadOnlyList<GrantDomain> Domains, int RoutesUsed, DateTimeOffset? LastCallAt, DateTimeOffset CreatedAt, int Waiting = 0, int ChangesPerDay = 100);
 
 /// <summary>A grant as the door needs it: with the hashes of the key and of the one before it.</summary>
 public sealed record GrantRow(GrantView View, byte[] KeyHash, byte[]? PrevKeyHash, DateTimeOffset? PrevKeyUntil)
@@ -18,7 +18,7 @@ public sealed record GrantRow(GrantView View, byte[] KeyHash, byte[]? PrevKeyHas
 }
 
 /// <summary>What the owner asks for when he makes or changes a grant.</summary>
-public sealed record GrantInput(string Name, string Label, string UpstreamHost, int UpstreamPort, bool UpstreamTls, string Mode, IReadOnlyList<Guid> DomainIds, IReadOnlyList<string> Patterns, bool AnyName, int MaxRoutes, int NewNamesPerDay);
+public sealed record GrantInput(string Name, string Label, string UpstreamHost, int UpstreamPort, bool UpstreamTls, string Mode, IReadOnlyList<Guid> DomainIds, IReadOnlyList<string> Patterns, bool AnyName, int MaxRoutes, int NewNamesPerDay, int ChangesPerDay = 100);
 
 /// <summary>A route an app holds: the route as the builder sees it, its host and whether the app asked to remove it.</summary>
 public sealed record AppRouteRow(RouteData Route, string Host, bool RemovalAsked, DateTimeOffset UpdatedAt);

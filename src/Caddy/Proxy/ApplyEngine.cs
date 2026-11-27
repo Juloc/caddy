@@ -13,7 +13,10 @@ public sealed record ApplyOutcome(ApplyState State, Guid? RevisionId, string? Er
 
 public sealed record ApplyRequest(Guid? ActorId, string ActorName, string Reason = "", string? ExpectDigest = null, bool AcceptDrift = false, bool Force = false,
     Snapshot? Snapshot = null, string Kind = "apply", Guid? RestoredFrom = null, Func<CancellationToken, Task>? AfterSealed = null,
-    ProxySettings? Settings = null);   // an explicit snapshot and settings instead of today's tables: "back to this one" and the apply of an app (ARCHITECTURE.md, section 11)
+    ProxySettings? Settings = null,
+    Guid? ExpectLiveRevision = null,   // an apply built from a revision (the apply of an app): refused when another revision became live since (apply.stale_base)
+    bool KeepSecretFiles = false);     // an apply of an app never rewrites the secret files: if they would change, it is refused (apply.secrets_changed)
+    // an explicit snapshot and settings instead of today's tables: "back to this one" and the apply of an app (ARCHITECTURE.md, section 11)
 
 /// <summary>
 /// The steps of an apply (ARCHITECTURE.md, section 2): lock and read live, build, record, load, verify, seal, roll back. The only code that changes the proxy.
@@ -104,6 +107,8 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
         var liveDigest = Canonical.Digest(liveCanonical);
         await ReconcileAsync(liveJson, ct);
         var recorded = await revisions.LiveAsync(ct);
+        // built from a revision that is not the live one any more (the owner's apply sealed in between): it would silently take that apply back
+        if (req.ExpectLiveRevision is { } expectLive && recorded.RevisionId != expectLive) return Error.Conflict("apply.stale_base", "Another revision became live while this one was built.");
         // the first apply after the first read of a foreign proxy replaces everything that is there: it asks, like a change by hand
         var drift = !liveEmpty && (recorded.Digest is not null && recorded.Digest != liveDigest || recorded.Adopt);
         steps.Add("read_live", "ok", Detail(("digest", liveDigest), ("drift", drift)));
@@ -124,9 +129,10 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
         }
         var candidate = built.Value;
         steps.Add("build", "ok", Detail(("digest", candidate.Digest)));
-        if (req.ExpectDigest is not null && req.ExpectDigest != candidate.Digest) return Error.Conflict("apply.changed_since_preview", "The data changed after the preview.");
+        if (req.ExpectDigest is not null && req.ExpectDigest != ConfigBuilder.ExpectDigest(data, settings, candidate.Digest)) return Error.Conflict("apply.changed_since_preview", "The data changed after the preview.");
         // the secret files come first: a changed secret does not change the document, but the module reads its files only when a load happens
-        var written = await secrets.SyncAsync(data, settings, ct);
+        var written = await secrets.SyncAsync(data, settings, ct, req.KeepSecretFiles);
+        if (!written.Ok && written.Error!.Code == "secrets.would_change") return Error.Conflict("apply.secrets_changed", "The secret files are not what the live revision used: only the owner's apply may change them.");
         if (!written.Ok)
         {
             steps.Add("secrets", "failed", Detail(("code", written.Error!.Code)));

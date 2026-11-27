@@ -198,7 +198,8 @@ public static partial class ProxyValidator
             // a stored custom route is judged again by today's rules, not by the day it was saved
             if (r.Kind == RouteKinds.Custom && r.CustomAdapted is not null && CustomRoutes.Recheck(r.CustomAdapted, extraHandlers ?? []) is { } stale) v.Fail($"routes.{r.Id:N}.customText", stale.Code);
         }
-        foreach (var group in s.Routes.Where(r => r.Enabled && domains.TryGetValue(r.DomainId, out var dd) && dd.Enabled).GroupBy(r => (r.DomainId, r.Label, r.PathPrefix)).Where(g => g.Count() > 1))
+        // one live route per host and prefix, by the name that results (two domain rows can make the same host, e.g. "a.example.com" and "a" on "example.com")
+        foreach (var group in s.Routes.Where(r => r.Enabled && domains.TryGetValue(r.DomainId, out var dd) && dd.Enabled).GroupBy(r => (HostOf(domains[r.DomainId], r), r.PathPrefix)).Where(g => g.Count() > 1))
             foreach (var r in group.Skip(1)) v.Fail($"routes.{r.Id:N}.label", "route.duplicate");
         return v.Error;
     }

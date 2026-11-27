@@ -28,6 +28,7 @@ public sealed class AppFlowTests : IClassFixture<TestDb>
         public Task<ProxySettings> ReadAsync(CancellationToken ct) => Task.FromResult(Value);
     }
 
+    private SecretBox _box = null!;
     private ProxyStore _proxy = null!;
     private RevisionStore _revisions = null!;
     private AppStore _store = null!;
@@ -36,6 +37,7 @@ public sealed class AppFlowTests : IClassFixture<TestDb>
     private AppService _service = null!;
     private AppApplier _applier = null!;
     private ApplyEngine _engine = null!;
+    private readonly HookLock _lock = new();
     private readonly FakeGateway _gateway = new();
     private readonly FakeData _data = new();
     private readonly FakeSettings _settings = new();
@@ -43,20 +45,32 @@ public sealed class AppFlowTests : IClassFixture<TestDb>
 
     public AppFlowTests(TestDb t) { _t = t; }
 
+    /// <summary>A lock that can run something once just before it is taken: what an owner's apply does in the moment between the reading and the lock of an app apply.</summary>
+    private sealed class HookLock : IApplyLock
+    {
+        private readonly FakeLock _inner = new();
+        public Func<Task>? BeforeAcquire;
+        public async Task<IAsyncDisposable?> TryAcquireAsync(CancellationToken ct)
+        {
+            if (BeforeAcquire is { } hook) { BeforeAcquire = null; await hook(); }
+            return await _inner.TryAcquireAsync(ct);
+        }
+    }
+
     private async Task Setup()
     {
         _t.SkipIfMissing();
         await _t.Db.ExecAsync("update proxy_state set live_revision_id = null, live_digest = null", default);
-        await _t.Db.ExecAsync("truncate app_audit, app_removed, app_grant_domains, app_grants, routes, domains, revision_steps, revisions, certificate_checks cascade", default);
+        await _t.Db.ExecAsync("truncate app_audit, app_removed, app_grant_domains, app_grants, routes, domains, dns_providers, revision_steps, revisions, certificate_checks cascade", default);
         await _t.Db.ExecAsync("insert into proxy_state (id) values (1) on conflict do nothing", default);
         await _t.Db.ExecAsync("delete from instance_settings", default);
-        var box = new SecretBox(Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)));
-        _proxy = new ProxyStore(_t.Db, box);
+        _box = new SecretBox(Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)));
+        _proxy = new ProxyStore(_t.Db, _box);
         _revisions = new RevisionStore(_t.Db);
         _store = new AppStore(_t.Db, new SettingsStore(_t.Db), _clock);
         _limiter = new AppLimiter(_clock);
         _door = new AppDoor(_store, _limiter, _clock);
-        _engine = new ApplyEngine(_gateway, new FakeLock(), new SnapshotSource(_proxy), _settings, _data, _revisions) { UnknownWindow = TimeSpan.FromSeconds(1), UnknownInterval = TimeSpan.Zero, Delay = (_, _) => Task.CompletedTask };
+        _engine = new ApplyEngine(_gateway, _lock, new SnapshotSource(_proxy), _settings, _data, _revisions) { UnknownWindow = TimeSpan.FromSeconds(1), UnknownInterval = TimeSpan.Zero, Delay = (_, _) => Task.CompletedTask };
         _applier = new AppApplier(_store, _engine, _revisions, null, _clock, NullLogger<AppApplier>.Instance);
         _service = new AppService(_store, _limiter, _applier, _revisions, _settings, _clock);
         _example = Ids.New(); _pages = Ids.New();
@@ -97,6 +111,13 @@ public sealed class AppFlowTests : IClassFixture<TestDb>
     {
         var r = await _engine.ApplyAsync(new ApplyRequest(null, "owner", "", AcceptDrift: true), default);
         Assert.True(r.Ok); Assert.Equal(ApplyState.Applied, r.Value.State);
+    }
+
+    private async Task WildcardPlan()
+    {
+        var provider = Ids.New();
+        await _t.Db.ExecAsync("insert into dns_providers (id, kind, label, customer_number, secret_box) values ($1, 'netcup', 'p', '1', '\\x00')", default, provider);
+        await _t.Db.ExecAsync("update domains set cert_plan = 'wildcard', challenge = 'dns', dns_provider_id = $1 where id = $2", default, provider, _example);
     }
 
     // ---------- the grant (the owner's side)
@@ -308,9 +329,8 @@ public sealed class AppFlowTests : IClassFixture<TestDb>
         foreach (var name in new[] { "a", "b" })
         {
             var r = await _service.PutAsync(who, $"{name}.example.com", false, default);
-            await _store.AuditAsync(who.Grant.Id, who.KeyId, who.Address, "PUT", $"{name}.example.com", r.Audit);   // what the endpoint does after the call
             Assert.Equal(201, r.Status);
-            Assert.Equal(204, (await _service.DeleteAsync(who, $"{name}.example.com", default)).Status);
+            Assert.Equal(202, (await _service.DeleteAsync(who, $"{name}.example.com", default)).Status);   // marked; the worker deletes a row that never went live
         }
         Assert.Equal("limit_reached", ((RouteAnswer)(await _service.PutAsync(who, "c.example.com", false, default)).Body!).Reason);
         _clock.Advance(TimeSpan.FromHours(25));
@@ -323,6 +343,7 @@ public sealed class AppFlowTests : IClassFixture<TestDb>
         await Setup();
         var (_, key) = await MakeGrant(max: 100, perDay: 100);
         var who = await Who(key);
+        await WildcardPlan();                                                                                                                    // (a single-certificate domain allows five new names a day)
         for (var i = 0; i < 10; i++) Assert.Equal(201, (await _service.PutAsync(who, $"n{i}.example.com", false, default)).Status);
         var over = await _service.PutAsync(who, "n10.example.com", false, default);
         Assert.Equal(429, over.Status); Assert.InRange(over.RetryAfter, 1, 60);
@@ -449,6 +470,9 @@ public sealed class AppFlowTests : IClassFixture<TestDb>
         Assert.Equal(("refused", "removed_by_owner"), (state.State, state.Reason));
         Assert.Equal(AppRound.Nothing, await _applier.RunRoundAsync(default));                                                                   // an owner's delete is the owner's apply, not the app's
         Assert.Contains("site-a.example.com", _gateway.Running);
+        var early = await _service.PutAsync(who, "site-a.example.com", false, default);                                                          // the name still runs for the owner until he applies
+        Assert.Equal("name_unavailable", ((RouteAnswer)early.Body!).Reason);
+        await OwnerApplies();
         var again = await _service.PutAsync(who, "site-a.example.com", false, default);                                                          // the app asks again: an ordinary ask
         Assert.Equal((201, "asked"), (again.Status, ((RouteAnswer)again.Body!).State));
         Assert.Empty(await _store.RefusedOfAsync(who.Grant.Id));
@@ -489,8 +513,9 @@ public sealed class AppFlowTests : IClassFixture<TestDb>
         await OwnerApplies();
         await _service.PutAsync(who, "site-a.example.com", false, default);
         await _service.PutAsync(who, "site-b.example.com", false, default);
-        Assert.Equal(204, (await _service.DeleteAsync(who, "site-b.example.com", default)).Status);                                              // not live yet: gone at once
+        Assert.Equal(202, (await _service.DeleteAsync(who, "site-b.example.com", default)).Status);                                              // not live yet: marked, the worker deletes the row
         Assert.Equal(AppRound.Applied, await _applier.RunRoundAsync(default));
+        Assert.Equal(404, (await _service.GetAsync(who, "site-b.example.com", default)).Status);
         Assert.Contains("site-a.example.com", _gateway.Running); Assert.DoesNotContain("site-b.example.com", _gateway.Running);
 
         var removing = await _service.DeleteAsync(who, "site-a.example.com", default);
@@ -547,5 +572,223 @@ public sealed class AppFlowTests : IClassFixture<TestDb>
         Assert.True(ProxyEndpoints.ChangesMoreThanEnabled(new RouteRequest(null, null, null, null, null, null, null, null, 1, null, null, null, null, null, null, null, null, null), route));
         Assert.True(ProxyEndpoints.ChangesMoreThanEnabled(new RouteRequest(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, true), route));
         Assert.False(ProxyEndpoints.ChangesMoreThanEnabled(new RouteRequest(route.DomainId, "site-a", "/", "proxy", 0, true, "inherit", "up", 9000, false, false, true, null, false, null, null, null, "", false), route));   // the same values are no change
+    }
+
+    // ---------- the findings of the security review
+
+    [Fact]
+    public async Task An_owner_apply_that_seals_between_reading_and_the_lock_is_never_taken_back_by_an_app_apply()
+    {
+        await Setup();
+        var (_, key) = await MakeGrant();
+        var who = await Who(key);
+        await OwnerApplies();
+        await _service.PutAsync(who, "site-a.example.com", false, default);
+        // the owner makes and applies a route in the very moment the app apply has read the live revision and is about to take the lock
+        _lock.BeforeAcquire = async () =>
+        {
+            await _t.Db.ExecAsync("insert into routes (id, domain_id, label, kind, upstream_host, upstream_port) values ($1, $2, 'later', 'proxy', 'x', 1)", default, Ids.New(), _example);
+            var owners = await _proxy.SnapshotAsync();                                                           // (this apply of his does not have the app's ask: it is a draft of his own)
+            var r = await _engine.ApplyAsync(new ApplyRequest(null, "owner", "", AcceptDrift: true, Snapshot: owners with { Routes = [.. owners.Routes.Where(x => x.MadeBy is null)] }), default);
+            Assert.Equal(ApplyState.Applied, r.Value.State);
+        };
+        Assert.Equal(AppRound.Applied, await _applier.RunRoundAsync(default));                                  // the first try was refused (stale_base), the second was built from the new live revision
+        Assert.Contains("later.example.com", _gateway.Running);                                                  // the owner's apply is still there
+        Assert.Contains("site-a.example.com", _gateway.Running);
+        var data = (await _revisions.LiveDataAsync(default))!;
+        Assert.Equal(["later", "site-a"], data.Routes.Select(r => r.Label).Order());
+    }
+
+    [Fact]
+    public async Task An_apply_built_from_an_old_revision_is_refused_by_the_engine_without_loading_anything()
+    {
+        await Setup();
+        await OwnerApplies();
+        var old = (await _revisions.LiveAsync(default)).RevisionId;
+        await _t.Db.ExecAsync("insert into routes (id, domain_id, label, kind, upstream_host, upstream_port) values ($1, $2, 'x', 'proxy', 'x', 1)", default, Ids.New(), _example);
+        await OwnerApplies();
+        var loads = _gateway.Loads.Count;
+        var r = await _engine.ApplyAsync(new ApplyRequest(null, "app", "", Snapshot: await _proxy.SnapshotAsync(), Kind: "app", ExpectLiveRevision: old), default);
+        Assert.Equal("apply.stale_base", r.Error!.Code);
+        Assert.Equal(loads, _gateway.Loads.Count);
+    }
+
+    [Fact]
+    public async Task An_app_apply_that_would_rewrite_secret_files_leaves_the_asks_asked_as_blocked_by_drift()
+    {
+        await Setup();
+        var (_, key) = await MakeGrant();
+        var who = await Who(key);
+        await OwnerApplies();
+        await _service.PutAsync(who, "site-a.example.com", false, default);
+        _data.WouldChangeSecrets = true;                                                                         // the owner has new credentials that are not applied yet
+        var loads = _gateway.Loads.Count;
+        Assert.Equal(AppRound.Blocked, await _applier.RunRoundAsync(default));
+        Assert.Equal(loads, _gateway.Loads.Count);
+        var state = (RouteAnswer)(await _service.GetAsync(who, "site-a.example.com", default)).Body!;
+        Assert.Equal(("asked", "blocked_by_drift"), (state.State, state.Reason));
+        _data.WouldChangeSecrets = false;
+        Assert.Equal(AppRound.Applied, await _applier.RunRoundAsync(default));
+    }
+
+    [Fact]
+    public async Task The_secret_files_are_only_looked_at_by_an_app_apply_and_a_changed_credential_stops_it()
+    {
+        await Setup();
+        var dir = Path.Combine(Path.GetTempPath(), "caddy-secrets-" + Ids.Token(6));
+        try
+        {
+            var provider = (await _proxy.CreateProviderAsync("p", "123", "", "key-1", "pass-1")).Value;
+            await _t.Db.ExecAsync("update domains set cert_plan = 'wildcard', challenge = 'dns', dns_provider_id = $1 where id = $2", default, provider.Id, _example);
+            var files = new SecretFiles(_proxy, new Caddy.Gate.GateService(_t.Db, _box, _settings, _clock, _revisions));
+            var snapshot = await _proxy.SnapshotAsync();
+            var settings = Settings1 with { SecretDirectory = dir };
+            Assert.Equal("secrets.would_change", (await files.SyncAsync(snapshot, settings, default, readOnly: true)).Error!.Code);        // no file yet
+            Assert.False(Directory.Exists(dir));                                                                                              // and nothing was made
+            Assert.True((await files.SyncAsync(snapshot, settings, default)).Ok);                                                            // the owner's apply writes them
+            Assert.True((await files.SyncAsync(snapshot, settings, default, readOnly: true)).Ok);                                            // nothing differs: an app apply may go on
+            await _proxy.UpdateProviderAsync(provider.Id, "p", "123", "", "key-2", "pass-2");                                                // new credentials, not applied
+            var before = Directory.EnumerateFiles(dir).Select(f => File.ReadAllText(f)).Order().ToArray();
+            Assert.Equal("secrets.would_change", (await files.SyncAsync(snapshot, settings, default, readOnly: true)).Error!.Code);
+            Assert.Equal(before, Directory.EnumerateFiles(dir).Select(f => File.ReadAllText(f)).Order().ToArray());                         // the files are as they were
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public async Task The_changes_of_a_day_are_capped_per_grant()
+    {
+        await Setup();
+        var made = await _store.CreateAsync(Input([_example], any: true) with { ChangesPerDay = 3 });
+        var who = await Who(made.Value.Key);
+        Assert.Equal(201, (await _service.PutAsync(who, "a.example.com", false, default)).Status);
+        Assert.Equal(201, (await _service.PutAsync(who, "b.example.com", false, default)).Status);
+        Assert.Equal(202, (await _service.DeleteAsync(who, "a.example.com", default)).Status);                    // the third change
+        await _store.AuditAsync(who.Grant.Id, who.KeyId, who.Address, "DELETE", "a.example.com", "removing");     // (what the endpoint writes after the call)
+        var over = await _service.PutAsync(who, "c.example.com", false, default);
+        Assert.Equal("limit_reached", ((RouteAnswer)over.Body!).Reason);
+        Assert.Equal(429, (await _service.DeleteAsync(who, "b.example.com", default)).Status);
+        Assert.Equal(3600, (await _service.DeleteAsync(who, "b.example.com", default)).RetryAfter);
+        _clock.Advance(TimeSpan.FromHours(25));
+        Assert.Equal(201, (await _service.PutAsync(who, "c.example.com", false, default)).Status);
+    }
+
+    [Fact]
+    public async Task Two_asks_at_once_cannot_both_take_the_last_place_and_a_disabled_grant_is_looked_at_under_the_lock()
+    {
+        await Setup();
+        var (grant, key) = await MakeGrant(max: 1);
+        var who = await Who(key);
+        var domain = (await _proxy.DomainsAsync()).Single(d => d.Id == _example);
+        var results = await Task.WhenAll(Enumerable.Range(0, 6).Select(i => _store.PutRouteAsync(grant, domain, "n" + i, false, () => true, who.KeyId, who.Address)));
+        Assert.Equal(1, results.Count(r => r == AppStore.PutResult.Created));
+        Assert.Equal(5, results.Count(r => r == AppStore.PutResult.LimitReached));
+        Assert.Single(await _proxy.RoutesAsync());
+        await _store.SetEnabledAsync(grant.Id, false);
+        Assert.Equal(AppStore.PutResult.GrantDisabled, await _store.PutRouteAsync(grant, domain, "late", false, () => true, who.KeyId, who.Address));   // the view said enabled, the row says not
+    }
+
+    [Fact]
+    public async Task A_route_an_app_asked_to_delete_or_of_a_switched_off_grant_is_never_in_the_wanted_state_and_back_to_gives_routes_to_the_owner()
+    {
+        await Setup();
+        var (grant, key) = await MakeGrant();
+        var who = await Who(key);
+        await _service.PutAsync(who, "a.example.com", false, default);
+        await _service.PutAsync(who, "b.example.com", false, default);
+        Assert.Equal(2, (await _proxy.SnapshotAsync()).Routes.Count);
+        await _service.DeleteAsync(who, "a.example.com", default);
+        Assert.Equal(["b"], (await _proxy.SnapshotAsync()).Routes.Select(r => r.Label));                           // the owner's apply cannot make a deleted one live
+        await _store.SetEnabledAsync(grant.Id, false);
+        Assert.Empty((await _proxy.SnapshotAsync()).Routes);                                                       // nor one of a switched-off grant
+        // even a route of the old data that says it is enabled and made by this grant
+        var b = (await _proxy.RoutesAsync()).Single(r => r.Label == "b");
+        Assert.Empty(await _proxy.RestorableRoutesAsync([b with { Enabled = true }]));
+        await _store.SetEnabledAsync(grant.Id, true);
+        var restorable = Assert.Single(await _proxy.RestorableRoutesAsync([b]));
+        Assert.Null(restorable.MadeBy);                                                                            // an old route is the owner's own, whatever today's grant says
+    }
+
+    [Fact]
+    public async Task Back_to_a_revision_says_so_instead_of_failing_when_a_domain_name_clashes()
+    {
+        await Setup();
+        var (_, _) = await MakeGrant();
+        var clash = new DomainData(Ids.New(), "example.com", "single", true, "http", null, true);                   // the name of a domain that a grant holds, with another id
+        var r = await _revisions.RestoreDataAsync(new Snapshot([], [clash], []), default);
+        Assert.Equal("back_to.conflict", r.Error!.Code);
+        Assert.Equal(2, (await _proxy.DomainsAsync()).Count);                                                      // nothing changed
+    }
+
+    [Fact]
+    public async Task Rotating_without_overlap_ends_the_old_key_at_once_and_a_wrong_key_never_counts_as_a_call()
+    {
+        await Setup();
+        var (grant, oldKey) = await MakeGrant();
+        var newKey = (await _store.RotateKeyAsync(grant.Id, overlap: false))!;
+        Assert.False(await _door.CheckAsync(Call(oldKey)));
+        Assert.True(await _door.CheckAsync(Call(newKey)));
+        Assert.Null((await _store.FindAsync(grant.Id))!.LastCallAt);                                                // a wrong key (known id) did not note a call, and a check alone does not
+        await _store.AuditAsync(grant.Id, grant.KeyId, Address, "GET /grant", null, "ok");
+        Assert.NotNull((await _store.FindAsync(grant.Id))!.LastCallAt);
+    }
+
+    [Fact]
+    public async Task The_door_goes_by_the_address_that_is_connected_never_by_a_header_and_audit_rows_of_wrong_keys_are_bounded()
+    {
+        await Setup();
+        await MakeGrant();
+        var c = Call("cdy_0123456789_bad");
+        c.Request.Headers["X-Forwarded-For"] = "198.51.100.77";
+        c.Items[AppDoor.PeerKey] = IPAddress.Parse("203.0.113.50");
+        Assert.Equal("203.0.113.50", AppDoor.Peer(c));
+        Assert.Equal(Address, AppDoor.Peer(Call(null)));                                                            // without the note: the connection's own address
+        // one address cannot lock out another by naming it; and 200 wrong keys from many addresses write at most 60 rows a minute
+        for (var i = 0; i < 200; i++) { var x = Call("cdy_0123456789_bad", $"203.0.113.{i % 250}"); x.Request.Headers["X-Forwarded-For"] = "203.0.113.9"; Assert.False(await _door.CheckAsync(x)); }
+        Assert.Equal(60, await AuditCount("unauthorized") + await AuditCount("unauthorized:blocked"));
+    }
+
+    [Fact]
+    public async Task The_reserved_list_always_holds_this_apps_own_label_and_the_hubs_and_the_taken_names_include_what_runs()
+    {
+        await Setup();
+        await _t.Db.ExecAsync("insert into instance_settings (key, value) values ('apps.reserved', '[\"only\"]'), ('hub.url', '\"https://hub.example.com\"')", default);
+        var reserved = await _store.ReservedAsync(new ProxySettings(AppUrl: "https://caddy.example.com"));
+        Assert.Equal(["caddy", "hub", "only"], reserved.Order().ToArray());
+        // a name the owner deleted in his draft still runs: the app cannot have it until he applies
+        await _t.Db.ExecAsync("insert into routes (id, domain_id, label, kind, upstream_host, upstream_port) values ($1, $2, 'kept', 'proxy', 'x', 1)", default, Ids.New(), _example);
+        await OwnerApplies();
+        var (_, key) = await MakeGrant();
+        var who = await Who(key);
+        await _t.Db.ExecAsync("delete from routes", default);
+        Assert.Equal("name_unavailable", ((RouteAnswer)(await _service.PutAsync(who, "kept.example.com", false, default)).Body!).Reason);
+        await OwnerApplies();
+        Assert.Equal(201, (await _service.PutAsync(who, "kept.example.com", false, default)).Status);
+    }
+
+    [Fact]
+    public async Task An_apply_of_the_owner_after_a_preview_does_not_fail_because_an_app_changed_something_in_between()
+    {
+        await Setup();
+        var (_, key) = await MakeGrant();
+        var who = await Who(key);
+        await _t.Db.ExecAsync("insert into routes (id, domain_id, label, kind, upstream_host, upstream_port) values ($1, $2, 'owner', 'proxy', 'x', 1)", default, Ids.New(), _example);
+        var snapshot = await _proxy.SnapshotAsync();
+        var built = ConfigBuilder.Build(snapshot, Settings1);
+        var expect = ConfigBuilder.ExpectDigest(snapshot, Settings1, built.Value.Digest);                          // what the preview hands out
+        await _service.PutAsync(who, "site-a.example.com", false, default);                                       // an app asks after the preview
+        var r = await _engine.ApplyAsync(new ApplyRequest(null, "owner", "", ExpectDigest: expect, AcceptDrift: true), default);
+        Assert.True(r.Ok); Assert.Equal(ApplyState.Applied, r.Value.State);
+        // a change of the owner's own data after the preview still stops it
+        var again = await _engine.ApplyAsync(new ApplyRequest(null, "owner", "", ExpectDigest: "not-the-digest"), default);
+        Assert.Equal("apply.changed_since_preview", again.Error!.Code);
+    }
+
+    [Fact]
+    public async Task A_list_of_patterns_with_a_null_in_it_is_a_field_error_not_a_crash()
+    {
+        await Setup();
+        var (input, error) = AppEndpoints.Check(new GrantRequest("x", "X", "up", 9000, false, "public", [_example], [null], false, 5, 5), await _proxy.DomainsAsync(), true);
+        Assert.Null(input); Assert.Equal("invalid", error!.Fields!["patterns"]);
     }
 }

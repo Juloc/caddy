@@ -80,6 +80,8 @@ var app = builder.Build();
 // the old statistics move from PostgreSQL into the DuckDB file BEFORE migration 017 drops their tables; a failure stops the start (the container restarts and tries again), never loses them
 await Caddy.Statistics.StatsMover.MoveWithRetryAsync(app.Services, app.Logger);
 await app.StartBaseAsync();
+// the address of the one that is connected, noted before the base's forwarded-headers step may rewrite it: the door of the apps limits and audits by it (a header can be sent by any container on the shared network)
+app.Use((ctx, next) => { ctx.Items[AppDoor.PeerKey] = ctx.Connection.RemoteIpAddress; return next(); });
 app.UseBase();
 // the addresses an administrator is seen at are never blocked (review of milestone 4, point 2): noted from a request that already passed the session guard ("base.identity" is the key the base keeps the person under)
 app.Use(async (ctx, next) =>

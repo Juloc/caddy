@@ -215,5 +215,22 @@ public sealed class ProxyStore(NpgsqlDataSource db, SecretBox box)
         (await db.QueryAsync("select id, kind, label, customer_number, endpoint, length(secret_box) > 0 from dns_providers order by label",
             r => new ProviderData(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetBoolean(5)), ct)),
         await DomainsAsync(ct),
-        await RoutesAsync(ct));
+        await SnapshotRoutesAsync(ct));
+
+    /// <summary>
+    /// The routes that are wanted: not those an app asked to delete (they must never go live) and not those of an app whose grant is switched off (neither the owner's apply nor
+    /// "back to this revision" can make them live; ARCHITECTURE.md, section 11).
+    /// </summary>
+    private Task<List<RouteData>> SnapshotRoutesAsync(CancellationToken ct) =>
+        db.QueryAsync($"select {RouteColumns} from routes where not removal_asked and (made_by is null or exists (select 1 from app_grants g where g.id = routes.made_by and g.enabled)) order by domain_id, label, path_prefix, position, id", ReadRoute, ct);
+
+    /// <summary>
+    /// The routes of an older revision as they may be restored: a route an app made becomes the owner's own (the grant may have changed or be gone, and the old name was never
+    /// checked against today's grant); a route of an app whose grant is switched off is left out.
+    /// </summary>
+    public async Task<List<RouteData>> RestorableRoutesAsync(IEnumerable<RouteData> routes, CancellationToken ct = default)
+    {
+        var off = (await db.QueryAsync("select id from app_grants where not enabled", r => r.GetGuid(0), ct)).ToHashSet();
+        return [.. routes.Where(r => r.MadeBy is not { } g || !off.Contains(g)).Select(r => r with { MadeBy = null })];
+    }
 }
