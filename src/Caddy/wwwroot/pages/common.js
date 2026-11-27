@@ -68,7 +68,7 @@ export function spark(hours = [], tone = '') {
   const el = document.createElementNS(SVGNS, 'svg');
   el.setAttribute('class', 'spark ' + tone); el.setAttribute('viewBox', '0 0 100 32'); el.setAttribute('preserveAspectRatio', 'none'); el.setAttribute('aria-hidden', 'true'); el.setAttribute('focusable', 'false');
   el.append(area, line);
-  function update(values) {
+  function update(values = []) {
     const hour = new Date().getUTCHours();
     const v = values.slice(0, Math.max(2, hour + 1));          // today only: the hours that are still to come stay empty
     while (v.length < 2) v.push(0);
@@ -81,6 +81,9 @@ export function spark(hours = [], tone = '') {
   update(hours);
   return { el, update };
 }
+
+/** The title of a revision: its reason, else the one host it changed, else "n Änderungen", else its kind. */
+export const revisionTitle = (r) => { const list = r.changes || []; return r.reason || (list.length === 1 ? list[0].subject : list.length > 1 ? tp('rt.changesN', list.length) : t('rev.kind.' + r.kind)); };
 
 export const kindIcon = { proxy: 'bolt', redirect: 'external', answer: 'file', custom: 'sliders' };
 
