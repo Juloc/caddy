@@ -61,10 +61,17 @@ public sealed class ProtectionService(NpgsqlDataSource db, BlockService blocks, 
         db.ExecAsync("insert into log_checkpoints (source, head_hash, head_len, byte_offset, updated_at) values ($1, $2, $3, $4, now()) on conflict (source) do update set head_hash = excluded.head_hash, head_len = excluded.head_len, byte_offset = excluded.byte_offset, updated_at = now()",
             ct, source, c.HeadHash, c.HeadLen, c.Offset);
 
+    private TailCheckpoint? _eventsCp; private bool _eventsCpLoaded, _eventsCheckHead = true;   // the first run after a start compares the file's head too
+
     /// <summary>Reads what the guard module wrote since the last time and stores it as events. The file is emptied when it is read to its end and has grown large.</summary>
     public async Task<int> IngestEventsAsync(CancellationToken ct)
     {
-        var cp = await CheckpointAsync("guard-events", ct);
+        // the checkpoint is read once and then kept in memory; nothing new (the file's length is the checkpoint's) means no read and no database call,
+        // so an idle proxy costs one look at a file length every 10 seconds
+        if (!_eventsCpLoaded) { _eventsCp = await CheckpointAsync("guard-events", ct); _eventsCpLoaded = true; }
+        var cp = _eventsCp;
+        if (cp is not null && File.Exists(EventFile) && new FileInfo(EventFile).Length == cp.Offset && cp.HeadLen > 0 && !_eventsCheckHead) return 0;
+        _eventsCheckHead = false;
         var total = 0;
         for (var round = 0; round < 3; round++)
         {
@@ -84,13 +91,14 @@ public sealed class ProtectionService(NpgsqlDataSource db, BlockService blocks, 
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException) { SkippedEvents++; }
             }
-            cp = r.Checkpoint; await SaveAsync("guard-events", cp, ct);
+            if (cp is null || r.Lines.Count > 0 || r.Skipped > 0 || r.Gap || r.Checkpoint.Offset != cp.Offset || !r.Checkpoint.HeadHash.AsSpan().SequenceEqual(cp.HeadHash)) await SaveAsync("guard-events", r.Checkpoint, ct);
+            cp = _eventsCp = r.Checkpoint;
             if (r.Lines.Count > 0) MarkLiveDirty();
             if (!r.More) break;
         }
         if (cp is { } done && File.Exists(EventFile) && new FileInfo(EventFile).Length is > 4 << 20 && new FileInfo(EventFile).Length == done.Offset)
         {
-            try { File.WriteAllBytes(EventFile, []); await db.ExecAsync("delete from log_checkpoints where source = 'guard-events'", ct); } catch (IOException) { }
+            try { File.WriteAllBytes(EventFile, []); await db.ExecAsync("delete from log_checkpoints where source = 'guard-events'", ct); _eventsCp = null; } catch (IOException) { }
         }
         return total;
     }
@@ -121,8 +129,15 @@ public sealed class ProtectionService(NpgsqlDataSource db, BlockService blocks, 
     /// <summary>The rating over the counters. Returns the hits of clients that are still active, not allow-listed, not trusted and not blocked; with the switch on it also makes the blocks.</summary>
     public async Task<IReadOnlyList<SuggestionView>> EvaluateAsync(CancellationToken ct)
     {
-        var s = await blocks.SettingsAsync(ct);
         var now = clock.GetUtcNow();
+        // nobody active in the counters (an idle proxy): nothing to rate, so no database call (the scanner list is set by Count with every batch)
+        bool anyone; lock (_gate) anyone = _counters.Snapshot(now).Any(w => ProtectionRules.IsActive(w, now));
+        if (!anyone)
+        {
+            if (_suggestions.Count > 0) MarkLiveDirty();
+            return _suggestions = [];
+        }
+        var s = await blocks.SettingsAsync(ct);
         IReadOnlyList<ClientWindow> windows;
         lock (_gate) { _counters.ScannerExtra = s.Rules.ScannerExtra; windows = _counters.Snapshot(now); }
         var (active, _) = await blocks.ListAsync(new PageRequest(1, null), ct);

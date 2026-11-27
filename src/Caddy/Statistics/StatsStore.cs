@@ -253,13 +253,31 @@ public sealed class StatsStore : IDisposable
         try { return SizesCore(); } finally { _gate.Release(); }
     }
 
-    private StatsSizes SizesCore()
+    private StatsSizes SizesCore() => SizesOn(W);
+
+    /// <summary>The sizes for a page (Einstellungen, the reader line): on the write connection when it is open anyway, else on a short connection of its own,
+    /// so looking at the numbers does not keep the writer (and DuckDB's memory) open for another <see cref="IdleAfter"/>.</summary>
+    public async Task<StatsSizes> SizesForViewAsync(CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            if (_writer is not null) return SizesOn(_writer);
+            StatsSizes sizes;
+            using (var c = OpenConnection()) sizes = SizesOn(c);
+            if (OperatingSystem.IsLinux()) try { MallocTrim(0); } catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { }
+            return sizes;
+        }
+        finally { _gate.Release(); }
+    }
+
+    private StatsSizes SizesOn(DuckDBConnection c)
     {
         // the file's blocks plus what still waits in the write-ahead log (it is folded into the file at 16 MB or at a checkpoint)
-        var used = Scalar<long>(W, "select used_blocks * block_size from pragma_database_size()") + (System.IO.File.Exists(_file + ".wal") ? new FileInfo(_file + ".wal").Length : 0);
-        var l2 = Scalar<long>(W, "select count(*) from hourly") * SumRowBytes;
-        var l3 = (Scalar<long>(W, "select count(*) from daily") + Scalar<long>(W, "select count(*) from daily_top")) * SumRowBytes;
-        var days = Scalar<int>(W, "select count(distinct cast(ts as date)) from requests");
+        var used = Scalar<long>(c, "select used_blocks * block_size from pragma_database_size()") + (System.IO.File.Exists(_file + ".wal") ? new FileInfo(_file + ".wal").Length : 0);
+        var l2 = Scalar<long>(c, "select count(*) from hourly") * SumRowBytes;
+        var l3 = (Scalar<long>(c, "select count(*) from daily") + Scalar<long>(c, "select count(*) from daily_top")) * SumRowBytes;
+        var days = Scalar<int>(c, "select count(distinct cast(ts as date)) from requests");
         return new StatsSizes(Math.Max(0, used - l2 - l3), l2, l3, 0, days);
     }
 

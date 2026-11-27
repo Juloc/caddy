@@ -3,7 +3,7 @@
 #   docker compose -f docker-compose.yml -f dev/test-caddy.yml down -v && ... up -d --build     then   dev/measure.sh
 # Environment (this script only): IDLE=seconds of idle measurement (default 300), LIVE=seconds per live-stream window (default 120), RPS (default 100),
 #   LOAD=seconds of load (default 120), BACKLOG=lines (default 1000000).
-# CPU is read from the process itself (/api/stats/reader: process.cpuMs), twice, so the share is exact for the interval.
+# CPU is read from /proc/<pid>/stat of the app process (inside its container), twice, so the share is exact for the interval; the app is not asked (see cpu()).
 # MEMORY IS REPORTED IN TWO NUMBERS, ALWAYS: the working set / RSS (what /api/stats/reader and `ps` show) and the ANONYMOUS memory (RssAnon of the app process,
 # read inside the container from /proc/<pid>/status). The app links DuckDB, whose library and the .NET runtime are file-backed pages the kernel can drop and share;
 # RSS counts them, anonymous memory does not. The 80 MB target of the app is therefore JUDGED ON THE ANONYMOUS MEMORY (the RSS is printed beside it, not hidden).
@@ -18,8 +18,15 @@ FAILS=0
 api() { curl -s -b "$JAR" -H 'Content-Type: application/json' -H 'X-Base: 1' -H "Origin: $BASE" -X "$1" "$BASE$2" ${3:+-d "$3"}; }
 field() { python3 -c "import sys,json; d=json.load(sys.stdin); print(eval(sys.argv[1]))" "$1"; }
 reader() { api GET /api/stats/reader; }
-cpu() { reader | field 'd["process"]["cpuMs"]'; }
-rss() { reader | field 'd["process"]["workingSetBytes"]'; }
+# CPU and memory are read from /proc inside the app container, NOT through the app: asking /api/stats/reader is work for the app itself
+# (it reads the file's sizes) and would spoil exactly the idle numbers it is meant to measure. Only the line counter comes from the app.
+# the .NET host's pid in the app container
+apppid() { $DC exec -T app sh -c 'for p in /proc/[0-9]*; do n=$(cat $p/comm 2>/dev/null); case "$n" in dotnet|Caddy|caddy-app) echo ${p#/proc/}; exit;; esac; done' 2>/dev/null | tr -d '\r'; }
+APP_PID=$(apppid)
+pid() { [ -n "$APP_PID" ] || APP_PID=$(apppid); echo "$APP_PID"; }
+# user + system time of the process in ms (fields 14 and 15 of /proc/<pid>/stat, in clock ticks); the comm field has no spaces here
+cpu() { $DC exec -T app sh -c "awk -v hz=\$(getconf CLK_TCK) '{print int((\$14+\$15)*1000/hz)}' /proc/$(pid)/stat" 2>/dev/null | tr -d '\r'; }
+rss() { $DC exec -T app sh -c "awk '/^VmRSS/{print \$2*1024}' /proc/$(pid)/status" 2>/dev/null | tr -d '\r'; }
 lines() { reader | field 'd["meters"]["lines"]'; }
 now_ms() { python3 -c 'import time; print(int(time.time()*1000))'; }
 # RssAnon in bytes of the app's process (the one that is not the shell: the .NET host), read inside the app container
