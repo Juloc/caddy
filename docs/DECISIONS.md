@@ -49,3 +49,16 @@ The owner chose an embedded column store for everything read from Caddy's access
 - **The ceiling reads `pragma database_size` plus the write-ahead log**, and level 1 is the file's size minus the (estimated, 120 bytes a row) sum tables, because a column store reports no size per table. The days dropped are chosen by their share of the rows.
 - **Memory:** `memory_limit` 128 MB and 2 threads are set (the defaults are 80 % of the machine and every core). Measured: the memory is worse than with PostgreSQL (docs/STATE.md): an accepted cost of the 7-fold smaller storage, said there.
 - **SHOULD rules:** none of base/RULES.md is left unfollowed by this change.
+
+
+## Where the second half of the redesign differs from docs/REDESIGN.md (2026-11-27)
+
+What the server cannot do yet, and what the interface does instead. None of the base's rules is left unfollowed.
+
+- **Unclear DNS records** have no state at the server. A record is "nicht bestätigt" when the newest change of its name and type ended "unknown" and the provider's value is not the wanted one (seen in the history, nothing stored); "Vergessen" is kept in the browser. "Woanders geändert" is a DDNS job in the state `changed_elsewhere`.
+- **"Den Wert vom Anbieter übernehmen"** (DDNS) pauses the job: the server has no way to take a foreign value as the job's own. "Meinen Wert wieder schreiben" sets "Bestehenden Eintrag übernehmen" and resumes.
+- **Import** takes the old app's database (the flow that exists), as a part that folds open in Einstellungen, dry run first. A pasted Caddyfile has no server side yet.
+- **Statistik** knows two granularities (hour, day); the chart says "pro Stunde" or "pro Tag", not "pro 6 Stunden" or "pro Woche". Paths are listed without their host (the server's top list has none), so only hosts filter the page.
+- **Schutz:** "Heute" per rule counts the addresses it hit today (blocks and suggestions); the suggestions have no time, so the table has no "Wann". "Ignorieren" is kept in the browser. The automatic exceptions (this server, DDNS addresses, signed-in devices) are shown as three rows without addresses. The chart's hours are UTC, like the server's day. `counts` gained `blockedToday`, `rateHours` and `blockedHours` for the explained chart.
+- **Domains:** the provider's records are read when a card is shown (one login at the provider per domain, never more than once a minute, one after the other). "Alle n anzeigen" opens the card in place, as decided in "DNS und DDNS im Detail".
+- **Verlauf:** each revision stores what it changed (migration 018); older revisions show their kind only.
