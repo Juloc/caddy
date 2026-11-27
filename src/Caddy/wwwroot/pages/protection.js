@@ -58,6 +58,9 @@ export async function protectionPage(me) {
     return Array.from({ length: now + 1 }, (_, i) => ({ label: String(i).padStart(2, '0'), title: t('pr.hourSpan', { a: String(i).padStart(2, '0'), b: String((i + 1) % 24).padStart(2, '0') }), blocked: blk[i], rate: rate[i] }));
   };
 
+  const notes = h('div', { class: 'stack s' });
+  const drawNotes = () => notes.replaceChildren(...[S.counts.fileError ? notice(t('prot.fileError'), 'warn') : null, first.guardLive === false ? notice(t('prot.noGuard'), 'danger') : null].filter(Boolean));
+
   /* ----- Sperren ----- */
   const blockRows = () => [
     ...blocks.active.map((b) => ({ id: b.id, kind: 'block', b, address: b.address, until: new Date(b.expiresAt).getTime(), since: b.createdAt, total: new Date(b.expiresAt) - new Date(b.createdAt) })),
@@ -81,7 +84,7 @@ export async function protectionPage(me) {
         if (!await confirmDialog({ title: t('prot.reloadTitle'), text: t('prot.reloadText'), confirmLabel: t('prot.reload'), danger: true })) return;
         await api('POST', '/api/protection/reload-limiter');
       } else await api('DELETE', '/api/blocks/' + r.b.id);
-      toast(t('prot.released'), { kind: 'ok' }); await refreshAll();
+      toast(t(r.kind === 'limiter' ? 'prot.reloaded' : 'prot.released'), { kind: 'ok' }); await refreshAll();
     } catch (e) { toast(errorText(e), { kind: 'danger' }); }
   };
   const never = async (r) => {
@@ -229,6 +232,7 @@ export async function protectionPage(me) {
     const c = S.counts;
     setNum(boxes.active, c.activeBlocks || 0); setNum(boxes.blocked, c.blockedToday || 0); setNum(boxes.limited, c.limitedToday || 0); setNum(boxes.suggest, sugRows().length);
     draw('chart', chartData(c), () => refused.update(chartData(c)));
+    drawNotes();
   };
   setNum(boxes.suggest, 0);
 
@@ -294,7 +298,7 @@ export async function protectionPage(me) {
       actions: [{ label: stored[rule.on] !== false ? t('dm.disable') : t('dm.enable'), kind: 'ghost', side: 'start', run: toggle }, { label: t('common.cancel'), kind: 'ghost' }, { label: t('common.save'), kind: 'primary', run: save }] });
   }
 
-  return { title: '', body: h('div', { class: 'page wide stack' }, numberStrip(Object.values(boxes), t('pr.numbers')), refused.el, h('div', { class: 'rt-bar' }, tabBar), pane) };
+  return { title: '', body: h('div', { class: 'page wide stack' }, notes, numberStrip(Object.values(boxes), t('pr.numbers')), refused.el, h('div', { class: 'rt-bar' }, tabBar), pane) };
 }
 
 /* ---------- Adresse sperren, Ausnahme ---------- */

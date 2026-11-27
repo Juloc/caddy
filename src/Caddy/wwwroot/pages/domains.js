@@ -18,6 +18,8 @@ const forgotten = () => { try { return new Set(JSON.parse(localStorage.getItem('
 const forget = (id) => { try { localStorage.setItem('caddy.dns.forgotten', JSON.stringify([...forgotten().add(id)].slice(-200))); } catch { /* the choice is only a convenience */ } };
 const full = (d, name) => (!name || name === '@' ? d.name : name + '.' + d.name);
 const matchHost = (pattern, host) => pattern === host || (pattern.startsWith('*.') && host.endsWith(pattern.slice(1)) && host.length >= pattern.length);
+/** Why a DDNS job is not fine, in words: its state detail is a code and a value ("ddns.found 192.0.2.7"). */
+const detailOf = (j) => { if (!j.stateDetail || j.state === 'ok') return ''; const [code, ...rest] = j.stateDetail.split(' '); return hasKey('ddns.detail.' + code) ? t('ddns.detail.' + code, { value: rest.join(' ') }) : ''; };
 const quiet = (text) => h('span', { class: 'dm-quiet', text });
 const chip = (text, tone = '') => h('span', { class: ('dm-chip ' + tone).trim(), text });
 
@@ -149,7 +151,7 @@ function ddnsPart(d, ctx, list, limit, onOpen) {
   return h('div', { class: 'dm-part' }, partHead(t('dm.part.ddns'), addBtn),
     list.length ? h('ul', { class: 'dm-list' }, list.slice(0, limit).map((j) => h('li', { class: 'dm-li' },
       h('button', { class: 'dm-li-main dm-btn', type: 'button', onclick: () => ddnsDialog({ ctx, domain: d, job: j, onDone: ctx.refresh }) },
-        h('span', { class: 'mono', text: `${j.fullName} (${j.recordType})` }), quiet([j.lastValue || t('ddns.noValue'), j.lastRunAt ? t('ddns.ran', { ago: fmtAgo(j.lastRunAt) }) : t('ddns.notRun')].join(' · '))),
+        h('span', { class: 'mono', text: `${j.fullName} (${j.recordType})` }), quiet([j.lastValue || t('ddns.noValue'), j.lastRunAt ? t('ddns.ran', { ago: fmtAgo(j.lastRunAt) }) : t('ddns.notRun'), detailOf(j)].filter(Boolean).join(' · '))),
       chip(j.enabled ? t('ddns.state.' + j.state) : t('dd.paused'), j.enabled ? tone(j) : 'idle'))))
       : h('p', { class: 'dm-empty' }, d.dnsProviderId ? h('button', { class: 'dm-link', type: 'button', onclick: () => ddnsDialog({ ctx, domain: d, onDone: ctx.refresh }), text: t('dm.ddns.none') }) : quiet(t('dm.ddns.noProvider'))),
     more(list.length, limit, onOpen));
