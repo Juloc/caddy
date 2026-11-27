@@ -49,7 +49,9 @@ public sealed class StatsStore : IDisposable
         if (!_schema) lock (_schemaGate) { if (!_schema) { CreateSchema(c); _schema = true; } }
         return c;
     }
-    public string MemoryLimit { get; init; } = "64MB";
+    // a ceiling, not a reservation: DuckDB takes only what a cycle needs and the writer closes when idle. 64 MB was too tight: after a fold the upsert of
+    // one cycle of 1000 lines needed more, failed every cycle, and the statistics stopped counting (found by dev/measure.sh); 256 MB has room for that.
+    public string MemoryLimit { get; init; } = "256MB";
     public int Threads { get; init; } = 1;
 
     /// <summary>The write connection (call only inside the gate); opened when needed.</summary>
@@ -238,6 +240,12 @@ public sealed class StatsStore : IDisposable
             PutCheckpoint(W, checkpoint);
             tx.Commit();
             return rows;
+        }
+        catch (DuckDBException)
+        {
+            // a failed write leaves the connection with whatever it held: close it, so the next cycle starts clean and the memory goes back
+            _writer?.Dispose(); _writer = null; GiveMemoryBack();
+            throw;
         }
         finally { _gate.Release(); }
     }
