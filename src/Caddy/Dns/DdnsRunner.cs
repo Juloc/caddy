@@ -24,11 +24,12 @@ public sealed class DdnsRunner(NpgsqlDataSource db, ProxyStore store, IDnsClient
 
     private static Task<bool> DevSetupAsync(CancellationToken ct) => Task.FromResult(DevSetup.IsOn);
 
-    /// <summary>The checks of a job, at save and at every run: its name is a name of the zone that is not the module's and not a wildcard, and its domain is enabled and uses a provider.</summary>
+    /// <summary>The checks of a job, at save and at every run: its name is a name of the zone that is not the module's (a wildcard first label is allowed), and its domain is enabled and uses a provider.</summary>
     public async Task<Result<(DomainData Domain, DnsAccount Account)>> CheckAsync(Guid domainId, Guid? providerOfJob, string name, string type, CancellationToken ct)
     {
         var v = new Validator();
-        if (!DnsRules.IsName(name) || name.StartsWith('*') || name.StartsWith(DnsRules.AcmePrefix, StringComparison.OrdinalIgnoreCase)) v.Fail("name", Validator.NotValid);
+        // a wildcard is allowed as the whole first label ("*", "*.sub"): its record follows the address like any other (the owner's "*.juloc.de")
+        if (!DnsRules.IsName(name) || name.StartsWith(DnsRules.AcmePrefix, StringComparison.OrdinalIgnoreCase)) v.Fail("name", Validator.NotValid);
         if (type is not ("A" or "AAAA")) v.Fail("recordType", Validator.NotValid);
         if (v.Error is { } e) return e;
         if (await store.FindDomainAsync(domainId, ct) is not { Enabled: true, DnsProviderId: { } pid } domain) return Error.Invalid("ddns.not_under_domain", "This name is not under a domain of this app that uses a DNS provider.");

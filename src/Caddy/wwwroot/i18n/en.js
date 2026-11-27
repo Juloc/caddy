@@ -230,6 +230,7 @@ export default {
   "dns.deleted": "{type} record {name} ({before}) is deleted",
   "warning.dns.route_name": "{subject} is served by a route of this app.",
   "warning.dns.not_this_proxy": "{subject} would no longer point to the address of this proxy.",
+  "err.dns.in_parent_zone": "The records of this name are in the zone of the domain above it; see and change them there",
   "err.dns.no_provider": "This domain has no DNS provider",
   "err.dns.login_failed": "The provider did not accept the login",
   "err.dns.zone_not_found": "The domain is not in this provider account",

@@ -230,6 +230,7 @@ export default {
   "dns.deleted": "{type}-Eintrag {name} ({before}) wird gelöscht",
   "warning.dns.route_name": "{subject} wird von einer Route dieser App bedient.",
   "warning.dns.not_this_proxy": "{subject} würde nicht mehr auf die Adresse dieses Proxys zeigen.",
+  "err.dns.in_parent_zone": "Die Einträge dieses Namens stehen in der Zone der Domain darüber; dort ansehen und ändern",
   "err.dns.no_provider": "Diese Domain hat keinen DNS-Anbieter",
   "err.dns.login_failed": "Der Anbieter hat die Anmeldung nicht akzeptiert",
   "err.dns.zone_not_found": "Die Domain ist nicht in diesem Anbieterkonto",

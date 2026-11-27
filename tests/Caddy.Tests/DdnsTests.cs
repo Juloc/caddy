@@ -145,7 +145,8 @@ public sealed class DdnsRunnerTests : IClassFixture<TestDb>
     public async Task A_job_only_exists_for_a_name_under_a_domain_of_the_app_that_has_a_provider()
     {
         await Setup();
-        foreach (var bad in new[] { "*", "_acme-challenge", "a b", "", "-x", "{env.X}" }) Assert.False((await _runner.CreateAsync(_domain, bad, "A", 300, false, default)).Ok, bad);
+        foreach (var bad in new[] { "a.*", "_acme-challenge", "a b", "", "-x", "{env.X}" }) Assert.False((await _runner.CreateAsync(_domain, bad, "A", 300, false, default)).Ok, bad);
+        Assert.True((await _runner.CreateAsync(_domain, "*", "A", 300, false, default)).Ok);                          // the wildcard record follows the address too
         Assert.False((await _runner.CreateAsync(Guid.NewGuid(), "app", "A", 300, false, default)).Ok);              // no such domain
         Assert.False((await _runner.CreateAsync(_domain, "app", "MX", 300, false, default)).Ok);
         Assert.False((await _runner.CreateAsync(_domain, "app", "A", 59, false, default)).Ok);                      // not faster than a minute
