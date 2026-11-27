@@ -584,7 +584,7 @@ The navigation gets the fourth entry **Protection** (it has content now). One pa
 
 Pure and unit-tested: each rule alone with its boundaries, the window (old buckets fall out), the scanner and agent lists, the thresholds' minimums, the block-list file (format, escaping of the reason, atomic write, parse back, expiry, allow-list and trusted lines left out), the rule "cannot block yourself or an allow-listed address", the automatic block (off: none; on: length and cap, skip lists), the tail reader (partial line, rotation, line too long, per-cycle limit). **By running against the test Caddy** (`dev/smoke-protection.sh`): a blocked address gets 403 with `Retry-After` and passes again within the file's reload after release; the limiter answers 429 with `Retry-After` (with a deliberately low limit); an allow-listed address is never limited or blocked; with the app stopped the last block list keeps working; the automatic rules, once switched on, block a scanner made of a few requests to scanner paths and leave an ordinary client alone.
 
-## 11. Milestone 7: routes asked for by an app of the family (the interface; design only, nothing built)
+## 11. Milestone 7: routes asked for by an app of the family (the contract, and how it is built)
 
 Written so that `pages` can build its client against a stand-in now. Everything here is the contract; how the app builds it inside is left to milestone 7. **Not built.** Nothing in this section changes version 1.0.
 
@@ -640,6 +640,35 @@ The route list marks the route "made by <app>" (a chip, filterable); its fields 
 ### Data (for later)
 
 One table `app_grants` (one key per grant) and `routes.made_by` as a foreign key to it, exactly as in section 1; `app_audit`; the owner's reserved list is a setting. `app_asks` is not needed: the state is read from the route row and the last apply.
+
+### As built (milestone 7, decided 2026-11-27)
+
+The owner's decisions: the apps get **a place of their own, "Apps", in the menu** (draft A: built like "Anbieter", a table of grants whose row folds open to the app's routes and its last calls, "+ App verbinden" in the bar at the bottom); `pages` gets a grant with **a bare `*` on `juloc.de`** ("jeder freie Name") plus the exact label `preview` on `pages.juloc.de`. Everything above stays the contract; this part says how it is built.
+
+**One code for a name that is not free.** `name_unavailable` stays one code for "taken by the owner, taken by another app, covered by the owner's wildcard route, reserved" (so a key cannot map the owner's host names). `pages` maps it to its "name not free" line.
+
+**Several domains, one list of patterns.** A grant lists domains (`app_grant_domains`) and one list of patterns that applies to each of them; a host belongs to the longest listed domain it ends with. A pattern never contains a dot: `preview` on the domain `pages.juloc.de` gives `preview.pages.juloc.de`; the label part of an ask (the host minus the domain) is exactly one label.
+
+**Data (migration 019).**
+- `app_grants`: `id`, `name` (the app's id, e.g. `pages`, unique), `label` (shown name), `upstream_host`, `upstream_port`, `upstream_tls`, `mode` (`public` or `protected`), `patterns text[]`, `any_name boolean` (the bare `*`, ticked knowingly), `max_routes` (default 20), `new_names_per_day` (default 20), `enabled`, `key_id` (the visible part), `key_hash` (SHA-256 of the whole key), `prev_key_hash` and `prev_key_until` (rotation overlap, 10 minutes), `created_at`, `updated_at`, `last_call_at`.
+- `app_grant_domains (grant_id, domain_id)`, primary key both, `on delete cascade` from the grant, `restrict` from the domain (a domain a grant uses cannot be deleted until the grant lets go of it).
+- `routes.made_by uuid references app_grants (id) on delete restrict` (null = by hand).
+- `app_removed (grant_id, host, at)`: a route of an app that the owner deleted; `GET` of that host answers `refused` / `removed_by_owner` until the app asks for it again (a new `PUT` clears the row and is an ordinary ask).
+- `app_audit (id, at, grant_id null, key_id, address, call, host, result)`, kept 90 days.
+- `revisions.kind` also takes `app`; `revisions.settings jsonb` keeps the settings snapshot of every new revision (null for the old ones).
+- The reserved list is the instance setting `apps.reserved` (a list of labels; default: the label of `gate.appUrl`'s host, `www`, `mail`); a reserved label is unavailable on every domain.
+
+**The door.** `ApiDoor("/api/apps/v1")` next to the gate's door in `BaseAppOptions.Doors`, body limit 1 KiB. The check: `Authorization: Bearer cdy_<id>_<secret>`, the grant by `key_id`, SHA-256 compared in constant time with `key_hash` or, until `prev_key_until`, `prev_key_hash`. A switched-off grant still authenticates (so its routes answer `refused` / `grant_disabled`); a wrong or unknown key answers `401` without a body. Limits in memory per key: 30 requests and 10 changes per minute (`429` with `Retry-After`); per address more than 10 wrong keys in a minute answer `429` for a minute without being checked. Every call writes one `app_audit` row. The builder answers `404` for `/api/apps` and `/api/apps/*` on every public host (the same first routes as `/api/gate/*`), so the door is reached only on the internal network.
+
+**The ask, a pure function.** `AppRules.Check(grant, host, protected, world)` returns ok or a reason code, where `world` holds the domains, every route host with its `made_by`, the owner's wildcard routes, the reserved list, the grant's routes in use (live, asked, removing) and today's new names. Order: `invalid_host` (not a lower-case name, has a port, a dot too many, the apex, a wildcard), `grant_disabled`, `not_in_grant`, `domain_disabled`, `mode_not_allowed`, `name_not_allowed` (no pattern and not `any_name`), `name_unavailable`, `limit_reached` (the maximum, or the daily new names). Tested as a table of cases.
+
+**The apply of an app.** One background worker (`AppApplier`) takes asks and removals, waits 3 s to coalesce, and applies at most once a minute. It builds the data from **the live revision's `data` plus the app changes only** (added, changed and removed routes with `made_by`), the settings from **the live revision's `settings`**, and runs the ordinary `ApplyEngine` with `ApplyRequest(Snapshot, Settings, Kind = "app", ActorName = "<label> (App)")`. On success it writes the same app changes into the tables (so the owner's next apply keeps them and they never show as the owner's pending change). It does nothing and leaves the asks `asked` with `blocked_by_drift` when the live proxy has drifted, and also when the live revision has no settings snapshot yet (an old revision): the owner's next apply makes one. A failed apply marks the asks of that round `refused` / `apply_failed`. Switching a grant off or revoking its key removes its routes in the same way at once (they stay in the tables, switched off, shown as `refused` / `grant_disabled`).
+
+**State of a host** (what `GET` answers): no route and a row in `app_removed` = `refused` / `removed_by_owner`; route in the tables but not in the live data = `asked` (or `removing` when the app deleted it and the removal is not live yet); live and enabled with a valid certificate for its name = `active`, without one yet = `cert_pending`; a route of a switched-off grant = `refused` / `grant_disabled`; a route the owner switched off = `refused` / `removed_by_owner`.
+
+**What the owner sees.** The page "Apps" (draft A); in "Routen" a route with `made_by` gets the chip "von <app>" and the filter "Von Apps"; its edit dialog shows the fields read-only and offers "Ausschalten" and "Löschen" only. The history names the app as the actor ("pages (App)") with the generated reason. The overview's head counts "· n von Apps" next to the routes.
+
+**Reaching the door on the server.** The app joins the external Docker network `proxy` with the alias `caddy-app`; an app of the family that joins the same network calls `http://caddy-app:8080/api/apps/v1`. Nothing else on that network can do anything without a key.
 
 ## Open points: decided by the orchestrator (2026-11-24)
 
