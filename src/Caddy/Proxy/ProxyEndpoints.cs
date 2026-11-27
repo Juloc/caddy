@@ -104,11 +104,15 @@ internal static class ProxyEndpoints
         }).RequireRole(Roles.Admin);
 
         // ---------- routes
+        // a route that an app made carries madeBy (the grant) and madeByLabel (the shown name of the app): the list marks it "made by" and shows it read-only
         app.MapGet("/api/routes", async (Guid? domain, int? limit, string? cursor, ProxyStore store, HttpContext ctx) =>
-            await store.RoutesPageAsync(domain, PageRequest.From(limit, cursor), ctx.RequestAborted));
+        {
+            var page = await store.RoutesPageAsync(domain, PageRequest.From(limit, cursor), ctx.RequestAborted);
+            return Results.Ok(new { items = await WithApps(page.Items, store, ctx.RequestAborted), next = page.Next });
+        });
 
         app.MapGet("/api/routes/{id:guid}", async (Guid id, ProxyStore store, HttpContext ctx) =>
-            await store.FindRouteAsync(id, ctx.RequestAborted) is { } r ? Results.Ok(r) : Error.NotFound().ToHttp());
+            await store.FindRouteAsync(id, ctx.RequestAborted) is { } r ? Results.Ok((await WithApps([r], store, ctx.RequestAborted))[0]) : Error.NotFound().ToHttp());
 
         app.MapPost("/api/routes", async (RouteRequest body, ProxyStore store, CustomRouteChecker checker, HttpContext ctx) =>
         {
@@ -118,6 +122,13 @@ internal static class ProxyEndpoints
 
         app.MapPut("/api/routes/{id:guid}", async (Guid id, RouteRequest body, ProxyStore store, CustomRouteChecker checker, HttpContext ctx) =>
         {
+            // a route an app made belongs to the app: the owner may switch it off and delete it, nothing else (ARCHITECTURE.md, section 11)
+            if (await store.FindRouteAsync(id, ctx.RequestAborted) is { MadeBy: not null } held)
+            {
+                if (ChangesMoreThanEnabled(body, held)) return Error.Conflict("route.made_by_app", "A route made by an app can only be switched off or deleted.").ToHttp();
+                var switched = await store.UpdateRouteAsync(held with { Enabled = body.Enabled ?? held.Enabled }, ctx.RequestAborted);
+                return switched.Ok ? (switched.Value is { } sw ? Results.Ok((await WithApps([sw], store, ctx.RequestAborted))[0]) : Error.NotFound().ToHttp()) : switched.Error!.ToHttp();
+            }
             var (route, error) = await CheckRoute(id, body, store, checker, ctx.RequestAborted);
             if (error is not null) return error.ToHttp();
             var result = await store.UpdateRouteAsync(route!, ctx.RequestAborted);
@@ -129,6 +140,29 @@ internal static class ProxyEndpoints
     }
 
     /// <summary>Plain http to a provider is only for the development setup, which comes from the host environment and not from a setting.</summary>
+
+    /// <summary>The routes as the interface gets them: the route itself and, for one an app made, the shown name of that app.</summary>
+    private static async Task<IReadOnlyList<System.Text.Json.Nodes.JsonObject>> WithApps(IReadOnlyList<RouteData> routes, ProxyStore store, CancellationToken ct)
+    {
+        var labels = await store.AppLabelsAsync(routes.Where(r => r.MadeBy is not null).Select(r => r.MadeBy!.Value), ct);
+        return [.. routes.Select(r =>
+        {
+            var node = System.Text.Json.JsonSerializer.SerializeToNode(r, Changes.Json)!.AsObject();
+            if (r.MadeBy is { } g) node["madeByLabel"] = labels.GetValueOrDefault(g);
+            return node;
+        })];
+    }
+
+    /// <summary>Does the request try to change anything of an app's route besides "enabled"? A field that is not sent (or is empty) does not.</summary>
+    internal static bool ChangesMoreThanEnabled(RouteRequest b, RouteData held)
+    {
+        static bool Text(string? sent, string? have, bool lower = false) => !string.IsNullOrEmpty(sent) && (lower ? sent.Trim().ToLowerInvariant() : sent.Trim()) != (have ?? "");
+        return b.DomainId is { } d && d != held.DomainId || Text(b.Label, held.Label, true) || Text(b.PathPrefix, held.PathPrefix) || Text(b.Kind, held.Kind) || b.Position is { } p && p != held.Position
+            || Text(b.CertSource, held.CertSource) || Text(b.UpstreamHost, held.UpstreamHost, true) || b.UpstreamPort is { } port && port != held.UpstreamPort
+            || b.UpstreamTls is { } tls && tls != held.UpstreamTls || b.UpstreamTlsSkipVerify is { } skip && skip != held.UpstreamTlsSkipVerify || b.PreserveHost is { } ph && ph != held.PreserveHost
+            || Text(b.RedirectTarget, held.RedirectTarget) || b.RedirectPermanent is true && !held.RedirectPermanent || Text(b.CustomText, held.CustomText) || b.AnswerStatus is { } a && a != held.AnswerStatus
+            || Text(b.AnswerBody, held.AnswerBody) || Text(b.Note, held.Note) || b.Protected is { } pr && pr != held.Protected;
+    }
 
     private static string Endpoint(Validator v, string? value, bool internalIssuer)
     {

@@ -1,0 +1,276 @@
+using System.Text.Json;
+using Base.Core;
+using Base.Data;
+using Base.Web.Settings;
+using Caddy.Proxy;
+using Npgsql;
+
+namespace Caddy.Apps;
+
+/// <summary>
+/// The grants of the apps, the routes they made and the audit of the door in plain SQL (ARCHITECTURE.md, section 11). These rows belong to the installation, not to
+/// one person (DATA-03); who may change a grant is decided at the endpoint (SEC-03). A key is never stored, only its SHA-256.
+/// </summary>
+public sealed class AppStore(NpgsqlDataSource db, SettingsStore settings, TimeProvider clock)
+{
+    public static readonly TimeSpan KeyOverlap = TimeSpan.FromMinutes(10);
+    public static readonly TimeSpan AuditKeep = TimeSpan.FromDays(90);
+    public const int MaxRefusedPerGrant = 100;
+
+    // ---------- grants
+
+    private const string GrantColumns =
+        """
+        g.id, g.name, g.label, g.upstream_host, g.upstream_port, g.upstream_tls, g.mode, g.patterns, g.any_name, g.max_routes, g.new_names_per_day, g.enabled, g.key_id,
+        g.last_call_at, g.created_at, g.key_hash, g.prev_key_hash, g.prev_key_until, (select count(*) from routes r where r.made_by = g.id)
+        """;
+
+    private async Task<List<GrantRow>> ReadGrantsAsync(string where, CancellationToken ct, params object?[] args)
+    {
+        var rows = await db.QueryAsync($"select {GrantColumns} from app_grants g {where}", r => (
+            r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetInt32(4), r.GetBoolean(5), r.GetString(6), r.GetFieldValue<string[]>(7), r.GetBoolean(8), r.GetInt32(9), r.GetInt32(10),
+            r.GetBoolean(11), r.GetString(12), r.IsDBNull(13) ? (DateTimeOffset?)null : r.Time(13), r.Time(14), r.GetFieldValue<byte[]>(15), r.IsDBNull(16) ? null : r.GetFieldValue<byte[]>(16),
+            r.IsDBNull(17) ? (DateTimeOffset?)null : r.Time(17), (int)r.GetInt64(18)), ct, args);
+        if (rows.Count == 0) return [];
+        var domains = (await db.QueryAsync("select gd.grant_id, d.id, d.name from app_grant_domains gd join domains d on d.id = gd.domain_id order by d.name", r => (r.GetGuid(0), new GrantDomain(r.GetGuid(1), r.GetString(2))), ct))
+            .ToLookup(x => x.Item1, x => x.Item2);
+        return [.. rows.Select(x => new GrantRow(new GrantView(x.Item1, x.Item2, x.Item3, x.Item4, x.Item5, x.Item6, x.Item7, x.Item8, x.Item9, x.Item10, x.Item11, x.Item12, x.Item13, [.. domains[x.Item1]], x.Item19, x.Item14, x.Item15),
+            x.Item16, x.Item17, x.Item18))];
+    }
+
+    public async Task<List<GrantView>> GrantsAsync(CancellationToken ct = default) => [.. (await ReadGrantsAsync("order by g.label, g.name", ct)).Select(g => g.View)];
+    public async Task<GrantRow?> FindRowAsync(Guid id, CancellationToken ct = default) => (await ReadGrantsAsync("where g.id = $1", ct, id)).FirstOrDefault();
+    public async Task<GrantView?> FindAsync(Guid id, CancellationToken ct = default) => (await FindRowAsync(id, ct))?.View;
+    public async Task<GrantRow?> FindByKeyIdAsync(string keyId, CancellationToken ct = default) => (await ReadGrantsAsync("where g.key_id = $1", ct, keyId)).FirstOrDefault();
+
+    /// <summary>Makes a grant and its key. The full key is in the answer once; afterwards only its hash exists.</summary>
+    public async Task<Result<(GrantView Grant, string Key)>> CreateAsync(GrantInput g, CancellationToken ct = default)
+    {
+        var (key, keyId, hash) = AppKeys.Create();
+        var id = Ids.New();
+        var now = clock.GetUtcNow();
+        try
+        {
+            await db.InTransactionAsync(async (conn, tx) =>
+            {
+                await conn.ExecAsync(tx,
+                    """
+                    insert into app_grants (id, name, label, upstream_host, upstream_port, upstream_tls, mode, patterns, any_name, max_routes, new_names_per_day, key_id, key_hash, created_at, updated_at)
+                    values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $14)
+                    """, ct, id, g.Name, g.Label, g.UpstreamHost, g.UpstreamPort, g.UpstreamTls, g.Mode, g.Patterns.ToArray(), g.AnyName, g.MaxRoutes, g.NewNamesPerDay, keyId, hash, now);
+                foreach (var d in g.DomainIds.Distinct()) await conn.ExecAsync(tx, "insert into app_grant_domains (grant_id, domain_id) values ($1, $2)", ct, id, d);
+            }, ct);
+        }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("grant.name_taken", "An app with this name has a grant."); }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.Invalid("grant.domain_missing", "A domain of the grant does not exist."); }
+        return ((await FindAsync(id, ct))!, key);
+    }
+
+    /// <summary>Changes the limits and the list of domains and patterns; the name, the upstream and the mode stay (they are what the routes were made with).</summary>
+    public async Task<Result<GrantView?>> UpdateAsync(Guid id, GrantInput g, CancellationToken ct = default)
+    {
+        try
+        {
+            var found = await db.InTransactionAsync(async (conn, tx) =>
+            {
+                // a domain the grant lets go of must not hold a route of it
+                if (await conn.Cmd(tx, "select count(*) from routes where made_by = $1 and domain_id <> all($2)", id, g.DomainIds.Distinct().ToArray()).ExecuteScalarAsync(ct) is long held and > 0) return -1;
+                var n = await conn.ExecAsync(tx, "update app_grants set label = $2, patterns = $3, any_name = $4, max_routes = $5, new_names_per_day = $6, updated_at = $7 where id = $1", ct, id, g.Label, g.Patterns.ToArray(), g.AnyName, g.MaxRoutes, g.NewNamesPerDay, clock.GetUtcNow());
+                if (n == 0) return 0;
+                await conn.ExecAsync(tx, "delete from app_grant_domains where grant_id = $1 and domain_id <> all($2)", ct, id, g.DomainIds.Distinct().ToArray());
+                foreach (var d in g.DomainIds.Distinct()) await conn.ExecAsync(tx, "insert into app_grant_domains (grant_id, domain_id) values ($1, $2) on conflict do nothing", ct, id, d);
+                return 1;
+            }, ct);
+            if (found < 0) return Error.Conflict("grant.domain_in_use", "The app holds routes on a domain that was taken out.");
+            return found == 0 ? (GrantView?)null : await FindAsync(id, ct);
+        }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.Invalid("grant.domain_missing", "A domain of the grant does not exist."); }
+    }
+
+    /// <summary>
+    /// Switches a grant on or off. Off: its routes in the tables are switched off at the same time (they stay, shown as refused / grant_disabled), the apply that takes them out of
+    /// the proxy follows at once (<see cref="AppApplier"/>). The key still authenticates, so the app can read why.
+    /// </summary>
+    public async Task<bool> SetEnabledAsync(Guid id, bool enabled, CancellationToken ct = default) =>
+        await db.InTransactionAsync(async (conn, tx) =>
+        {
+            if (await conn.ExecAsync(tx, "update app_grants set enabled = $2, updated_at = $3 where id = $1", ct, id, enabled, clock.GetUtcNow()) == 0) return false;
+            if (!enabled) await conn.ExecAsync(tx, "update routes set enabled = false, updated_at = now() where made_by = $1 and enabled", ct, id);
+            return true;
+        }, ct);
+
+    /// <summary>
+    /// A new secret under the same visible id (the door finds the grant by that id); the key before it still works for ten minutes, so an app can switch without a gap.
+    /// Null when the grant does not exist.
+    /// </summary>
+    public async Task<string?> RotateKeyAsync(Guid id, CancellationToken ct = default)
+    {
+        var current = await db.ScalarAsync<string>("select key_id from app_grants where id = $1", ct, id);
+        if (current is null) return null;
+        var (key, _, hash) = AppKeys.Create(current);
+        var now = clock.GetUtcNow();
+        return await db.ExecAsync("update app_grants set prev_key_hash = key_hash, prev_key_until = $2, key_hash = $3, updated_at = $4 where id = $1", ct, id, now + KeyOverlap, hash, now) == 1 ? key : null;
+    }
+
+    /// <summary>Deletes a grant that holds no routes; its key goes with it. A grant with routes must let go of them first. False: there is no such grant.</summary>
+    public async Task<Result<bool>> DeleteAsync(Guid id, CancellationToken ct = default) =>
+        await db.InTransactionAsync(async (conn, tx) =>
+        {
+            if (await conn.Cmd(tx, "select count(*) from routes where made_by = $1", id).ExecuteScalarAsync(ct) is long held and > 0) return Error.Conflict("grant.has_routes", "The app still holds routes.");
+            return (Result<bool>)(await conn.ExecAsync(tx, "delete from app_grants where id = $1", ct, id) == 1);
+        }, ct);
+
+    // ---------- the routes of an app
+
+    private const string RouteRowColumns = ProxyStore.RouteColumns + ", removal_asked, updated_at, (select case when routes.label = '' then d.name else routes.label || '.' || d.name end from domains d where d.id = routes.domain_id)";
+
+    public Task<List<AppRouteRow>> RoutesOfAsync(Guid grantId, CancellationToken ct = default) =>
+        db.QueryAsync($"select {RouteRowColumns} from routes where made_by = $1 order by created_at, id", ReadRouteRow, ct, grantId);
+
+    /// <summary>Every route of every app that has one, for the apply (the plan is made from these and the live data).</summary>
+    public Task<List<AppRouteRow>> AllAppRoutesAsync(CancellationToken ct = default) =>
+        db.QueryAsync($"select {RouteRowColumns} from routes where made_by is not null order by created_at, id", ReadRouteRow, ct);
+
+    private static AppRouteRow ReadRouteRow(NpgsqlDataReader r) => new(ProxyStore.ReadRoute(r), r.GetString(25), r.GetBoolean(23), r.Time(24));
+
+    public Task<List<RefusedRow>> RefusedOfAsync(Guid grantId, CancellationToken ct = default) =>
+        db.QueryAsync("select host, reason, at from app_removed where grant_id = $1 order by at desc", r => new RefusedRow(r.GetString(0), r.GetString(1), r.Time(2)), ct, grantId);
+
+    public Task<RefusedRow?> RefusedAsync(Guid grantId, string host, CancellationToken ct = default) =>
+        db.FirstAsync("select host, reason, at from app_removed where grant_id = $1 and host = $2", r => new RefusedRow(r.GetString(0), r.GetString(1), r.Time(2)), ct, grantId, host);
+
+    /// <summary>Remembers that a host was refused (or failed), so the app's next GET says why. At most <see cref="MaxRefusedPerGrant"/> per grant: the oldest go.</summary>
+    public async Task RecordRefusedAsync(Guid grantId, string host, string reason, CancellationToken ct = default)
+    {
+        await db.ExecAsync("insert into app_removed (grant_id, host, reason, at) values ($1, $2, $3, $4) on conflict (grant_id, host) do update set reason = excluded.reason, at = excluded.at", ct, grantId, host, reason, clock.GetUtcNow());
+        await db.ExecAsync("delete from app_removed where grant_id = $1 and host in (select host from app_removed where grant_id = $1 order by at desc offset $2)", ct, grantId, MaxRefusedPerGrant);
+    }
+
+    /// <summary>Everything an ask depends on besides the grant (the input of <see cref="AppRules.Check"/>).</summary>
+    public async Task<AppWorld> WorldAsync(GrantRow grant, ProxySettings proxy, CancellationToken ct = default)
+    {
+        var domains = await db.QueryAsync("select id, name, cert_plan, cover_apex, challenge, dns_provider_id, enabled from domains order by name",
+            r => new DomainData(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetBoolean(3), r.GetString(4), r.IsDBNull(5) ? null : r.GetGuid(5), r.GetBoolean(6)), ct);
+        var routes = await db.QueryAsync("select case when r.label = '' then d.name else r.label || '.' || d.name end, r.made_by from routes r join domains d on d.id = r.domain_id",
+            r => new WorldRoute(r.GetString(0), r.IsDBNull(1) ? null : r.GetGuid(1)), ct);
+        var since = clock.GetUtcNow() - TimeSpan.FromDays(1);
+        var created = await db.QueryAsync("select host from app_audit where grant_id = $1 and result = 'created' and at > $2 and host is not null", r => r.GetString(0), ct, grant.Id, since);
+        var single = domains.Where(d => grant.View.Domains.Any(x => x.Id == d.Id) && d.CertPlan == "single").ToList();
+        return new AppWorld(domains, routes, await ReservedAsync(proxy, ct), grant.View.RoutesUsed, created.Count, created.Count(h => AppRules.DomainOf(single, h) is not null));
+    }
+
+    // ---------- the reserved labels (a setting; the default is the app's own host, www and mail)
+
+    public const string ReservedKey = "apps.reserved";
+
+    /// <summary>The setting of the reserved labels (OPS-03): a list of plain labels, lower case. Unknown keys are refused by the base.</summary>
+    public static IReadOnlyList<SettingRule> Rules { get; } =
+    [
+        SettingRule.TextList(ReservedKey, SettingScope.Instance, 50, 63, s => s == s.ToLowerInvariant() && s.All(c => char.IsAsciiLetterOrDigit(c) || c == '-') && !s.StartsWith('-') && !s.EndsWith('-')),
+    ];
+    public static readonly string[] DefaultReserved = ["www", "mail"];
+
+    public async Task<IReadOnlyList<string>> ReservedAsync(ProxySettings proxy, CancellationToken ct = default)
+    {
+        var stored = await settings.GetInstanceAsync(ct);
+        if (stored.TryGetValue(ReservedKey, out var json) && JsonSerializer.Deserialize<string[]>(json) is { } list) return [.. list.Select(x => x.ToLowerInvariant())];
+        var own = Uri.TryCreate(proxy.AppUrl, UriKind.Absolute, out var u) ? u.Host.Split('.')[0] : null;
+        return own is { Length: > 0 } ? [own, .. DefaultReserved] : DefaultReserved;
+    }
+
+    // ---------- writing a route for an app
+
+    public enum PutResult { Created, Changed, Unchanged, Taken, RateLimited }
+
+    /// <summary>
+    /// One ask that passed the rules: the route is made (or changed, or asked for again after the app removed it or the owner switched it off) in one transaction, together with
+    /// the removal of the "refused" row for that host. Routes made for an app always pass the visitor's own Host to the upstream (preserve_host) and use the grant's upstream.
+    /// <paramref name="mayChange"/> is asked only when something would change (the limit of changes per minute), before anything is written.
+    /// </summary>
+    public async Task<PutResult> PutRouteAsync(GrantView grant, DomainData domain, string label, bool wantProtected, Func<bool> mayChange, CancellationToken ct = default)
+    {
+        var host = $"{label}.{domain.Name}";
+        try
+        {
+            return await db.InTransactionAsync(async (conn, tx) =>
+            {
+                (Guid Id, bool Protected, bool Enabled, bool Removing)? held = null;
+                await using (var cmd = conn.Cmd(tx, "select id, protected, enabled, removal_asked from routes where made_by = $1 and domain_id = $2 and label = $3 and path_prefix = '/' for update", grant.Id, domain.Id, label))
+                await using (var r = await cmd.ExecuteReaderAsync(ct))
+                    if (await r.ReadAsync(ct)) held = (r.GetGuid(0), r.GetBoolean(1), r.GetBoolean(2), r.GetBoolean(3));
+                if (held is { } h)
+                {
+                    if (h.Protected == wantProtected && h.Enabled && !h.Removing) return PutResult.Unchanged;
+                    if (!mayChange()) return PutResult.RateLimited;
+                    await conn.ExecAsync(tx, "update routes set protected = $2, enabled = true, removal_asked = false, updated_at = now() where id = $1", ct, h.Id, wantProtected);
+                    await conn.ExecAsync(tx, "delete from app_removed where grant_id = $1 and host = $2", ct, grant.Id, host);
+                    return PutResult.Changed;
+                }
+                if (!mayChange()) return PutResult.RateLimited;
+                await conn.ExecAsync(tx,
+                    """
+                    insert into routes (id, domain_id, label, path_prefix, kind, position, enabled, cert_source, upstream_host, upstream_port, upstream_tls, upstream_tls_skip_verify, preserve_host, note, protected, made_by)
+                    values ($1, $2, $3, '/', 'proxy', 0, true, 'inherit', $4, $5, $6, false, true, '', $7, $8)
+                    """, ct, Ids.New(), domain.Id, label, grant.UpstreamHost, grant.UpstreamPort, grant.UpstreamTls, wantProtected, grant.Id);
+                await conn.ExecAsync(tx, "delete from app_removed where grant_id = $1 and host = $2", ct, grant.Id, host);
+                return PutResult.Created;
+            }, ct);
+        }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return PutResult.Taken; }   // the owner made the same name at the same moment
+    }
+
+    public enum DeleteResult { Gone, Removing }
+
+    /// <summary>
+    /// The app does not need a host any more. A route that is not live yet is deleted at once; one that is live is marked, and the apply takes it out (<see cref="DeleteResult.Removing"/>).
+    /// </summary>
+    public async Task<DeleteResult> DeleteRouteAsync(Guid grantId, string host, bool isLive, CancellationToken ct = default) =>
+        await db.InTransactionAsync(async (conn, tx) =>
+        {
+            await conn.ExecAsync(tx, "delete from app_removed where grant_id = $1 and host = $2", ct, grantId, host);
+            var id = await conn.Cmd(tx, "select r.id from routes r join domains d on d.id = r.domain_id where r.made_by = $1 and r.path_prefix = '/' and (case when r.label = '' then d.name else r.label || '.' || d.name end) = $2", grantId, host).ExecuteScalarAsync(ct);
+            if (id is not Guid rid) return DeleteResult.Gone;
+            if (!isLive) { await conn.ExecAsync(tx, "delete from routes where id = $1", ct, rid); return DeleteResult.Gone; }
+            await conn.ExecAsync(tx, "update routes set removal_asked = true, updated_at = now() where id = $1", ct, rid);
+            return DeleteResult.Removing;
+        }, ct);
+
+    /// <summary>After a successful app apply: the routes the app asked to remove are gone from the proxy, so they go from the tables too.</summary>
+    public Task<int> DeleteRemovedAsync(IReadOnlyCollection<Guid> routeIds, CancellationToken ct = default) =>
+        db.ExecAsync("delete from routes where id = any($1) and removal_asked", ct, (object)routeIds.ToArray());
+
+    /// <summary>A failed apply: the new routes of that round are not made. They become "refused" with apply_failed, and the app sees that.</summary>
+    public async Task FailAddedAsync(IEnumerable<(Guid Id, Guid GrantId, string Host)> added, CancellationToken ct = default)
+    {
+        foreach (var (id, grant, host) in added)
+        {
+            if (await db.ExecAsync("delete from routes where id = $1 and made_by = $2", ct, id, grant) == 1) await RecordRefusedAsync(grant, host, AppReasons.ApplyFailed, ct);
+        }
+    }
+
+    // ---------- the audit
+
+    /// <summary>One row for a call of the door; when a grant is known its last call is noted in the same statement.</summary>
+    public Task AuditAsync(Guid? grantId, string keyId, string address, string call, string? host, string result, CancellationToken ct = default) =>
+        db.ExecAsync(
+            """
+            with a as (insert into app_audit (at, grant_id, key_id, address, call, host, result) values ($1, $2, $3, $4, $5, $6, $7))
+            update app_grants set last_call_at = $1 where id = $2
+            """, ct, clock.GetUtcNow(), grantId, keyId, address, call, host, result);
+
+    public Task<List<AuditRow>> AuditOfAsync(Guid grantId, int limit, CancellationToken ct = default) =>
+        db.QueryAsync("select id, at, key_id, address, call, host, result from app_audit where grant_id = $1 order by at desc, id desc limit $2",
+            r => new AuditRow(r.GetInt64(0), r.Time(1), r.GetString(2), r.GetString(3), r.GetString(4), r.TextOrNull(5), r.GetString(6)), ct, grantId, limit);
+
+    /// <summary>The audit is kept 90 days.</summary>
+    public Task<int> TrimAuditAsync(CancellationToken ct = default) => db.ExecAsync("delete from app_audit where at < $1", ct, clock.GetUtcNow() - AuditKeep);
+
+    // ---------- the state of a host: the certificate
+
+    public async Task<CertificateInfo?> CertificateAsync(string host, string domainName, CancellationToken ct = default)
+    {
+        var row = await db.FirstAsync("select issuer, not_before, not_after, names, error from certificate_checks where subject = $1 or subject = $2 order by (subject = $1) desc limit 1",
+            r => new CertificateInfo(r.TextOrNull(0), r.IsDBNull(1) ? null : r.Time(1), r.IsDBNull(2) ? null : r.Time(2), r.GetFieldValue<string[]>(3), r.TextOrNull(4)), ct, host, "*." + domainName);
+        return row;
+    }
+}
