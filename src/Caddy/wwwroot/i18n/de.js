@@ -1061,4 +1061,12 @@ export default {
   "set.install.line": "Diese App als App auf dem Gerät",
   "set.about": "Über Caddy",
   "set.about.line": "Version und Lizenz",
+  "gate.signedIn": "Angemeldet",
+  "gate.continue": "Weiter zu {host}",
+  "gate.denied.host": "Dieses Konto darf {host} nicht öffnen.",
+  "gate.expiredTitle": "Link abgelaufen",
+  "gate.reopen": "{host} neu öffnen",
+  "gate.otherAccount": "Anderes Konto",
+  "gate.toApp": "Zu Caddy",
+  "gate.signInFor": "Danach geht es weiter zu {host}.",
 };
