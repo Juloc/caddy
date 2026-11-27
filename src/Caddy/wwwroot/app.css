@@ -226,7 +226,8 @@ details.card > summary { cursor: pointer; font-weight: 600; }
 @media (max-width: 599px) {
   .dm-head { flex-wrap: wrap; padding: var(--s3); }
   .dm-toggle { flex-basis: 100%; order: 1; }
-  .dm-actions { order: 0; margin-left: auto; position: absolute; right: var(--s3); }
+  .dm-name b { margin-right: 100px; }
+  .dm-actions { order: 0; margin-left: auto; position: absolute; right: var(--s3); top: var(--s3); }
   .dm-card { position: relative; }
   .dm-toggle > .icon { display: none; }
   .dm-partchips { display: flex; gap: var(--s2); flex-basis: 100%; order: 2; }
@@ -331,3 +332,21 @@ button.set-toggle > .icon:last-child { margin-left: auto; flex: none; width: 18p
 .rt-changes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: var(--text-s); }
 .rt-changes li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .rt-ba { color: var(--text-2); word-break: normal; overflow-wrap: anywhere; }
+@media (max-width: 599px) { .st-filters { flex-direction: row; align-items: center; } .st-host { min-width: 220px; } }
+
+.dm-li.cert { flex-wrap: wrap; row-gap: 2px; }
+.dm-li.cert .dm-li-main { flex: 1 1 100%; }
+.dm-li.cert .dm-chip { flex: none; }
+.dm-li.cert .dm-hover { margin-left: auto; }
+.dm-actions .btn { min-width: 34px; justify-content: center; }
+/* Anbieter on a phone: Lesen and Schreiben one under the other */
+.table.rich .t-sub-m:has(.pv-line) { flex-direction: column; align-items: flex-start; gap: 2px; white-space: normal; }
+.t-sub-m:has(.pv-line) > span:not(:first-child)::before { content: none; margin: 0; }
+/* the dialog's bottom row on a phone: four buttons wrap instead of running out of the sheet */
+@media (max-width: 599px) { .dialog-foot { flex-wrap: wrap; } .dialog-foot-start, .dialog-foot-end { flex-wrap: wrap; } .dialog-foot-end { margin-left: auto; } }
+/* the selection bar on a phone: the count above, the actions as icons with their text beside, nothing runs out of the bar */
+@media (max-width: 599px) {
+  .selection-bar { flex-wrap: wrap; justify-content: center; row-gap: 0; }
+  .selection-bar-text { flex-basis: 100%; margin: 0; padding-top: var(--s1); text-align: center; }
+  .selection-bar .btn { padding-inline: var(--s2); }
+}

@@ -94,13 +94,13 @@ bn=$(api POST /api/blocks '{"address":"203.0.113.54","reason":"after the NUL","m
 [ "$(as 203.0.113.54)" = "403" ] && pass "and the loop still writes the block list afterwards" || fail "block list after NUL: $(guardfile)"
 
 echo "== the automatic rules, end to end, and the front proxy never rated"
-set_s protection.auto.enabled true
+set_s protection.scanner.action "\"block\""   # each rule chooses to suggest or to block (the one global switch is gone)
 for i in $(seq 1 8); do curl -sk -o /dev/null --resolve app.example.com:18443:127.0.0.1 -H 'X-Forwarded-For: 203.0.113.99' "https://app.example.com:18443/.env"; done
 for i in $(seq 1 90); do [ "$(as 203.0.113.99)" = "403" ] && break; sleep 2; done
 [ "$(as 203.0.113.99)" = "403" ] && pass "a client that asks for /.env eight times is blocked by the scanner rule, named in the list" || fail "no automatic block: $(api GET /api/blocks | head -c 300)"
 api GET /api/blocks | field '[b["rule"] for b in d["active"] if b["address"]=="203.0.113.99"]' | grep -q scanner && pass "the block names its rule" || fail "rule not named"
 api GET /api/blocks | field '[b["address"] for b in d["active"]]' | grep -q "$GW" && fail "the front proxy $GW was blocked" || pass "the front proxy's address ($GW) is never blocked or rated"
-del_s protection.auto.enabled
+del_s protection.scanner.action
 
 echo "== the way out: release-all in the container"
 docker compose exec -T app dotnet Caddy.dll blocks release-all | sed 's/^/      /'

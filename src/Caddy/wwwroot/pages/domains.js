@@ -138,7 +138,7 @@ function certsPart(d, ctx, list, limit, onOpen) {
     try { await api('POST', '/api/certificates/check'); toast(t('cert.checked'), { kind: 'ok' }); ctx.refresh(); } catch (e) { toast(errorText(e), { kind: 'danger' }); } finally { btn.disabled = false; }
   };
   return h('div', { class: 'dm-part' }, partHead(t('dm.part.certs')),
-    list.length ? h('ul', { class: 'dm-list' }, list.slice(0, limit).map((c) => h('li', { class: 'dm-li' },
+    list.length ? h('ul', { class: 'dm-list' }, list.slice(0, limit).map((c) => h('li', { class: 'dm-li cert' },
       h('span', { class: 'dm-li-main' }, h('span', { class: 'mono', text: c.subject }), quiet(c.notAfter ? t('cert.expires', { date: fmtDay(c.notAfter) }) : t('cert.notChecked'))), certChip(c),
       h('button', { class: 'btn mini quiet icon-only dm-hover', type: 'button', title: t('cert.check'), 'aria-label': t('cert.check'), onclick: (e) => check(e.currentTarget) }, icon('refresh')))))
       : h('p', { class: 'dm-empty', text: t('dm.cert.none') }),
@@ -216,8 +216,8 @@ function dnsPart(d, ctx, { full: fullTable, onOpen }) {
     const rows = rowsOf(d, ctx, entry);
     if (!rows.length) { holder.replaceChildren(h('p', { class: 'dm-empty', text: t('dn.empty') })); return; }
     if (!fullTable) {
-      holder.replaceChildren(h('ul', { class: 'dm-list' }, rows.slice(0, 5).map((r) => h('li', { class: 'dm-li' + (r.flag ? ' flag' : '') },
-        h('span', { class: 'dm-type', text: r.type }), h('span', { class: 'dm-li-main' }, h('span', { class: 'mono', text: r.full }), quiet(r.value)), owner(r)))), more(rows.length, 5, onOpen));
+      holder.replaceChildren(...[h('ul', { class: 'dm-list' }, rows.slice(0, 5).map((r) => h('li', { class: 'dm-li' + (r.flag ? ' flag' : '') },
+        h('span', { class: 'dm-type', text: r.type }), h('span', { class: 'dm-li-main' }, h('span', { class: 'mono', text: r.full }), quiet(r.value)), owner(r)))), more(rows.length, 5, onOpen)].filter(Boolean));
       return;
     }
     const act = (r) => {
