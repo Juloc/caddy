@@ -234,6 +234,23 @@ public sealed class StatsStoreTests : IClassFixture<TestDb>, IDisposable
     }
 
     [Fact]
+    public async Task The_write_connection_is_open_only_while_there_is_work_and_nothing_is_lost_by_closing_it()
+    {
+        await Setup();
+        Assert.False(_store.IsOpen);                                                               // nothing was asked yet: DuckDB is not loaded
+        await _store.WriteAsync([Ev(), Ev()], Cp, true, default);
+        Assert.True(_store.IsOpen);
+        await _store.CloseIfIdleAsync(); Assert.True(_store.IsOpen);                               // not idle long enough
+        _clock.Advance(TimeSpan.FromSeconds(46));
+        await _store.CloseIfIdleAsync(); Assert.False(_store.IsOpen);
+        Assert.Equal(2, (await _query.ViewAsync("24h", null, default))!.Totals.Requests);          // a read opens its own connection and closes it
+        Assert.False(_store.IsOpen);
+        Assert.Equal(100, (await _store.CheckpointAsync())!.Offset);                               // the writer opens again, the file has all of it
+        await _store.WriteAsync([Ev()], Cp with { Offset = 150 }, true, default);
+        Assert.Equal(3, await Count("select count(*) from requests"));
+    }
+
+    [Fact]
     public async Task Queries_on_read_connections_run_while_the_one_writer_writes_and_see_whole_cycles_only()
     {
         await Setup();

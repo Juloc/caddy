@@ -28,7 +28,10 @@ public sealed class StatsStore : IDisposable
 
     private readonly NpgsqlDataSource _db; private readonly TimeProvider _clock;
     private readonly string _connectionString, _file;
-    private readonly DuckDBConnection _writer;   // the one writer, and the anchor that keeps the database open
+    private DuckDBConnection? _writer;   // the one writer; open only while there is work (see CloseIfIdle): with no connection DuckDB is not loaded into memory
+    private DateTimeOffset _lastUse; private readonly object _schemaGate = new(); private volatile bool _schema;
+    /// <summary>How long the write connection stays open after its last use (a backlog is a burst of cycles a second apart).</summary>
+    public TimeSpan IdleAfter { get; init; } = TimeSpan.FromSeconds(45);
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     public StatsStore(NpgsqlDataSource db, TimeProvider clock, string file)
@@ -36,16 +39,46 @@ public sealed class StatsStore : IDisposable
         _db = db; _clock = clock; _file = file;
         if (Path.GetDirectoryName(Path.GetFullPath(file)) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
         _connectionString = "Data Source=" + file;
-        _writer = new DuckDBConnection(_connectionString); _writer.Open();
-        // frugal: the library asks for 80 % of the memory and every core by default; a private proxy needs neither
-        Exec(_writer, "set memory_limit = '128MB'"); Exec(_writer, "set threads = 2");
-        CreateSchema();
     }
 
-    public string File => _file;
-    public void Dispose() { _writer.Dispose(); _gate.Dispose(); }
+    /// <summary>A connection to the file. The settings are the instance's, set at every open: the library asks for 80 % of the memory and every core by default; a private proxy needs neither.</summary>
+    private DuckDBConnection OpenConnection()
+    {
+        var c = new DuckDBConnection(_connectionString); c.Open();
+        Exec(c, "set memory_limit = '" + MemoryLimit + "'"); Exec(c, "set threads = " + Threads);
+        if (!_schema) lock (_schemaGate) { if (!_schema) { CreateSchema(c); _schema = true; } }
+        return c;
+    }
+    public string MemoryLimit { get; init; } = "64MB";
+    public int Threads { get; init; } = 1;
 
-    private void CreateSchema()
+    /// <summary>The write connection (call only inside the gate); opened when needed.</summary>
+    private DuckDBConnection W { get { _lastUse = _clock.GetUtcNow(); return _writer ??= OpenConnection(); } }
+
+    /// <summary>Closes the write connection after <see cref="IdleAfter"/> without use. With the last connection closed DuckDB lets go of its memory and its file.</summary>
+    public async Task CloseIfIdleAsync(CancellationToken ct = default)
+    {
+        if (_writer is null) return;
+        await _gate.WaitAsync(ct);
+        try
+        {
+            if (_writer is not null && _clock.GetUtcNow() - _lastUse >= IdleAfter) { _writer.Dispose(); _writer = null; GiveMemoryBack(); }
+        }
+        finally { _gate.Release(); }
+    }
+    [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "malloc_trim")] private static extern int MallocTrim(nint pad);
+    /// <summary>With the connection closed DuckDB's allocator has freed its memory, but glibc keeps the pages in its arenas: ask it to return them (Linux only; a failure is nothing).</summary>
+    private static void GiveMemoryBack()
+    {
+        GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+        if (OperatingSystem.IsLinux()) try { MallocTrim(0); } catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { }
+    }
+    public bool IsOpen => _writer is not null;
+
+    public string File => _file;
+    public void Dispose() { _writer?.Dispose(); _gate.Dispose(); }
+
+    private static void CreateSchema(DuckDBConnection _writer)
     {
         Exec(_writer, "create table if not exists requests (ts timestamp not null, host varchar not null, status smallint not null, method varchar not null, bytes bigint not null, dur integer not null, path varchar not null, client varchar not null, uaclass smallint not null, page boolean not null)");
         var sums = string.Join(", ", SumColumns.Select(c => c + " bigint not null default 0"));
@@ -87,8 +120,7 @@ public sealed class StatsStore : IDisposable
     /// <summary>Runs a read on a connection of its own, off the caller's thread.</summary>
     public Task<T> ReadAsync<T>(Func<DuckDBConnection, T> read) => Task.Run(() =>
     {
-        using var c = new DuckDBConnection(_connectionString); c.Open();
-        return read(c);
+        using var c = OpenConnection(); return read(c);
     });
 
     internal static DateTime Ts(DateTimeOffset t) => DateTime.SpecifyKind(t.UtcDateTime, DateTimeKind.Unspecified);
@@ -136,7 +168,7 @@ public sealed class StatsStore : IDisposable
         await _gate.WaitAsync(ct);
         try
         {
-            return Query(_writer, "select head_hash, head_len, byte_offset from checkpoint where source = 'access'", r => new TailCheckpoint(Convert.FromHexString(r.GetString(0)), r.GetInt32(1), r.GetInt64(2))).FirstOrDefault();
+            return Query(W, "select head_hash, head_len, byte_offset from checkpoint where source = 'access'", r => new TailCheckpoint(Convert.FromHexString(r.GetString(0)), r.GetInt32(1), r.GetInt64(2))).FirstOrDefault();
         }
         finally { _gate.Release(); }
     }
@@ -148,7 +180,7 @@ public sealed class StatsStore : IDisposable
     public async Task SaveCheckpointAsync(TailCheckpoint cp, CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
-        try { PutCheckpoint(_writer, cp); } finally { _gate.Release(); }
+        try { PutCheckpoint(W, cp); } finally { _gate.Release(); }
     }
 
     // ---------- the writer
@@ -171,14 +203,14 @@ public sealed class StatsStore : IDisposable
         try
         {
             var rows = 0;
-            using var tx = _writer.BeginTransaction();
+            using var tx = W.BeginTransaction();
             if (events.Count > 0)
             {
                 events = [.. events.Select(e => Owned(e.Host, domains) ? e : e with { Host = OtherHost })];
                 if (level1)
                 {
                     var from = today.AddDays(-Level1Days + 1); var to = today.AddDays(1);
-                    using var app = _writer.CreateAppender("requests");
+                    using var app = W.CreateAppender("requests");
                     foreach (var e in events)
                     {
                         var d = Today(e.At);
@@ -201,9 +233,9 @@ public sealed class StatsStore : IDisposable
                     a.L[Bucket(e.DurationMs)]++;
                 }
                 foreach (var ((hour, host), a) in sums)
-                    Exec(_writer, UpsertSql, [hour, host, a.Requests, a.Pages, a.Bytes, a.S[0], a.S[1], a.S[2], a.S[3], .. a.L.Cast<object>()]);
+                    Exec(W, UpsertSql, [hour, host, a.Requests, a.Pages, a.Bytes, a.S[0], a.S[1], a.S[2], a.S[3], .. a.L.Cast<object>()]);
             }
-            PutCheckpoint(_writer, checkpoint);
+            PutCheckpoint(W, checkpoint);
             tx.Commit();
             return rows;
         }
@@ -224,10 +256,10 @@ public sealed class StatsStore : IDisposable
     private StatsSizes SizesCore()
     {
         // the file's blocks plus what still waits in the write-ahead log (it is folded into the file at 16 MB or at a checkpoint)
-        var used = Scalar<long>(_writer, "select used_blocks * block_size from pragma_database_size()") + (System.IO.File.Exists(_file + ".wal") ? new FileInfo(_file + ".wal").Length : 0);
-        var l2 = Scalar<long>(_writer, "select count(*) from hourly") * SumRowBytes;
-        var l3 = (Scalar<long>(_writer, "select count(*) from daily") + Scalar<long>(_writer, "select count(*) from daily_top")) * SumRowBytes;
-        var days = Scalar<int>(_writer, "select count(distinct cast(ts as date)) from requests");
+        var used = Scalar<long>(W, "select used_blocks * block_size from pragma_database_size()") + (System.IO.File.Exists(_file + ".wal") ? new FileInfo(_file + ".wal").Length : 0);
+        var l2 = Scalar<long>(W, "select count(*) from hourly") * SumRowBytes;
+        var l3 = (Scalar<long>(W, "select count(*) from daily") + Scalar<long>(W, "select count(*) from daily_top")) * SumRowBytes;
+        var days = Scalar<int>(W, "select count(distinct cast(ts as date)) from requests");
         return new StatsSizes(Math.Max(0, used - l2 - l3), l2, l3, 0, days);
     }
 
@@ -238,8 +270,8 @@ public sealed class StatsStore : IDisposable
         await _gate.WaitAsync(ct);
         try
         {
-            var days = Scalar<int>(_writer, "select count(distinct cast(ts as date)) from requests where ts < ?", cut);
-            if (days > 0) { Exec(_writer, "delete from requests where ts < ?", cut); Exec(_writer, "checkpoint"); }
+            var days = Scalar<int>(W, "select count(distinct cast(ts as date)) from requests where ts < ?", cut);
+            if (days > 0) { Exec(W, "delete from requests where ts < ?", cut); Exec(W, "checkpoint"); }
             return days;
         }
         finally { _gate.Release(); }
@@ -258,16 +290,16 @@ public sealed class StatsStore : IDisposable
             try
             {
                 var today = DayStart(Today(_clock.GetUtcNow()));
-                var perDay = Query(_writer, "select cast(ts as date), count(*) from requests where ts < ? group by 1 order by 1", r => (Day: At(r.GetValue(0)).UtcDateTime, Rows: r.GetInt64(1)), today);
-                var total = Scalar<long>(_writer, "select count(*) from requests");
+                var perDay = Query(W, "select cast(ts as date), count(*) from requests where ts < ? group by 1 order by 1", r => (Day: At(r.GetValue(0)).UtcDateTime, Rows: r.GetInt64(1)), today);
+                var total = Scalar<long>(W, "select count(*) from requests");
                 var level1 = (double)sizes.Level1;
                 foreach (var (day, rows) in perDay)
                 {
                     if (level1 <= ceilingBytes * 0.6) break;
-                    Exec(_writer, "delete from requests where ts >= ? and ts < ?", day, day.AddDays(1));
+                    Exec(W, "delete from requests where ts >= ? and ts < ?", day, day.AddDays(1));
                     level1 -= sizes.Level1 * (rows / (double)Math.Max(1, total)); dropped++;   // the day's share of the rows is its share of the bytes
                 }
-                if (dropped > 0) { Exec(_writer, "checkpoint"); sizes = SizesCore(); }
+                if (dropped > 0) { Exec(W, "checkpoint"); sizes = SizesCore(); }
             }
             finally { _gate.Release(); }
         }
@@ -287,15 +319,15 @@ public sealed class StatsStore : IDisposable
         try
         {
             int n;
-            using (var tx = _writer.BeginTransaction())
+            using (var tx = W.BeginTransaction())
             {
-                n = Exec(_writer, $"insert into daily (day, host, {string.Join(", ", SumColumns)}) select cast(date_trunc('day', hour) as date), host, {string.Join(", ", SumColumns.Select(c => $"sum({c})::bigint"))} from hourly where hour < ? group by 1, 2 " +
+                n = Exec(W, $"insert into daily (day, host, {string.Join(", ", SumColumns)}) select cast(date_trunc('day', hour) as date), host, {string.Join(", ", SumColumns.Select(c => $"sum({c})::bigint"))} from hourly where hour < ? group by 1, 2 " +
                     $"on conflict (day, host) do update set {string.Join(", ", SumColumns.Select(c => $"{c} = daily.{c} + excluded.{c}"))}", cut);
-                Exec(_writer, "delete from hourly where hour < ?", cut);
+                Exec(W, "delete from hourly where hour < ?", cut);
                 tx.Commit();
             }
             // client addresses in the top lists are personal data: 90 days
-            Exec(_writer, "delete from daily_top where kind = 3 and day < cast(? as date)", DayStart(today.AddDays(-Level2Days)));
+            Exec(W, "delete from daily_top where kind = 3 and day < cast(? as date)", DayStart(today.AddDays(-Level2Days)));
             return n;
         }
         finally { _gate.Release(); }
@@ -307,15 +339,15 @@ public sealed class StatsStore : IDisposable
         await _gate.WaitAsync(ct);
         try
         {
-            var days = Query(_writer, "select distinct cast(ts as date) from requests where ts < ? order by 1", r => At(r.GetValue(0)).UtcDateTime, DayStart(today));
+            var days = Query(W, "select distinct cast(ts as date) from requests where ts < ? order by 1", r => At(r.GetValue(0)).UtcDateTime, DayStart(today));
             foreach (var day in days)
             {
-                if (Scalar<long>(_writer, "select count(*) from daily_top where day = cast(? as date)", day) > 0) continue;
-                using var tx = _writer.BeginTransaction();
+                if (Scalar<long>(W, "select count(*) from daily_top where day = cast(? as date)", day) > 0) continue;
+                using var tx = W.BeginTransaction();
                 var lo = day; var hi = day.AddDays(1);
-                Exec(_writer, $"insert into daily_top select cast(? as date), 1, (row_number() over (order by c desc, path))::smallint, path, c, b, 0 from (select path, count(*)::bigint c, sum(bytes)::bigint b from requests where ts >= ? and ts < ? group by path order by c desc, path limit {TopCount}) t", day, lo, hi);
-                Exec(_writer, $"insert into daily_top select cast(? as date), 2, (row_number() over (order by dur desc, path))::smallint, path, 1, bytes, dur from (select path, bytes, dur from requests where ts >= ? and ts < ? order by dur desc, path limit {TopCount}) t", day, lo, hi);
-                Exec(_writer, $"insert into daily_top select cast(? as date), 3, (row_number() over (order by c desc, client))::smallint, client, c, b, 0 from (select client, count(*)::bigint c, sum(bytes)::bigint b from requests where ts >= ? and ts < ? group by client order by c desc, client limit {TopCount}) t", day, lo, hi);
+                Exec(W, $"insert into daily_top select cast(? as date), 1, (row_number() over (order by c desc, path))::smallint, path, c, b, 0 from (select path, count(*)::bigint c, sum(bytes)::bigint b from requests where ts >= ? and ts < ? group by path order by c desc, path limit {TopCount}) t", day, lo, hi);
+                Exec(W, $"insert into daily_top select cast(? as date), 2, (row_number() over (order by dur desc, path))::smallint, path, 1, bytes, dur from (select path, bytes, dur from requests where ts >= ? and ts < ? order by dur desc, path limit {TopCount}) t", day, lo, hi);
+                Exec(W, $"insert into daily_top select cast(? as date), 3, (row_number() over (order by c desc, client))::smallint, client, c, b, 0 from (select client, count(*)::bigint c, sum(bytes)::bigint b from requests where ts >= ? and ts < ? group by client order by c desc, client limit {TopCount}) t", day, lo, hi);
                 tx.Commit();
             }
         }
@@ -325,14 +357,14 @@ public sealed class StatsStore : IDisposable
     public async Task SetMetaAsync(string key, string value, CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
-        try { Exec(_writer, "insert or replace into meta (key, value) values (?, ?)", key, value); } finally { _gate.Release(); }
+        try { Exec(W, "insert or replace into meta (key, value) values (?, ?)", key, value); } finally { _gate.Release(); }
     }
 
     /// <summary>Runs <paramref name="body"/> in one transaction on the writer (the one-time move from PostgreSQL).</summary>
     internal async Task InTransactionAsync(Func<DuckDBConnection, Task> body, CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
-        try { using var tx = _writer.BeginTransaction(); await body(_writer); tx.Commit(); } finally { _gate.Release(); }
+        try { using var tx = W.BeginTransaction(); await body(W); tx.Commit(); } finally { _gate.Release(); }
     }
 
     public Task<string?> MetaAsync(string key, CancellationToken ct) => ReadAsync(c => Scalar<string>(c, "select value from meta where key = ?", key));

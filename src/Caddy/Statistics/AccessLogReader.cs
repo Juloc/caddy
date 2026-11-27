@@ -17,6 +17,10 @@ public sealed class AccessLogReader(StatsStore stats, ProtectionService protecti
 {
     public string File { get; init; } = "/var/log/caddy/access.json";
     public const int RingSize = 200;
+    /// <summary>Bytes of log per cycle (at most): small batches keep the peak of memory low during a backlog (measured: 8 MiB peaks near 400 MB, 2 MiB near 310 MB).</summary>
+    public int MaxBatch { get; init; } = 2 << 20;
+    /// <summary>The wait between two cycles while a backlog lasts (never a tight loop).</summary>
+    public TimeSpan BacklogPause { get; init; } = TimeSpan.FromMilliseconds(300);
 
     private TailCheckpoint? _cp; private bool _loaded;
     private long _lines, _bytes, _busyMs, _cycles, _skipped, _gaps, _unparsed, _rows, _seq; private bool _statsOn = true;
@@ -60,7 +64,7 @@ public sealed class AccessLogReader(StatsStore stats, ProtectionService protecti
         var cp = await LoadAsync(ct);
         // nothing new: one look at the file's length, no read and no database call
         if (cp is not null && System.IO.File.Exists(File) && new FileInfo(File).Length == cp.Offset && cp.HeadLen > 0 && new FileInfo(File).Length >= cp.HeadLen && !_checkHead) { _cycles++; return false; }
-        var r = LogTail.Read(File, cp);
+        var r = LogTail.Read(File, cp, null, MaxBatch);
         _cycles++;
         if (cp is not null && r.Lines.Count == 0 && r.Skipped == 0 && !r.Gap && r.Checkpoint.Offset == cp.Offset && r.Checkpoint.HeadHash.AsSpan().SequenceEqual(cp.HeadHash)) { _checkHead = false; return false; }
         var events = new List<AccessEvent>(r.Lines.Count);
@@ -108,7 +112,8 @@ public sealed class AccessLogReader(StatsStore stats, ProtectionService protecti
             try { more = await CycleAsync(stop); }
             catch (OperationCanceledException) { return; }
             catch (Exception e) { log.LogWarning(e, "The access log reader failed"); }
-            try { await Task.Delay(more ? TimeSpan.FromSeconds(1) : Volatile.Read(ref _watchers) > 0 ? TimeSpan.FromSeconds(1) : TimeSpan.FromSeconds(10), stop); } catch (OperationCanceledException) { return; }
+            try { await stats.CloseIfIdleAsync(stop); } catch (OperationCanceledException) { return; } catch (Exception e) { log.LogWarning(e, "Closing the statistics file failed"); }
+            try { await Task.Delay(more ? BacklogPause : Volatile.Read(ref _watchers) > 0 ? TimeSpan.FromSeconds(1) : TimeSpan.FromSeconds(10), stop); } catch (OperationCanceledException) { return; }
         }
     }
 }
