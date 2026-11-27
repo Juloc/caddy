@@ -61,7 +61,7 @@ export async function overviewPage(pages) {
     head.className = 'ov-head ' + m.kind;
     head.replaceChildren(h('span', { class: 'ov-head-mark' }, icon(m.icon)),
       h('div', { class: 'ov-head-text' }, h('b', { text: m.title }), h('span', { text: m.sub })),
-      m.buttons.length ? h('div', { class: 'ov-head-actions' }, m.buttons.map(([k, run, kind]) => btn(t(k), run, kind))) : null);
+      ...(m.buttons.length ? [h('div', { class: 'ov-head-actions' }, m.buttons.map(([k, run, kind]) => btn(t(k), run, kind)))] : []));   // replaceChildren writes a null as the text "null"; h() skips it, this call does not
   }
 
   /* ---------- tiles: the upper part has one height in all four, so the lists start on one line ---------- */
