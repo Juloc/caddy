@@ -1026,4 +1026,11 @@ export default {
   "pr.ex.ddnsNote": "the address your names point to",
   "pr.ex.devices": "Signed-in devices",
   "pr.ex.devicesNote": "addresses an administrator signed in from in the last 30 days",
+  "stats.title": "Statistics",
+  "stats.lists": "Lists",
+  "stats.clearHost": "Clear the host filter",
+  "stats.onlyHost": "Only {host}",
+  "stats.blockText": "Block {address} for an hour? You can release the block at any time.",
+  "stats.blockReason": "From the statistics",
+  "stats.noData": "No data in this period.",
 };

@@ -1026,4 +1026,11 @@ export default {
   "pr.ex.ddnsNote": "die Adresse, auf der deine Namen stehen",
   "pr.ex.devices": "Angemeldete Geräte",
   "pr.ex.devicesNote": "Adressen, von denen ein Administrator in den letzten 30 Tagen angemeldet war",
+  "stats.title": "Statistik",
+  "stats.lists": "Listen",
+  "stats.clearHost": "Filter auf den Host aufheben",
+  "stats.onlyHost": "Nur {host}",
+  "stats.blockText": "{address} für eine Stunde sperren? Die Sperre kannst du jederzeit aufheben.",
+  "stats.blockReason": "Aus der Statistik",
+  "stats.noData": "Keine Daten in diesem Zeitraum.",
 };
