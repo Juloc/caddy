@@ -9,6 +9,9 @@ const DOOR = 'http://caddy-app:8080';
 const stateTone = { active: 'ok', cert_pending: 'wait', asked: 'wait', removing: 'wait', refused: 'bad' };
 
 /** The state of one route of an app in words (the reason of a refusal with it). */
+// the usage bar: its width is set through the element, never as a style attribute (the base's CSP forbids inline styles, SEC-02)
+const usageBar = (used, max) => { const fill = h('i'); fill.style.width = `${Math.min(100, Math.round((used / Math.max(1, max)) * 100))}%`; return h('span', { class: 'ap-bar' }, fill); };
+
 export const stateText = (state, reason) => state === 'refused' && reason ? `${t('ap.state.refused')}: ${reasonText(reason)}` : t('ap.state.' + state);
 export const reasonText = (code) => (hasKey('ap.reason.' + code) ? t('ap.reason.' + code) : code);
 /** The result of a call as the door wrote it ("refused:name_not_allowed", "created", ...). */
@@ -32,7 +35,7 @@ export async function appsPage(pages) {
       h('span', { class: 'ap-app-text' }, h('b', { text: g.label }), h('span', { text: `${g.name} · ${t('ap.target')} ${g.upstreamHost}:${g.upstreamPort}` }))) },
     { key: 'rules', label: t('ap.col.rules'), phone: 'hide', render: rules },
     { key: 'use', label: t('ap.col.routes'), phone: 'sub', render: (g) => h('span', { class: 'ap-use' }, h('span', null, h('b', { text: String(g.routesUsed) }), ' ' + t('ap.of', { max: g.maxRoutes }) + (g.waiting ? ' · ' + t('ap.waiting', { n: g.waiting }) : '')),
-      h('span', { class: 'ap-bar' }, h('i', { style: `width:${Math.min(100, Math.round(g.routesUsed / g.maxRoutes * 100))}%` }))) },
+      usageBar(g.routesUsed, g.maxRoutes)) },
     { key: 'last', label: t('ap.col.last'), phone: 'hide', render: (g) => h('span', { class: g.lastCallAt ? 'ap-ok' : 'pv-quiet', text: g.lastCallAt ? fmtAgo(g.lastCallAt) : t('ap.never') }) },
   ];
   const detail = (g) => {
