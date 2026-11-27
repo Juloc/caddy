@@ -49,7 +49,7 @@ internal static class LiveEndpoints
                 var p = await protection.LiveAsync(ct); var s = p.Status;
                 return new Dictionary<string, object?>
                 {
-                    ["counts"] = new { s.ActiveBlocks, s.LimitedToday, s.LimiterBlocksToday, s.ClientsLimitedToday, s.Overflow, s.FileError, limitedHours = p.LimitedHours },
+                    ["counts"] = new { s.ActiveBlocks, s.LimitedToday, s.LimiterBlocksToday, s.ClientsLimitedToday, s.BlockedToday, s.Overflow, s.FileError, limitedHours = p.LimitedHours, rateHours = p.RateHours, blockedHours = p.BlockedHours },
                     ["ruleActions"] = s.RuleActions, ["events"] = s.Events, ["suggestions"] = s.Suggestions, ["limiterBlocks"] = s.LimiterBlocks, ["lastBlocks"] = p.LastBlocks,
                 };
             })).RequireRole(Roles.Admin);   // addresses

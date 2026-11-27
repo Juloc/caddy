@@ -125,7 +125,7 @@ const partHead = (title, ...actions) => h('div', { class: 'dm-parthead' }, h('b'
 const more = (n, shown, onOpen) => (n > shown ? h('button', { class: 'dm-more', type: 'button', onclick: onOpen, text: t('dm.showAll', { n }) }) : null);
 
 function certChip(c) {
-  if (c.state === 'missing') return chip(t('cert.state.missing'), 'quiet');
+  if (c.state === 'missing') return chip(t('cert.state.missing'), 'idle');
   const n = c.daysLeft;
   return chip(n < 0 ? t('cert.state.expired') : n < 1 ? t('cert.lastDay') : t('dm.cert.days', { n }), n < 0 ? 'bad' : n < 14 ? 'warn' : 'ok');
 }
@@ -145,12 +145,12 @@ function certsPart(d, ctx, list, limit, onOpen) {
 
 function ddnsPart(d, ctx, list, limit, onOpen) {
   const addBtn = d.dnsProviderId && d.enabled ? h('button', { class: 'btn mini quiet icon-only', type: 'button', title: t('ddns.new'), 'aria-label': t('ddns.new'), onclick: () => ddnsDialog({ ctx, domain: d, onDone: ctx.refresh }) }, icon('plus')) : null;
-  const tone = (j) => (j.state === 'ok' ? 'ok' : j.state === 'new' ? 'quiet' : j.state === 'uncertain' || j.state === 'error' ? 'warn' : 'bad');
+  const tone = (j) => (j.state === 'ok' ? 'ok' : j.state === 'new' ? 'idle' : j.state === 'uncertain' || j.state === 'error' ? 'warn' : 'bad');
   return h('div', { class: 'dm-part' }, partHead(t('dm.part.ddns'), addBtn),
     list.length ? h('ul', { class: 'dm-list' }, list.slice(0, limit).map((j) => h('li', { class: 'dm-li' },
       h('button', { class: 'dm-li-main dm-btn', type: 'button', onclick: () => ddnsDialog({ ctx, domain: d, job: j, onDone: ctx.refresh }) },
         h('span', { class: 'mono', text: `${j.fullName} (${j.recordType})` }), quiet([j.lastValue || t('ddns.noValue'), j.lastRunAt ? t('ddns.ran', { ago: fmtAgo(j.lastRunAt) }) : t('ddns.notRun')].join(' · '))),
-      chip(j.enabled ? t('ddns.state.' + j.state) : t('dd.paused'), j.enabled ? tone(j) : 'quiet'))))
+      chip(j.enabled ? t('ddns.state.' + j.state) : t('dd.paused'), j.enabled ? tone(j) : 'idle'))))
       : h('p', { class: 'dm-empty' }, d.dnsProviderId ? h('button', { class: 'dm-link', type: 'button', onclick: () => ddnsDialog({ ctx, domain: d, onDone: ctx.refresh }), text: t('dm.ddns.none') }) : quiet(t('dm.ddns.noProvider'))),
     more(list.length, limit, onOpen));
 }
@@ -412,7 +412,7 @@ async function historyDialog({ d, ctx }) {
       const undoable = c.result !== 'failed' && c.result !== 'sending' && !c.undoneBy && c.kind !== 'test' && c.kind !== 'ddns' && Date.now() - new Date(c.at).getTime() < DAY;
       day.items.push({ state: tone[c.result] || 'danger', title: c.changes.map((x) => t(x.code, { name: x.name, type: x.type, before: x.before || '', after: x.after || '' })).join(' · ') || '—', time: fmtTime(c.at),
         meta: [c.actorName, t('records.kind.' + c.kind), c.result === 'applied' ? '' : t('dn.result.' + c.result)].filter(Boolean).join(' · '),
-        body: c.undoneBy ? chip(t('records.undone'), 'quiet') : undoable ? h('button', { class: 'btn mini', type: 'button', onclick: () => { dlg.close(); undoDialog({ d, ctx, change: c }); } }, t('dn.undo')) : null });
+        body: c.undoneBy ? chip(t('records.undone'), 'idle') : undoable ? h('button', { class: 'btn mini', type: 'button', onclick: () => { dlg.close(); undoDialog({ d, ctx, change: c }); } }, t('dn.undo')) : null });
     }
     holder.replaceChildren(timeline({ days, label: t('dn.history') }));
   } catch (e) { holder.replaceChildren(notice(errorText(e), 'danger')); }

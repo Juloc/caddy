@@ -10,13 +10,13 @@ public sealed record SuggestionView(string Address, IReadOnlyList<RuleHit> Hits)
 public sealed record EventView(DateTimeOffset At, string Kind, string? Address, string? Host, string? Reason);
 public sealed record LimiterBlock(string Address, DateTimeOffset Until);
 public sealed record RuleActionView(string Rule, string Action, int BlockMinutes);
-public sealed record ProtectionStatus(IReadOnlyList<RuleActionView> RuleActions, int ActiveBlocks, int LimitedToday, int LimiterBlocksToday, int ClientsLimitedToday, IReadOnlyList<EventView> Events, IReadOnlyList<SuggestionView> Suggestions, string? FileError, int Overflow, IReadOnlyList<LimiterBlock> LimiterBlocks, bool? GuardLive = null);
+public sealed record ProtectionStatus(IReadOnlyList<RuleActionView> RuleActions, int ActiveBlocks, int LimitedToday, int LimiterBlocksToday, int ClientsLimitedToday, IReadOnlyList<EventView> Events, IReadOnlyList<SuggestionView> Suggestions, string? FileError, int Overflow, IReadOnlyList<LimiterBlock> LimiterBlocks, bool? GuardLive = null, int BlockedToday = 0);
 
 /// <summary>
 /// What the guard logged and what the access log shows (ARCHITECTURE.md, section 10): the events are stored (90 days), the counters of the last 15 minutes live in memory only,
 /// the rating runs over them every 30 seconds. Each rule has its own action: "suggest" (its hits are only suggestions) or "block" (a hit of an enabled rule makes a block of the rule's own length).
 /// </summary>
-public sealed record ProtectionLiveView(ProtectionStatus Status, IReadOnlyList<BlockView> LastBlocks, int[] LimitedHours);
+public sealed record ProtectionLiveView(ProtectionStatus Status, IReadOnlyList<BlockView> LastBlocks, int[] LimitedHours, int[] RateHours, int[] BlockedHours);
 
 public sealed class ProtectionService(NpgsqlDataSource db, BlockService blocks, TimeProvider clock, ILogger<ProtectionService> log)
 {
@@ -46,7 +46,10 @@ public sealed class ProtectionService(NpgsqlDataSource db, BlockService blocks, 
             var status = await StatusAsync(ct);
             var hours = new int[24];
             foreach (var (h, n) in await db.QueryAsync("select extract(hour from at)::int, count(*)::int from security_events where at >= $1 and kind in ('rate_limit', 'blocked') group by 1", r => (r.GetInt32(0), r.GetInt32(1)), ct, new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero))) hours[h] = n;
-            return _live = new ProtectionLiveView(status, await blocks.RecentActiveAsync(3, ct), hours);
+            // the explained chart of the page: requests refused over the rate limit (429) and requests refused because the address is blocked (403: the block list and the limiter's own escalation), per hour
+            var rate = new int[24]; var blocked = new int[24];
+            foreach (var (h, isRate, n) in await db.QueryAsync("select extract(hour from at)::int, kind = 'rate_limit', count(*)::int from security_events where at >= $1 and kind in ('rate_limit', 'blocked', 'list_block') group by 1, 2", r => (r.GetInt32(0), r.GetBoolean(1), r.GetInt32(2)), ct, new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero))) { if (isRate) rate[h] += n; else blocked[h] += n; }
+            return _live = new ProtectionLiveView(status, await blocks.RecentActiveAsync(3, ct), hours, rate, blocked);
         }
         finally { _liveGate.Release(); }
     }
@@ -152,13 +155,13 @@ public sealed class ProtectionService(NpgsqlDataSource db, BlockService blocks, 
         var s = await blocks.SettingsAsync(ct);
         var activeCount = (int)await blocks.ActiveTotalAsync(ct);
         var from = clock.GetUtcNow().UtcDateTime.Date;
-        var counts = await db.FirstAsync("select count(*) filter (where kind = 'rate_limit')::int, count(*) filter (where kind = 'blocked')::int, count(distinct address)::int from security_events where at >= $1", r => (r.GetInt32(0), r.GetInt32(1), r.GetInt32(2)).ToTuple(), ct, new DateTimeOffset(from, TimeSpan.Zero));
+        var counts = await db.FirstAsync("select count(*) filter (where kind = 'rate_limit')::int, count(*) filter (where kind = 'blocked')::int, count(distinct address)::int, count(*) filter (where kind in ('blocked', 'list_block'))::int from security_events where at >= $1", r => (r.GetInt32(0), r.GetInt32(1), r.GetInt32(2), r.GetInt32(3)).ToTuple(), ct, new DateTimeOffset(from, TimeSpan.Zero));
         var events = await db.QueryAsync("select at, kind, address::text, host, reason from security_events order by at desc limit 15", r => new EventView(r.Time(0), r.GetString(1), r.IsDBNull(2) ? null : Strip(r.GetString(2)), r.TextOrNull(3), r.TextOrNull(4)), ct);
         // the addresses the limiter itself blocks now: its own events say for how long (the guard's escalation lives in the proxy's memory and ends by itself or with a reload)
         var now = clock.GetUtcNow();
         var limiter = await db.QueryAsync("select address::text, max(at + make_interval(secs => retry_after)) from security_events where kind = 'blocked' and retry_after is not null and address is not null and at + make_interval(secs => retry_after) > $1 group by address order by 2 desc limit 50",
             r => new LimiterBlock(Strip(r.GetString(0)), r.Time(1)), ct, now);
-        return new ProtectionStatus([.. ProtectionSettings.RuleNames.Select(r => new RuleActionView(r, s.ActionOf(r).Block ? ProtectionSettings.ActBlock : ProtectionSettings.ActSuggest, s.ActionOf(r).Minutes))], activeCount, counts!.Item1, counts.Item2, counts.Item3, events, _suggestions, blocks.FileError, _counters.Overflow, limiter);
+        return new ProtectionStatus([.. ProtectionSettings.RuleNames.Select(r => new RuleActionView(r, s.ActionOf(r).Block ? ProtectionSettings.ActBlock : ProtectionSettings.ActSuggest, s.ActionOf(r).Minutes))], activeCount, counts!.Item1, counts.Item2, counts.Item3, events, _suggestions, blocks.FileError, _counters.Overflow, limiter, null, counts.Item4);
     }
 
     private static string Strip(string inet) => inet.Contains('/') ? inet[..inet.IndexOf('/')] : inet;
