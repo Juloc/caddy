@@ -96,7 +96,7 @@ export async function providersPage(pages) {
 
 /* ---------- the dialog ---------- */
 
-function providerDialog({ provider = null, providers, domains = [], onDone }) {
+export function providerDialog({ provider = null, providers, domains = [], onDone }) {
   let saved = false;
   const used = provider ? domains.filter((d) => d.dnsProviderId === provider.id) : [];
   const keep = provider ? t('pv.keep') : '';
