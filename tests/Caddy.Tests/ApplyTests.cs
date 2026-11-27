@@ -36,12 +36,14 @@ internal sealed class MemoryRevisions : IRevisionStore
 {
     public readonly List<(Revision Rev, Snapshot Data, string? Config)> Items = [];
     public readonly List<RevisionStep> Steps = [];
+    public readonly Dictionary<Guid, ProxySettings> Settings = [];
     public Guid? LiveId; public string? LiveDigest; public bool FailSeal, LiveIsAdopt;
 
     public Task<Revision> InsertAsync(NewRevision n, CancellationToken ct)
     {
         var r = new Revision(Guid.CreateVersion7(), DateTimeOffset.UtcNow, n.ActorId, n.ActorName, n.Reason, n.Kind, n.RestoredFrom, n.State, n.ErrorCode, n.ErrorDetail, n.Digest, null, n.Changes);
         Items.Add((r, n.Data, n.ConfigJson));
+        if (n.Settings is not null) Settings[r.Id] = n.Settings;
         return Task.FromResult(r);
     }
     public Task AddStepsAsync(Guid id, IReadOnlyList<RevisionStep> steps, CancellationToken ct) { Steps.Clear(); Steps.AddRange(steps); return Task.CompletedTask; }
@@ -56,6 +58,7 @@ internal sealed class MemoryRevisions : IRevisionStore
     }
     public Task<LiveState> LiveAsync(CancellationToken ct) => Task.FromResult(new LiveState(LiveId, LiveDigest, LiveIsAdopt));
     public Task<Snapshot?> DataAsync(Guid id, CancellationToken ct) => Task.FromResult<Snapshot?>(Items.Single(i => i.Rev.Id == id).Data);
+    public Task<ProxySettings?> SettingsAsync(Guid id, CancellationToken ct) => Task.FromResult(Settings.GetValueOrDefault(id));
     public Task<Revision?> FindUnfinishedAsync(string digest, CancellationToken ct) => Task.FromResult<Revision?>(Items.LastOrDefault(i => i.Rev.Digest == digest && i.Rev.State is "applying" or "unknown").Rev);
     public Task AdoptAsync(Snapshot data, string config, string digest, CancellationToken ct)
     {

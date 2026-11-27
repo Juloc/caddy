@@ -62,7 +62,7 @@ public sealed class ProxyStore(NpgsqlDataSource db, SecretBox box)
     public async Task<Result<bool>> DeleteProviderAsync(Guid id, CancellationToken ct = default)
     {
         try { return await db.ExecAsync("delete from dns_providers where id = $1", ct, id) == 1; }
-        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.Conflict("provider.in_use", "A domain uses this provider."); }
+        catch (PostgresException e) when (e.SqlState is PostgresErrorCodes.ForeignKeyViolation or PostgresErrorCodes.RestrictViolation) { return Error.Conflict("provider.in_use", "A domain uses this provider."); }
     }
 
     private static string SecretJson(string key, string password) => new JsonObject { ["api_key"] = key, ["api_password"] = password }.ToJsonString();
@@ -118,20 +118,20 @@ public sealed class ProxyStore(NpgsqlDataSource db, SecretBox box)
     public async Task<Result<bool>> DeleteDomainAsync(Guid id, CancellationToken ct = default)
     {
         try { return await db.ExecAsync("delete from domains where id = $1", ct, id) == 1; }
-        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.Conflict("domain.in_use", "Routes use this domain."); }
+        catch (PostgresException e) when (e.SqlState is PostgresErrorCodes.ForeignKeyViolation or PostgresErrorCodes.RestrictViolation) { return Error.Conflict("domain.in_use", "Routes use this domain."); }
     }
 
     // ---------- routes
 
-    private const string RouteColumns =
+    internal const string RouteColumns =
         "id, domain_id, label, path_prefix, kind, position, enabled, cert_source, upstream_host, upstream_port, upstream_tls, upstream_tls_skip_verify, preserve_host, " +
-        "redirect_target, redirect_permanent, custom_text, custom_adapted::text, answer_status, answer_body, note, protected, access_group_id";
+        "redirect_target, redirect_permanent, custom_text, custom_adapted::text, answer_status, answer_body, note, protected, access_group_id, made_by";
 
-    private static RouteData ReadRoute(NpgsqlDataReader r) => new(
+    internal static RouteData ReadRoute(NpgsqlDataReader r) => new(
         r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetInt32(5), r.GetBoolean(6), r.GetString(7),
         r.TextOrNull(8), r.IsDBNull(9) ? null : r.GetInt32(9), r.GetBoolean(10), r.GetBoolean(11), r.GetBoolean(12),
         r.TextOrNull(13), r.GetBoolean(14), r.TextOrNull(15), r.TextOrNull(16) is { } adapted ? JsonNode.Parse(adapted) : null,
-        r.IsDBNull(17) ? null : r.GetInt32(17), r.TextOrNull(18), r.GetString(19), r.GetBoolean(20), r.IsDBNull(21) ? null : r.GetGuid(21));
+        r.IsDBNull(17) ? null : r.GetInt32(17), r.TextOrNull(18), r.GetString(19), r.GetBoolean(20), r.IsDBNull(21) ? null : r.GetGuid(21), r.IsDBNull(22) ? null : r.GetGuid(22));
 
     public Task<List<RouteData>> RoutesAsync(CancellationToken ct = default) =>
         db.QueryAsync($"select {RouteColumns} from routes order by domain_id, label, path_prefix, position, id", ReadRoute, ct);
@@ -185,8 +185,28 @@ public sealed class ProxyStore(NpgsqlDataSource db, SecretBox box)
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("route.duplicate", "A route for this host and prefix exists."); }
     }
 
+    /// <summary>
+    /// Deletes a route. One made by an app leaves a row in <c>app_removed</c> (reason removed_by_owner), so the app's next GET says so, unless the app itself had asked for
+    /// the removal. The two statements are one (DATA-01).
+    /// </summary>
     public async Task<bool> DeleteRouteAsync(Guid id, CancellationToken ct = default) =>
-        await db.ExecAsync("delete from routes where id = $1", ct, id) == 1;
+        await db.ScalarAsync<long>(
+            """
+            with d as (delete from routes where id = $1 returning made_by, removal_asked, domain_id, label),
+                 r as (insert into app_removed (grant_id, host, reason, at)
+                       select d.made_by, case when d.label = '' then dm.name else d.label || '.' || dm.name end, 'removed_by_owner', now()
+                       from d join domains dm on dm.id = d.domain_id where d.made_by is not null and not d.removal_asked
+                       on conflict (grant_id, host) do update set reason = excluded.reason, at = excluded.at)
+            select count(*) from d
+            """, ct, id) == 1;
+
+    /// <summary>The shown name of the apps that made these routes (the route list marks them "made by").</summary>
+    public async Task<Dictionary<Guid, string>> AppLabelsAsync(IEnumerable<Guid> grantIds, CancellationToken ct = default)
+    {
+        var ids = grantIds.Distinct().ToArray();
+        if (ids.Length == 0) return [];
+        return (await db.QueryAsync("select id, label from app_grants where id = any($1)", r => (r.GetGuid(0), r.GetString(1)), ct, (object)ids)).ToDictionary(x => x.Item1, x => x.Item2);
+    }
 
     // ---------- the wanted state as a whole
 

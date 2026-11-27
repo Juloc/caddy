@@ -12,7 +12,8 @@ public enum ApplyState { Applied, NoChanges, Rejected, RolledBack, Failed, Unkno
 public sealed record ApplyOutcome(ApplyState State, Guid? RevisionId, string? ErrorCode, string? Detail, IReadOnlyList<string> PendingHosts, IReadOnlyList<RevisionStep> Steps);
 
 public sealed record ApplyRequest(Guid? ActorId, string ActorName, string Reason = "", string? ExpectDigest = null, bool AcceptDrift = false, bool Force = false,
-    Snapshot? Snapshot = null, string Kind = "apply", Guid? RestoredFrom = null, Func<CancellationToken, Task>? AfterSealed = null);
+    Snapshot? Snapshot = null, string Kind = "apply", Guid? RestoredFrom = null, Func<CancellationToken, Task>? AfterSealed = null,
+    ProxySettings? Settings = null);   // an explicit snapshot and settings instead of today's tables: "back to this one" and the apply of an app (ARCHITECTURE.md, section 11)
 
 /// <summary>
 /// The steps of an apply (ARCHITECTURE.md, section 2): lock and read live, build, record, load, verify, seal, roll back. The only code that changes the proxy.
@@ -112,12 +113,12 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
         var data = req.Snapshot ?? await snapshots.ReadAsync(ct);
         // what this revision changes against the one that is live now: kept with it, so the history can say it in words later
         var changes = Changes.Compute(recorded.RevisionId is { } liveId && !recorded.Adopt ? await revisions.DataAsync(liveId, ct) : null, data);
-        var settings = await settingsSource.ReadAsync(ct);
+        var settings = req.Settings ?? await settingsSource.ReadAsync(ct);
         var built = ConfigBuilder.Build(data, settings);
         if (!built.Ok)
         {
             steps.Add("build", "failed", Detail(("code", built.Error!.Code)));
-            var rejected = await revisions.InsertAsync(new(req.ActorId, req.ActorName, req.Reason, req.Kind, req.RestoredFrom, data, null, "", "rejected", "build.invalid", JsonSerializer.Serialize(built.Error.Fields), changes), ct);
+            var rejected = await revisions.InsertAsync(new(req.ActorId, req.ActorName, req.Reason, req.Kind, req.RestoredFrom, data, null, "", "rejected", "build.invalid", JsonSerializer.Serialize(built.Error.Fields), changes, settings), ct);
             await revisions.AddStepsAsync(rejected.Id, steps.List, ct);
             return built.Error;
         }
@@ -129,7 +130,7 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
         if (!written.Ok)
         {
             steps.Add("secrets", "failed", Detail(("code", written.Error!.Code)));
-            var refused = await revisions.InsertAsync(new(req.ActorId, req.ActorName, req.Reason, req.Kind, req.RestoredFrom, data, candidate.Json, candidate.Digest, "rejected", written.Error.Code, written.Error.Message, changes), ct);
+            var refused = await revisions.InsertAsync(new(req.ActorId, req.ActorName, req.Reason, req.Kind, req.RestoredFrom, data, candidate.Json, candidate.Digest, "rejected", written.Error.Code, written.Error.Message, changes, settings), ct);
             await revisions.AddStepsAsync(refused.Id, steps.List, ct);
             return new ApplyOutcome(ApplyState.Rejected, refused.Id, written.Error.Code, written.Error.Message, [], steps.List);
         }
@@ -138,7 +139,7 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
         if (candidate.Digest == liveDigest && !req.Force && !sync.Changed) return new ApplyOutcome(ApplyState.NoChanges, null, null, null, [], steps.List);
 
         // 2 record
-        var revision = await revisions.InsertAsync(new(req.ActorId, req.ActorName, req.Reason, req.Kind, req.RestoredFrom, data, candidate.Json, candidate.Digest, "applying", null, null, changes), ct);
+        var revision = await revisions.InsertAsync(new(req.ActorId, req.ActorName, req.Reason, req.Kind, req.RestoredFrom, data, candidate.Json, candidate.Digest, "applying", null, null, changes, settings), ct);
         steps.Add("record", "ok");
         async Task<ApplyOutcome> End(ApplyState state, string? code, string? detail, IReadOnlyList<string>? pending = null)
         {

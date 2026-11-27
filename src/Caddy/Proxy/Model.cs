@@ -14,7 +14,8 @@ public sealed record RouteData(
     string? UpstreamHost, int? UpstreamPort, bool UpstreamTls, bool UpstreamTlsSkipVerify, bool PreserveHost,
     string? RedirectTarget, bool RedirectPermanent,
     string? CustomText, JsonNode? CustomAdapted,
-    int? AnswerStatus, string? AnswerBody, string Note = "", bool Protected = false, Guid? AccessGroupId = null);
+    int? AnswerStatus, string? AnswerBody, string Note = "", bool Protected = false, Guid? AccessGroupId = null,
+    Guid? MadeBy = null);   // milestone 7: the grant of the app that made this route (null = by hand)
 
 /// <summary>The wanted state at one moment: what a revision stores as its data, and the whole input of the pure builder.</summary>
 public sealed record Snapshot(IReadOnlyList<ProviderData> Providers, IReadOnlyList<DomainData> Domains, IReadOnlyList<RouteData> Routes);
