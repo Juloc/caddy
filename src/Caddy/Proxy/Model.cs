@@ -7,7 +7,14 @@ namespace Caddy.Proxy;
 /// <summary>A DNS provider as the builder sees it: never the secret, only whether there is one (the module reads it from a file).</summary>
 public sealed record ProviderData(Guid Id, string Kind, string Label, string CustomerNumber, string Endpoint, bool HasSecret);
 
-public sealed record DomainData(Guid Id, string Name, string CertPlan, bool CoverApex, string Challenge, Guid? DnsProviderId, bool Enabled);
+/// <summary>
+/// A domain. <c>ExtraWildcards</c>: labels X for which the wildcard plan also gets the certificate <c>*.X.name</c> (ARCHITECTURE.md, section 1); null in an older revision's data means none.
+/// </summary>
+public sealed record DomainData(Guid Id, string Name, string CertPlan, bool CoverApex, string Challenge, Guid? DnsProviderId, bool Enabled, IReadOnlyList<string>? ExtraWildcards = null)
+{
+    /// <summary>The extra labels, never null.</summary>
+    [JsonIgnore] public IReadOnlyList<string> Extra => ExtraWildcards ?? [];
+}
 
 public sealed record RouteData(
     Guid Id, Guid DomainId, string Label, string PathPrefix, string Kind, int Position, bool Enabled, string CertSource,

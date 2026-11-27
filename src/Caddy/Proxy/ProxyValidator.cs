@@ -67,7 +67,10 @@ public static partial class ProxyValidator
         var suffix = "." + d.Name;
         if (!host.EndsWith(suffix, StringComparison.Ordinal)) return false;
         var front = host[..^suffix.Length];
-        return front == "*" || !front.Contains('.') && !front.Contains('*');
+        if (front == "*" || !front.Contains('.') && !front.Contains('*')) return true;
+        // "a.X" with X an extra wildcard of the domain: covered by *.X.name (one normal label in front of X; ARCHITECTURE.md, section 2)
+        var dot = front.IndexOf('.');
+        return dot > 0 && front.IndexOf('.', dot + 1) < 0 && front[..dot] != "*" && d.Extra.Contains(front[(dot + 1)..], StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -112,8 +115,14 @@ public static partial class ProxyValidator
         if (!IsProviderEndpoint(p.Endpoint)) v.Fail(prefix + "endpoint", Validator.NotValid);
     }
 
+    public const int MaxExtraWildcards = 10;
+
+    /// <summary>One lower-case DNS label: letters, digits, hyphen, not at the ends, 1 to 63 characters (no underscore, no dot, no star).</summary>
+    public static bool IsExtraWildcardLabel(string? s) => s is not null && DnsLabelRx().IsMatch(s);
+
     public static void CheckDomain(DomainData d, IReadOnlyList<ProviderData> providers, Validator v, string prefix = "")
     {
+        CheckExtraWildcards(d, v, prefix);
         if (!IsDomainName(d.Name)) v.Fail(prefix + "name", Validator.NotValid);
         if (d.CertPlan is not ("wildcard" or "single")) v.Fail(prefix + "certPlan", Validator.NotValid);
         if (d.Challenge is not ("http" or "dns")) v.Fail(prefix + "challenge", Validator.NotValid);
@@ -124,6 +133,18 @@ public static partial class ProxyValidator
             else if (providers.FirstOrDefault(p => p.Id == pid) is not { } p) v.Fail(prefix + "dnsProviderId", Validator.NotValid);
             else if (!p.HasSecret) v.Fail(prefix + "dnsProviderId", "provider.secret_missing");
         }
+    }
+
+    /// <summary>Extra wildcards only for the wildcard plan proven by DNS; each one a label, no duplicates, at most <see cref="MaxExtraWildcards"/>.</summary>
+    private static void CheckExtraWildcards(DomainData d, Validator v, string prefix)
+    {
+        var extra = d.Extra;
+        if (extra.Count == 0) return;
+        var field = prefix + "extraWildcards";
+        if (d.CertPlan != "wildcard" || d.Challenge != "dns") v.Fail(field, "domain.extra_needs_wildcard");
+        else if (extra.Count > MaxExtraWildcards) v.Fail(field, Validator.TooLong);
+        else if (extra.Any(x => !IsExtraWildcardLabel(x))) v.Fail(field, Validator.NotValid);
+        else if (extra.Distinct(StringComparer.Ordinal).Count() != extra.Count) v.Fail(field, "domain.extra_duplicate");
     }
 
     public static void CheckRoute(RouteData r, DomainData? d, Validator v, string prefix = "")

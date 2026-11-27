@@ -27,7 +27,7 @@ public static class Changes
 
         foreach (var d in after.Domains)
             if (!oldDomains.TryGetValue(d.Id, out var o)) list.Add(new("domain.added", d.Name, [], d.Id));
-            else if (Differing(o, d) is { Count: > 0 } f) list.Add(new("domain.changed", d.Name, f, d.Id));
+            else if (Differing(o with { ExtraWildcards = o.Extra }, d with { ExtraWildcards = d.Extra }) is { Count: > 0 } f) list.Add(new("domain.changed", d.Name, f, d.Id));
         foreach (var d in before.Domains.Where(d => !newDomains.ContainsKey(d.Id))) list.Add(new("domain.removed", d.Name, [], d.Id));
 
         string Label(RouteData r, Dictionary<Guid, DomainData> domains) =>

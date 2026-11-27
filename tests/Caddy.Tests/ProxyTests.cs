@@ -213,6 +213,80 @@ public class ProxyTests
         Assert.Equal("provider.secret_missing", Fields(ConfigBuilder.Build(noSecret, new ProxySettings())).Single().Value);
     }
 
+    // ---------- extra wildcards (ARCHITECTURE.md, section 1 and 2)
+
+    private static DomainData WithExtra(params string[] x) => WildcardDomain() with { ExtraWildcards = x };
+    private static JsonArray Automate(ProxyConfig c) => Doc(c)["apps"]!["tls"]!["certificates"]!["automate"]!.AsArray();
+
+    [Fact]
+    public void An_extra_wildcard_adds_its_certificate_with_the_dns_policy_of_the_domain()
+    {
+        var d = WithExtra("pages", "os");
+        var c = Build(Snap([d], Proxy(d, "preview.pages")));
+        Assert.Equal(["*.example.com", "*.os.example.com", "*.pages.example.com", "example.com"], Automate(c).Select(x => (string)x!).ToArray());
+        var policy = Doc(c)["apps"]!["tls"]!["automation"]!["policies"]![0]!;
+        Assert.Contains("*.pages.example.com", policy["subjects"]!.AsArray().Select(x => (string)x!));
+        Assert.Equal("netcup", (string)policy["issuers"]![0]!["challenges"]!["dns"]!["provider"]!["name"]!);
+        Assert.Equal(["*.example.com", "*.os.example.com", "*.pages.example.com", "example.com"], ConfigBuilder.ManagedNames(Snap([d])).ToArray());
+    }
+
+    [Fact]
+    public void A_route_one_label_below_an_extra_wildcard_is_covered_and_every_other_nested_name_is_not()
+    {
+        var d = WithExtra("pages");
+        Assert.True(ConfigBuilder.Build(Snap([d], Proxy(d, "preview.pages")), new ProxySettings()).Ok);
+        Assert.True(ConfigBuilder.Build(Snap([d], Proxy(d, "preview.pages", cert: "wildcard")), new ProxySettings()).Ok);
+        Assert.True(ConfigBuilder.Build(Snap([d], Proxy(d, "pages")), new ProxySettings()).Ok);          // the label itself stays a route covered by *.example.com
+        Assert.Equal("cert.not_covered", Fields(ConfigBuilder.Build(Snap([d], Proxy(d, "a.os")), new ProxySettings())).Single().Value);            // os is no extra wildcard
+        Assert.Equal("cert.not_covered", Fields(ConfigBuilder.Build(Snap([d], Proxy(d, "a.b.pages")), new ProxySettings())).Single().Value);      // two labels below
+        Assert.Equal("cert.not_covered", Fields(ConfigBuilder.Build(Snap([d], Proxy(d, "*.pages")), new ProxySettings())).Single().Value);        // the star is not "a normal label"
+        Assert.Equal("cert.not_covered", Fields(ConfigBuilder.Build(Snap([WildcardDomain()], Proxy(WildcardDomain(), "preview.pages")), new ProxySettings())).Single().Value);   // no extra at all
+        Assert.True(ProxyValidator.CoveredByPlan(d, "x.pages.example.com"));
+        Assert.False(ProxyValidator.CoveredByPlan(d, "x.pages.example.org"));
+    }
+
+    [Fact]
+    public void A_disabled_domain_adds_no_extra_certificate_and_its_routes_are_not_judged()
+    {
+        var d = WithExtra("pages") with { Enabled = false };
+        var c = Build(Snap([d], Proxy(d, "preview.pages")));
+        Assert.Null(Doc(c)["apps"]!["tls"]!["certificates"]);
+        Assert.Empty(ConfigBuilder.ManagedNames(Snap([d])));
+    }
+
+    [Fact]
+    public void The_preview_shows_the_new_extra_certificate_like_a_new_wildcard_and_the_change_of_the_list()
+    {
+        var before = Snap([WildcardDomain()]); var after = Snap([WithExtra("pages")]);
+        Assert.Equal(["*.pages.example.com"], Changes.Warnings(before, after).Where(w => w.Code == "cert.new").Select(w => w.Subject).ToArray());
+        var change = Changes.Compute(before, after).Single();
+        Assert.Equal("domain.changed", change.Code);
+        Assert.Equal(["extraWildcards"], change.Fields);
+        Assert.Empty(Changes.Compute(before, Snap([WildcardDomain() with { ExtraWildcards = [] }])));   // null (an older revision) and an empty list are the same
+    }
+
+    [Fact]
+    public void The_list_of_extra_wildcards_is_checked()
+    {
+        string? Code(DomainData d) { var r = ConfigBuilder.Build(Snap([d]), new ProxySettings()); return r.Ok ? null : Fields(r)[$"domains.{Wild:N}.extraWildcards"]; }
+        Assert.Null(Code(WithExtra("pages", "os-2", "a1")));
+        Assert.Equal("invalid", Code(WithExtra("Pages")));
+        Assert.Equal("invalid", Code(WithExtra("-x")));
+        Assert.Equal("invalid", Code(WithExtra("x-")));
+        Assert.Equal("invalid", Code(WithExtra("a.b")));
+        Assert.Equal("invalid", Code(WithExtra("*")));
+        Assert.Equal("invalid", Code(WithExtra("")));
+        Assert.Equal("invalid", Code(WithExtra("_x")));
+        Assert.Equal("invalid", Code(WithExtra(new string('a', 64))));
+        Assert.Null(Code(WithExtra(new string('a', 63))));
+        Assert.Equal("domain.extra_duplicate", Code(WithExtra("pages", "pages")));
+        Assert.Null(Code(WithExtra(Enumerable.Range(1, 10).Select(i => "x" + i).ToArray())));
+        Assert.Equal("too_long", Code(WithExtra(Enumerable.Range(1, 11).Select(i => "x" + i).ToArray())));
+        // only the wildcard plan with the DNS challenge
+        var single = SingleDomain() with { ExtraWildcards = ["pages"] };
+        Assert.Equal("domain.extra_needs_wildcard", Fields(ConfigBuilder.Build(Snap([single]), new ProxySettings()))[$"domains.{Single:N}.extraWildcards"]);
+    }
+
     [Fact]
     public void Every_wrong_field_is_reported_at_once()
     {
