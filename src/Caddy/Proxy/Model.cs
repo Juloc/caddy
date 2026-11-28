@@ -29,14 +29,14 @@ public sealed record Snapshot(IReadOnlyList<ProviderData> Providers, IReadOnlyLi
 
 /// <summary>What the builder needs besides the data (settings; ARCHITECTURE.md, section 1).</summary>
 public sealed record ProxySettings(string AcmeIssuer = "acme", string? AcmeEmail = null, bool AcmeStaging = false, int CanaryPort = 18999,
-    string AdminListen = "unix//run/caddy-admin/admin.sock|0660", string LogFile = "/var/log/caddy/access.json",
+    string AdminListen = "unix//run/caddy/admin/admin.sock|0660", string LogFile = "/run/caddy/logs/access.json",
     // the app's side: where it reaches the proxy and where it writes the secret files (the builder does not look at these)
-    string AdminSocket = "/run/caddy-admin/admin.sock", string ProbeAddress = "caddy:443", string? CanaryHost = null, string SecretDirectory = "/run/caddy-secrets", string? AcmeDirectory = null, bool DevSetup = false, int WarnDays = 21, int CriticalDays = 7,
+    string AdminSocket = "/run/caddy/admin/admin.sock", string ProbeAddress = "caddy:443", string? CanaryHost = null, string SecretDirectory = "/run/caddy/secrets", string? AcmeDirectory = null, bool DevSetup = false, int WarnDays = 21, int CriticalDays = 7,
     // the gate (milestone 2): the app's public address (where people sign in), the app as the proxy reaches it, the port visitors use on the proxy
-    string? AppUrl = null, string AppUpstream = "caddy-app:8080", int PublicPort = 443, string ProxySecretDirectory = "/run/caddy-ui-secrets", IReadOnlyList<string>? CustomHandlers = null, IReadOnlyList<string>? DdnsServicesV4 = null, IReadOnlyList<string>? DdnsServicesV6 = null,
+    string? AppUrl = null, string AppUpstream = "caddy-app:8080", int PublicPort = 443, string ProxySecretDirectory = "/run/caddy/secrets", IReadOnlyList<string>? CustomHandlers = null, IReadOnlyList<string>? DdnsServicesV4 = null, IReadOnlyList<string>? DdnsServicesV6 = null,
     // the guard module (milestone 4): the limiter's values, the owner's allow-list, and the two files in the shared folder
     bool GuardEnabled = true, int GuardRequests = 300, string GuardWindow = "1m", int GuardBurst = 60, string GuardBlock = "15m", IReadOnlyList<string>? GuardTrustedProxy = null, IReadOnlyList<string>? GuardAllowlist = null,
-    string GuardBlocklistFile = "/run/caddy-guard/blocklist.txt", string GuardEventLog = "/run/caddy-guard/events.json",
+    string GuardBlocklistFile = "/run/caddy/guard/blocklist.txt", string GuardEventLog = "/run/caddy/guard/events.json",
     // block lists and country rules (milestone 8, ARCHITECTURE.md section 12): null = none
     Caddy.Shield.Shield? Shield = null);
 

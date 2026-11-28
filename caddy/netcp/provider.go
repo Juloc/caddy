@@ -20,7 +20,7 @@ import (
 
 const (
 	defaultEndpoint        = "https://ccp.netcup.net/run/webservice/servers/endpoint.php?JSON"
-	defaultSecretDirectory = "/run/caddy-ui-secrets"
+	defaultSecretDirectory = "/run/caddy/secrets"
 )
 
 func init() {

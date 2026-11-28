@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Development only: milestone 8 (block lists and country rules) against the test Caddy (TEST-02). Needs the test stack up:
-#   docker compose -f docker-compose.yml -f dev/test-caddy.yml up -d --build app
+#   docker compose -f docker-compose.yml -f dev/test-caddy.yml up -d --build caddy-app
 # Offline: the lists and the country data are the small files of dev/fixtures/shield (CADDY_SHIELD_FIXTURES in dev/test-caddy.yml); nothing is downloaded.
 # Clients are made up: documentation addresses sent as X-Forwarded-For by the one address the test Caddy sees (the bridge gateway), which is made a trusted proxy.
 # What the fixtures say:  198.51.100.0/24 and 2001:db8:bad::/48 are on DROP; 203.0.113.0/25 is on FireHOL (with the private networks, as the real list has them);
@@ -35,8 +35,8 @@ if [ "$(api GET /api/routes | grep -c '"label":"app"')" = "0" ]; then
   api POST /api/routes "{\"domainId\":\"$D\",\"label\":\"app\",\"kind\":\"proxy\",\"upstreamHost\":\"upstream-a\",\"upstreamPort\":9000}" >/dev/null
 fi
 apply >/dev/null   # a fresh stack has no route on the proxy yet: apply first, so the request below is logged
-for i in 1 2 3 4 5 6 7 8; do curl -sk -o /dev/null --resolve app.example.com:18443:127.0.0.1 "https://app.example.com:18443/seen"; sleep 2; docker compose exec -T caddy-test sh -c "test -s /var/log/caddy/access.json" && break; done
-GW=$(docker compose exec -T caddy-test sh -c 'tail -n 5 /var/log/caddy/access.json' | python3 -c "
+for i in 1 2 3 4 5 6 7 8; do curl -sk -o /dev/null --resolve app.example.com:18443:127.0.0.1 "https://app.example.com:18443/seen"; sleep 2; docker compose exec -T caddy-test sh -c "test -s /run/caddy/logs/access.json" && break; done
+GW=$(docker compose exec -T caddy-test sh -c 'tail -n 5 /run/caddy/logs/access.json' | python3 -c "
 import sys,json
 for l in reversed(sys.stdin.read().splitlines()):
     try: print(json.loads(l)['request']['remote_ip']); break

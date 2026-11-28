@@ -415,7 +415,7 @@ public sealed class AppFlowTests : IClassFixture<TestDb>
         var liveId = (await _revisions.LiveAsync(default)).RevisionId!.Value;
 
         // 1 the live proxy was changed by hand
-        _gateway.Running = """{"admin":{"listen":"unix//run/caddy-admin/admin.sock|0660"},"apps":{}}""";
+        _gateway.Running = """{"admin":{"listen":"unix//run/caddy/admin/admin.sock|0660"},"apps":{}}""";
         Assert.Equal(201, (await _service.PutAsync(who, "site-a.example.com", false, default)).Status);
         var loads = _gateway.Loads.Count;
         Assert.Equal(AppRound.Blocked, await _applier.RunRoundAsync(default));

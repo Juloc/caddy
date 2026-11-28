@@ -32,9 +32,9 @@ for g in $(api GET /api/app-grants | field '" ".join(x["id"] for x in d["items"]
 done
 for r in $(api GET /api/routes | field '" ".join(x["id"] for x in d["items"] if x["label"] in ("owner",))'); do api DELETE /api/routes/$r >/dev/null; done
 api POST /api/routes "{\"domainId\":\"$D\",\"label\":\"owner\",\"kind\":\"proxy\",\"upstreamHost\":\"upstream-a\",\"upstreamPort\":9000}" >/dev/null
-# a host that leads to this app itself (gate.appUpstream, app:8080): there the door of the apps is closed from outside
+# a host that leads to this app itself (gate.appUpstream, caddy-app:8080): there the door of the apps is closed from outside
 for r in $(api GET /api/routes | field '" ".join(x["id"] for x in d["items"] if x["label"]=="self")'); do api DELETE /api/routes/$r >/dev/null; done
-api POST /api/routes "{\"domainId\":\"$D\",\"label\":\"self\",\"kind\":\"proxy\",\"upstreamHost\":\"app\",\"upstreamPort\":8080}" >/dev/null
+api POST /api/routes "{\"domainId\":\"$D\",\"label\":\"self\",\"kind\":\"proxy\",\"upstreamHost\":\"caddy-app\",\"upstreamPort\":8080}" >/dev/null
 ap=$(api POST /api/proxy/apply '{"acceptDrift":true}')
 case "$(echo "$ap" | field 'd["state"]')" in applied) pass "the owner applied (this revision keeps the settings it was built with)";; noChanges) pass "the owner's state was live already";; *) fail "owner apply: $ap";; esac
 PEND0=$(api GET /api/proxy/status | field 'd["pendingChanges"]')
@@ -65,7 +65,7 @@ st=$(api GET /api/proxy/status | field 'd["pendingChanges"]'); [ "$st" = "$PEND0
 c=$(api PUT /api/routes/$(api GET /api/routes | field 'next(x["id"] for x in d["items"] if x["label"]=="site-x")') '{"label":"other"}'); echo "$c" | grep -q 'route.made_by_app' && pass "the owner cannot change an app's route" || fail "owner edit: $c"
 
 echo "== the door of the apps is closed on the hosts that lead to this app, and passed through everywhere else"
-[ "$(proxy self.example.com /api/apps/v1/grant -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $KEY")" = 404 ] && [ "$(proxy self.example.com /API/APPS -o /dev/null -w '%{http_code}')" = 404 ] && pass "on a host whose route leads to this app (app:8080) /api/apps and /api/apps/* answer 404 from the proxy" || fail "door reachable through the app's own host"
+[ "$(proxy self.example.com /api/apps/v1/grant -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $KEY")" = 404 ] && [ "$(proxy self.example.com /API/APPS -o /dev/null -w '%{http_code}')" = 404 ] && pass "on a host whose route leads to this app (caddy-app:8080) /api/apps and /api/apps/* answer 404 from the proxy" || fail "door reachable through the app's own host"
 [ "$(proxy self.example.com /api/health -o /dev/null -w '%{http_code}')" = 200 ] && pass "the rest of the app's own host is untouched (/api/health answers)" || fail "app host broken"
 o=$(proxy owner.example.com /api/apps/v1/grant); echo "$o" | grep -q '^stub host=owner.example.com:18443 path=/api/apps/v1/grant' && pass "on a host that leads to another service /api/apps/* is passed through to that upstream (the hub serves its own)" || fail "not passed through: $o"
 o=$(proxy $HOST /api/apps/v1/grant); echo "$o" | grep -q "^stub host=$HOST " && pass "also on a host an app made (its upstream gets the path)" || fail "app host: $o"

@@ -15,7 +15,7 @@ public sealed record ReaderMeters(long Lines, long Bytes, long BusyMs, long Cycl
 /// </summary>
 public sealed class AccessLogReader(StatsStore stats, ProtectionService protection, SettingsStore settings, TimeProvider clock, ILogger<AccessLogReader> log) : BackgroundService
 {
-    public string File { get; init; } = "/var/log/caddy/access.json";
+    public string File { get; init; } = "/run/caddy/logs/access.json";
     public const int RingSize = 200;
     /// <summary>Bytes of log per cycle (at most): small batches keep the peak of memory low during a backlog (measured: 8 MiB peaks near 400 MB, 2 MiB near 310 MB).</summary>
     public int MaxBatch { get; init; } = 2 << 20;

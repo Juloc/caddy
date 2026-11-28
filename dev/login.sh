@@ -24,7 +24,7 @@ post() { curl -s -c "$JAR" -b "$JAR" -H 'Content-Type: application/json' -H 'X-B
 if [ -s "$CRED" ] && [ "$(curl -s -b "$JAR" "$BASE/api/auth/me" | python3 -c 'import sys,json; print(json.load(sys.stdin).get("user") or "")' 2>/dev/null)" != "" ]; then echo "$JAR"; exit 0; fi
 
 if [ "$(curl -s "$BASE/api/setup/status" | python3 -c 'import sys,json; print(json.load(sys.stdin)["needed"])')" = "True" ]; then
-  CODE=$(docker compose logs app 2>/dev/null | grep -io 'setup code[^A-Za-z0-9]*[A-Za-z0-9-]*' | tail -1 | grep -o '[A-Za-z0-9-]*$')
+  CODE=$(docker compose logs caddy-app 2>/dev/null | grep -io 'setup code[^A-Za-z0-9]*[A-Za-z0-9-]*' | tail -1 | grep -o '[A-Za-z0-9-]*$')
   PASS=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')
   R=$(post /api/setup/begin "{\"code\":\"$CODE\",\"user\":\"dev\",\"password\":\"$PASS\"}")
   SECRET=$(echo "$R" | python3 -c 'import sys,json; print(json.load(sys.stdin)["secret"])')

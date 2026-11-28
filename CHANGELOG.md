@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- **Breaking, stack:** minimal Compose files (OPS-02 of base 0.4.3). The app service is `caddy-app`; the app and the proxy share one volume mounted at `/run/caddy` (`admin/`, `secrets/`, `logs/`, `guard/`) instead of four; the two images set user, folders, capability, health check and start command themselves; production has three services and four volumes (`data`, `db`, `caddy`, `shared`) with the database password fixed in the file. Images of 0.2.0 do not fit the new file: set the tags to the next release. Moving an installation: `docs/MIGRATE-STACK.md`.
 - Protection: block lists (Spamhaus DROP, FireHOL Level 1; fetched daily and put into use by themselves from the live state) and country rules (DB-IP data; block or allow only chosen countries and continents; at most 100,000 networks), with flags next to addresses. Page: Schutz, tab "Listen & Länder".
 
 ## 0.2.0 (2026-11-27)

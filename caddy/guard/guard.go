@@ -475,7 +475,7 @@ func (g *Guard) emitLimited(kind, severity, clientIP string, r *http.Request, re
 //	    burst 60
 //	    block 15m
 //	    blocklist_file /etc/caddy/security-blocklist.txt
-//	    event_log /var/log/caddy/security.log
+//	    event_log /run/caddy/guard/events.json
 //	    trusted_proxy 10.0.0.0/8
 //	    allowlist 192.168.0.0/16
 //	}

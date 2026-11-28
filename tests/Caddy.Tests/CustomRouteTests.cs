@@ -95,7 +95,7 @@ public class CustomRouteTests
     }
 
     [Theory]
-    [InlineData("unix//run/caddy-admin/admin.sock")] [InlineData("unix+h2c//x")] [InlineData("/run/x.sock")] [InlineData("http://a:1")] [InlineData("{http.request.header.X-Up}:80")] [InlineData("fd/3")] [InlineData("a b:80")] [InlineData("a/b:80")]
+    [InlineData("unix//run/caddy/admin/admin.sock")] [InlineData("unix+h2c//x")] [InlineData("/run/x.sock")] [InlineData("http://a:1")] [InlineData("{http.request.header.X-Up}:80")] [InlineData("fd/3")] [InlineData("a b:80")] [InlineData("a/b:80")]
     public void An_upstream_that_is_not_host_and_port_is_refused_most_of_all_a_unix_socket(string dial) =>
         Assert.Equal("custom.upstream", Code(Doc(Rp(dial))));
 
@@ -151,7 +151,7 @@ public class CustomRouteTests
 
     [Theory]
     // lb_retry_match becomes load_balancing.retry_match: a CEL expression there can read a file or the environment through ph(req, "file.…"), a yes/no oracle on secrets
-    [InlineData("""[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:1"}],"load_balancing":{"retry_match":[{"expression":"ph(req, 'file./run/caddy-ui-secrets/GATE_SECRET') == 'x'"}]}}]}]""", "reverse_proxy: load_balancing")]
+    [InlineData("""[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:1"}],"load_balancing":{"retry_match":[{"expression":"ph(req, 'file./run/caddy/secrets/GATE_SECRET') == 'x'"}]}}]}]""", "reverse_proxy: load_balancing")]
     [InlineData("""[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:1"}],"load_balancing":{"retry_match":[{"file":{"try_files":["/etc/passwd"]}}]}}]}]""", "reverse_proxy: load_balancing")]
     [InlineData("""[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"a:1"}],"health_checks":{"active":{"uri":"/x"}}}]}]""", "reverse_proxy: health_checks")]
     [InlineData("""[{"handle":[{"handler":"headers","response":{"require":{"status_code":[200]}}}]}]""", "headers.response: require")]

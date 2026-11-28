@@ -15,7 +15,7 @@ public sealed record TrustedView(string Address, string Note, DateTimeOffset Cre
 /// </summary>
 public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, TimeProvider clock, ILogger<BlockService> log, OwnerAddresses? owners = null)
 {
-    public const string DefaultFile = "/run/caddy-guard/blocklist.txt";
+    public const string DefaultFile = "/run/caddy/guard/blocklist.txt";
     public const int MaxMinutes = 365 * 24 * 60;
     public string FilePath { get; init; } = DefaultFile;
     /// <summary>The last problem writing the file (null: it is as meant). Shown on the page and retried every minute.</summary>

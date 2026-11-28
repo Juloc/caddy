@@ -66,7 +66,7 @@ public class GateRuleTests
         var r = new RouteData(Guid.NewGuid(), d.Id, "p", "/", "proxy", 0, true, "inherit", "up", 9000, false, false, false, null, false, null, null, null, null, Protected: true);
         var built = ConfigBuilder.Build(new Snapshot([], [d], [r]), new ProxySettings(AppUrl: "https://a.example.com"));
         Assert.True(built.Ok);
-        Assert.Contains("{file./run/caddy-ui-secrets/GATE_SECRET}", built.Value.Json);   // the proxy reads the file at every request
+        Assert.Contains("{file./run/caddy/secrets/GATE_SECRET}", built.Value.Json);   // the proxy reads the file at every request
     }
 }
 

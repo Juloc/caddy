@@ -9,13 +9,13 @@ docker compose up -d --build
 ```
 
 ```bash
-docker compose logs app
+docker compose logs caddy-app
 ```
 
 Open `http://localhost:8080`. At the first start the setup assistant asks for the setup code from the log, then creates the first account
 (password, authenticator app, recovery codes). There is nothing to configure in files: the Compose file has no variables, settings live in the app.
 
-Everything that must be kept is in the one volume `data` (database, the server's key file, the database password). Back up that volume.
+Everything that must be kept is in two volumes: `data` (the server's key file, the statistics) and `db` (the database). Back up both.
 
 For anything but this machine, put a reverse proxy with HTTPS in front and set its address in the app (Settings, Installation, trusted proxies).
 
@@ -31,7 +31,7 @@ For anything but this machine, put a reverse proxy with HTTPS in front and set i
 The guard runs on this app's own address too. The addresses you were seen at in the last 30 days are never blocked, but if it happened anyway (a new address, a block made before this rule), from the machine that runs the containers:
 
 ```bash
-docker compose exec app dotnet Caddy.dll blocks release-all
+docker compose exec caddy-app dotnet Caddy.dll blocks release-all
 ```
 
 That releases every block and rewrites the proxy's block list empty; the proxy reads the file again within two seconds. Blocks the limiter made by itself (after repeated violations) live in the proxy's memory: apply once on the Routes page, or restart the proxy (`docker compose restart caddy`), to clear them.

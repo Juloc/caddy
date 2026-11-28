@@ -77,14 +77,14 @@ case "$wrong" in "$BASE/#/gate-denied/"*) pass "a ticket with the wrong nonce is
 
 echo "== the doors of the gate are closed from outside"
 [ "$(status v8 p.example.com /api/gate/check?route=$R)" = "404" ] && [ "$(status v8 open.example.com /api/gate/accept)" = "404" ] && pass "through the proxy /api/gate/* answers 404 on every host" || fail "gate door reachable through the proxy"
-SECRET=$(docker compose exec -T caddy-test cat /run/caddy-ui-secrets/GATE_SECRET)
+SECRET=$(docker compose exec -T caddy-test cat /run/caddy/secrets/GATE_SECRET)
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/gate/check?route=$R")" = "401" ] && [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Gate-Secret: nope' "$BASE/api/gate/check?route=$R")" = "401" ] && pass "straight at the app, without or with a wrong secret: 401" || fail "gate door open at the app"
 [ "$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -H 'X-Base: 1' "$BASE/api/gate/check?route=$R")" = "401" ] && pass "a signed-in session does not open the door (the cookie never counts there)" || fail "session opened the gate door"
 [ "$(curl -s -o /dev/null -w '%{http_code}' -H "X-Gate-Secret: $SECRET" -H 'X-Gate-Host: p.example.com:18443' "$BASE/api/gate/check?route=$R")" = "302" ] && pass "with the secret (what only the proxy has) the door answers" || fail "door with the secret"
 api GET /api/proxy/status | grep -q "$SECRET" && fail "the secret is in an answer" || pass "the secret is in no answer of the API"
 docker compose exec -T caddy-test sh -c "wget -qO- --no-check-certificate http://localhost:2019/ 2>/dev/null; true" >/dev/null
 curl -s -b "$JAR" "$BASE/api/revisions" | grep -q "$SECRET" && fail "the secret is in the revisions" || pass "the secret is not in the stored revisions (the configuration only names the file)"
-docker compose logs app 2>&1 | grep -q "$SECRET" && fail "the secret is in the app's log" || pass "the secret is not in the app's log"
+docker compose logs caddy-app 2>&1 | grep -q "$SECRET" && fail "the secret is in the app's log" || pass "the secret is not in the app's log"
 
 echo "== sign-out at the app closes the gate at the next request"
 [ "$(status v1 p.example.com /)" = "200" ] && api POST /api/auth/logout >/dev/null && c=$(status v1 p.example.com /) && [ "$c" = "302" ] && pass "after sign-out the same browser is sent to sign in again" || fail "gate stayed open after sign-out (status $c)"
@@ -95,10 +95,10 @@ rm -f /tmp/caddy-dev-login/jar; JAR=$(dev/login.sh)
 payload3=$(unpack "$(location w1 p.example.com /)")
 tk4=$(api POST /api/access/ticket "$payload3" | field 'd["url"]'); proxy w1 p.example.com "${tk4#https://p.example.com:18443}" -o /dev/null
 [ "$(status w1 p.example.com /)" = "200" ] && pass "(a fresh session passes)" || fail "fresh session"
-docker compose stop app >/dev/null 2>&1; sleep 1
+docker compose stop caddy-app >/dev/null 2>&1; sleep 1
 c=$(status w1 p.example.com /); [ "$c" != "200" ] && pass "with the app down the protected route is closed (status $c), even with a session" || fail "protected route answered without the app"
 [ "$(status w2 open.example.com /)" = "200" ] && pass "the open route keeps answering" || fail "open route down"
-docker compose start app >/dev/null 2>&1; sleep 7
+docker compose start caddy-app >/dev/null 2>&1; sleep 7
 
 echo "== failed hand-offs are limited"
 n=0; for i in $(seq 1 25); do c=$(status v9 p.example.com "/__gate/accept?t=wrong$i"); [ "$c" = "429" ] && n=$((n+1)); done
