@@ -53,6 +53,7 @@ export async function openApply({ title, previewUrl = '/api/proxy/preview', appl
   const left = h('div', { class: 'dialog-col' },
     outcome,
     !preview.liveReadable ? notice(t('apply.unreachable'), 'danger') : null,
+    preview.liveEmpty ? notice(t('apply.empty'), 'warn') : null,
     preview.drift ? h('section', { class: 'notice warn' }, icon('alert'), h('div', { class: 'notice-text stack s' }, h('p', { text: t('apply.drift') }), h('label', { class: 'check' }, driftBox, h('span', { text: t('apply.driftAccept') })))) : null,
     preview.changes.length
       ? h('section', { class: 'stack s' }, h('h3', { class: 'section-title', text: t('apply.changes') }), h('ul', { class: 'changes' }, preview.changes.map((c) => h('li', null, icon('check'), h('span', { text: changeText(c) })))))
@@ -81,7 +82,7 @@ export async function openApply({ title, previewUrl = '/api/proxy/preview', appl
     body: h('div', { class: 'dialog-cols' }, left, right),
     actions: [
       { label: t('common.cancel'), kind: 'ghost' },
-      ...(nothing && !preview.drift ? [] : [{ label: t('apply.apply'), kind: 'primary', run: async () => {
+      ...(nothing && !preview.drift && !preview.liveEmpty ? [] : [{ label: t('apply.apply'), kind: 'primary', run: async () => {
         if (preview.drift && !driftBox.checked) { toast(t('apply.driftConfirm'), { kind: 'danger' }); driftBox.focus(); return false; }
         steps.set('apply', 'run');
         tried = true;

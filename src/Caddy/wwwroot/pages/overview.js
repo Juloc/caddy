@@ -45,6 +45,7 @@ export async function overviewPage(pages) {
       const sub = [faultSince ? t('ov.since', { time: fmtTime(faultSince) }) : '', s.appliedAt ? t('ov.lastGood', { time: fmtTime(s.appliedAt) }) : ''].filter(Boolean).join(' · ');
       return { kind: 'fault', icon: 'alert', title, sub, buttons: [['ov.recheck', recheck, 'neutral'], ...(s.liveRevisionId ? [['ov.rollback', rollback, 'danger']] : [])] };
     }
+    if (s.banner === 'empty') return { kind: 'fault', icon: 'alert', title: t('ov.empty'), sub: t('ov.empty.sub'), buttons: [['ov.restore', () => openApply({ title: t('ov.restore'), onDone: () => pages.refresh() }), 'primary']] };
     if (s.pendingChanges || s.drift) {
       const title = s.pendingChanges ? tp('ov.pending', s.pendingChanges) : t('ov.drift');
       return { kind: 'wait', icon: 'refresh', title, sub: expiring ? tp('ov.expiring', expiring) : [applied, counts].filter(Boolean).join(' · '), buttons: [['ov.apply', () => openApply({ onDone: () => pages.refresh() }), 'primary']] };

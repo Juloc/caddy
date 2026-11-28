@@ -70,11 +70,11 @@ internal static class StatsEndpoints
             try
             {
                 ctx.Response.Headers.ContentType = "text/event-stream"; ctx.Response.Headers.CacheControl = "no-store";
-                var stop = ctx.RequestAborted; var until = DateTimeOffset.UtcNow.AddMinutes(10);
+                var stop = ctx.RequestAborted; var clock = (ctx.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System); var until = clock.GetUtcNow().AddMinutes(10);
                 var last = 0L;
                 foreach (var l in reader.Recent().TakeLast(200)) { await ctx.Response.WriteAsync("data: " + JsonSerializer.Serialize(l, Json) + "\n\n", stop); last = l.Seq; }
                 await ctx.Response.Body.FlushAsync(stop);
-                while (!stop.IsCancellationRequested && DateTimeOffset.UtcNow < until)
+                while (!stop.IsCancellationRequested && clock.GetUtcNow() < until)
                 {
                     await Task.Delay(1000, stop);
                     var fresh = reader.Since(last, 20);

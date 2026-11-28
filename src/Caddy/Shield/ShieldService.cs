@@ -22,18 +22,20 @@ public static class CountryLookup
     private static int _loading;
     /// <summary>Set by <see cref="ShieldService"/>: reads the file in the data folder into <see cref="Table"/>.</summary>
     public static Func<Task>? Loader { get; set; }
-    public static CountryTable Table { get => _table; set { _table = value; Interlocked.Exchange(ref _lastUse, DateTimeOffset.UtcNow.Ticks); } }
+    /// <summary>The clock of the idle drop (CODE-05); the host's TimeProvider by default.</summary>
+    public static TimeProvider Clock { get; set; } = TimeProvider.System;
+    public static CountryTable Table { get => _table; set { _table = value; Interlocked.Exchange(ref _lastUse, Clock.GetUtcNow().Ticks); } }
     public static string? Of(IPAddress? ip)
     {
         if (ip is null) return null;
-        Interlocked.Exchange(ref _lastUse, DateTimeOffset.UtcNow.Ticks);
+        Interlocked.Exchange(ref _lastUse, Clock.GetUtcNow().Ticks);
         var t = _table;
         if (t.IsEmpty) { Kick(); return null; }
         return t.Lookup(ip);
     }
     private static void Kick()
     {
-        var now = DateTimeOffset.UtcNow.Ticks;
+        var now = Clock.GetUtcNow().Ticks;
         if (Loader is not { } load || now - Interlocked.Read(ref _lastKick) < TimeSpan.FromSeconds(30).Ticks || Interlocked.CompareExchange(ref _loading, 1, 0) != 0) return;
         Interlocked.Exchange(ref _lastKick, now);
         _ = Task.Run(async () => { try { await load(); } catch (Exception) { /* a page without flags is the cost */ } finally { Volatile.Write(ref _loading, 0); } });

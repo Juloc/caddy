@@ -17,7 +17,7 @@ public static class AccessLogParser
             if (!root.TryGetProperty("request", out var req) || !root.TryGetProperty("status", out var st) || !st.TryGetInt32(out var status)) return null;
             var client = (req.TryGetProperty("client_ip", out var c) ? c.GetString() : null) ?? (req.TryGetProperty("remote_ip", out var r) ? r.GetString() : null);
             if (string.IsNullOrEmpty(client)) return null;
-            var ts = root.TryGetProperty("ts", out var t) && t.TryGetDouble(out var seconds) ? DateTimeOffset.FromUnixTimeMilliseconds((long)(seconds * 1000)) : DateTimeOffset.UtcNow;
+            var ts = root.TryGetProperty("ts", out var t) && t.TryGetDouble(out var seconds) ? DateTimeOffset.FromUnixTimeMilliseconds((long)(seconds * 1000)) : TimeProvider.System.GetUtcNow();   // a line without a time (never from Caddy): now, CODE-05
             var uri = req.TryGetProperty("uri", out var u) ? u.GetString() ?? "" : "";
             var host = req.TryGetProperty("host", out var h) ? h.GetString() ?? "" : "";
             var ua = req.TryGetProperty("headers", out var hs) && hs.TryGetProperty("User-Agent", out var uas) && uas.ValueKind == JsonValueKind.Array && uas.GetArrayLength() > 0 ? uas[0].GetString() ?? "" : "";

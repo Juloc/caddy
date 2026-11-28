@@ -46,7 +46,7 @@ public sealed class StatsStore : IDisposable
     {
         var c = new DuckDBConnection(_connectionString); c.Open();
         Exec(c, "set memory_limit = '" + MemoryLimit + "'"); Exec(c, "set threads = " + Threads);
-        if (!_schema) lock (_schemaGate) { if (!_schema) { CreateSchema(c); _schema = true; } }
+        if (!_schema) lock (_schemaGate) { if (!_schema) { CreateSchema(c, _clock.GetUtcNow()); _schema = true; } }
         return c;
     }
     // a ceiling, not a reservation: DuckDB takes only what a cycle needs and the writer closes when idle. 64 MB was too tight: after a fold the upsert of
@@ -82,7 +82,7 @@ public sealed class StatsStore : IDisposable
 
     private static string SumDefs => string.Join(", ", SumColumns.Select(c => c + " bigint not null default 0"));
 
-    private static void CreateSchema(DuckDBConnection _writer)
+    private static void CreateSchema(DuckDBConnection _writer, DateTimeOffset now)
     {
         // own: the request came from one of the owner's addresses when it was read (OwnTraffic); the sums and the top lists keep it apart, so "hide my requests" works on every level
         Exec(_writer, "create table if not exists requests (ts timestamp not null, host varchar not null, status smallint not null, method varchar not null, bytes bigint not null, dur integer not null, path varchar not null, client varchar not null, uaclass smallint not null, page boolean not null, own boolean default false)");
@@ -92,7 +92,7 @@ public sealed class StatsStore : IDisposable
         Exec(_writer, "create table if not exists daily_top (day date not null, kind smallint not null, no_own boolean not null default false, rank smallint not null, key varchar not null, host varchar not null default '', requests bigint not null, bytes bigint not null, millis integer not null, primary key (day, kind, no_own, rank))");
         Exec(_writer, "create table if not exists meta (key varchar primary key, value varchar not null)");
         Exec(_writer, "create table if not exists checkpoint (source varchar primary key, head_hash varchar not null, head_len integer not null, byte_offset bigint not null)");
-        Upgrade(_writer);
+        Upgrade(_writer, now);
     }
 
     /// <summary>
@@ -100,7 +100,7 @@ public sealed class StatsStore : IDisposable
     /// requests get <c>own</c>; hourly and daily get <c>own</c> in their key; daily_top gets <c>host</c> and <c>no_own</c> in its key. What was counted before counts as "not own" (it was not told apart then; the
     /// meta key <c>own_since</c> says when the telling apart began), and an old top list counts for both lists (they cannot be told apart either). A file that has the shape already is left alone.
     /// </summary>
-    private static void Upgrade(DuckDBConnection c)
+    private static void Upgrade(DuckDBConnection c, DateTimeOffset now)
     {
         if (Scalar<long>(c, "select count(*) from information_schema.columns where table_name = 'hourly' and column_name = 'own'") > 0) return;
         var cols = string.Join(", ", SumColumns);
@@ -118,7 +118,7 @@ public sealed class StatsStore : IDisposable
         Exec(c, "insert into daily_top_v2 select day, kind, f.v, rank, key, '', requests, bytes, millis from daily_top, (values (false), (true)) f(v)");
         Exec(c, "drop table daily_top");
         Exec(c, "alter table daily_top_v2 rename to daily_top");
-        if (had) Exec(c, "insert or replace into meta (key, value) values ('own_since', ?)", DateTime.UtcNow.ToString("O"));
+        if (had) Exec(c, "insert or replace into meta (key, value) values ('own_since', ?)", now.UtcDateTime.ToString("O"));
         tx.Commit();
     }
 

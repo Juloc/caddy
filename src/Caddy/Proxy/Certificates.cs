@@ -76,7 +76,7 @@ public sealed class TlsCertificateProbe : ICertificateProbe
 }
 
 /// <summary>The list of certificates: what each name needs, what the proxy really serves, and when it runs out. Checks are stored, so the list costs nothing to open.</summary>
-public sealed class CertificateService(NpgsqlDataSource db, ProxyStore store, IProxySettingsSource settings, ICertificateProbe probe, ILogger<CertificateService> log)
+public sealed class CertificateService(NpgsqlDataSource db, ProxyStore store, IProxySettingsSource settings, ICertificateProbe probe, ILogger<CertificateService> log, TimeProvider? clock = null)
 {
     private static readonly SemaphoreSlim Gate = new(1, 1);
     private record Stored(string Subject, string? Issuer, DateTimeOffset? NotBefore, DateTimeOffset? NotAfter, string[] Names, string? Error, DateTimeOffset CheckedAt);
@@ -124,7 +124,7 @@ public sealed class CertificateService(NpgsqlDataSource db, ProxyStore store, IP
         var snapshot = await store.SnapshotAsync(ct);
         var stored = (await db.QueryAsync("select subject, issuer, not_before, not_after, names, error, checked_at from certificate_checks",
             r => new Stored(r.GetString(0), r.TextOrNull(1), r.IsDBNull(2) ? null : r.Time(2), r.IsDBNull(3) ? null : r.Time(3), r.GetFieldValue<string[]>(4), r.TextOrNull(5), r.Time(6)), ct)).ToDictionary(x => x.Subject);
-        var now = DateTimeOffset.UtcNow;
+        var now = (clock ?? TimeProvider.System).GetUtcNow();   // CODE-05
         var rows = new List<CertificateRow>();
         foreach (var subject in ConfigBuilder.ManagedNames(snapshot))
         {

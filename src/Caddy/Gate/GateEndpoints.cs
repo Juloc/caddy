@@ -51,7 +51,7 @@ internal static class GateEndpoints
                 case GateDecision.Closed closed:
                     return Results.Text(closed.Code, "text/plain", statusCode: closed.Status);
             }
-            return Results.StatusCode(500);
+            return new Error(ErrorKind.Failed, "gate.unknown", "The gate has no answer for this request.").ToHttp();   // CODE-04: never a bare status
         });
 
         // the hand-off arrives here on the protected host (/__gate/accept is routed to it)
@@ -60,7 +60,7 @@ internal static class GateEndpoints
             var appUrl = (await settings.ReadAsync(ctx.RequestAborted)).AppUrl ?? "";
             IResult Denied(string code) => Results.Redirect($"{appUrl}/#/gate-denied/{Uri.EscapeDataString(code)}");
             var client = Client(ctx);
-            if (!gate.HandoffAllowed(client, out var wait)) { ctx.Response.Headers.RetryAfter = wait.ToString(); return Results.StatusCode(429); }
+            if (!gate.HandoffAllowed(client, out var wait)) { ctx.Response.Headers.RetryAfter = wait.ToString(); return Denied("gate.too_many"); }   // a browser lands here: the page says why (CODE-04, I18N-02)
             var result = await gate.AcceptAsync(t, ctx.Request.Headers["X-Gate-Host"].FirstOrDefault(), Cookie(ctx, GateRules.NonceCookie), ctx.RequestAborted);
             if (!result.Ok) { gate.RecordFailure(client); return Denied(result.Error!.Code); }
             SetCookie(ctx, GateRules.SessionCookie, result.Value.SessionToken, GateRules.SessionLifetime);
