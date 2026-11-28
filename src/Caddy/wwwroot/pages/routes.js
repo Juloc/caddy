@@ -11,6 +11,12 @@ const KINDS = ['proxy', 'redirect', 'answer', 'custom'];
 const DETAILED = new Set(['custom.syntax', 'custom.handler', 'custom.matcher', 'custom.upstream', 'custom.transport']);
 let search = '', filter = 'all';
 const hostKey = (d, r) => hostOf(d.name, r.label).toLowerCase();
+/** The public address of a route (null for '*': there is no one host to open). */
+const publicUrl = (d, r) => (r.label === '*' ? null : 'https://' + hostKey(d, r) + (r.pathPrefix && r.pathPrefix !== '/' ? r.pathPrefix : ''));
+/** The address of a proxy route's target, as the owner reaches it from the LAN. */
+const targetUrl = (r) => (r.kind === 'proxy' && r.upstreamHost ? (r.upstreamTls ? 'https://' : 'http://') + r.upstreamHost + ':' + r.upstreamPort : null);
+/** A link inside a table row: opens in a new tab and never also opens the route dialog (the row's own click). */
+const rowLink = (href, label, ...children) => h('a', { class: 'rt-link', href, target: '_blank', rel: 'noopener noreferrer', title: label, onclick: (e) => e.stopPropagation(), onkeydown: (e) => e.stopPropagation() }, ...children);
 
 /* ---------- the page ---------- */
 
@@ -93,13 +99,17 @@ export async function routesPage(pages, { tab = 'routes' } = {}) {
     const d = row.domain, r = row.route;
     if (row.kind === 'empty') return h('span', { class: 'rt-host rt-pseudo' }, h('span', { class: 'rt-icon quiet' }, icon('globe')), h('span', { class: 'rt-name' }, h('b', { text: d.name }), h('span', { class: 'rt-quiet', text: t('rt.noOwn') })));
     if (row.kind === 'pseudo') return h('span', { class: 'rt-host rt-pseudo' }, h('span', { class: 'rt-icon quiet' }, icon('globe')), h('span', { class: 'rt-name' }, ...hostParts(row)));
-    if (row.kind === 'path') return h('span', { class: 'rt-host' }, h('span', { class: 'rt-icon' }, icon(kindIcon[r.kind])), h('span', { class: 'rt-name' }, h('b', { class: 'mono', text: r.pathPrefix })), ...mark(row));
-    return h('span', { class: 'rt-host' }, h('span', { class: 'rt-icon' }, icon(kindIcon[r.kind])), h('span', { class: 'rt-name' }, ...hostParts(row)), ...mark(row));
+    const url = publicUrl(d, r);
+    const name = (kids) => (url ? rowLink(url, t('rt.open.title', { url }), h('span', { class: 'rt-name' }, ...kids)) : h('span', { class: 'rt-name' }, ...kids));
+    if (row.kind === 'path') return h('span', { class: 'rt-host' }, h('span', { class: 'rt-icon' }, icon(kindIcon[r.kind])), name([h('b', { class: 'mono', text: r.pathPrefix })]), ...mark(row));
+    return h('span', { class: 'rt-host' }, h('span', { class: 'rt-icon' }, icon(kindIcon[r.kind])), name(hostParts(row)), ...mark(row));
   };
   const hostParts = (row) => row.label === '' ? [h('b', { text: row.domain.name })] : [h('b', { text: row.label }), h('span', { class: 'rt-dom', text: '.' + row.domain.name })];
   const targetCell = (row) => {
     const r = row.route;
     if (!r) return '';
+    const tu = targetUrl(r);
+    if (tu) return rowLink(tu, t('rt.open.title', { url: tu }), h('span', { class: 'rt-target', text: targetText(r) }));
     if (r.kind !== 'redirect') return h('span', { class: 'rt-target', text: targetText(r) });
     let host = '';
     try { host = new URL(r.redirectTarget.replace(/\{[^}]*\}/g, '')).hostname.toLowerCase(); } catch { /* a path or another text: no row to light */ }
@@ -117,7 +127,7 @@ export async function routesPage(pages, { tab = 'routes' } = {}) {
   const tbl = table({
     label: t('nav.routes'), columns, groups: indexed(groupsNow()),
     actions: (row) => row.route
-      ? [{ label: t('rt.stats'), icon: 'activity', run: () => { location.hash = '#/stats/' + encodeURIComponent(hostKey(row.domain, row.route)); } }, { label: t('rt.edit'), icon: 'edit', run: () => openRouteDialog({ route: row.route, onDone: refresh }) }]
+      ? [...(publicUrl(row.domain, row.route) ? [{ label: t('rt.open'), icon: 'external', run: () => { window.open(publicUrl(row.domain, row.route), '_blank', 'noopener'); } }] : []), { label: t('rt.stats'), icon: 'activity', run: () => { location.hash = '#/stats/' + encodeURIComponent(hostKey(row.domain, row.route)); } }, { label: t('rt.edit'), icon: 'edit', run: () => openRouteDialog({ route: row.route, onDone: refresh }) }]
       : [{ label: t('rt.addRoute', { name: row.host }), icon: 'plus', run: () => openRouteDialog({ domainId: row.domain.id, label: row.label, onDone: refresh }) }],
     active: { label: t('rt.active'), get: (row) => (row.route ? row.route.enabled : true), set: async (row, on) => { if (!row.route) return; await api('PUT', '/api/routes/' + row.route.id, { ...row.route, enabled: on }); row.route.enabled = on; refresh(); } },
     onRowClick: (row) => (row.route ? openRouteDialog({ route: row.route, onDone: refresh }) : openRouteDialog({ domainId: row.domain.id, label: row.label, onDone: refresh })),

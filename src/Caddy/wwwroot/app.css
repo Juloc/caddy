@@ -128,6 +128,9 @@ details.card > summary { cursor: pointer; font-weight: 600; }
 .rt-mark.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 25%, transparent); }
 .rt-mark.clock { color: var(--on-warn-soft); padding: 3px 6px; border-radius: 8px; background: var(--warn-soft); }
 .rt-target { color: var(--text-2); font-family: var(--font-mono); font-size: var(--text-xs); }
+.rt-link { display: inline-flex; min-width: 0; color: inherit; text-decoration: none; border-radius: 6px; }   /* host and target open in a new tab; looks like text until pointed at */
+.rt-link:hover .rt-name b, .rt-link:hover .rt-target { text-decoration: underline; text-underline-offset: 3px; }
+.rt-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .rt-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 9px; background: var(--surface-2); color: var(--text-2); font: 600 var(--text-xs)/1.3 var(--font-mono); }
 .rt-chip .icon { width: 13px; height: 13px; }
 .rt-chip:hover, .rt-chip:focus-visible { background: var(--accent-soft); color: var(--on-accent-soft); outline: none; }
