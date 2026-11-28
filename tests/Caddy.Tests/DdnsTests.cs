@@ -142,6 +142,15 @@ public sealed class DdnsRunnerTests : IClassFixture<TestDb>
     private async Task<long> Changes(string result = "applied") => await _t.Db.ScalarAsync<long>("select count(*) from dns_changes where kind = 'ddns' and result = $1", default, result);
 
     [Fact]
+    public async Task The_next_due_time_of_a_job_is_read_back()
+    {
+        await Setup();
+        Assert.True((await _runner.CreateAsync(_domain, "home", "A", 300, false, default)).Ok);
+        await _t.Db.ExecAsync("update ddns_jobs set next_run_at = '2030-01-02T03:04:05Z'", default);
+        Assert.Equal(new DateTimeOffset(2030, 1, 2, 3, 4, 5, TimeSpan.Zero), await _runner.NextDueAsync(default));   // as DateTimeOffset? this failed every round of the loop
+    }
+
+    [Fact]
     public async Task A_job_only_exists_for_a_name_under_a_domain_of_the_app_that_has_a_provider()
     {
         await Setup();

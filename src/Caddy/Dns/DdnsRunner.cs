@@ -100,7 +100,9 @@ public sealed class DdnsRunner(NpgsqlDataSource db, ProxyStore store, IDnsClient
 
     /// <summary>When the next job is due (null: none).</summary>
     public async Task<DateTimeOffset?> NextDueAsync(CancellationToken ct) =>
-        await db.ScalarAsync<DateTimeOffset?>("select min(next_run_at) from ddns_jobs where enabled and state not in ('flapping', 'stopped', 'changed_elsewhere')", ct);
+        // Npgsql hands a timestamptz scalar over as a UTC DateTime: read it as such (as DateTimeOffset? it failed every round and the loop fell back to 30 s)
+        await db.ScalarAsync<DateTime?>("select min(next_run_at) from ddns_jobs where enabled and state not in ('flapping', 'stopped', 'changed_elsewhere')", ct) is { } t
+            ? new DateTimeOffset(DateTime.SpecifyKind(t, DateTimeKind.Utc)) : null;
 
     public async Task<int> RunDueAsync(CancellationToken ct)
     {
