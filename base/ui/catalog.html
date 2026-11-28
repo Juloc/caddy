@@ -392,6 +392,42 @@ import { start } from '/base/auth.js';      // setup assistant and sign-in, then
         <div class="cat-demo" data-run="dayList" data-inline></div>
       </section>
 
+      <section class="cat-item wide" id="toolbar">
+        <h2 class="h1">Toolbar</h2>
+        <p class="muted"><code class="mono">toolbar({ label, search, filters, menu, chips })</code> (0.4.8): the bar above a long list. A big search field, filter buttons and a ⋯ at the right; the active filters below as chips with ×. Frosted glass, as wide as the list, sticky under the shell's head (on a wide screen at the top of the window). On a phone a filter button shows only its symbol and its count. <code class="mono">setChips(list)</code> changes the chips, <code class="mono">setCount(i, n)</code> the number on a filter, <code class="mono">height()</code> is what a list under it adds to its own top (<code class="mono">dayList({ top })</code>).</p>
+        <div class="cat-demo" data-run="toolbar" data-inline></div>
+      </section>
+
+      <section class="cat-item" id="flowsteps">
+        <h2 class="h1">Steps of a flow</h2>
+        <p class="muted"><code class="mono">flowSteps({ label, items: [{ key, label }], value, onSelect })</code> (0.4.8): where a flow such as an import stands. Done steps carry a check (and, with <code class="mono">onSelect</code>, lead back), the current one is filled and is <code class="mono">aria-current="step"</code>, the rest wait with their number. <code class="mono">set(key)</code> moves on. On a phone the row scrolls sideways and keeps the current step in view.</p>
+        <div class="cat-demo" data-run="flowSteps" data-inline></div>
+      </section>
+
+      <section class="cat-item" id="filedrop">
+        <h2 class="h1">File drop field</h2>
+        <p class="muted"><code class="mono">fileDrop({ title, hint, accept, multiple, onFiles })</code> (0.4.8): drag files onto it or choose them with its button; the chosen files are listed with their size and a ×. A file that does not match <code class="mono">accept</code> is refused with a message. Nothing is read or sent: the app gets the <code class="mono">File</code> objects. The button and the × are reached with the keyboard.</p>
+        <div class="cat-demo" data-run="fileDrop" data-inline></div>
+      </section>
+
+      <section class="cat-item wide" id="tablechoice">
+        <h2 class="h1">Table with a choice per column</h2>
+        <p class="muted"><code class="mono">table({ columns: [{ key, label, choice: { options, value, onchange } }] })</code> (0.4.8): a dropdown in the head of a column says what the column means (finance's CSV mapping). Such a table stays a real table at every width and scrolls sideways on a phone; <code class="mono">choices()</code> reads every head.</p>
+        <div class="cat-demo" data-run="tableChoice" data-inline></div>
+      </section>
+
+      <section class="cat-item" id="spark">
+        <h2 class="h1">Spark line</h2>
+        <p class="muted"><code class="mono">spark(values, { label, cat, tone, min })</code> (0.4.8, from caddy): a small line with a soft area under it, for a table cell or a card. It fills its box (<code class="mono">.spark</code> is 100 % wide and 32 px high; set your own size). The colour is the accent's ink, a category (<code class="mono">cat</code>) or a state (<code class="mono">tone</code>). With a <code class="mono">label</code> it is an image a screen reader names; without, decoration. <code class="mono">update(values)</code> changes only the line.</p>
+        <div class="cat-demo" data-run="spark" data-inline></div>
+      </section>
+
+      <section class="cat-item" id="meter">
+        <h2 class="h1">Meter</h2>
+        <p class="muted"><code class="mono">meter({ value, max, label, text, cat, tone, bare })</code> (0.4.8, caddy built it three times): a value of a total as a bar with its label and a text at the right (default: the percent). <code class="mono">bare</code> is only the bar, for a table cell. The width is set from the script (CSSOM), never as a style attribute (SEC-02); <code class="mono">role="meter"</code> with its numbers. <code class="mono">set(value, max, text)</code> changes it.</p>
+        <div class="cat-demo" data-run="meter" data-inline></div>
+      </section>
+
       <section class="cat-item" id="formats">
         <h2 class="h1">Dates and times</h2>
         <p class="muted">From <code class="mono">i18n.js</code>, in the format of the person's language: <code class="mono">fmtDate(v)</code> (date and time), <code class="mono">fmtDay(v)</code> (the date), <code class="mono">fmtTime(v)</code> (the time of day, "18:37", 0.4.7), <code class="mono">fmtDayLabel(v)</code> ("Heute", "Gestern", "Morgen", else the date with its weekday, 0.4.7) and <code class="mono">fmtAgo(v)</code> ("vor 5 Minuten"). An invalid value gives an empty text.</p>

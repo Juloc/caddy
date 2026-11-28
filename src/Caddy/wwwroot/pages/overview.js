@@ -2,8 +2,8 @@
  * Live: /api/live/overview sends only what changed; the numbers are changed in place, a list is drawn again only when its own data changed, and an event lights up where it happened. */
 import { t, tp, fmtNumber, fmtDay, fmtAgo } from '/base/i18n.js';
 import { h, icon, api, openDialog, toast, errorText } from '/base/base.js';
-import { flash } from '/base/parts.js';
-import { getStatus, mainBar, fmtTime, spark, revisionTitle } from './common.js';
+import { flash, spark } from '/base/parts.js';
+import { getStatus, mainBar, fmtTime, hoursSoFar, revisionTitle } from './common.js';
 import { onLive, liveState, whenLive, onPageEnd } from './live.js';
 import { openApply } from './apply.js';
 import { openRouteDialog } from './routes.js';
@@ -70,7 +70,7 @@ export async function overviewPage(pages) {
     h('div', { class: 'ov-top' }, h('div', { class: 'ov-title' }, h('span', { class: 'ov-title-icon' }, icon(iconName)), h('span', { text: t(titleKey) }), href ? icon('right') : null), top), list);
 
   // requests
-  const reqN = h('b', { class: 'ov-n', text: '0' }), reqSub = h('span', { class: 'ov-sub' }), reqSpark = spark([], '');
+  const reqN = h('b', { class: 'ov-n', text: '0' }), reqSub = h('span', { class: 'ov-sub' }), reqSpark = spark([]);
   const reqList = h('ul', { class: 'ov-list' });
   const reqTile = tile('req', '#/stats', 'ov.req.title', 'activity', h('div', { class: 'ov-figure' }, h('div', { class: 'ov-figure-text' }, reqN, reqSub), reqSpark.el), reqList);
   let reqSig = '';
@@ -78,13 +78,13 @@ export async function overviewPage(pages) {
     const r = liveState().requests || { requests: 0, errorRate: 0, hours: [], hosts: [] };
     setText(reqN, fmtNumber(r.requests));
     setText(reqSub, r.requests ? t('ov.req.errors', { pct: fmtNumber(r.errorRate * 100, r.errorRate && r.errorRate < 0.1 ? 1 : 0) }) : t('ov.req.none'));
-    reqSpark.update(r.hours || []);
+    reqSpark.update(hoursSoFar(r.hours));
     const sig = JSON.stringify(r.hosts);
     if (sig !== reqSig) { reqSig = sig; reqList.replaceChildren(...rows(r.hosts, (x) => h('li', { class: 'ov-row' }, h('span', { class: 'ov-row-main mono', text: x.host }), h('span', { class: 'ov-row-end', text: fmtNumber(x.requests) })), t('ov.req.noHosts'))); }
   }
 
   // protection
-  const protN = h('b', { class: 'ov-n', text: '0' }), protSub = h('span', { class: 'ov-sub' }), protSpark = spark([], 'danger');
+  const protN = h('b', { class: 'ov-n', text: '0' }), protSub = h('span', { class: 'ov-sub' }), protSpark = spark([], { tone: 'danger' });
   const protList = h('ul', { class: 'ov-list' });
   const protTile = tile('prot', '#/protection', 'ov.prot.title', 'shield', h('div', { class: 'ov-figure' }, h('div', { class: 'ov-figure-text' }, protN, protSub), protSpark.el), protList);
   let blockIds = null;
@@ -93,7 +93,7 @@ export async function overviewPage(pages) {
     if (!p) { setText(protN, '–'); setText(protSub, t('ov.prot.admin')); protList.replaceChildren(...rows([], null, t('ov.prot.admin'))); return; }
     setText(protN, fmtNumber(p.activeBlocks));
     setText(protSub, t('ov.prot.limited', { n: fmtNumber(p.limitedToday) }));
-    protSpark.update(p.limitedHours || []);
+    protSpark.update(hoursSoFar(p.limitedHours));
     const ids = p.lastBlocks.map((b) => b.id);
     if (!same(ids, blockIds)) {
       const fresh = blockIds && !snapshot ? ids.filter((i) => !blockIds.includes(i)) : [];

@@ -12,10 +12,14 @@
  *   foldCard        a card whose head opens its body
  *   flash           a row or card lights up briefly: an event in place (no toast for events)
  *   swipeFade       the soft edge where a row you swipe has more (the menu pill uses the same)
+ *   toolbar         search, filter buttons and ⋯ in glass, sticky under the head; the active filters as chips (0.4.8)
+ *   flowSteps       named steps of a flow: done ones with a check, the current one marked (0.4.8)
+ *   fileDrop        a field to drop files on or choose them, with the list of what was chosen (0.4.8)
+ *   spark, meter    a small line of values; a value of a total as a bar with its label (0.4.8)
  * Everything is built with h() (SEC-05) and styled by base.css (CODE-06); colours of a chart are given by the app.
  * The catalogue (/base/catalog.html) shows each of them with the code.
  * ===================================================================== */
-import { h, icon, swipeFade, openMenu, selectionBar, emptyState, loading, toast, errorText, ApiError } from './base.js';
+import { h, icon, swipeFade, openMenu, selectionBar, emptyState, loading, toast, errorText, ApiError, dropdown } from './base.js';
 import { t, fmtNumber, locale } from './i18n.js';
 
 const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -714,7 +718,10 @@ export function chart({ title, series, data, format = (n) => fmtNumber(n), actio
  *   shape       'round' | 'square'   the shape of every mark in the table (avatars, the category square, the check box), so one list never mixes them
  *   onRowClick  (row) => void   what a click on the row does (instead of folding the detail)
  *   empty       { icon?, title, text?, action? }   what stands in place of the table when there is no row
- * Returns { el, set({ rows?, groups? }), flash(key), selected(), clearSelection(), choose(on), choosing(), destroy() }; set() draws again and keeps what is open and what is selected.
+ *   column.choice  { options: [[value, label], ...], value, onchange(value, column) }   a choice in the column's head, what the column means (0.4.8, finance's CSV
+ *              mapping: Buchungstag, Betrag, Zweck, nicht nutzen …). A table with such a column stays a real table at every width and scrolls sideways on a phone.
+ * Returns { el, set({ rows?, groups? }), flash(key), selected(), clearSelection(), choose(on), choosing(), choices(), destroy() }; set() draws again and keeps what is open
+ * and what is selected; choices() is { key: value } of the heads with a choice.
  */
 export function table(options) {
   const { label, columns, rowKey = (r) => r.id, actions, active, detail, selection, onRowClick, empty, shape } = options;
@@ -735,17 +742,29 @@ export function table(options) {
     if (onDemand && !selected.size) { setSelecting(false); return; }
     render(); syncBar();
   } });
+  // a choice in a column's head (0.4.8): what the column means; such a table keeps its columns on a phone and scrolls sideways
+  const choosy = columns.some((c) => c.choice);
+  const choices = {};
+  const headOf = (c, i) => {
+    const cls = `${i === 0 ? 'c-title' : ''} ${c.align === 'end' ? 'r' : ''} ${phoneOf(c, i) === 'hide' ? 'm-hide' : ''} ${i === 0 ? '' : fromOf(c)}`.trim();
+    if (!c.choice) return h('th', { scope: 'col', class: cls, text: c.label });
+    const key = c.key !== undefined ? c.key : String(i);
+    choices[key] = String(c.choice.value ?? '');
+    const dd = dropdown({ name: 'column-' + key, value: choices[key], options: c.choice.options, label: t('table.columnMeans', { name: c.label || String(i + 1) }),
+      onchange: (v) => { choices[key] = v; if (c.choice.onchange) c.choice.onchange(v, c); } });
+    return h('th', { scope: 'col', class: (cls + ' c-choice').trim() }, h('div', { class: 't-choice' }, c.label ? h('span', { class: 't-choice-label', text: c.label }) : null, dd));
+  };
   const head = h('tr', null,
     selection ? h('th', { class: 'c-sel', scope: 'col' }, selectAll) : null,
-    columns.map((c, i) => h('th', { scope: 'col', class: `${i === 0 ? 'c-title' : ''} ${c.align === 'end' ? 'r' : ''} ${phoneOf(c, i) === 'hide' ? 'm-hide' : ''} ${i === 0 ? '' : fromOf(c)}`.trim(), text: c.label })),
+    columns.map(headOf),
     actions ? h('th', { class: 'c-act', scope: 'col' }, h('span', { class: 'sr-only', text: t('table.actions') })) : null,
     active ? h('th', { class: 'c-active', scope: 'col', text: active.label || t('table.active') }) : null);
   const tbody = h('tbody');
   const selectBtn = selection && selection.button !== false ? h('button', { class: 'btn mini', type: 'button', 'aria-pressed': 'false', onclick: () => setSelecting(!selecting) }) : null;
   const tools = selectBtn ? h('div', { class: 'table-tools' }, selectBtn) : null;
-  const tableEl = h('table', { class: 'table rich', 'aria-label': label }, h('thead', null, head), tbody);
+  const tableEl = h('table', { class: choosy ? 'table choosy' : 'table rich', 'aria-label': label }, h('thead', null, head), tbody);
   const emptyEl = empty ? h('div', { class: 'table-empty', hidden: true }, emptyState(empty)) : null;
-  const el = h('div', { class: `panel table-panel${selection ? ' has-select' : ''}${onDemand ? ' on-demand' : ''}${shape === 'round' || shape === 'square' ? ' marks-' + shape : ''}` }, tools, h('div', { class: 'table-wrap' }, tableEl), emptyEl);
+  const el = h('div', { class: `panel table-panel${choosy ? ' has-choice' : ''}${selection ? ' has-select' : ''}${onDemand ? ' on-demand' : ''}${shape === 'round' || shape === 'square' ? ' marks-' + shape : ''}` }, tools, h('div', { class: 'table-wrap' }, tableEl), emptyEl);
 
   // Esc leaves choosing (not when it closes a menu or a list of choices first)
   const onKey = (e) => { if (e.key === 'Escape' && !e.defaultPrevented && !(e.target.closest && e.target.closest('.menu, .dd-list, .dialog'))) setSelecting(false); };
@@ -927,10 +946,208 @@ export function table(options) {
     selected: () => [...selected].map((k) => byKey.get(k)).filter(Boolean),
     clearSelection() { selected.clear(); if (onDemand) setSelecting(false); else { render(); syncBar(); } },
     choose(on = !selecting) { setSelecting(!!on); },
+    choices: () => ({ ...choices }),
     choosing: () => selecting,
     destroy() { if (bar) { bar.close(); bar = null; } document.removeEventListener('keydown', onKey); },
   };
   window.addEventListener('hashchange', api.destroy, { once: true });     // the selection bar belongs to the page: it goes with it
   render();
   return api;
+}
+
+/* ---------- toolbar: search, filters and ⋯ that stay under the shell's head ---------- */
+
+/**
+ * The bar above a long list (0.4.8, finance): a big search field, filter buttons and a ⋯ at the right, the active filters as chips you remove below it.
+ * Frosted glass, as wide as the list under it, sticky under the shell's head while the list scrolls (on a wide screen at the top of the window).
+ *   label    what the bar is for (a screen reader)
+ *   search   { label, placeholder, value, onInput(value) }   the big search field; onInput waits until typing pauses (250 ms)
+ *   filters  [{ label, icon, run(button), count? }]   buttons beside the search ("Filter"); count shows a small number on it
+ *   menu     [items of openMenu()] or () => items   the ⋯ at the right, with label menuLabel
+ *   chips    [{ label, onRemove }]   the active filters; each is a chip with ×; extra: a node at the end of the chip row ("Heute")
+ * Returns { el, setChips(chips), setExtra(node), setCount(index, n), value(), setValue(v), focus(), height() }.
+ * height() is what a list under it adds to its own top (dayList: top: () => shellHead + bar.height()).
+ */
+export function toolbar({ label, search, filters = [], menu, menuLabel, chips = [], extra } = {}) {
+  let wait = 0;
+  const input = search ? h('input', { class: 'input', type: 'search', placeholder: search.placeholder || '', 'aria-label': search.label || search.placeholder || t('common.search'), enterkeyhint: 'search', autocomplete: 'off' }) : null;
+  if (input) {
+    input.value = search.value || '';
+    input.addEventListener('input', () => { clearTimeout(wait); wait = setTimeout(() => search.onInput && search.onInput(input.value), 250); });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { clearTimeout(wait); if (search.onInput) search.onInput(input.value); } });
+  }
+  const counts = filters.map(() => h('span', { class: 'list-bar-count', hidden: true }));
+  const buttons = filters.map((f, i) => h('button', { class: 'btn', type: 'button', onclick: (e) => f.run && f.run(e.currentTarget) }, f.icon ? icon(f.icon) : null, h('span', { text: f.label }), counts[i]));
+  const more = menu ? h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': menuLabel || t('common.moreChoices'), 'aria-haspopup': 'menu', 'aria-expanded': 'false',
+    onclick: (e) => openMenu(e.currentTarget, typeof menu === 'function' ? menu() : menu) }, icon('more')) : null;
+  const chipRow = h('div', { class: 'list-bar-chips', role: 'list', 'aria-label': t('toolbar.active') });
+  let extraEl = null;
+  const el = h('div', { class: 'list-bar', role: 'search', 'aria-label': label },
+    h('div', { class: 'list-bar-row' }, input ? h('div', { class: 'search list-bar-search' }, icon('search'), input) : h('span', { class: 'grow' }), buttons, more),
+    chipRow);
+  function paint(list) {
+    chipRow.replaceChildren(...list.map((c) => h('span', { class: 'chip on list-bar-chip', role: 'listitem' },
+      h('span', { text: c.label }),
+      h('button', { class: 'chip-x', type: 'button', 'aria-label': t('toolbar.remove', { name: c.label }), onclick: () => c.onRemove && c.onRemove() }, icon('x')))));
+    if (extraEl) chipRow.append(extraEl);
+    chipRow.hidden = !chipRow.childElementCount;
+  }
+  paint(chips);
+  if (extra) { extraEl = extra; paint(chips); }
+  return {
+    el,
+    setChips(list) { chips = list; paint(list); },
+    setExtra(node) { extraEl = node || null; paint(chips); },
+    setCount(i, n) { const c = counts[i]; if (c) { c.hidden = !n; c.textContent = n ? String(n) : ''; } },
+    value: () => (input ? input.value : ''),
+    setValue(v) { if (input) input.value = v; },
+    focus() { if (input) input.focus(); },
+    height: () => el.getBoundingClientRect().height,
+  };
+}
+
+/* ---------- steps: where a flow stands ---------- */
+
+/**
+ * Named steps of a flow such as an import (0.4.8, finance): done steps carry a check, the current one is marked (aria-current="step"), the rest wait.
+ *   flowSteps({ label, items: [{ key, label }], value, onSelect? })   value is the key of the current step; with onSelect a done step can be pressed to go back
+ * Returns { el, set(key) }. On a phone the row scrolls sideways and keeps the current step in view.
+ */
+export function flowSteps({ label, items, value, onSelect }) {
+  const list = h('ol', { class: 'flow-steps', 'aria-label': label });
+  function set(key) {
+    value = key;
+    const at = Math.max(0, items.findIndex((it) => it.key === key));
+    list.replaceChildren(...items.map((it, i) => {
+      const state = i < at ? 'done' : i === at ? 'now' : 'next';
+      const mark = h('span', { class: 'step-mark', 'aria-hidden': 'true' }, state === 'done' ? icon('check') : String(i + 1));
+      const text = h('span', { class: 'step-label', text: it.label });
+      const said = h('span', { class: 'sr-only', text: state === 'done' ? t('steps.done') : '' });
+      const inner = state === 'done' && onSelect
+        ? h('button', { class: 'step-in', type: 'button', onclick: () => onSelect(it.key) }, mark, text, said)
+        : h('span', { class: 'step-in' }, mark, text, said);
+      return h('li', { class: 'flow-step ' + state, 'aria-current': state === 'now' ? 'step' : null }, inner);
+    }));
+    const now = list.querySelector('.flow-step.now');
+    if (now && list.isConnected) requestAnimationFrame(() => now.scrollIntoView({ block: 'nearest', inline: 'center', behavior: reduceMotion() ? 'auto' : 'smooth' }));
+  }
+  set(value);
+  return { el: list, set };
+}
+
+/* ---------- file drop field ---------- */
+
+/**
+ * A field to drop files on, or to choose them with its button (0.4.8, finance). It shows what was chosen; the button and the remove buttons are reached
+ * with the keyboard (the field itself is not a button, so a screen reader hears one control, not two).
+ *   fileDrop({ title, hint, accept, multiple, choose, onFiles(files), showList })
+ *     title     the big line ("Datei hierher ziehen"); hint a quiet line under it (the formats)
+ *     accept    as the input's accept (".csv,.txt"); a dropped file that does not match is refused with a toast
+ *     multiple  more than one file;  choose  the button's label (default "Datei wählen")
+ *     onFiles   called with the chosen files (an array of File) whenever they change
+ *     showList  false: no list of chosen files (the app shows its own next step at once)
+ * Returns { el, files(), clear(), input }. Nothing is read or sent: the app does that with the File objects.
+ */
+export function fileDrop({ title, hint, accept = '', multiple = false, choose, onFiles, showList = true } = {}) {
+  let chosen = [];
+  const input = h('input', { type: 'file', class: 'sr-only', tabindex: '-1', 'aria-hidden': 'true', accept: accept || null, multiple });
+  const listEl = h('ul', { class: 'drop-files', hidden: true });
+  const button = h('button', { class: 'btn primary', type: 'button', onclick: () => input.click() }, icon('upload'), h('span', { text: choose || t(multiple ? 'drop.chooseMany' : 'drop.choose') }));
+  const el = h('div', { class: 'drop', role: 'group', 'aria-label': title || t('drop.title') },
+    h('span', { class: 'drop-mark', 'aria-hidden': 'true' }, icon('upload')),
+    h('p', { class: 'drop-title', text: title || t('drop.title') }),
+    hint ? h('p', { class: 'drop-hint', text: hint }) : null,
+    button, input, listEl);
+  const fits = (f) => {
+    if (!accept) return true;
+    const name = f.name.toLowerCase(), type = (f.type || '').toLowerCase();
+    return accept.split(',').map((a) => a.trim().toLowerCase()).filter(Boolean).some((a) =>
+      a.startsWith('.') ? name.endsWith(a) : a.endsWith('/*') ? type.startsWith(a.slice(0, -1)) : type === a);
+  };
+  const size = (n) => (n < 1024 ? n + ' B' : n < 1048576 ? fmtNumber(n / 1024, 0) + ' KB' : fmtNumber(n / 1048576, 1) + ' MB');
+  function take(list) {
+    let files = [...list];
+    const refused = files.filter((f) => !fits(f));
+    if (refused.length) toast(t('drop.refused', { name: refused[0].name }), { kind: 'danger' });
+    files = files.filter(fits);
+    if (!files.length) return;
+    chosen = multiple ? [...chosen, ...files] : [files[0]];
+    paint();
+    if (onFiles) onFiles([...chosen]);
+  }
+  function paint() {
+    listEl.hidden = !showList || !chosen.length;
+    el.classList.toggle('has-files', chosen.length > 0);
+    if (!showList) return;
+    listEl.replaceChildren(...chosen.map((f, i) => h('li', { class: 'drop-file' },
+      icon('file'), h('span', { class: 'drop-name', text: f.name }), h('span', { class: 'drop-size', text: size(f.size) }),
+      h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': t('drop.remove', { name: f.name }), onclick: () => { chosen.splice(i, 1); paint(); if (onFiles) onFiles([...chosen]); button.focus(); } }, icon('x')))));
+  }
+  input.addEventListener('change', () => { take(input.files); input.value = ''; });
+  let depth = 0;     // dragenter and dragleave also fire for the children: count them, so the field does not flicker
+  el.addEventListener('dragenter', (e) => { e.preventDefault(); depth++; el.classList.add('over'); });
+  el.addEventListener('dragover', (e) => { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'; });
+  el.addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; el.classList.remove('over'); } });
+  el.addEventListener('drop', (e) => { e.preventDefault(); depth = 0; el.classList.remove('over'); if (e.dataTransfer && e.dataTransfer.files.length) take(e.dataTransfer.files); });
+  return { el, input, files: () => [...chosen], clear() { chosen = []; paint(); } };
+}
+
+/* ---------- spark: a small line of values ---------- */
+
+/**
+ * A small line chart for a table cell or a card (0.4.8, from caddy): a line and a soft area under it, no axes. It scales to its box (CSS: .spark).
+ *   spark(values, { label, cat, tone, min })   label: what it shows, for a screen reader ("Anfragen der letzten 24 Stunden: 12 bis 340");
+ *   without a label it is decoration (aria-hidden). Colour: the accent's ink; cat: 0 … 9 a category colour; tone: 'danger' | 'ok' | 'warn'.
+ *   min: the bottom of the scale (default 0; null: the smallest value)
+ * Returns { el, update(values, label?) }: only the two paths change.
+ */
+export function spark(values = [], { label, cat, tone, min = 0 } = {}) {
+  const area = sv('path', { class: 'sp-area' }), line = sv('path', { class: 'sp-line' });
+  const el = sv('svg', { class: `spark ${tone || ''} ${catClass(cat)}`.replace(/\s+/g, ' ').trim(), viewBox: '0 0 100 32', preserveAspectRatio: 'none', focusable: 'false' });
+  const title = sv('title', {});
+  el.append(title, area, line);
+  function update(vs = [], text = label) {
+    if (text) { el.setAttribute('role', 'img'); el.setAttribute('aria-label', text); el.removeAttribute('aria-hidden'); title.textContent = text; }
+    else { el.removeAttribute('role'); el.removeAttribute('aria-label'); el.setAttribute('aria-hidden', 'true'); title.textContent = ''; }
+    const v = vs.map(Number).filter((n) => Number.isFinite(n));
+    if (v.length === 1) v.push(v[0]);
+    if (!v.length) { line.setAttribute('d', ''); area.setAttribute('d', ''); return; }
+    const lo = min === null ? Math.min(...v) : Math.min(min, ...v), hi = Math.max(...v);
+    const span = hi - lo || 1;
+    const pts = v.map((n, i) => [(i / (v.length - 1)) * 100, 30 - ((n - lo) / span) * 26]);
+    const d = pts.map(([x, y], i) => (i ? 'L' : 'M') + num(x) + ' ' + num(y)).join(' ');
+    line.setAttribute('d', d);
+    area.setAttribute('d', `${d} L100 32 L0 32 Z`);
+  }
+  update(values, label);
+  return { el, update };
+}
+
+/* ---------- meter: a value of a total ---------- */
+
+/**
+ * A share of a total as a bar with a label (0.4.8, caddy built it three times): "Speicher 3,2 von 10 GB". The width is set through the CSSOM
+ * (element.style), never as a style attribute (SEC-02).
+ *   meter({ value, max, label, text, cat, tone, bare, min })
+ *     label  the name at the left; text the value as words at the right (default: the percent)
+ *     cat 0 … 9 or tone 'ok' | 'warn' | 'danger' for the fill (default: the accent);  bare: only the bar (a table cell), the label is then the accessible name
+ *     min    the smallest visible width in percent for a value above 0 (default 2), so a tiny share is still seen
+ * Returns { el, set(value, max?, text?) }. role="meter" with its numbers for a screen reader.
+ */
+export function meter({ value = 0, max = 100, label, text, cat, tone, bare = false, min = 2 } = {}) {
+  const fill = h('i', { class: 'meter-fill' });
+  const bar = h('span', { class: 'meter-bar' }, fill);
+  const textEl = bare ? null : h('span', { class: 'meter-text' });
+  const el = h('div', { class: `meter ${bare ? 'bare' : ''} ${tone || ''} ${catClass(cat)}`.replace(/\s+/g, ' ').trim(), role: 'meter', 'aria-label': label || null },
+    bare ? null : h('div', { class: 'meter-head' }, label ? h('span', { class: 'meter-label', text: label }) : null, textEl), bar);
+  function set(v, m = max, words = text) {
+    value = Number(v) || 0; max = Number(m) > 0 ? Number(m) : 1;
+    const share = Math.min(1, Math.max(0, value / max));
+    fill.style.width = (share > 0 ? Math.max(min, share * 100) : 0).toFixed(1) + '%';
+    const said = words !== undefined && words !== null ? String(words) : fmtNumber(share * 100, 0) + ' %';
+    if (textEl) textEl.textContent = said;
+    el.setAttribute('aria-valuemin', '0'); el.setAttribute('aria-valuemax', String(max)); el.setAttribute('aria-valuenow', String(value)); el.setAttribute('aria-valuetext', said);
+  }
+  set(value, max, text);
+  return { el, set };
 }

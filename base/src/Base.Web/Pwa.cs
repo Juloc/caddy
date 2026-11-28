@@ -45,6 +45,7 @@ internal static class Pwa
             ["/apple-touch-icon.png"] = ("image/png", new(() => Raster.Png(180, glyph, bg, fg, Raster.Kind.Apple))),
             ["/sw.js"] = ("text/javascript; charset=utf-8", new(() => Encoding.UTF8.GetBytes(ServiceWorker(info, options)))),
         };
+        if (options.OfflinePage) files["/offline.html"] = ("text/html; charset=utf-8", new(() => Encoding.UTF8.GetBytes(OfflineHtml(options))));
         var own = app.ServiceProvider.GetRequiredService<IWebHostEnvironment>().WebRootFileProvider;
         foreach (var (path, (type, bytes)) in files.Where(f => !own.GetFileInfo(f.Key).Exists))
             app.MapGet(path, (HttpContext ctx) =>
@@ -174,9 +175,20 @@ internal static class Pwa
     /// </summary>
     public static string ServiceWorker(AppInfo info, BaseAppOptions o)
     {
-        var all = DefaultShell.Concat(o.ShellPaths).Distinct().ToArray();
+        var all = DefaultShell.Concat(o.ShellPaths).Concat(o.OfflinePage ? OfflineFiles : []).Distinct().ToArray();
         string Js(IEnumerable<string> xs) => "[" + string.Join(", ", xs.Select(x => "'" + x + "'")) + "]";
         var cache = $"{info.Id}-{info.Version}{(info.Commit is null ? "" : "+" + info.Commit)}-base{info.BaseVersion}";
+        // the page without a network (OfflinePage, 0.4.8): kept at the install with what it needs; every page is asked from the network, else that page answers,
+        // never a kept start page that cannot reach its data
+        var offlineInstall = !o.OfflinePage ? "" :
+            "// the page without a network (OfflinePage): kept at the install with what it needs\n" +
+            "const OFFLINE = '/offline.html';\n" +
+            "const PRECACHE = " + Js(OfflineFiles) + ";\n" +
+            "self.addEventListener('install', (e) => {\n" +
+            "  e.waitUntil(caches.open(CACHE).then((c) => Promise.all(PRECACHE.map((p) => c.add(new Request(p, { cache: 'reload' })).catch(() => {})))));\n" +
+            "});";
+        var offlineFetch = !o.OfflinePage ? "" :
+            "if (req.mode === 'navigate' && req.method === 'GET' && url.origin === self.location.origin) { e.respondWith(fetch(req).catch(() => caches.match(OFFLINE).then((m) => m || Response.error()))); return; }";
         return $$"""
             /* Service worker of {{info.Name}} (made by the base): the app can be installed and starts without a network.
              * It keeps ONLY the static shell (the files below), never an answer that needs a session: no API answer and no other page (SEC-08).
@@ -193,8 +205,10 @@ internal static class Pwa
             self.addEventListener('activate', (e) => {
               e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
             });
+            {{offlineInstall}}
             self.addEventListener('fetch', (e) => {
               const req = e.request, url = new URL(req.url);
+              {{offlineFetch}}
               if (req.method !== 'GET' || url.origin !== self.location.origin || !isShell(url.pathname)) return;
               e.respondWith(
                 fetch(req).then((res) => {
@@ -203,6 +217,47 @@ internal static class Pwa
                 }).catch(() => caches.match(req).then((m) => m || (req.mode === 'navigate' ? caches.match('/') : Response.error())))
               );
             });
+
+            """;
+    }
+
+    // ---------- the page without a network (0.4.8, OfflinePage) ----------
+
+    /// <summary>What the page without a network needs, kept by the worker at its install (all static, SEC-08).</summary>
+    public static readonly string[] OfflineFiles =
+        ["/offline.html", "/base/boot.js", "/base/base.css", "/base/tokens.css", "/base/offline.js", "/base/i18n.js", "/base/i18n/de.js", "/base/i18n/en.js", "/app.css", "/icon.svg"];
+
+    /// <summary>The page without a network: static, no inline script or style (SEC-02), the texts in both languages through <c>/base/offline.js</c>.</summary>
+    public static string OfflineHtml(BaseAppOptions o)
+    {
+        var name = System.Net.WebUtility.HtmlEncode(o.Name);
+        return $$"""
+            <!doctype html>
+            <html lang="de">
+            <head>
+              <meta charset="utf-8">
+              <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+              <meta name="color-scheme" content="light dark">
+              <title>{{name}}</title>
+              <link rel="icon" href="/icon.svg" type="image/svg+xml">
+              <script src="/base/boot.js"></script>
+              <link rel="stylesheet" href="/base/base.css">
+              <link rel="stylesheet" href="/app.css">
+              <script type="module" src="/base/offline.js"></script>
+            </head>
+            <body>
+              <main class="auth">
+                <div class="auth-card">
+                  <div class="state" role="status">
+                    <span class="brand-mark offline-mark"><img src="/icon.svg" alt=""></span>
+                    <h1 class="auth-title" data-i18n="offline.title">Keine Verbindung</h1>
+                    <p class="auth-line" data-i18n="offline.text">Die App braucht eine Verbindung zum Server. Sobald sie wieder da ist, geht es hier weiter.</p>
+                    <div class="state-actions"><a class="btn primary" href="/" data-i18n="offline.retry">Erneut versuchen</a></div>
+                  </div>
+                </div>
+              </main>
+            </body>
+            </html>
 
             """;
     }

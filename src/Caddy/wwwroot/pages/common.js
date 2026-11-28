@@ -54,27 +54,8 @@ addEventListener('hashchange', closeBar);
 /** The time of day and the day in words come from the base since 0.4.7 (fmtTime, fmtDayLabel of i18n.js). */
 export { fmtTime, fmtDayLabel as dayLabel } from '/base/i18n.js';
 
-const SVGNS = 'http://www.w3.org/2000/svg';
-/** A small curve of 24 hourly values (a line and a soft area under it), drawn in place: update(hours) changes only the two paths. tone: '' or 'danger'. */
-export function spark(hours = [], tone = '') {
-  const area = document.createElementNS(SVGNS, 'path'), line = document.createElementNS(SVGNS, 'path');
-  area.setAttribute('class', 'sp-area'); line.setAttribute('class', 'sp-line');
-  const el = document.createElementNS(SVGNS, 'svg');
-  el.setAttribute('class', 'spark ' + tone); el.setAttribute('viewBox', '0 0 100 32'); el.setAttribute('preserveAspectRatio', 'none'); el.setAttribute('aria-hidden', 'true'); el.setAttribute('focusable', 'false');
-  el.append(area, line);
-  function update(values = []) {
-    const hour = new Date().getUTCHours();
-    const v = values.slice(0, Math.max(2, hour + 1));          // today only: the hours that are still to come stay empty
-    while (v.length < 2) v.push(0);
-    const top = Math.max(1, ...v);
-    const pts = v.map((n, i) => [(i / Math.max(1, v.length - 1)) * 100, 30 - (n / top) * 26]);
-    const d = pts.map(([x, y], i) => (i ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1)).join(' ');
-    line.setAttribute('d', d);
-    area.setAttribute('d', d + ` L${pts[pts.length - 1][0].toFixed(1)} 32 L0 32 Z`);
-  }
-  update(hours);
-  return { el, update };
-}
+/** Today's hourly values up to the current hour (UTC, like the server's buckets): the hours still to come stay out of a spark(). */
+export const hoursSoFar = (values = []) => values.slice(0, Math.max(2, new Date().getUTCHours() + 1));
 
 /** The title of a revision: its reason, else the one host it changed, else "n Änderungen", else its kind. */
 export const revisionTitle = (r) => { const list = r.changes || []; return r.reason || (list.length === 1 ? list[0].subject : list.length > 1 ? tp('rt.changesN', list.length) : t('rev.kind.' + r.kind)); };

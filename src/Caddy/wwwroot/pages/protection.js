@@ -3,7 +3,7 @@
  * that changed, nothing is rebuilt under the pointer. */
 import { t, fmtAgo, fmtDate, fmtNumber, hasKey } from '/base/i18n.js';
 import { h, icon, api, field, segmented, choiceTiles, dropdown, formValues, showErrors, clearErrors, openDialog, confirmDialog, toast, errorText, ApiError, notice, emptyState } from '/base/base.js';
-import { table, tabs, numberBox, numberStrip, chart, flash } from '/base/parts.js';
+import { table, tabs, numberBox, numberStrip, chart, flash, meter } from '/base/parts.js';
 import { mainBar, closeBar, fmtTime, countryTag } from './common.js';
 import { shieldPane } from './shield.js';
 import { liveStream, onPageEnd } from './live.js';
@@ -75,9 +75,10 @@ export async function protectionPage(me) {
     return h('span', { class: 'pr-from' }, icon(b.source === 'manual' ? 'user' : 'download'), t(b.source === 'manual' ? 'pr.from.manual' : 'prot.source.import'));
   };
   const endsCell = (r) => {
-    const left = r.until - Date.now(), bar = h('i'), track = h('span', { class: 'pr-track' }, bar);
-    bar.style.width = (r.total > 0 ? Math.max(3, Math.min(100, (left / r.total) * 100)) : 40) + '%';
-    return h('span', { class: 'pr-ends' }, h('span', { text: left > 0 ? span(left) : t('pr.ending') }), track);
+    const left = r.until - Date.now(), words = left > 0 ? span(left) : t('pr.ending');
+    // the time still left of the block's whole time (a limiter block has no known whole: a fixed part)
+    const track = meter({ value: r.total > 0 ? Math.max(0, left) : 0.4, max: r.total > 0 ? r.total : 1, bare: true, tone: 'danger', min: 3, label: t('pr.col.ends') + ': ' + words, text: words });
+    return h('span', { class: 'pr-ends' }, h('span', { text: words }), track.el);
   };
   const release = async (r) => {
     try {
