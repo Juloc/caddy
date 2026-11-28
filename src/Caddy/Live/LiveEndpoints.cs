@@ -79,9 +79,10 @@ internal static class LiveEndpoints
         try
         {
             ctx.Response.Headers.ContentType = "text/event-stream"; ctx.Response.Headers.CacheControl = "no-store"; ctx.Response.Headers["X-Accel-Buffering"] = "no";
-            var sent = new Dictionary<string, string>(); var until = DateTimeOffset.UtcNow.Add(Lifetime); var lastWrite = DateTimeOffset.UtcNow;
+            var clock = (ctx.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System);   // CODE-05
+            var sent = new Dictionary<string, string>(); var until = clock.GetUtcNow().Add(Lifetime); var lastWrite = clock.GetUtcNow();
             var first = true;
-            while (!stop.IsCancellationRequested && DateTimeOffset.UtcNow < until)
+            while (!stop.IsCancellationRequested && clock.GetUtcNow() < until)
             {
                 var now = await sample(stop);
                 var changed = new Dictionary<string, JsonElement>();
@@ -93,9 +94,9 @@ internal static class LiveEndpoints
                 }
                 if (changed.Count > 0 || first)
                 {
-                    await ctx.Response.WriteAsync($"event: {(first ? "snapshot" : "change")}\ndata: {JsonSerializer.Serialize(changed, Json)}\n\n", stop); lastWrite = DateTimeOffset.UtcNow;
+                    await ctx.Response.WriteAsync($"event: {(first ? "snapshot" : "change")}\ndata: {JsonSerializer.Serialize(changed, Json)}\n\n", stop); lastWrite = clock.GetUtcNow();
                 }
-                else if (DateTimeOffset.UtcNow - lastWrite >= Heartbeat) { await ctx.Response.WriteAsync(": keep\n\n", stop); lastWrite = DateTimeOffset.UtcNow; }
+                else if (clock.GetUtcNow() - lastWrite >= Heartbeat) { await ctx.Response.WriteAsync(": keep\n\n", stop); lastWrite = clock.GetUtcNow(); }
                 first = false;
                 await ctx.Response.Body.FlushAsync(stop);
                 await Task.Delay(Tick, stop);

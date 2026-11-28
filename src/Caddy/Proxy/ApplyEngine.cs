@@ -67,8 +67,8 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
         if (live.RevisionId is null) await revisions.AdoptAsync(await snapshots.ReadAsync(ct), Canonical.Normalize(liveJson), digest, ct);
     }
 
-    /// <summary>No configuration, or only the admin block (what a proxy runs that this app rolled back to from nothing): there is nothing foreign to adopt.</summary>
-    private static bool IsEmpty(string json)
+    /// <summary>No configuration, or only the admin block (what a proxy runs that this app rolled back to from nothing, or a new Caddy without its saved state): there is nothing foreign to adopt.</summary>
+    public static bool IsEmpty(string json)
     {
         if (string.IsNullOrWhiteSpace(json) || json.Trim() == "null") return true;
         try { return JsonNode.Parse(json) is JsonObject o && o.All(p => p.Key == "admin"); } catch (System.Text.Json.JsonException) { return false; }

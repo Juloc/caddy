@@ -45,7 +45,7 @@ public static class AccessLine
             if (!root.TryGetProperty("request", out var req) || !root.TryGetProperty("status", out var st) || !st.TryGetInt32(out var status)) return null;
             var client = (req.TryGetProperty("client_ip", out var c) ? c.GetString() : null) ?? (req.TryGetProperty("remote_ip", out var r) ? r.GetString() : null);
             if (string.IsNullOrEmpty(client)) return null;
-            var ts = root.TryGetProperty("ts", out var t) && t.TryGetDouble(out var seconds) ? DateTimeOffset.FromUnixTimeMilliseconds((long)(seconds * 1000)) : DateTimeOffset.UtcNow;
+            var ts = root.TryGetProperty("ts", out var t) && t.TryGetDouble(out var seconds) ? DateTimeOffset.FromUnixTimeMilliseconds((long)(seconds * 1000)) : TimeProvider.System.GetUtcNow();
             var uri = req.TryGetProperty("uri", out var u) ? u.GetString() ?? "" : "";
             var host = req.TryGetProperty("host", out var h) ? h.GetString() ?? "" : "";
             var colon = host.LastIndexOf(':'); if (colon > 0 && !host.EndsWith(']') && host[(colon + 1)..].All(char.IsAsciiDigit)) host = host[..colon];   // no port in the name of a host
@@ -81,7 +81,7 @@ public static class AccessLine
         string head = line[..cut], tail = line[(cut + 1)..];
         var client = Field(head, "client_ip", true); if (client.Length == 0) client = Field(head, "remote_ip", true);
         if (client.Length == 0 || !int.TryParse(Field(tail, "status", false), out var status)) return null;
-        var ts = double.TryParse(Field(head, "ts", false), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var seconds) ? DateTimeOffset.FromUnixTimeMilliseconds((long)(seconds * 1000)) : DateTimeOffset.UtcNow;
+        var ts = double.TryParse(Field(head, "ts", false), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var seconds) ? DateTimeOffset.FromUnixTimeMilliseconds((long)(seconds * 1000)) : TimeProvider.System.GetUtcNow();
         var uri = Field(head, "uri", true); var host = Field(head, "host", true);
         var colon = host.LastIndexOf(':'); if (colon > 0 && !host.EndsWith(']') && host[(colon + 1)..].All(char.IsAsciiDigit)) host = host[..colon];
         long.TryParse(Field(tail, "size", false), out var bytes);
