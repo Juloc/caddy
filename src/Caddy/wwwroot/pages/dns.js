@@ -197,7 +197,7 @@ function recordDialog({ d, ctx, entry, row = null, pend = null, onQueue }) {
   const typeField = field({ label: t('dn.col.type'), name: 'type', type: 'select', value: initial.type, options: types, search: false });
   const nameField = field({ label: t('dn.name'), name: 'name', value: initial.name === '@' ? '' : initial.name, placeholder: t('dn.name.ph', { domain: d.name }), autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
   const valueField = field({ label: t('dn.col.value'), name: 'destination', value: initial.destination, placeholder: t('dn.value.ph'), autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
-  const ttlField = field({ label: 'TTL', name: 'ttl', value: ttl ? String(ttl) : '', placeholder: t('dn.ttl.ph'), disabled: true });
+  const ttlField = field({ label: t('dn.ttl'), name: 'ttl', value: ttl ? String(ttl) : '', placeholder: t('dn.ttl.ph'), disabled: true });
   const what = h('div', { class: 'stack s dn-what' });
   const ackBox = h('input', { type: 'checkbox' });
   const ack = h('label', { class: 'check dn-ack', hidden: true }, ackBox, h('span'));

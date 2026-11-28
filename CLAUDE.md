@@ -19,7 +19,7 @@ Built on the shared base of the app family. base version: **0.4.4** (the copy in
 | Where | What |
 |---|---|
 | `src/Caddy/Program.cs` | Start: `AddBase`, `StartBaseAsync`, `UseBase`, `MapBase`, then the app's own services and endpoints. |
-| `src/Caddy/Items/` | The example feature (store and endpoints). Replace it by what the app is for; keep the pattern. |
+| `src/Caddy/<Feature>/` | One folder per part (Proxy, Dns, Gate, Protection, Shield, Statistics, Apps, Live, Import): endpoints, service, store, rules. |
 | `src/Caddy/Migrations/` | The app's numbered SQL scripts (`NNN_name.sql`). |
 | `src/Caddy/wwwroot/` | `index.html`, `app.css` (the accent), `app.js` (pages), `i18n/` (texts), the PWA files. |
 | `base/` | The copy of the base: C# modules (`src/Base.*`), the look (`ui/`), `RULES.md`, `VERSION`, `MANIFEST`. |
