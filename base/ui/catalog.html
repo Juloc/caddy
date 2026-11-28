@@ -90,6 +90,12 @@ import { start } from '/base/auth.js';      // setup assistant and sign-in, then
         </div>
       </section>
 
+      <section class="cat-item wide" id="categories">
+        <h2 class="h1">Category colours</h2>
+        <p class="muted">Ten colours for things an app sorts into kinds (a category of spending, a kind of event): <code class="mono">--cat-0</code> to <code class="mono">--cat-9</code>, the same in every app and not tied to the accent (decision 87). Neighbours differ, so take them in order; <code class="mono">chart()</code> does that when a series has no colour. <code class="mono">class="cat-3"</code> names the colour for what is inside: <code class="mono">.cat-dot</code> is a dot before a name, <code class="mono">.cat-soft</code> the soft surface with its text (on a chip, a badge or the icon square <code class="mono">.cat-mark</code>). A colour never stands alone: a category also has its name and, where there is room, its icon. <code class="mono">.cat-mark</code> is a rounded square; an app may draw its marks round instead, but one list never mixes round and square marks.</p>
+        <div class="cat-demo on-surface" data-run="categories" data-inline></div>
+      </section>
+
       <section class="cat-item" id="type">
         <h2 class="h1">Type and spacing</h2>
         <p class="muted">The font stack of JulOS (no web font) in the sizes of the Material 3 scale; spacing in steps of 4 px; six radii.</p>
@@ -190,8 +196,9 @@ import { start } from '/base/auth.js';      // setup assistant and sign-in, then
 
       <section class="cat-item" id="choices">
         <h2 class="h1">Switch, checkbox, segmented choice, choice tiles</h2>
-        <p class="muted">A switch (46 × 28, a white knob, the accent when on) applies at once; a checkbox (in the ink of the accent) waits for "Save". Two to four short options side by side: the segmented choice, the chosen part white on a light track. Two to four options that each need a sentence: <code class="mono">choiceTiles()</code>, the chosen tile tinted with an ink border (radio buttons inside, so the arrow keys work).</p>
+        <p class="muted">A switch (46 × 28, a white knob, the accent when on) applies at once; a checkbox waits for "Save". The checkbox is our own drawing on a real <code class="mono">&lt;input type="checkbox"&gt;</code> (keyboard, forms and screen readers as before): a 22 px box with a 44 px target, filled with the ink of the accent and a tick when on, a dash when <code class="mono">indeterminate</code> (the head of a table when some rows are chosen). <code class="mono">&lt;label class="check"&gt;</code> with a text, <code class="mono">.t-check</code> alone in a table cell; both look the same. Two to four short options side by side: the segmented choice, the chosen part white on a light track. Two to four options that each need a sentence: <code class="mono">choiceTiles()</code>, the chosen tile tinted with an ink border (radio buttons inside, so the arrow keys work).</p>
         <div class="cat-demo on-surface" data-run="choiceTiles" data-inline></div>
+        <div class="cat-demo on-surface" data-run="checks" data-inline></div>
         <div class="cat-demo on-surface">
           <div class="stack">
             <label class="switch reverse">
@@ -348,8 +355,9 @@ import { start } from '/base/auth.js';      // setup assistant and sign-in, then
 
       <section class="cat-item wide" id="chart">
         <h2 class="h1">Chart</h2>
-        <p class="muted"><code class="mono">chart({ title, series, data })</code>: a stacked area chart in SVG without a library. Smooth layers with a thin line in the colour of the card between them, three faint guide lines, the axis below. Click a name in the legend to hide that series; hover (or tap, or use the arrow keys) for a dark box with every value. The colours are given by the app, any CSS colour. A sentence that sums the chart up is there for a screen reader.</p>
+        <p class="muted"><code class="mono">chart({ title, series, data })</code>: a stacked area chart in SVG without a library. Smooth layers with a thin line in the colour of the card between them, three faint guide lines, the axis below. Click a name in the legend to hide that series; hover (or tap, or use the arrow keys) for a dark box with every value. The colours are given by the app (any CSS colour); a series without one takes the category colours in order (<code class="mono">--cat-0</code>, <code class="mono">--cat-1</code>, …), as in the second example. A sentence that sums the chart up is there for a screen reader.</p>
         <div class="cat-demo" data-run="chart" data-inline></div>
+        <div class="cat-demo" data-run="chartCategories" data-inline></div>
       </section>
 
       <section class="cat-item wide" id="feed">
@@ -527,7 +535,7 @@ router({ '/': listPage, '/notes/:id': notePage, '/settings': settingsPage }, fra
 
       <section class="cat-item" id="icons">
         <h2 class="h1">Icons</h2>
-        <p class="muted">One file, one style (KIT-01): <code class="mono">icon('name')</code> in JavaScript, <code class="mono">&lt;span data-icon="name"&gt;</code> in markup. Give an icon alone on a button an <code class="mono">aria-label</code>.</p>
+        <p class="muted">One file, one style (KIT-01): <code class="mono">icon('name')</code> in JavaScript, <code class="mono">&lt;span data-icon="name"&gt;</code> in markup. Give an icon alone on a button an <code class="mono">aria-label</code>. Since 0.4.4 there are icons for the everyday categories of money (shopping, eating, transport, home, health, family, income and saving).</p>
         <div class="cat-demo on-surface" data-nocode><div class="icon-grid" id="cat-icons"></div></div>
       </section>
 
