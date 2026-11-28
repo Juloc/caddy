@@ -1,5 +1,3 @@
-using System.Runtime;
-using System.Runtime.InteropServices;
 using Microsoft.Extensions.Hosting;
 
 namespace Base.Web;
@@ -37,12 +35,5 @@ public sealed class IdleTrim : BackgroundService
         catch (OperationCanceledException) { }
     }
 
-    public static void Trim()
-    {
-        GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
-        GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
-        if (OperatingSystem.IsLinux()) try { MallocTrim(0); } catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { }
-    }
-
-    [DllImport("libc", EntryPoint = "malloc_trim")] private static extern int MallocTrim(nint pad);
+    public static void Trim() => Base.Core.Memory.GiveBack();
 }

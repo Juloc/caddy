@@ -1,9 +1,9 @@
 /* Routen (REDESIGN, "Routen"): a table as a tree, one folding block per domain (the domain itself, subdomains one level under it, paths under their host), markers as symbols,
  * selection, search and filters; a second tab "Verlauf" as a timeline; the route dialog (big, two columns). Anwenden is the dialog of apply.js. */
-import { t, tp, fmtNumber, fmtDay } from '/base/i18n.js';
+import { t, tp, fmtNumber } from '/base/i18n.js';
 import { h, icon, api, field, switchField, segmented, choiceTiles, formValues, showErrors, clearErrors, openDialog, confirmDialog, toast, emptyState, errorText, ApiError, notice } from '/base/base.js';
 import { table, tabs, chips, timeline } from '/base/parts.js';
-import { hostOf, loadAll, kindIcon, targetText, getStatus, mainBar, closeBar, codeText, fmtTime, changeText, revisionTitle } from './common.js';
+import { hostOf, loadAll, kindIcon, targetText, getStatus, mainBar, closeBar, codeText, fmtTime, dayLabel, changeText, revisionTitle } from './common.js';
 import { openApply } from './apply.js';
 
 const KINDS = ['proxy', 'redirect', 'answer', 'custom'];
@@ -281,7 +281,7 @@ export async function openRouteDialog({ route = null, domainId, label, onDone } 
     actions: [
       ...(route ? [{ label: route.enabled ? t('rt.disable') : t('rt.enable'), icon: route.enabled ? 'power' : 'play', kind: 'ghost', side: 'start', run: toggle }, { label: t('common.delete'), icon: 'trash', kind: 'ghost danger', side: 'start', run: remove }] : []),
       { label: t('common.cancel'), kind: 'ghost' },
-      { label: t('rt.saveApply'), kind: 'primary', run: () => { applyNow = true; return save(); }, more: [{ label: t('rt.saveOnly'), icon: 'check', run: () => { applyNow = false; return save(); } }] },
+      { label: t('rt.saveApply'), kind: 'primary', run: () => { applyNow = true; return save(); }, more: [{ label: t('rt.saveOnly'), run: () => { applyNow = false; return save(); } }] },
     ],
     onClose: () => {
       if (!outcome) return;
@@ -326,11 +326,6 @@ async function historyView(refresh) {
   const more = h('button', { class: 'btn ghost wide', type: 'button', text: t('common.more'), hidden: true });
   const items = [];
   let next = null;
-  const dayLabel = (v) => {
-    const d = new Date(v), now = new Date();
-    const same = (a, b) => a.toDateString() === b.toDateString();
-    return same(d, now) ? t('rt.today') : same(d, new Date(now.getTime() - 86400000)) ? t('rt.yesterday') : fmtDay(d, { dateStyle: 'full' });
-  };
   const tone = { applied: 'ok', applying: 'ok', rolled_back: 'warn' };
   function paint() {
     if (!items.length) { wrap.replaceChildren(emptyState({ icon: 'clock', title: t('history.empty') })); return; }

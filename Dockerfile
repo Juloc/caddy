@@ -35,5 +35,6 @@ RUN mkdir /data /run/caddy /run/caddy/admin /run/caddy/secrets /run/caddy/logs /
 USER $APP_UID
 EXPOSE 8080
 # the server asks itself (the runtime image has no curl): healthy means the server answers and the database too
-HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 CMD ["dotnet", "Caddy.dll", "health"]
+# healthy means /api/health answers 200 (needs the database too, OPS-04). The runtime image has no curl, so bash asks over /dev/tcp (base 0.4.7): a few ms of CPU instead of a whole runtime every 30 s.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 CMD ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /api/health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && read -r -t 5 _ status _ <&3 && [ \"$status\" = 200 ]"]
 ENTRYPOINT ["dotnet", "Caddy.dll"]

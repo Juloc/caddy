@@ -3,6 +3,7 @@
 import { t, fmtAgo, fmtDate } from '/base/i18n.js';
 import { h, icon, api, field, passwordField, choiceTiles, formValues, showErrors, clearErrors, openDialog, confirmDialog, toast, emptyState, errorText, ApiError } from '/base/base.js';
 import { table } from '/base/parts.js';
+import { withStepUp } from '/base/account.js';
 import { loadAll, mainBar, codeText } from './common.js';
 
 const READ = /(\.read|\.zone|^ddns\.check|^login\.check)$/, WRITE = /\.write$/;
@@ -113,7 +114,9 @@ export function providerDialog({ provider = null, providers, domains = [], onDon
     clearErrors(form);
     const v = formValues(form); delete v.type;
     v.endpoint = provider ? provider.endpoint : '';
-    try { if (provider) await api('PUT', '/api/dns-providers/' + provider.id, v); else await api('POST', '/api/dns-providers', v); }
+    // new keys: the server asks the person to confirm it is them first (AUTH-15); cancelled, the dialog stays open
+    const send = () => (provider ? api('PUT', '/api/dns-providers/' + provider.id, v) : api('POST', '/api/dns-providers', v)).then(() => true);
+    try { if (!await withStepUp(send, { purpose: 'dns.provider', text: t('pv.stepup') })) return false; }
     catch (e) { if (!(e instanceof ApiError)) throw e; showErrors(form, e); return false; }
     saved = true;
     toast(t('provider.saved'), { kind: 'ok' });

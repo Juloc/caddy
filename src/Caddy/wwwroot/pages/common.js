@@ -1,5 +1,5 @@
 /* What the pages of the proxy part share: the status, the bar "N changes · Apply", words for changes and states. */
-import { t, tp, fmtAgo, fmtDay, hasKey, locale } from '/base/i18n.js';
+import { t, tp, fmtAgo, hasKey } from '/base/i18n.js';
 import { h, icon, api, badge, actionBar } from '/base/base.js';
 import { openApply } from './apply.js';
 
@@ -51,14 +51,8 @@ export function pendingBar(count) {
 }
 addEventListener('hashchange', closeBar);
 
-/** The time of day ("18:37") in the language of the page. */
-export const fmtTime = (v) => { const d = v instanceof Date ? v : new Date(v); return isNaN(d) ? '' : d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }); };
-
-/** "Heute", "Gestern" or the date: the heading of a day in a timeline. */
-export function dayLabel(v) {
-  const d = new Date(v), now = new Date(), same = (a, b) => a.toDateString() === b.toDateString();
-  return same(d, now) ? t('rt.today') : same(d, new Date(now.getTime() - 86400000)) ? t('rt.yesterday') : fmtDay(d, { dateStyle: 'full' });
-}
+/** The time of day and the day in words come from the base since 0.4.7 (fmtTime, fmtDayLabel of i18n.js). */
+export { fmtTime, fmtDayLabel as dayLabel } from '/base/i18n.js';
 
 const SVGNS = 'http://www.w3.org/2000/svg';
 /** A small curve of 24 hourly values (a line and a soft area under it), drawn in place: update(hours) changes only the two paths. tone: '' or 'danger'. */

@@ -79,13 +79,14 @@ import { start } from '/base/auth.js';      // setup assistant and sign-in, then
 
       <section class="cat-item" id="colours">
         <h2 class="h1">Colours</h2>
-        <p class="muted">Only these tokens; never a colour value in an app (COLOR-01). An app names a colour (<code class="mono">--accent-color: #00e5ff</code>) or only a hue (<code class="mono">--accent-hue: 152</code>); pick either above and the whole page follows. The fill (<code class="mono">--accent</code>) is the colour itself and is for switches that are on, the brand mark and charts; links, icons, lines and rings use <code class="mono">--accent-ink</code>; the selection (current page, chosen segment, primary button) is soft (<code class="mono">--accent-soft</code> with <code class="mono">--on-accent-soft</code>). Faults are raspberry, warnings soft amber.</p>
+        <p class="muted">Only these tokens; never a colour value in an app (COLOR-01). An app names a colour (<code class="mono">--accent-color: #00e5ff</code>) or only a hue (<code class="mono">--accent-hue: 152</code>); pick either above and the whole page follows. The fill (<code class="mono">--accent</code>) is the colour itself and is for switches that are on, the brand mark and charts; links, icons, lines and rings use <code class="mono">--accent-ink</code>; the selection (current page, chosen segment, primary button) is soft (<code class="mono">--accent-soft</code> with <code class="mono">--on-accent-soft</code>). Faults are red, warnings soft amber; money that comes in is the stronger green <code class="mono">--income</code> (at least 4.5:1 on the page and the cards).</p>
         <div class="cat-demo" data-nocode><div class="cluster" id="cat-presets"></div></div>
         <div class="cat-demo" data-nocode><div class="swatches" id="cat-swatches"></div></div>
         <div class="cat-demo">
           <div class="cluster">
             <a class="btn ghost" href="#colours">A link in ink</a>
             <span class="badge accent">accent soft</span><span class="badge danger">danger</span><span class="badge warn">warn</span><span class="badge ok">ok</span>
+            <b class="income">+ 1.250,00 €</b><span class="muted">money that comes in: <code class="mono">class="income"</code> (<code class="mono">--income</code>)</span>
           </div>
         </div>
       </section>
@@ -387,13 +388,20 @@ import { start } from '/base/auth.js';      // setup assistant and sign-in, then
 
       <section class="cat-item wide" id="daylist">
         <h2 class="h1">Day list (endless)</h2>
-        <p class="muted"><code class="mono">dayList({ label, load, day, row, dayValue, selection, shape })</code> (0.4.5) is the endless list by day: a white card per day whose band (the date, and at the right a value such as the day's sum or the balance at its end) sticks flush under the top bar while the day is read, turns to glass and is pushed away by the next day. Scrolling down loads older days, scrolling up newer ones; the page keeps its place when rows come in above. <code class="mono">load({ dir, cursor, limit })</code> answers like a list of the server, <code class="mono">{ items, next }</code>. With <code class="mono">selection</code>, "Select" turns choosing on: the round tick takes the place of the avatar and a tap ticks a row. Expected rows (<code class="mono">quiet</code>) are in italics. The example has 30 days back and 10 ahead.</p>
+        <p class="muted"><code class="mono">dayList({ label, load, day, row, dayValue, selection, shape })</code> (0.4.5) is the endless list by day: a white card per day whose band (the date, and at the right a value such as the day's sum or the balance at its end) sticks flush under the top bar while the day is read, turns to glass and is pushed away by the next day. Scrolling down loads older days, scrolling up newer ones; the page keeps its place when rows come in above. <code class="mono">load({ dir, cursor, limit })</code> answers like a list of the server, <code class="mono">{ items, next }</code>. With <code class="mono">selection</code>, "Select" turns choosing on: the round tick takes the place of the avatar and a tap ticks a row. Expected rows (<code class="mono">quiet</code>) are in italics. The example has 30 days back and 10 ahead. Since 0.4.7 the default label of a day is <code class="mono">dayLabelOf(day)</code>, so an app can add keys of its own and keep "Heute", "Gestern" and the weekday (<code class="mono">dayLabel: (d) =&gt; d === 'none' ? t('app.noDate') : dayLabelOf(d)</code>), and <code class="mono">onChoose(on)</code> is called when choosing starts or ends, so an app's own button can turn "Auswählen" into "Fertig" (the example uses its own button above the list).</p>
         <div class="cat-demo" data-run="dayList" data-inline></div>
+      </section>
+
+      <section class="cat-item" id="formats">
+        <h2 class="h1">Dates and times</h2>
+        <p class="muted">From <code class="mono">i18n.js</code>, in the format of the person's language: <code class="mono">fmtDate(v)</code> (date and time), <code class="mono">fmtDay(v)</code> (the date), <code class="mono">fmtTime(v)</code> (the time of day, "18:37", 0.4.7), <code class="mono">fmtDayLabel(v)</code> ("Heute", "Gestern", "Morgen", else the date with its weekday, 0.4.7) and <code class="mono">fmtAgo(v)</code> ("vor 5 Minuten"). An invalid value gives an empty text.</p>
+        <div class="cat-demo" data-run="formats" data-inline></div>
       </section>
 
       <section class="cat-item wide" id="foldcard">
         <h2 class="h1">Folding card</h2>
         <p class="muted"><code class="mono">foldCard({ title, sub, lead, actions, body })</code>: a card whose head opens its body (the body can be made on first opening). The head is a button with <code class="mono">aria-expanded</code>; actions sit beside it.</p>
+        <div class="notice accent" role="note"><span data-icon="info"></span><div class="notice-text"><b>New in 0.4.7:</b> the chevron stands <b>before</b> the name (until 0.4.6 it stood at the right end, after the text). It points right while the card is closed and down while it is open, like the fold button of a table row. Every app's folding cards change with this.</div></div>
         <div class="cat-demo" data-run="foldCard" data-inline></div>
       </section>
 
@@ -435,11 +443,18 @@ import { start } from '/base/auth.js';      // setup assistant and sign-in, then
 
       <section class="cat-item" id="dialogs">
         <h2 class="h1">Dialog</h2>
-        <p class="muted">Big and centred on a wide screen (720 px; <code class="mono">size: 'l'</code> up to 940 px, <code class="mono">size: 's'</code> 480 px for a question), a sheet from below on a phone with its buttons fixed at the bottom. Solid, never see-through, a faint scrim behind. It does not block the page and can be moved by its title (DIALOG-01), yet only one is open at a time: opened from the page it replaces the open one, the same button pressed again only brings that one forward, and a question asked from inside a dialog stands above it; Escape closes it and the focus returns. <strong>It closes when the page changes</strong> (the router calls <code class="mono">closeDialogs()</code>). Buttons: cancel and the main action bottom right, delete and deactivate bottom left with <code class="mono">side: 'start'</code>; an action may carry an <code class="mono">icon</code> (0.4.5), and <code class="mono">enter: true</code> runs it on Enter in a field. A main action with alternatives is a split button: <code class="mono">{ label, kind: 'primary', run, more: [{ label, icon, run }] }</code>, the arrow opens the menu (the second dialog); outside a dialog <code class="mono">splitButton({ label, icon, kind, run, more })</code>: Two columns: a <code class="mono">.dialog-cols</code> with a <code class="mono">.dialog-col</code> in each column. Before something that cannot be undone, ask, and name the action on the button (DIALOG-01).</p>
+        <p class="muted">Big and centred on a wide screen (720 px; <code class="mono">size: 'l'</code> up to 940 px, <code class="mono">size: 's'</code> 480 px for a question), a sheet from below on a phone with its buttons fixed at the bottom. Solid, never see-through, a faint scrim behind. It does not block the page and can be moved by its title (DIALOG-01), yet only one is open at a time: opened from the page it replaces the open one, the same button pressed again only brings that one forward, and a question asked from inside a dialog stands above it; Escape closes it and the focus returns. <strong>It closes when the page changes</strong> (the router calls <code class="mono">closeDialogs()</code>). Buttons: cancel and the main action bottom right, delete and deactivate bottom left with <code class="mono">side: 'start'</code>; an action may carry an <code class="mono">icon</code> (0.4.5), and <code class="mono">enter: true</code> runs it on Enter in a field. On a phone the start-side buttons keep symbol and name and stand side by side in a row of their own above cancel and the main action (0.4.7; until then they showed only the symbol). A main action with alternatives is a split button: <code class="mono">{ label, kind: 'primary', run, more: [{ label, icon, run }] }</code>; the arrow shows every alternative as a button of the same shape, width and height, stacked directly above the main button, the first one nearest (0.4.7; until then a small menu with a check mark). Arrow keys move between them, Escape and a click outside close them (the second dialog). Outside a dialog <code class="mono">splitButton({ label, icon, kind, run, more })</code>; high on a page the alternatives open below. Two columns: a <code class="mono">.dialog-cols</code> with a <code class="mono">.dialog-col</code> in each column. Before something that cannot be undone, ask, and name the action on the button (DIALOG-01).</p>
         <div class="cat-demo" data-run="dialog"></div>
         <div class="cat-demo" data-run="dialogColumns"></div>
         <div class="cat-demo" data-run="split" data-inline></div>
         <div class="cat-demo" data-run="ask"></div>
+      </section>
+
+      <section class="cat-item" id="stepup">
+        <h2 class="h1">Confirm it is you</h2>
+        <p class="muted"><code class="mono">confirmIdentity({ purpose, text })</code> of <code class="mono">account.js</code> (0.4.7, AUTH-15) asks before a dangerous step (a bank key, the keys of a DNS provider). The server says how: the password, a code of the authenticator (a person of the hub with one here), or a new sign-in at the hub, which leaves the page and comes back to it. It resolves true once confirmed, at once while a confirmation of the last five minutes stands on this device. On the server an endpoint says <code class="mono">.RequireStepUp("bank.key")</code> (403 <code class="mono">stepup.needed</code> until confirmed); <code class="mono">withStepUp(() =&gt; api(...), { purpose })</code> asks and tries again by itself. Here the way is given; in an app the server answers (the button then really checks).</p>
+        <div class="cat-demo" data-run="stepUp"></div>
+        <div class="cat-demo" data-run="stepUpHub"></div>
       </section>
 
       <section class="cat-item" id="menus">
