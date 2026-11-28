@@ -21,16 +21,16 @@ reader() { api GET /api/stats/reader; }
 # CPU and memory are read from /proc inside the app container, NOT through the app: asking /api/stats/reader is work for the app itself
 # (it reads the file's sizes) and would spoil exactly the idle numbers it is meant to measure. Only the line counter comes from the app.
 # the .NET host's pid in the app container
-apppid() { $DC exec -T app sh -c 'for p in /proc/[0-9]*; do n=$(cat $p/comm 2>/dev/null); case "$n" in dotnet|Caddy|caddy-app) echo ${p#/proc/}; exit;; esac; done' 2>/dev/null | tr -d '\r'; }
+apppid() { $DC exec -T caddy-app sh -c 'for p in /proc/[0-9]*; do n=$(cat $p/comm 2>/dev/null); case "$n" in dotnet|Caddy|caddy-app) echo ${p#/proc/}; exit;; esac; done' 2>/dev/null | tr -d '\r'; }
 APP_PID=$(apppid)
 pid() { [ -n "$APP_PID" ] || APP_PID=$(apppid); echo "$APP_PID"; }
 # user + system time of the process in ms (fields 14 and 15 of /proc/<pid>/stat, in clock ticks); the comm field has no spaces here
-cpu() { $DC exec -T app sh -c "awk -v hz=\$(getconf CLK_TCK) '{print int((\$14+\$15)*1000/hz)}' /proc/$(pid)/stat" 2>/dev/null | tr -d '\r'; }
-rss() { $DC exec -T app sh -c "awk '/^VmRSS/{print \$2*1024}' /proc/$(pid)/status" 2>/dev/null | tr -d '\r'; }
+cpu() { $DC exec -T caddy-app sh -c "awk -v hz=\$(getconf CLK_TCK) '{print int((\$14+\$15)*1000/hz)}' /proc/$(pid)/stat" 2>/dev/null | tr -d '\r'; }
+rss() { $DC exec -T caddy-app sh -c "awk '/^VmRSS/{print \$2*1024}' /proc/$(pid)/status" 2>/dev/null | tr -d '\r'; }
 lines() { reader | field 'd["meters"]["lines"]'; }
 now_ms() { python3 -c 'import time; print(int(time.time()*1000))'; }
 # RssAnon in bytes of the app's process (the one that is not the shell: the .NET host), read inside the app container
-anon() { $DC exec -T app sh -c 'for p in /proc/[0-9]*; do n=$(cat $p/comm 2>/dev/null); case "$n" in dotnet|Caddy|caddy-app) awk "/^RssAnon/{print \$2*1024}" $p/status; exit;; esac; done' 2>/dev/null | tr -d '\r'; }
+anon() { $DC exec -T caddy-app sh -c 'for p in /proc/[0-9]*; do n=$(cat $p/comm 2>/dev/null); case "$n" in dotnet|Caddy|caddy-app) awk "/^RssAnon/{print \$2*1024}" $p/status; exit;; esac; done' 2>/dev/null | tr -d '\r'; }
 # PostgreSQL: all its processes inside the db container, from /proc/<pid>/status. "docker stats" is useless on this machine (every container shows the whole VM's cgroup).
 # dbmem prints "real naive" in bytes. naive = the sum of VmRSS (what ps shows; counts the shared buffers and the binary once per process).
 # real = the sum of RssAnon + the largest RssShmem (shared buffers, once) + the largest RssFile (the binary and libraries, once). The target is judged on real.
@@ -97,10 +97,10 @@ verdict "$RPS requests per second all counted (at least 95 %)" "$(python3 -c "pr
 
 echo "== 5. backlog of $BACKLOG lines appended to the access log at once"
 api POST /api/stats/maintain >/dev/null; sleep 5
-SZ0=$($DC exec -T app sh -c 'cat /data/stats.duckdb* 2>/dev/null | wc -c' | tr -d '\r')
+SZ0=$($DC exec -T caddy-app sh -c 'cat /data/stats.duckdb* 2>/dev/null | wc -c' | tr -d '\r')
 # the clock starts before the lines are made: the reader is already working while the generator writes (the time includes the generator's first 20 s or so)
 C0=$(cpu); T0=$(now_ms); L0=$(lines); PR=0; PA=0
-python3 dev/loadgen.py lines "$BACKLOG" 3 | $DC exec -T caddy-test sh -c 'cat >> /var/log/caddy/access.json' &
+python3 dev/loadgen.py lines "$BACKLOG" 3 | $DC exec -T caddy-test sh -c 'cat >> /run/caddy/logs/access.json' &
 while :; do
   L=$(lines); R=$(rss); A=$(anon); [ "${R:-0}" -gt "$PR" ] && PR=$R; [ "${A:-0}" -gt "$PA" ] && PA=$A
   [ $((L - L0)) -ge "$BACKLOG" ] && break
@@ -114,13 +114,13 @@ verdict "backlog of $BACKLOG lines caught up within 30 minutes" "$(python3 -c "p
 
 echo "== 6. storage per million requests"
 api POST /api/stats/maintain >/dev/null; sleep 5
-SZ1=$($DC exec -T app sh -c 'cat /data/stats.duckdb* 2>/dev/null | wc -c' | tr -d '\r')
+SZ1=$($DC exec -T caddy-app sh -c 'cat /data/stats.duckdb* 2>/dev/null | wc -c' | tr -d '\r')
 python3 - "$SZ0" "$SZ1" "$((L1-L0))" <<'PY'
 import sys
 s0,s1,n=map(int,sys.argv[1:4])
 print("RESULT storage: stats.duckdb (and its write-ahead log) %.1f MB -> %.1f MB for %d lines = %.1f MB per million requests (no numeric target; PostgreSQL before: 116 MB)" % (s0/1048576,s1/1048576,n,(s1-s0)/1048576/max(n,1)*1e6))
 PY
-FAILED_CYCLES=$($DC logs app 2>&1 | grep -c "The access log reader failed")
+FAILED_CYCLES=$($DC logs caddy-app 2>&1 | grep -c "The access log reader failed")
 verdict "the access log reader never failed during the run" "$([ "$FAILED_CYCLES" = 0 ] && echo 1 || echo 0)" "$FAILED_CYCLES failed cycles in the app's log"
 echo "== settled: anonymous $(mb "$(anon)") MB, RSS $(mb "$(rss)") MB, PostgreSQL $(mb "$(dbmem | cut -d" " -f1)") MB"
 echo "== $FAILS target(s) failed"

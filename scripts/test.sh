@@ -5,8 +5,8 @@
 #   scripts/test.sh
 set -u
 cd "$(dirname "$0")/.."
-if PW=$(docker run --rm -v caddy_data:/v alpine cat /v/db-secret/password 2>/dev/null) && [ -n "$PW" ] && (exec 3<>/dev/tcp/127.0.0.1/15432) 2>/dev/null; then
-  export CADDY_TEST_DB="Host=127.0.0.1;Port=15432;Database=app;Username=app;Password=$PW"
+if (exec 3<>/dev/tcp/127.0.0.1/15432) 2>/dev/null; then   # the database password of the test stack is fixed (OPS-02)
+  export CADDY_TEST_DB="Host=127.0.0.1;Port=15432;Database=app;Username=app;Password=caddy"
 else
   echo "no test database on 127.0.0.1:15432: the database tests are skipped"
 fi

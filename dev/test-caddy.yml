@@ -4,56 +4,20 @@
 #
 # Nothing in here talks to a real certificate authority, a real DNS provider or the real proxy. All ports are on 127.0.0.1.
 services:
-  # Lays out the shared volumes for the fixed users (caddy 1900, group caddyshare 1900; ARCHITECTURE.md, section 3).
-  caddy-init:
-    image: alpine:3.22
-    user: "0:0"
-    restart: "no"
-    entrypoint:
-      - sh
-      - -c
-      - |
-        set -e
-        for d in admin config data secrets logs guard; do mkdir -p /v/$$d; chown 1900:1900 /v/$$d; chmod 2770 /v/$$d; done
-    volumes:
-      - admin:/v/admin
-      - config:/v/config
-      - data:/v/data
-      - secrets:/v/secrets
-      - logs:/v/logs
-      - guard:/v/guard
-    security_opt: ["no-new-privileges:true"]
-    cap_drop: [ALL]
-    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, FSETID]   # FSETID: keep the setgid bit on the shared folders
-
   caddy-test:
     build:
       context: .
       dockerfile: caddy/Dockerfile
     restart: unless-stopped
-    depends_on:
-      caddy-init:
-        condition: service_completed_successfully
-    environment:
-      CADDY_ADMIN: "unix//run/caddy-admin/admin.sock|0660"
-    command: ["run", "--resume"]
-    volumes:
-      - admin:/run/caddy-admin
-      - config:/config
-      - data:/data
-      - secrets:/run/caddy-ui-secrets:ro
-      - logs:/var/log/caddy
-      - guard:/run/caddy-guard
     ports:
       - "127.0.0.1:18443:443"
       - "127.0.0.1:18080:80"
-    sysctls:
-      net.ipv4.ip_unprivileged_port_start: 0
-    security_opt: ["no-new-privileges:true"]
-    cap_drop: [ALL]
+    volumes:
+      - caddy:/data
+      - shared:/run/caddy
     networks:
       default:
-        aliases: [caddy]
+        aliases: [caddy]   # the name the app's settings use (proxy.probeAddress)
 
   fake-dns:
     build: {context: ., dockerfile: dev/Dockerfile.tools}
@@ -78,23 +42,15 @@ services:
     ports:
       - "127.0.0.1:15432:5432"
 
-  # the app gets the shared group and the shared volumes
-  app:
-    group_add: ["1900"]
+  # the app: the shared folder with the test Caddy, the fixtures for the block lists
+  caddy-app:
     environment:
       CADDY_DEVELOPMENT: "1"   # plain http to the fakes, documentation addresses believed (review of milestone 3, point 7)
       CADDY_SHIELD_FIXTURES: /fixtures/shield   # block lists and country data from small files, never from the internet (ARCHITECTURE.md, section 12); only counts together with CADDY_DEVELOPMENT
     volumes:
       - ./dev/fixtures/shield:/fixtures/shield:ro
-      - admin:/run/caddy-admin
-      - secrets:/run/caddy-secrets
-      - logs:/var/log/caddy:ro
-      - guard:/run/caddy-guard
+      - shared:/run/caddy
 
 volumes:
-  admin:
-  config:
-  data:
-  secrets:
-  logs:
-  guard:
+  caddy:
+  shared:

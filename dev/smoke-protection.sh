@@ -16,7 +16,7 @@ as() { curl -sk -o /dev/null -w '%{http_code}' --resolve app.example.com:18443:1
 apply() { local d; d=$(api POST /api/proxy/preview | field 'd["digest"]'); api POST /api/proxy/apply "{\"expect\":\"$d\",\"acceptDrift\":true}" | field 'd["state"]'; }
 set_s() { api PUT "/api/instance-settings/$1" "{\"value\":$2}" >/dev/null; }
 del_s() { api DELETE "/api/instance-settings/$1" >/dev/null; }
-guardfile() { docker compose exec -T caddy-test cat /run/caddy-guard/blocklist.txt 2>/dev/null; }
+guardfile() { docker compose exec -T caddy-test cat /run/caddy/guard/blocklist.txt 2>/dev/null; }
 
 echo "== set-up: a route to ask for, the guard as the first route"
 api PUT /api/instance-settings/acme.issuer '{"value":"internal"}' >/dev/null
@@ -28,12 +28,12 @@ fi
 case "$(apply)" in applied|noChanges) pass "applied with the guard in the configuration";; *) fail "apply";; esac
 st=$(api GET /api/protection)
 [ "$(echo "$st" | field '"activeBlocks" in d')" = "True" ] && pass "protection status answers" || fail "status: $st"
-ls=$(docker compose exec -T caddy-test ls -ln /run/caddy-guard | tail -n +2)
+ls=$(docker compose exec -T caddy-test ls -ln /run/caddy/guard | tail -n +2)
 echo "$ls" | grep -q 'rw-rw----.* 1900 .*events.json' && pass "the event file is the app's, group may write (the module appends as the proxy's user)" || fail "event file mode: $ls"
 
 echo "== the address the proxy sees, made a trusted proxy"
 curl -sk -o /dev/null --resolve app.example.com:18443:127.0.0.1 "https://app.example.com:18443/seen"; sleep 1
-GW=$(docker compose exec -T caddy-test sh -c 'tail -n 5 /var/log/caddy/access.json' | python3 -c "
+GW=$(docker compose exec -T caddy-test sh -c 'tail -n 5 /run/caddy/logs/access.json' | python3 -c "
 import sys,json
 for l in reversed(sys.stdin.read().splitlines()):
     try: print(json.loads(l)['request']['remote_ip']); break
@@ -72,10 +72,10 @@ echo "$codes" | grep -qE '429|403' && fail "allow-listed address was limited: $c
 
 echo "== the app stopped: the last list keeps working"
 api POST /api/blocks '{"address":"203.0.113.51","reason":"smoke stop","minutes":30}' >/dev/null
-docker compose stop app >/dev/null 2>&1; sleep 3
+docker compose stop caddy-app >/dev/null 2>&1; sleep 3
 c=$(as 203.0.113.51); [ "$c" = "403" ] && pass "with the app stopped the block still holds" || fail "app stopped, block gave $c"
 [ "$(as 203.0.113.52)" = "200" ] && pass "and other clients still pass" || fail "app stopped, other client"
-docker compose start app >/dev/null 2>&1
+docker compose start caddy-app >/dev/null 2>&1
 for i in $(seq 1 40); do curl -s "$BASE/api/about" >/dev/null && break; sleep 1; done
 guardfile | grep -q '^203.0.113.51|' && pass "after the app is back the list still has it" || fail "list after restart: $(guardfile)"
 JAR=$(dev/login.sh)
@@ -104,7 +104,7 @@ api GET /api/blocks | field '[b["address"] for b in d["active"]]' | grep -q "$GW
 del_s protection.scanner.action
 
 echo "== the way out: release-all in the container"
-docker compose exec -T app dotnet Caddy.dll blocks release-all | sed 's/^/      /'
+docker compose exec -T caddy-app dotnet Caddy.dll blocks release-all | sed 's/^/      /'
 sleep 3
 [ "$(as 203.0.113.99)" = "200" ] && [ "$(as 203.0.113.54)" = "200" ] && pass "after release-all every blocked address passes again" || fail "after release-all"
 [ -z "$(guardfile | tr -d '\n')" ] && pass "and the file is empty" || fail "file: $(guardfile)"

@@ -50,7 +50,7 @@ public class ProxyTests
     public void The_admin_block_and_the_canary_are_always_there()
     {
         var c = Build(Snap([]));
-        Assert.Equal("unix//run/caddy-admin/admin.sock|0660", (string)Doc(c)["admin"]!["listen"]!);
+        Assert.Equal("unix//run/caddy/admin/admin.sock|0660", (string)Doc(c)["admin"]!["listen"]!);
         var canary = Doc(c)["apps"]!["http"]!["servers"]!["canary"]!;
         Assert.Equal(":18999", (string)canary["listen"]![0]!);
         Assert.True((bool)canary["automatic_https"]!["disable"]!);
@@ -162,7 +162,7 @@ public class ProxyTests
     }
 
     [Theory]
-    [InlineData("unix//run/caddy-admin/admin.sock")] [InlineData("a/b")] [InlineData("a:80")] [InlineData("a b")] [InlineData("{env.X}")] [InlineData("")]
+    [InlineData("unix//run/caddy/admin/admin.sock")] [InlineData("a/b")] [InlineData("a:80")] [InlineData("a b")] [InlineData("{env.X}")] [InlineData("")]
     public void An_upstream_that_is_not_a_plain_host_is_refused(string host)
     {
         var d = WildcardDomain();
@@ -337,7 +337,7 @@ public class ProxyTests
     public void An_email_is_strict_and_has_no_braces(string value, bool ok) => Assert.Equal(ok, ProxyValidator.IsEmail(value));
 
     [Theory]
-    [InlineData("/run/caddy-admin/admin.sock", true)] [InlineData("/a/../b", false)] [InlineData("/a/{env.X}", false)] [InlineData("relative/x", false)] [InlineData("/a b", false)] [InlineData("/", false)]
+    [InlineData("/run/caddy/admin/admin.sock", true)] [InlineData("/a/../b", false)] [InlineData("/a/{env.X}", false)] [InlineData("relative/x", false)] [InlineData("/a b", false)] [InlineData("/", false)]
     public void A_path_setting_is_a_plain_absolute_path(string value, bool ok) => Assert.Equal(ok, ProxyValidator.IsPlainPath(value));
 
     [Fact]
@@ -346,7 +346,7 @@ public class ProxyTests
         var d = WildcardDomain();
         var snap = Snap([d], Proxy(d));
         Assert.False(ConfigBuilder.Build(snap, new ProxySettings(AcmeEmail: "{env.X}@example.com")).Ok);
-        Assert.False(ConfigBuilder.Build(snap, new ProxySettings(AppUpstream: "unix//run/caddy-admin/admin.sock")).Ok);
+        Assert.False(ConfigBuilder.Build(snap, new ProxySettings(AppUpstream: "unix//run/caddy/admin/admin.sock")).Ok);
         Assert.False(ConfigBuilder.Build(snap, new ProxySettings(AppUpstream: "{http.request.header.X}:80")).Ok);
         Assert.True(ConfigBuilder.Build(snap, new ProxySettings(AppUpstream: "app:8080")).Ok);
     }
@@ -398,7 +398,7 @@ public class GuardConfigTests
         Assert.Equal("caddy_ui_guard", (string)g["handler"]!);
         Assert.Equal((150, "5m", 35, "1h"), ((int)g["requests"]!, (string)g["window"]!, (int)g["burst"]!, (string)g["block"]!));
         Assert.Equal(["203.0.113.5", "198.51.100.0/24"], g["allowlist"]!.AsArray().Select(x => (string)x!).ToArray());
-        Assert.Equal("/run/caddy-guard/blocklist.txt", (string)g["blocklist_file"]!); Assert.Equal("/run/caddy-guard/events.json", (string)g["event_log"]!);
+        Assert.Equal("/run/caddy/guard/blocklist.txt", (string)g["blocklist_file"]!); Assert.Equal("/run/caddy/guard/events.json", (string)g["event_log"]!);
         Assert.Null(First(Doc(new ProxySettings()))["handle"]![0]!["allowlist"]);                      // no empty list in the document
         Assert.Null(First(Doc(new ProxySettings()))["terminal"]);                                      // it never ends the request: the other routes follow
     }

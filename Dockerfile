@@ -26,7 +26,14 @@ COPY --from=build /app .
 ENV ASPNETCORE_HTTP_PORTS=8080 BASE_DATA=/data
 # Frugal memory (measured in docs/STATE.md): workstation GC, not concurrent, conserve memory, heap limit 192 MB (0xC000000), a 4 MB first generation, no dynamic PGO
 ENV DOTNET_gcServer=0 DOTNET_gcConcurrent=0 DOTNET_GCConserveMemory=7 DOTNET_GCHeapHardLimit=0xC000000 DOTNET_GCgen0size=0x400000 DOTNET_TieredPGO=0
-RUN mkdir /data && chown $APP_UID /data
+# What the Compose file does not say lives here (OPS-02): the user, the owner of the folders, the health check, the start command.
+# /run/caddy is shared with the proxy (admin socket, secret files, access log, the guard's files): the proxy's image makes it the same way (fixed owner 1900),
+# and the app's user joins the group 1900.
+RUN mkdir /data /run/caddy /run/caddy/admin /run/caddy/secrets /run/caddy/logs /run/caddy/guard \
+ && groupadd -g 1900 caddyshare && usermod -aG caddyshare app \
+ && chown $APP_UID /data && chown -R 1900:1900 /run/caddy && chmod 2770 /run/caddy /run/caddy/admin /run/caddy/secrets /run/caddy/logs /run/caddy/guard
 USER $APP_UID
 EXPOSE 8080
+# the server asks itself (the runtime image has no curl): healthy means the server answers and the database too
+HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 CMD ["dotnet", "Caddy.dll", "health"]
 ENTRYPOINT ["dotnet", "Caddy.dll"]

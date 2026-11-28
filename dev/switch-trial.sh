@@ -31,7 +31,7 @@ snapshot() { while read -r host path; do [ -n "$host" ] && echo "$host $path => 
 echo "== set-up: the fixture imported and applied on the new Caddy"
 $D exec -T db psql -U app -d app -c "drop database if exists old_fixture" -c "create database old_fixture" >/dev/null
 $D exec -T db psql -U app -d old_fixture -q < dev/fixtures/old-app.sql >/dev/null 2>&1
-PW=$($D exec -T app cat /run/db-secret/password)
+PW=caddy
 api PUT /api/instance-settings/acme.issuer '{"value":"internal"}' >/dev/null
 body="{\"host\":\"db\",\"port\":5432,\"database\":\"old_fixture\",\"user\":\"app\",\"password\":\"$PW\"}"
 api POST /api/import/run "$body" >/dev/null
@@ -64,7 +64,7 @@ GAP_SWITCH=$((T1 - T0))
 sleep 3
 AFTER=$(snapshot); echo "$AFTER" | sed 's/^/      after the switch: /'
 [ "$AFTER" = "$BEFORE" ] && pass "the same six requests are answered the same way (status, Location, body)" || { fail "the answers differ after the switch"; diff <(echo "$BEFORE") <(echo "$AFTER") | sed 's/^/      /'; }
-[ "$($D exec -T app dotnet Caddy.dll health >/dev/null 2>&1; echo $?)" = "0" ] && pass "the app is still healthy and the apply history is intact" || fail "app health"
+[ "$($D exec -T caddy-app dotnet Caddy.dll health >/dev/null 2>&1; echo $?)" = "0" ] && pass "the app is still healthy and the apply history is intact" || fail "app health"
 
 echo "== THE WAY BACK: the new Caddy lets go of the port, the old one comes back"
 T2=$(now_ms)

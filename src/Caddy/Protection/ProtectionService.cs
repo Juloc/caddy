@@ -22,7 +22,7 @@ public sealed class ProtectionService(NpgsqlDataSource db, BlockService blocks, 
 {
     /// <summary>At most this many automatic blocks are made in one run of the rating.</summary>
     public const int MaxNewPerRun = 20;
-    public string EventFile { get; init; } = "/run/caddy-guard/events.json";
+    public string EventFile { get; init; } = "/run/caddy/guard/events.json";
     /// <summary>Lines of the guard's event file that could not be stored (counted, never fatal).</summary>
     public long SkippedEvents { get; private set; }
     private readonly ClientCounters _counters = new();

@@ -10,7 +10,7 @@ public static class ProxySettingRules
         CustomHandlers = "proxy.customHandlers", AcmeIssuer = "acme.issuer", AcmeEmail = "acme.email", AcmeStaging = "acme.staging", AcmeDirectory = "acme.directory",
         SecretDirectory = "proxy.secretDirectory", GateAppUrl = "gate.appUrl", GateAppUpstream = "gate.appUpstream", GatePublicPort = "gate.publicPort", DdnsServicesV4 = "ddns.servicesV4", DdnsServicesV6 = "ddns.servicesV6", CertWarnDays = "cert.warnDays", CertCriticalDays = "cert.criticalDays";
 
-    public const string DefaultAdminSocket = "/run/caddy-admin/admin.sock", DefaultProbeAddress = "caddy:443";
+    public const string DefaultAdminSocket = "/run/caddy/admin/admin.sock", DefaultProbeAddress = "caddy:443";
     public const int DefaultCanaryPort = 18999, DefaultWarnDays = 21, DefaultCriticalDays = 7;
 
     public static IReadOnlyList<SettingRule> All { get; } =
@@ -64,7 +64,7 @@ public static class ProxySettingRules
             AdminSocket: Str(AdminSocket) is { Length: > 0 } a && ProxyValidator.IsPlainPath(a) ? a : DefaultAdminSocket,
             ProbeAddress: Str(ProbeAddress) is { Length: > 0 } pa ? pa : DefaultProbeAddress,
             CanaryHost: Str(CanaryHost) is { Length: > 0 } ch ? ch : null,
-            SecretDirectory: Str(SecretDirectory) is { Length: > 0 } sd && ProxyValidator.IsPlainPath(sd) ? sd : "/run/caddy-secrets",
+            SecretDirectory: Str(SecretDirectory) is { Length: > 0 } sd && ProxyValidator.IsPlainPath(sd) ? sd : "/run/caddy/secrets",
             AcmeDirectory: Str(AcmeDirectory) is { Length: > 0 } ad ? ad : null,
             WarnDays: stored.TryGetValue(CertWarnDays, out var w) && int.TryParse(w, out var wd) ? wd : DefaultWarnDays,
             CriticalDays: stored.TryGetValue(CertCriticalDays, out var c) && int.TryParse(c, out var cd) ? cd : DefaultCriticalDays,

@@ -227,7 +227,7 @@ public class ApplyTests
     public async Task A_change_by_hand_is_noticed_and_restored_exactly_if_the_apply_fails()
     {
         await Apply();
-        _gw.Running = Canonical.Normalize("""{"admin":{"listen":"unix//run/caddy-admin/admin.sock|0660"},"apps":{"http":{"servers":{"hand":{"listen":[":8080"]}}}}}""");
+        _gw.Running = Canonical.Normalize("""{"admin":{"listen":"unix//run/caddy/admin/admin.sock|0660"},"apps":{"http":{"servers":{"hand":{"listen":[":8080"]}}}}}""");
         var byHand = _gw.Running;
         _data.Data = Snap(Proxy("app"), Proxy("two"));
         var refused = await Apply();

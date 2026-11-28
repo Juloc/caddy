@@ -41,10 +41,10 @@ st=$(api GET /api/proxy/status); echo "      status: $st"
 [ "$(echo "$st" | field 'd["pendingChanges"]')" = "0" ] && pass "no pending changes after the apply" || fail "pending after apply"
 
 echo "== the secret files, the access log"
-docker compose exec -T caddy-test sh -c 'ls -ln /run/caddy-ui-secrets' | sed 's/^/      /'
+docker compose exec -T caddy-test sh -c 'ls -ln /run/caddy/secrets' | sed 's/^/      /'
 sleep 1; via_proxy app.example.com / -H 'Cookie: session=SHOULD-NOT-BE-LOGGED' >/dev/null; sleep 1
-docker compose exec -T caddy-test sh -c 'tail -n 2 /var/log/caddy/access.json' | sed 's/^/      log: /' | cut -c1-260
-docker compose exec -T caddy-test sh -c 'grep -c SHOULD-NOT-BE-LOGGED /var/log/caddy/access.json' | grep -q '^0' && pass "the cookie never reaches the access log" || fail "cookie in log"
+docker compose exec -T caddy-test sh -c 'tail -n 2 /run/caddy/logs/access.json' | sed 's/^/      log: /' | cut -c1-260
+docker compose exec -T caddy-test sh -c 'grep -c SHOULD-NOT-BE-LOGGED /run/caddy/logs/access.json' | grep -q '^0' && pass "the cookie never reaches the access log" || fail "cookie in log"
 
 echo "== the stored secret goes with its address"
 sc=$(api PUT "/api/dns-providers/$P" '{"label":"fake","customerNumber":"1","endpoint":"http://fake-dns:8053/other","apiKey":"","apiPassword":""}')
@@ -85,7 +85,7 @@ echo "      outcome: $(echo "$r5" | field 'd["state"]'), pending certificates: $
 [ "$(echo "$r5" | field 'd["state"]')" = "applied" ] && [ "$(echo "$r5" | field 'len(d["pendingHosts"])')" -gt 0 ] && pass "the DNS module provisioned from the secret files; routes whose certificate cannot be issued yet are 'pending', not an error" || fail "acme mode: $r5"
 live_after5=$(api GET /api/proxy/status | field 'd["liveRevisionId"]')
 api PUT /api/instance-settings/proxy.secretDirectory '{"value":"/tmp/elsewhere"}' >/dev/null
-docker compose exec -T -u 0 caddy-test sh -c 'rm -f /run/caddy-ui-secrets/DNSP_*' 2>/dev/null || docker run --rm -u 0 -v caddy_secrets:/s alpine sh -c 'rm -f /s/DNSP_*'
+docker compose exec -T -u 0 caddy-test sh -c 'rm -f /run/caddy/secrets/DNSP_*' 2>/dev/null || docker run --rm -u 0 -v caddy_shared:/s alpine sh -c 'rm -f /s/secrets/DNSP_*'
 api POST /api/routes "{\"domainId\":\"$D\",\"label\":\"three\",\"kind\":\"answer\",\"answerStatus\":200,\"answerBody\":\"three\"}" >/dev/null
 r6=$(api POST /api/proxy/apply '{}')
 echo "      outcome: $(echo "$r6" | field 'd["state"]'): $(echo "$r6" | field 'd.get("detail")' | cut -c1-200)"
@@ -95,10 +95,10 @@ st6=$(api GET /api/proxy/status)
 api DELETE /api/instance-settings/proxy.secretDirectory >/dev/null
 r7=$(api POST /api/proxy/apply '{}')
 [ "$(echo "$r7" | field 'd["state"]')" = "applied" ] && pass "with the files back, the same change applies" || fail "after fixing: $r7"
-docker compose exec -T caddy-test sh -c 'ls -ln /run/caddy-ui-secrets' | sed 's/^/      /'
+docker compose exec -T caddy-test sh -c 'ls -ln /run/caddy/secrets' | sed 's/^/      /'
 api PUT "/api/dns-providers/$P" '{"label":"fake","customerNumber":"1","endpoint":"http://fake-dns:8053/","apiKey":"smoke-key2","apiPassword":"smoke-pass2"}' >/dev/null
 r8=$(api POST /api/proxy/apply '{}')
-docker compose exec -T caddy-test sh -c 'cat /run/caddy-ui-secrets/DNSP_*_KEY' | grep -q smoke-key2 && pass "a changed secret reaches the file ($(echo "$r8" | field 'd["state"]'): the load is forced, the document is the same)" || fail "secret file not updated"
+docker compose exec -T caddy-test sh -c 'cat /run/caddy/secrets/DNSP_*_KEY' | grep -q smoke-key2 && pass "a changed secret reaches the file ($(echo "$r8" | field 'd["state"]'): the load is forced, the document is the same)" || fail "secret file not updated"
 echo "      history: $(api GET /api/revisions | field '[r["kind"]+"/"+r["state"] for r in d["items"]]')"
 
 api PUT /api/instance-settings/acme.issuer '{"value":"internal"}' >/dev/null; api DELETE /api/instance-settings/acme.directory >/dev/null
@@ -120,7 +120,7 @@ for case in "second site|respond ok\n}\n}\nhttps://other.invalid {\nroute {\nres
             "env placeholder|respond {env.HOME}|custom.placeholder" \
             "dollar placeholder|respond {\$HOME}|custom.placeholder" \
             "file_server|file_server|custom.handler" \
-            "unix upstream|reverse_proxy unix//run/caddy-admin/admin.sock|custom.upstream" \
+            "unix upstream|reverse_proxy unix//run/caddy/admin/admin.sock|custom.upstream" \
             "file matcher|@f file /etc/passwd\nhandle @f {\nrespond x\n}|custom.matcher" \
             "syntax error|bogus_directive foo|custom.syntax" \
             "global option|respond ok\n}\n}\n{\nadmin off\n}\nhttps://x.invalid {\nroute {|custom.syntax"; do
@@ -135,9 +135,9 @@ curl -sk --resolve cust.example.com:18443:127.0.0.1 https://cust.example.com:184
 pv=$(api POST /api/proxy/preview); echo "      warnings: $(echo "$pv" | field '[w["code"] for w in d["warnings"]]')"
 
 echo "== the app is down: Caddy keeps serving"
-docker compose stop app >/dev/null 2>&1
+docker compose stop caddy-app >/dev/null 2>&1
 via_proxy app.example.com / | grep -q '^stub' && via_proxy hello.example.com / | grep -q hello && pass "with the app stopped, the proxy still answers" || fail "proxy needs the app"
-docker compose start app >/dev/null 2>&1; sleep 6
+docker compose start caddy-app >/dev/null 2>&1; sleep 6
 
 echo
 if [ $fails = 0 ]; then echo "ALL OK"; else echo "$fails FAILED"; fi
