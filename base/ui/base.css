@@ -493,6 +493,8 @@ a.tile:hover, button.tile:hover { border-color: color-mix(in oklab, var(--accent
   .dialog-body { padding: var(--s2) var(--s6) var(--s5); }
   .dialog-foot { padding: var(--s3) var(--s6) var(--s5); border-top-color: transparent; }
   .dialog-foot .btn { flex: none; padding-inline: var(--s5); }
+  .dialog-foot .btn-split { flex: none; }     /* wide, a split button keeps its own width like the other buttons (found by caddy) */
+  .dialog-foot .btn-split > .split-more { padding: 0; }
 }
 @keyframes window-in { from { opacity: 0; scale: 0.96; } }
 
