@@ -36,7 +36,7 @@ A web interface for a [Caddy](https://caddyserver.com) reverse proxy in a home l
   <img src="docs/screenshots/routes-phone-dark.png" alt="The routes on a phone, dark" width="24%">
 </p>
 
-## Run it
+## Install
 
 You need Docker with Compose. The stack is three containers: this app, its PostgreSQL, and Caddy itself in an image that has two extra modules (the limiter and the DNS challenge for the provider). Save this as `docker-compose.yml` in a clone of this repository and start it:
 
@@ -97,30 +97,19 @@ docker compose logs caddy-app     # the setup code is in here
 3. **Add a domain** (page Domains), choose "wildcard" or "single", and set an e-mail for the certificate authority in Settings.
 4. **Add a route** (the button on the Routes page), then **review and apply**. The first apply also starts the certificate order.
 
-Everything that must be kept lives in four volumes: `data` (the app's key file and the statistics), `db` (the database), `caddy` (certificates, ACME account) and `shared` (the small folder both containers use). Back up `data`, `db` and `caddy`. Settings live in the app, there are no variables to set.
+**Update:** get the new version of the repository and run `docker compose up -d --build` again; the database is brought up to date at the start.
 
-The interface should not be open on the internet as plain HTTP. Make a route to the app itself (for example `caddy.example.com`, with a sign-in) and tell the app in Settings (Installation, trusted proxies) which front proxy addresses to believe. [deploy/stack/docker-compose.yml](deploy/stack/docker-compose.yml) is the author's own stack file with the release images and two networks of his server; use it as an example of a hardened setup, not as a copy-paste. A lockout (you blocked yourself) is released from the machine: `docker compose exec caddy-app dotnet Caddy.dll blocks release-all`.
+**Backup:** everything that must be kept lives in four volumes: `data` (the app's key file and the statistics), `db` (the database), `caddy` (certificates, ACME account) and `shared` (the small folder both containers use). Back up `data`, `db` and `caddy`. Settings live in the app, there are no variables to set.
 
-## How it is built
+The interface should not be open on the internet as plain HTTP. Make a route to the app itself (for example `caddy.example.com`, with a sign-in) and tell the app in Settings (Installation, trusted proxies) which front proxy addresses to believe. [deploy/stack/docker-compose.yml](deploy/stack/docker-compose.yml) is an example of a hardened setup with the release images and two networks; adapt it, do not copy it as it is. A lockout (you blocked yourself) is released from the machine: `docker compose exec caddy-app dotnet Caddy.dll blocks release-all`.
 
-- **A family of apps.** Caddy is one of a set of small apps on a shared base (`base/`: accounts, sign-in, settings, the look, the PWA shell, rules in [base/RULES.md](base/RULES.md)). The base is copied into this repository and is never edited here.
-- **.NET 10, minimal API, PostgreSQL** for data (numbered SQL scripts in `src/Caddy/Migrations/`), **DuckDB** for the statistics file. **No build step in the browser:** plain JavaScript modules in `src/Caddy/wwwroot/`, texts in German and English.
-- **Caddy with two modules** (`caddy/`): `guard` (rate limiter and block list, reads blocks from a file the app writes) and `netcp` (DNS challenge for the provider). The app talks to Caddy over its admin socket, builds the whole configuration itself from its data, and never leaves a half-applied state.
-- The design, step by step: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); the scope: [docs/SCOPE.md](docs/SCOPE.md); where it stands: [docs/STATE.md](docs/STATE.md); decisions: [docs/DECISIONS.md](docs/DECISIONS.md).
+## More
 
-## Develop
-
-The rules for working here are in [CLAUDE.md](CLAUDE.md) and [base/RULES.md](base/RULES.md). Development never touches a real proxy: it uses a **test stack** with a test Caddy (internal certificate authority), a fake DNS provider, a stub upstream and block-list fixtures. Everything listens on 127.0.0.1.
-
-```bash
-docker compose -f docker-compose.yml -f dev/test-caddy.yml up -d --build   # the app on :8080, the test proxy on :18443
-scripts/test.sh                                                             # unit and database tests (the database of the test stack)
-dev/smoke.sh                                                                # the proof by running, one script per area:
-dev/smoke-gate.sh; dev/smoke-protection.sh; dev/smoke-lists.sh; dev/smoke-apps.sh; dev/smoke-dns.sh
-dev/login.sh                                                                # a throw-away owner session for curl and the screenshots
-```
-
-`dev/demo.sh` fills a fresh test stack with a home-lab demo (domains, routes, DDNS jobs, blocks, lists, an app, two weeks of traffic) and `node dev/screenshots.mjs` takes the screenshots of this page from it; see [docs/screenshots/README.md](docs/screenshots/README.md). The parts of the interface are shown in the catalogue at `http://localhost:8080/base/catalog.html`. Without Docker: a PostgreSQL, then `BASE_DB="Host=...;Database=...;Username=...;Password=..." dotnet run --project src/Caddy`.
+- How it is built and how to work on it: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)
+- The design, step by step: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- Decisions and their reasons: [docs/DECISIONS.md](docs/DECISIONS.md)
+- What changed in each version: [CHANGELOG.md](CHANGELOG.md)
+- The rules of the app family: [base/RULES.md](base/RULES.md)
 
 ## Licence and credits
 
