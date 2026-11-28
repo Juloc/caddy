@@ -167,13 +167,14 @@ export function ring(value, max, state = '', { text, label } = {}) {
 /**
  * A card whose head opens its body (0.4). { title, sub?, lead? (a node: a ring, an icon), actions? (nodes at the right, outside the toggle), body (a node or a function that makes it on first opening), open?, onToggle(open) }.
  * Returns { el, toggle(open) }. The head is a button with aria-expanded; the actions stay reachable beside it.
+ * The chevron stands before the name (0.4.7, finance; until then at the end): it points right while closed and down while open, like the fold button of table().
  */
 export function foldCard({ title, sub, lead, actions = [], body, open = false, onToggle }) {
   const id = nextId('fold');
   const bodyEl = h('div', { class: 'fold-body', id, hidden: true });
   let built = false;
   const toggleBtn = h('button', { class: 'fold-toggle', type: 'button', 'aria-expanded': 'false', 'aria-controls': id, onclick: () => card.toggle() },
-    lead || null, h('span', { class: 'fold-text' }, h('b', { text: title }), sub ? h('span', { text: sub }) : null), icon('down'));
+    icon('down', 'fold-chevron'), lead || null, h('span', { class: 'fold-text' }, h('b', { text: title }), sub ? h('span', { text: sub }) : null));
   const el = h('section', { class: 'panel fold-card' }, h('div', { class: 'fold-head' }, toggleBtn, actions.length ? h('div', { class: 'fold-extra' }, actions) : null), bodyEl);
   const card = {
     el,
@@ -219,7 +220,11 @@ export function dayKey(date = new Date()) {
   const d = date instanceof Date ? date : new Date(date);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
-function dayLabelOf(key) {
+/**
+ * The label dayList() gives a day by default (0.4.7, exported for finance): "Heute", "Gestern", "Morgen", else the weekday and the date (the year only when it is
+ * not this year). An app with keys of its own wraps it: dayLabel: (d) => d === 'none' ? noDate : dayLabelOf(d).
+ */
+export function dayLabelOf(key) {
   const [y, m, d] = key.split('-').map(Number);
   const date = new Date(y, m - 1, d), today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -248,11 +253,12 @@ function dayLabelOf(key) {
  *   empty      { icon?, title, text?, action? }   when both directions are at their end without a row
  *   limit      the size of a page (default 50);  top  px or () => px where the band sticks (default: under the shell's top bar, 0 when it has none)
  *   onTopDay   (day) => void   when the day whose band is at the top changes (e.g. to show "Today" when today is out of sight)
+ *   onChoose   (on) => void   when choosing several starts or ends, however (0.4.7): an app with its own button (selection.button: false) turns "Auswählen" into "Fertig"
  * Returns { el, reload(), update(item), remove(key), flash(key), scrollToDay(day), selected(), clearSelection(), choose(on), choosing(), destroy() }.
  * The page scrolls (not a box inside it).
  */
 export function dayList(options) {
-  const { label, load, day, row, dayValue, dayLabel = dayLabelOf, rowKey = (i) => i.id, onRowClick, selection, shape = 'round', empty, limit = 50, top, onTopDay } = options;
+  const { label, load, day, row, dayValue, dayLabel = dayLabelOf, rowKey = (i) => i.id, onRowClick, selection, shape = 'round', empty, limit = 50, top, onTopDay, onChoose } = options;
   const days = new Map();            // day -> { key, items, el, head, value, list }
   const where = new Map();           // row key -> day
   const selected = new Set();
@@ -404,6 +410,7 @@ export function dayList(options) {
     if (on) document.addEventListener('keydown', onKey); else { document.removeEventListener('keydown', onKey); selected.clear(); syncBar(); }
     for (const li of daysEl.querySelectorAll('.day-item')) paintRow(li);
     if (selectBtn) { selectBtn.textContent = on ? t('table.selectDone') : t('table.select'); selectBtn.setAttribute('aria-pressed', String(on)); }
+    if (onChoose) onChoose(on);
   }
   const itemOf = (k) => { const d = days.get(where.get(k)); return d && d.items.find((i) => String(rowKey(i)) === k); };
   function syncBar() {

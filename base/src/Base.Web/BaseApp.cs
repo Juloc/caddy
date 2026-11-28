@@ -48,6 +48,7 @@ public static class BaseApp
         services.AddSingleton<SettingsStore>();
         services.AddSingleton<ProxyTrust>();
         services.AddSingleton<SessionCookie>();
+        services.AddSingleton<StepUp>();
         services.AddSingleton<UiFiles>();
         services.ConfigureHttpJsonOptions(o =>
         {
@@ -137,11 +138,13 @@ public static class BaseApp
         app.MapBasePeople();
         app.MapBaseHub();
         app.MapBaseAuth();
+        app.MapBaseStepUp();
         app.MapBaseSettings();
     }
 
     /// <summary>
-    /// The health check of the container: <c>dotnet App.dll health</c> asks the running server (the runtime image has no curl).
+    /// The health check of the container as it was until 0.4.6: <c>dotnet App.dll health</c> asks the running server (the runtime image has no curl).
+    /// Since 0.4.7 the Dockerfile asks with bash instead (starting a runtime every 30 seconds cost more than the app idle); this stays for apps that have not changed theirs.
     /// Returns null when the arguments are not this command, else the exit code.
     /// </summary>
     public static async Task<int?> RunCommandAsync(string[] args)

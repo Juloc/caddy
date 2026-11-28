@@ -1,6 +1,6 @@
-using System.Runtime;
 using System.Security.Cryptography;
 using System.Text;
+using Base.Core;
 using Konscious.Security.Cryptography;
 
 namespace Base.Accounts;
@@ -72,9 +72,6 @@ public sealed class PasswordHasher
         }
     }
 
-    private static void GiveBack()
-    {
-        GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
-        GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
-    }
+    // 0.4.7: in the aggressive mode, which also decommits the freed regions, and with malloc_trim (Memory.GiveBack); a forced collection alone kept them
+    private static void GiveBack() => Memory.GiveBack();
 }

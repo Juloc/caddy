@@ -29,6 +29,20 @@ public partial class CaddyRuleTests
         }
     }
 
+    [Fact]
+    public void Saving_the_keys_of_a_DNS_provider_needs_a_confirmation_of_the_person()   // AUTH-15 (the base's own tests cover how the confirmation works)
+    {
+        var code = File.ReadAllText(Path.Combine(Root(), "src", "Caddy", "Proxy", "ProxyEndpoints.cs"));
+        foreach (var start in new[] { "app.MapPost(\"/api/dns-providers\",", "app.MapPut(\"/api/dns-providers/{id:guid}\"," })
+        {
+            var at = code.IndexOf(start, StringComparison.Ordinal); Assert.True(at >= 0, start);
+            var handler = code[at..code.IndexOf(".RequireRole(", at, StringComparison.Ordinal)];
+            Assert.Contains("RequireAsync(ctx, StepUpPurpose)", handler);
+        }
+        var page = File.ReadAllText(Path.Combine(Root(), "src", "Caddy", "wwwroot", "pages", "providers.js"));
+        Assert.Contains("withStepUp(", page);   // the page asks and tries again instead of showing "stepup.needed"
+    }
+
     [GeneratedRegex(@"\bDateTime(Offset)?\.(Utc)?Now\b")]
     private static partial Regex ClockCall();
 

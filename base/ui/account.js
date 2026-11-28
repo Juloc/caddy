@@ -181,3 +181,77 @@ export function aboutCard(me) {
     h('dt', { text: t('about.base') }), h('dd', { class: 'mono', text: me.app.base })),
     h('div', null, h('a', { class: 'btn outline', href: '/base/catalog.html', target: '_blank', rel: 'noopener' }, icon('external'), t('about.catalog'))));
 }
+
+/* ---------- "confirm it is you" (0.4.7, AUTH-15) ---------- */
+
+/**
+ * Asks the person to confirm it is them before a dangerous step of the app (a bank key, the keys of a DNS provider). The server says how:
+ * the password (a person with an own account), a code of the authenticator (a person of the hub with one here), or a new sign-in at the hub.
+ * Resolves true once confirmed (at once when a confirmation of the last five minutes still stands), false when the person cancels.
+ * For the hub the page leaves for the hub and comes back to `back` (default: this page) with the proof; the promise does not resolve then,
+ * the person presses the button again and the step passes. purpose: a short key that stands in the account's history ('bank.key').
+ */
+export async function confirmIdentity({ purpose, text, back = location.hash, state: given } = {}) {
+  const state = given || await api('GET', '/api/auth/step-up');      // given: { way, fresh, hub } instead of asking (the catalogue)
+  if (state.fresh) return true;
+  if (state.way === 'hub') {
+    return new Promise((resolve) => {
+      let going = false;
+      openDialog({
+        title: t('stepup.title'), size: 's',
+        body: h('div', { class: 'stack' }, text ? h('p', { text }) : null, h('p', { class: 'muted', text: state.hub ? t('stepup.hub', { hub: state.hub }) : t('stepup.hubOff') })),
+        actions: [
+          { label: t('common.cancel'), kind: 'ghost' },
+          state.hub ? { label: t('stepup.hubGo', { hub: state.hub }), icon: 'external', kind: 'primary', run: async () => {
+            const { url } = await api('POST', '/api/auth/hub/confirm', { purpose, back });
+            going = true;
+            location.assign(url);
+            return false;
+          } } : null,
+        ].filter(Boolean),
+        onClose: () => { if (!going) resolve(false); },
+      });
+    });
+  }
+  const totp = state.way === 'totp';
+  const input = totp
+    ? field({ label: t('stepup.code'), name: 'proof', class: 'input code', inputmode: 'numeric', autocomplete: 'one-time-code', required: true })
+    : passwordField({ label: t('account.current'), name: 'proof', autocomplete: 'current-password', required: true });
+  const form = h('form', { class: 'form' }, text ? h('p', { text }) : null, h('p', { class: 'muted', text: t(totp ? 'stepup.totp' : 'stepup.password') }), input);
+  return new Promise((resolve) => {
+    let ok = false;
+    openDialog({
+      title: t('stepup.title'), size: 's', body: form,
+      actions: [
+        { label: t('common.cancel'), kind: 'ghost' },
+        { label: t('stepup.confirm'), icon: 'shield', kind: 'primary', enter: true, run: async () => {
+          clearErrors(form);
+          try { await api('POST', '/api/auth/step-up', { proof: formValues(form).proof, purpose }); }
+          catch (e) {
+            if (!(e instanceof ApiError)) throw e;
+            // the field of the answer is "current" or "code"; here both are the one field "proof"
+            e.fields = { proof: e.fields ? Object.values(e.fields)[0] : e.code };
+            showErrors(form, e);
+            return false;
+          }
+          ok = true;
+        } },
+      ],
+      onClose: () => resolve(ok),
+    });
+  });
+}
+
+/**
+ * Runs a request that needs a confirmation (an endpoint with .RequireStepUp() on the server): when the server answers stepup.needed, asks with
+ * confirmIdentity() and tries once more. Resolves to what fn resolves to, or undefined when the person cancels.
+ *   await withStepUp(() => api('PUT', '/api/bank/key', body), { purpose: 'bank.key' })
+ */
+export async function withStepUp(fn, options = {}) {
+  try { return await fn(); }
+  catch (e) {
+    if (!(e instanceof ApiError) || e.code !== 'stepup.needed') throw e;
+    if (!await confirmIdentity(options)) return undefined;
+    return fn();
+  }
+}

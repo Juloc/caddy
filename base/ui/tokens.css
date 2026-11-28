@@ -65,6 +65,8 @@
   --ok: light-dark(oklch(0.47 0.12 150), oklch(0.78 0.14 150));
   --ok-soft: light-dark(oklch(0.94 0.04 150), oklch(0.30 0.05 150));
   --on-ok-soft: light-dark(oklch(0.33 0.09 150), oklch(0.90 0.07 150));
+  /* money that comes in (0.4.7, finance): a stronger green than --ok for a positive amount as text; at least 4.5:1 on the page and the cards (surface to surface-2) in both schemes */
+  --income: light-dark(oklch(0.50 0.15 150), oklch(0.80 0.18 150));
   --warn: light-dark(oklch(0.70 0.17 75), oklch(0.80 0.15 80));
   --warn-soft: light-dark(oklch(0.96 0.05 85), oklch(0.31 0.05 80));
   --on-warn-soft: light-dark(oklch(0.42 0.12 70), oklch(0.91 0.07 85));

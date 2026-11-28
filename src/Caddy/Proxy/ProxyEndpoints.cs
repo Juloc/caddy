@@ -22,6 +22,9 @@ public sealed record RouteRequest(
 /// </summary>
 internal static class ProxyEndpoints
 {
+    /// <summary>What stands in the account's history when someone confirms before saving the keys of a DNS provider (AUTH-15).</summary>
+    public const string StepUpPurpose = "dns.provider";
+
     public static void MapProxyData(this IEndpointRouteBuilder app)
     {
         // ---------- providers
@@ -37,6 +40,7 @@ internal static class ProxyEndpoints
             var key = v.Text("apiKey", body.ApiKey, 200);
             var password = v.Text("apiPassword", body.ApiPassword, 200);
             if (v.Error is { } error) return error.ToHttp();
+            if (await ctx.RequestServices.GetRequiredService<StepUp>().RequireAsync(ctx, StepUpPurpose) is { Ok: false } notYou) return notYou.Error!.ToHttp();   // AUTH-15: the keys reach the DNS of the domains
             return (await store.CreateProviderAsync(label, customer, endpoint, key, password, ctx.RequestAborted)).ToHttp(Results.Ok);
         }).RequireRole(Roles.Admin);
 
@@ -53,6 +57,8 @@ internal static class ProxyEndpoints
             if (v.Ok && await store.FindProviderAsync(id, ctx.RequestAborted) is { } before && (before.Endpoint != endpoint || before.CustomerNumber != customer) && key.Length == 0)
             { v.Fail("apiKey", "provider.secret_again"); v.Fail("apiPassword", "provider.secret_again"); }
             if (v.Error is { } error) return error.ToHttp();
+            // AUTH-15: new keys need a confirmation; a new name alone does not (another address or customer number needs new keys, see above)
+            if (key.Length > 0 && await ctx.RequestServices.GetRequiredService<StepUp>().RequireAsync(ctx, StepUpPurpose) is { Ok: false } notYou) return notYou.Error!.ToHttp();
             var result = await store.UpdateProviderAsync(id, label, customer, endpoint, key, password, ctx.RequestAborted);
             return result.Ok ? (result.Value is { } p ? Results.Ok(p) : Error.NotFound().ToHttp()) : result.Error!.ToHttp();
         }).RequireRole(Roles.Admin);

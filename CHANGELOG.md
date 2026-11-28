@@ -2,6 +2,14 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
+## Unreleased
+
+- Routes: the dialog has a separate "Zugang" section (everyone or sign-in required) and one save button that saves and applies, with "Nur speichern" next to it; disable and delete carry icons; a route opens in a new tab ("Öffnen"), host and target are links.
+- Overview: says when the proxy runs empty although a state is live (e.g. a new proxy container without its saved state) and offers to load that state again.
+- Security: saving new keys of a DNS provider needs the person to confirm it is them in the last five minutes (AUTH-15 of base 0.4.7).
+- Base 0.4.7: on a phone, disable and delete keep icon and name; an opened save button shows "Nur speichern" as a full button above it; Caddy's own icon everywhere; routes as blocks; times of day from the base; the health check costs almost no CPU (bash over /dev/tcp instead of starting a runtime); memory goes back after a sign-in.
+- Fixes from the rule audit: every server error code has a text in both languages, no code reads the system clock directly, the gate answers unknown requests with a code.
+
 ## 0.3.0 (2026-11-28)
 
 - **Breaking, stack:** minimal Compose files (OPS-02 of base 0.4.3). The app service is `caddy-app`; the app and the proxy share one volume mounted at `/run/caddy` (`admin/`, `secrets/`, `logs/`, `guard/`) instead of four; the two images set user, folders, capability, health check and start command themselves; production has three services and four volumes (`data`, `db`, `caddy`, `shared`) with the database password fixed in the file. Images of 0.2.0 do not fit the new file: set the tags to the next release. Moving an installation: `docs/MIGRATE-STACK.md`.
