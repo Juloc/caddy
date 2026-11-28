@@ -96,7 +96,7 @@ export async function openApply({ title, previewUrl = '/api/proxy/preview', appl
         // the dialog stays: the person reads how it ended, then closes it
         const foot = dlg.el.querySelector('.dialog-foot');
         foot.querySelector('.btn.primary').hidden = true;
-        foot.querySelector('.btn.ghost').textContent = t('common.close');
+        const ghost = foot.querySelector('.btn.ghost'); (ghost.querySelector('span') || ghost).textContent = t('common.close');   // base 0.4.5: the label is a span
         return false;
       } }]),
     ],

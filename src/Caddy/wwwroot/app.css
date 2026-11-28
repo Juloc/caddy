@@ -141,7 +141,6 @@ details.card > summary { cursor: pointer; font-weight: 600; }
 .rt-preview .mono { word-break: break-all; font-size: var(--text-s); }
 .rt-target-row { display: grid; grid-template-columns: minmax(0, 1fr) 110px; gap: var(--s3); }
 .rt-access { margin-top: var(--s5); padding-top: var(--s5); border-top: 1px solid var(--line); }   /* who gets in: apart from the address and the target */
-.rt-apply { margin-top: var(--s4); }
 .rt-rev { display: flex; flex-direction: column; gap: var(--s2); }
 .rt-reason { margin: 0; padding: var(--s2) var(--s3); border-radius: var(--r-s); background: var(--surface-1); color: var(--text-2); font-size: var(--text-s); overflow-wrap: anywhere; }
 .rt-rev-actions { display: flex; align-items: center; gap: var(--s1); margin-left: calc(var(--s2) * -1); }

@@ -157,6 +157,17 @@ body:has(.action-bar, .selection-bar) .shell-main { padding-bottom: calc(var(--t
 .nav-foot { padding-top: var(--s2); border-top: 1px solid var(--glass-edge); }
 
 .avatar { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: var(--r-full); background: var(--accent-soft); color: var(--on-accent-soft); font: 500 var(--text-s)/1 var(--font); text-transform: uppercase; }
+/* avatar() (0.4.5): a picture, a symbol on its category colour or an initial; 32 px in the menu, .av-row 40 px, .av-head 64 px. Round unless .av-square */
+.avatar.av-row { width: 40px; height: 40px; font: 600 var(--text-m)/1 var(--font); }
+.avatar.av-head { width: 64px; height: 64px; font: 600 26px/1 var(--font); }
+.avatar.av-square { border-radius: 28%; }
+.avatar.av-image { overflow: hidden; background: var(--surface-2); }
+.avatar img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.avatar .icon { width: 55%; height: 55%; }
+.avatar.av-row .icon { width: 22px; height: 22px; }
+/* one list, one shape (decision 88): table({ shape }) and dayList({ shape }) set it for every mark inside */
+.marks-round :is(.avatar, .cat-mark, .tick) { border-radius: 50%; }
+.marks-square :is(.avatar, .cat-mark, .tick) { border-radius: 28%; }
 .person { display: flex; align-items: center; gap: var(--s3); min-height: var(--touch); width: 100%; padding: var(--s1) var(--s2); border: 0; background: none; border-radius: var(--r-full); text-align: left; }
 .person:hover { background: color-mix(in oklab, var(--text) 8%, transparent); }
 .person-name { flex: 1 1 auto; min-width: 0; font: 500 var(--text-s)/1.3 var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -206,6 +217,13 @@ body:has(.action-bar, .selection-bar) .shell-main { padding-bottom: calc(var(--t
 .btn.ghost.icon-only:hover { background: color-mix(in oklab, var(--text) 8%, transparent); }
 .btn.wide { width: 100%; }
 .btn:disabled, .btn[aria-disabled="true"] { opacity: 0.4; cursor: not-allowed; }
+.btn > span:empty { display: none; }
+/* split button (0.4.5): the main action and an arrow with a menu, one shape with a fine seam */
+.btn-split { display: inline-flex; align-items: stretch; }
+.btn-split > .btn:first-child { border-start-end-radius: 0; border-end-end-radius: 0; }
+.btn-split > .split-more { width: 40px; padding: 0; border-start-start-radius: 0; border-end-start-radius: 0; box-shadow: inset 1px 0 color-mix(in oklab, currentColor 22%, transparent); }
+.btn-split > .split-more .icon { width: 18px; height: 18px; }
+.btn-split > .split-more[aria-expanded="true"] .icon { transform: rotate(180deg); }
 .btn.busy { position: relative; color: transparent !important; pointer-events: none; }
 .btn.busy::after { content: ""; position: absolute; width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--on-secondary-soft); border-top-color: transparent; animation: spin 0.7s linear infinite; }
 .btn.primary.busy::after, .btn.mini.busy::after { border-color: var(--on-accent-soft); border-top-color: transparent; }
@@ -452,6 +470,10 @@ a.tile:hover, button.tile:hover { border-color: color-mix(in oklab, var(--accent
 .dialog-body { flex: 1 1 auto; min-height: 0; padding: var(--s2) var(--s4) var(--s4); overflow-y: auto; overscroll-behavior: contain; }
 .dialog-foot { display: flex; align-items: center; gap: var(--s2); padding: var(--s3) var(--s4) calc(var(--s4) + env(safe-area-inset-bottom)); border-top: 1px solid var(--hair); }
 .dialog-foot .btn { flex: 1 1 auto; padding-inline: var(--s3); }
+.dialog-foot .btn-split { flex: 1 1 auto; }
+.dialog-foot .btn-split > .btn:first-child { flex: 1 1 auto; }
+.dialog-foot .btn-split > .split-more { flex: none; padding: 0; }
+@media (max-width: 599px) { .dialog-foot-start .btn:has(> .icon) { flex: none; width: var(--control-h); padding: 0; } .dialog-foot-start .btn:has(> .icon) > span { display: none; } }     /* the phone: a start button with a symbol shows the symbol, so the main action keeps its room */
 .dialog-foot-start, .dialog-foot-end { display: flex; align-items: center; gap: var(--s2); }
 .dialog-foot-end { flex: 1 1 auto; justify-content: flex-end; }
 /* two columns in the body: put .dialog-cols in the body and one .dialog-col in each column; below 760 px they stack */
@@ -751,8 +773,8 @@ a.chip:hover, button.chip:hover { background: var(--surface); }
 .table.rich tr.t-row.selected > td { background: var(--accent-soft); }
 .table.rich tr.t-detail > td { height: auto; border-top: 0; padding: 4px 20px 18px 56px; white-space: normal; }
 .table.rich tr.t-detail[hidden] { display: none; }
-.table.rich tr.t-row.off > td:not(.c-act):not(.c-active):not(.c-sel) { opacity: 0.45; }
-.table.rich tr.t-group > td { height: 50px; padding: 0 12px 0 14px; background: var(--surface-1); border-top: 0; }
+.table.rich tr.t-row.off > td:not(.c-active):not(.c-sel) > * { opacity: 0.45; }     /* the content, so a block behind the row keeps its colour; its actions too (the owner) */
+.table.rich tr.t-group > td { height: 50px; padding: 0 12px 0 20px; background: var(--surface-1); border-top: 0; }
 .table.rich tr.t-group:not(:first-child) > td { border-top: 8px solid var(--surface); }
 .table.rich tr.t-group.off .t-gname, .table.rich tr.t-group.off .t-gcount { opacity: 0.45; }
 .table.rich tr.t-group + tr.t-row > td, .table.rich tr.t-detail + tr.t-row > td { border-top-color: var(--hair); }
@@ -767,11 +789,51 @@ a.chip:hover, button.chip:hover { background: var(--surface); }
 .t-fold .icon { width: 18px; height: 18px; transition: transform var(--dur) var(--ease); }
 .t-fold[aria-expanded="false"] .icon { transform: rotate(-90deg); }
 .t-fold:focus-visible { outline: 2px solid var(--accent-ink); }
-/* tree lines: one 22 px cell per level; the last is a branch (mid or end), the ones before are the lines that go on (pass) or not (blank) */
-.t-ln { position: relative; flex: none; align-self: stretch; width: 22px; }
-.t-ln.pass::before, .t-ln.mid::before, .t-ln.end::before { content: ""; position: absolute; left: 10px; top: 0; bottom: 0; border-left: 1.5px solid color-mix(in oklab, var(--text) 14%, transparent); }
-.t-ln.end::before { bottom: 50%; }
-.t-ln.mid::after, .t-ln.end::after { content: ""; position: absolute; left: 10px; top: 50%; width: 10px; border-top: 1.5px solid color-mix(in oklab, var(--text) 14%, transparent); }
+/* the tree (0.4.5, decision 91, the owner's choice): rows are indented one --t-step per level, and the children of a row lie in a soft, rounded block that
+ * begins at the children themselves (their fold button), not under the parent. A deeper level is a smaller block of its own inside it, a shade stronger,
+ * with its own round corners. No lines. Drawn by pseudo-elements, because a table row has no round corners:
+ *   the title cell  ::after the outer block (from --t-x1), ::before the row's own block (from --t-x);  the last cell the same two at the right end;
+ *   the cells between carry the row's own colour, and at the top and bottom of a block a gap in the colour behind it (box-shadow).
+ * table() sets data-level (1 = a child) and t-top / t-bot where a block of the row's level begins or ends, t-end1 where the outer block ends. */
+.table-panel { --t-step: 28px; --t-block: color-mix(in oklab, var(--accent-soft) 50%, var(--surface)); --t-block-in: color-mix(in oklab, var(--accent-soft) 85%, var(--surface)); --t-gap: 4px; --t-edge: 12px; --t-r: var(--r-m); }
+.t-ln { flex: none; align-self: stretch; width: var(--t-step); }
+.table.rich tbody { isolation: isolate; }
+.table.rich tr.t-child > td { position: relative; border-top-color: transparent; --t-own: var(--t-block); --t-behind: var(--surface); }
+.table.rich tr.t-child:not([data-level="1"]) > td { --t-own: var(--t-block-in); --t-behind: var(--t-block); }
+.table.rich td.c-title { --t-pad: 8px; }
+.table.rich td.c-title:first-child { --t-pad: 20px; }     /* the cell's own padding: 20 px at the edge, 8 px after the column of check boxes */
+.table.rich tr.t-child > td.c-title { --t-x1: calc(var(--t-pad) + (var(--depth) - var(--level) + 1) * var(--t-step) - 8px); --t-x: calc(var(--t-x1) + (min(var(--level), 2) - 1) * var(--t-step)); }
+.table.rich tr.t-child > td.c-title { background: none; }
+.table.rich tr.t-child > td.c-title ~ td { background: var(--t-own); }
+.table.rich tr.t-child > td:last-child { background: none !important; }
+.table.rich tr.t-child > td.c-title::before, .table.rich tr.t-child > td.c-title::after, .table.rich tr.t-child > td:last-child::before, .table.rich tr.t-child > td:last-child::after { content: ""; position: absolute; top: 0; bottom: 0; pointer-events: none; }
+.table.rich tr.t-child > td.c-title::before { z-index: -1; left: var(--t-x); right: 0; background: var(--t-own); }
+.table.rich tr.t-child > td:last-child::after { z-index: -1; left: 0; right: var(--t-edge); background: var(--t-own); }
+.table.rich tr.t-child > td.c-title:last-child::before { right: var(--t-edge); }
+.table.rich tr.t-child > td.c-title:last-child::after { display: none; }
+/* the outer block behind a deeper row */
+.table.rich tr.t-child:not([data-level="1"]) > td.c-title::after { z-index: -2; left: var(--t-x1); right: 0; background: var(--t-block); }
+.table.rich tr.t-child:not([data-level="1"]) > td:last-child::before { z-index: -2; left: 0; right: var(--t-edge); background: var(--t-block); }
+.table.rich tr.t-child:not([data-level="1"]) > td:last-child::after { right: calc(var(--t-edge) + 8px); }
+.table.rich tr.t-child.t-end1 > td.c-title::after { bottom: var(--t-gap); border-bottom-left-radius: var(--t-r); }
+.table.rich tr.t-child.t-end1 > td:last-child::before { bottom: var(--t-gap); border-bottom-right-radius: var(--t-r); }
+.table.rich tr.t-child.t-end1 > td.c-title ~ td:not(:last-child) { box-shadow: inset 0 calc(var(--t-gap) * -1) var(--surface); }
+/* the corners and the gaps of the row's own block */
+.table.rich tr.t-child.t-top > td.c-title::before { top: var(--t-gap); border-top-left-radius: var(--t-r); }
+.table.rich tr.t-child.t-bot > td.c-title::before { bottom: var(--t-gap); border-bottom-left-radius: var(--t-r); }
+.table.rich tr.t-child.t-top > td:last-child::after, .table.rich tr.t-child.t-top > td.c-title:last-child::before { top: var(--t-gap); border-top-right-radius: var(--t-r); }
+.table.rich tr.t-child.t-bot > td:last-child::after, .table.rich tr.t-child.t-bot > td.c-title:last-child::before { bottom: var(--t-gap); border-bottom-right-radius: var(--t-r); }
+.table.rich tr.t-child.t-top > td.c-title ~ td:not(:last-child) { box-shadow: inset 0 var(--t-gap) var(--t-behind); }
+.table.rich tr.t-child.t-bot > td.c-title ~ td:not(:last-child) { box-shadow: inset 0 calc(var(--t-gap) * -1) var(--t-behind); }
+.table.rich tr.t-child.t-top.t-bot > td.c-title ~ td:not(:last-child) { box-shadow: inset 0 var(--t-gap) var(--t-behind), inset 0 calc(var(--t-gap) * -1) var(--t-behind); }
+.table.rich tr.t-child.t-bot.t-end1 > td.c-title ~ td:not(:last-child) { box-shadow: inset 0 calc(var(--t-gap) * -1) var(--surface), inset 0 calc(var(--t-gap) * -2) var(--t-block); }
+.table.rich tr.t-child.t-top.t-bot.t-end1 > td.c-title ~ td:not(:last-child) { box-shadow: inset 0 var(--t-gap) var(--t-block), inset 0 calc(var(--t-gap) * -1) var(--surface), inset 0 calc(var(--t-gap) * -2) var(--t-block); }
+.table.rich tr.t-child.t-bot.t-end1 > td.c-title::before, .table.rich tr.t-child.t-bot.t-end1 > td:last-child::after { bottom: calc(var(--t-gap) * 2); }
+/* hover and choice tint the row's own block */
+.table.rich tr.t-child:hover > td.c-title ~ td:not(:last-child), .table.rich tr.t-child:hover > td.c-title::before, .table.rich tr.t-child:hover > td:last-child::after { background: color-mix(in oklab, var(--accent) 9%, var(--t-own)); }
+.table.rich tr.t-child.selected > td.c-title ~ td:not(:last-child), .table.rich tr.t-child.selected > td.c-title::before, .table.rich tr.t-child.selected > td:last-child::after { background: var(--accent-soft); }
+.table.rich tr.t-row:not(.t-child) + tr.t-child > td, .table.rich tr.t-child + tr.t-row:not(.t-child) > td { border-top-color: transparent; }
+.table.rich tr.t-detail { position: relative; z-index: 2; }
 .table.rich .c-sel { width: 44px; padding-right: 0; }
 .table.rich .c-act { width: 1%; text-align: right; }
 .t-acts, .t-acts-m { display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; }
@@ -781,8 +843,21 @@ a.chip:hover, button.chip:hover { background: var(--surface); }
 .t-switch { min-height: 0; }
 .t-sub-m { display: none; }
 .table-tools { display: none; }
+/* choosing only after "Select" (selection.mode 'button', 0.4.5, decision 94): plain rows until then; the button stands above the table at every width */
+.table-panel.on-demand:not(.selecting) .c-sel { display: none; }
+.table-panel.on-demand:not(.selecting) .table.rich :is(th, td).c-title { padding-left: 20px; --t-pad: 20px; }     /* the check column is hidden: the title is at the edge */
+.table-panel.on-demand .table-tools { display: flex; justify-content: flex-end; padding: 10px 14px 6px; }
+.marks-round :is(.t-check, .check input)::before { border-radius: 50%; }
+.marks-round :is(.t-check, .check input) { border-radius: 50%; }     /* the focus ring follows */
 .table-empty .empty { border: 0; background: none; box-shadow: none; }
-@media (max-width: 639px) {
+/* which layout and which columns: by the width of the table's own panel (a container query, 0.4.5, decision 92), not of the window,
+ * so a table beside another card or in a dialog is laid out for the room it has. Below 640 px rows have two lines; a column with from: 'm' | 'l' | 'xl'
+ * shows only from 800, 1000 or 1200 px of the panel's width. */
+.table-panel { container: t-table / inline-size; }
+@container t-table (max-width: 799px) { .table.rich .t-from-m { display: none; } }
+@container t-table (max-width: 999px) { .table.rich .t-from-l { display: none; } }
+@container t-table (max-width: 1199px) { .table.rich .t-from-xl { display: none; } }
+@container t-table (max-width: 639px) {
   .table-wrap { overflow: visible; }
   .table.rich, .table.rich tbody { display: block; }
   .table.rich thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -792,14 +867,28 @@ a.chip:hover, button.chip:hover { background: var(--surface); }
   .table.rich tr.t-row > td { display: block; height: auto; padding: 0; border: 0; background: none !important; }
   .table.rich tr.t-row:hover { background: none; }
   .table.rich tr.t-row.opened, .table.rich tr.t-row.selected { background: var(--surface-1); }
+  /* the block of children on a phone: the rows themselves are blocks here, so the row gets the colour, the indent and the corners; a deeper level draws
+   * its own block inside the row (::before), the row keeps the colour of the outer block around it */
+  .table.rich tr.t-child { position: relative; isolation: isolate; margin: 0 var(--t-edge) 0 calc((var(--depth) - var(--level)) * var(--t-step) + 8px); padding-left: 6px; background: var(--t-block); border-top-color: transparent; }
+  .table.rich tr.t-child[data-level="1"].t-top { margin-top: var(--t-gap); border-top-left-radius: var(--t-r); border-top-right-radius: var(--t-r); }
+  .table.rich tr.t-child[data-level="1"].t-bot, .table.rich tr.t-child.t-end1 { margin-bottom: var(--t-gap); border-bottom-left-radius: var(--t-r); border-bottom-right-radius: var(--t-r); }
+  .table.rich tr.t-child:not([data-level="1"])::before { content: ""; position: absolute; z-index: -1; inset: 0 6px 0 var(--t-step); background: var(--t-block-in); pointer-events: none; }
+  .table.rich tr.t-child:not([data-level="1"]).t-top::before { top: var(--t-gap); border-top-left-radius: var(--t-r); border-top-right-radius: var(--t-r); }
+  .table.rich tr.t-child:not([data-level="1"]).t-bot::before { bottom: var(--t-gap); border-bottom-left-radius: var(--t-r); border-bottom-right-radius: var(--t-r); }
+  .table.rich tr.t-child + tr.t-row:not(.t-child) { border-top-color: transparent; }
+  .table.rich tr.t-child > td::before, .table.rich tr.t-child > td::after { display: none; }
+  .table.rich tr.t-child > td { box-shadow: none !important; }
+  .table.rich tr.t-child.selected { background: var(--accent-soft); }
+  .table.rich { --t-step: 14px; }     /* on a phone a level is a smaller step: the block itself shows what belongs together, and the name keeps its room */
+  .table.rich tr.t-child.selected { background: var(--accent-soft); }
   .table.rich tr.t-row.selected { background: var(--accent-soft); }
   .table.rich tr.t-row.off { opacity: 1; }
   .table.rich tr.t-row > td.m-hide, .table.rich th.m-hide { display: none; }
   .table.rich td.c-title { grid-area: title; min-width: 0; white-space: normal; }
   .t-name { min-height: 0; }
   .t-text { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .table.rich .t-sub-m { display: flex; flex-wrap: nowrap; gap: 0 8px; margin-left: calc(var(--depth, 0) * 22px); font-size: var(--text-xs); color: var(--text-2); overflow: hidden; white-space: nowrap; }
-  .has-folds .t-sub-m { margin-left: calc(var(--depth, 0) * 22px + 34px); }
+  .table.rich .t-sub-m { display: flex; flex-wrap: nowrap; gap: 0 8px; margin-left: calc(var(--depth, 0) * var(--t-step)); font-size: var(--text-xs); color: var(--text-2); overflow: hidden; white-space: nowrap; }
+  .has-folds .table.rich .t-sub-m { margin-left: calc(var(--depth, 0) * var(--t-step) + 34px); }     /* under the text, not under the fold button (wrong since 0.4: the rule lost to the one above) */
   .t-sub-m > span:not(:first-child)::before { content: "·"; margin-right: 8px; }
   .table.rich tr.t-row > td.c-sel { grid-area: ck; display: none; width: auto; margin-right: 12px; }
   .table-panel.selecting tr.t-row > td.c-sel { display: block; }
@@ -807,9 +896,9 @@ a.chip:hover, button.chip:hover { background: var(--surface); }
   .table.rich td.c-active { grid-area: act; width: auto; margin-left: 10px; }
   .t-acts { display: none; }
   .t-acts-m { display: inline-flex; }
-  .table.rich tr.t-row.off > td:not(.c-act):not(.c-active):not(.c-sel) { opacity: 0.45; }
+  .table.rich tr.t-row.off > td:not(.c-active):not(.c-sel) > * { opacity: 0.45; }
   .table.rich tr.t-detail > td { padding: 4px 14px 14px; }
-  .table.rich tr.t-group > td { padding: 0 8px 0 10px; display: block; }
+  .table.rich tr.t-group > td { padding: 0 8px 0 14px; display: block; }
   .table.rich tr.t-group:not(:first-child) > td { border-top: 8px solid var(--surface); }
   .table-tools { display: flex; justify-content: flex-end; padding: 10px 14px 6px; }
   .has-select tr.t-row { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
@@ -819,6 +908,51 @@ a.chip:hover, button.chip:hover { background: var(--surface); }
   .panel, .number-box, .timeline-card, .tabbar, .chip { border: 1px solid CanvasText; }
   .tabbar-item[aria-selected="true"], .chip[aria-pressed="true"] { outline: 2px solid Highlight; }
   .ch-layer { stroke: Canvas; }
+}
+
+/* ---------- dayList (0.4.5, decision 95): a white card per day, its band sticks flush under the top bar (--day-top) and turns to glass while it rides along ---------- */
+.day-list { display: flex; flex-direction: column; overflow-anchor: none; }     /* the list keeps the place itself when rows come in above (Safari has no scroll anchoring) */
+.day-tools { display: flex; justify-content: flex-end; margin-bottom: var(--s2); }
+.day-days { display: flex; flex-direction: column; gap: var(--s3); }
+.day { background: var(--surface); border-radius: var(--r-l); box-shadow: var(--shadow-card); overflow: clip; }
+.day-head { position: sticky; top: var(--day-top, 0px); z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: 44px; margin: 0; padding: 8px 16px; background: var(--surface); font: 700 var(--text-s)/1.3 var(--font); transition: background var(--dur) var(--ease), box-shadow var(--dur) var(--ease); }
+.day-head.stuck { background: var(--glass-strong); backdrop-filter: var(--blur-bar); -webkit-backdrop-filter: var(--blur-bar); box-shadow: 0 1px 0 var(--glass-edge), 0 8px 18px -12px color-mix(in oklab, var(--text) 40%, transparent); }
+.day-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.day-label.today { flex: none; padding: 3px 10px; border-radius: var(--r-full); background: var(--text); color: var(--bg); }
+.day.future .day-label:not(.today) { color: var(--text-2); }
+.day-value { flex: none; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.day-rows { list-style: none; margin: 0; padding: 0 0 6px; }
+.day-item { position: relative; }
+.day-item + .day-item::before { content: ""; position: absolute; z-index: 1; top: 0; left: 16px; right: 16px; border-top: 1px solid var(--hair); }
+.day-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 8px 16px; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+button.day-row { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+@media (hover: hover) { button.day-row:hover { background: color-mix(in oklab, var(--accent) 6%, transparent); } }
+button.day-row:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -3px; border-radius: 14px; }
+.day-item.selected .day-row { background: var(--accent-soft); }
+.day-lead { flex: none; display: grid; place-items: center; min-width: 22px; }
+.day-lead.has-mark { width: 40px; height: 40px; }
+.day-lead > * { grid-area: 1 / 1; }
+.day-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.day-title { font: 600 var(--text-m)/1.3 var(--font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.day-sub { font-size: var(--text-s); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.day-amount { flex: none; font: 600 var(--text-m)/1.3 var(--font); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+.day-row.day-expected :is(.day-title, .day-sub, .day-amount) { font-style: italic; font-weight: 500; color: var(--text-2); }
+.day-edge { display: flex; justify-content: center; min-height: 1px; }
+.day-edge .loading { padding: var(--s4); }
+.day-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--s3); padding: var(--s3); color: var(--text-2); font-size: var(--text-s); }
+.day-empty .empty { border: 0; background: none; box-shadow: none; }
+/* the tick: the base's check box drawn on a row that is a button (a check box cannot sit inside a button); it takes the place of the lead while choosing */
+.tick { display: none; position: relative; width: 22px; height: 22px; border: 2px solid var(--line-strong); border-radius: 7px; background: var(--surface); transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease); }
+.tick::after { content: ""; position: absolute; left: 50%; top: 50%; width: 6px; height: 11px; border: solid transparent; border-width: 0 2.5px 2.5px 0; transform: translate(-50%, -62%) rotate(45deg); }
+.selecting .tick { display: block; }
+.selecting .day-lead > :not(.tick) { display: none; }
+.selected .tick { border-color: var(--accent-ink); background: var(--accent-ink); }
+.selected .tick::after { border-color: var(--surface); }
+@media (forced-colors: active) {
+  .day { border: 1px solid CanvasText; }
+  .tick { border-color: ButtonText; background: Canvas; }
+  .selected .tick { border-color: Highlight; background: Highlight; }
+  .selected .tick::after { border-color: HighlightText; }
 }
 
 /* ---------- categories (0.4.4, decision 87): class="cat-0" ... "cat-9" names the colour (--cat), the parts below use it ---------- */
