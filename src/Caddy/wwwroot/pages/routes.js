@@ -205,7 +205,10 @@ export async function openRouteDialog({ route = null, domainId, label, onDone } 
   domainField.querySelector('input[name=domainId]').addEventListener('change', sync);
 
   const certField = field({ label: t('rt.cert'), name: 'certSource', type: 'select', value: initial.certSource, options: [['inherit', t('route.cert.inherit')], ['wildcard', t('route.cert.wildcard')], ['own', t('route.cert.own')]] });
-  const loginField = switchField({ label: t('rt.login'), name: 'protected', checked: !!initial.protected });
+  // who reaches the route: a section of its own below the two columns, so it is not read as one more detail of the address (the owner, 2026-11-28)
+  const accessTiles = choiceTiles({ name: 'access', label: t('rt.access'), value: initial.protected ? 'login' : 'open',
+    options: [['open', t('rt.access.open'), t('rt.access.open.line')], ['login', t('rt.access.login'), t('rt.access.login.line')]] });
+  const accessSection = h('section', { class: 'rt-access stack s' }, h('span', { class: 'field-label', text: t('rt.access') }), accessTiles);
 
   const typeTiles = choiceTiles({ name: 'kind', label: t('rt.type'), value: kind, onchange: (v) => { kind = v; showKind(); },
     options: [['proxy', t('rt.type.proxy'), t('rt.type.proxy.line')], ['redirect', t('rt.type.redirect'), t('rt.type.redirect.line')], ['answer', t('rt.type.answer'), t('rt.type.answer.line')], ['custom', t('rt.type.custom'), t('rt.type.custom.line')]] });
@@ -233,8 +236,9 @@ export async function openRouteDialog({ route = null, domainId, label, onDone } 
   const applyBox = h('input', { type: 'checkbox', checked: true, onchange: (e) => { applyNow = e.currentTarget.checked; } });
   const form = h('form', { class: 'form rt-form' },
     h('div', { class: 'dialog-cols' },
-      h('div', { class: 'dialog-col' }, h('div', { class: 'stack s' }, h('span', { class: 'field-label', text: t('rt.host') }), modeSeg), subField, domainField, preview, pathField, certField, loginField),
+      h('div', { class: 'dialog-col' }, h('div', { class: 'stack s' }, h('span', { class: 'field-label', text: t('rt.host') }), modeSeg), subField, domainField, preview, pathField, certField),
       h('div', { class: 'dialog-col' }, h('div', { class: 'stack s' }, h('span', { class: 'field-label', text: t('rt.type') }), typeTiles), ...Object.values(groups))),
+    accessSection,
     h('label', { class: 'check rt-apply' }, applyBox, h('span', { text: t('rt.applyNow') })));
 
   const save = async () => {
@@ -243,7 +247,8 @@ export async function openRouteDialog({ route = null, domainId, label, onDone } 
     const p = (v.pathPrefix || '').trim();
     const body = { ...v, kind, label: mode === 'apex' ? '' : mode === 'all' ? '*' : (v.label || '').trim().toLowerCase(), pathPrefix: p ? (p.startsWith('/') ? p : '/' + p) : '/',
       domainId: dom(), enabled: route ? route.enabled : true, upstreamPort: v.upstreamPort ? Number(v.upstreamPort) : null, answerStatus: v.answerStatus ? Number(v.answerStatus) : null };
-    delete body.hostMode;
+    body.protected = v.access === 'login';
+    delete body.hostMode; delete body.access;
     try { if (route) await api('PUT', '/api/routes/' + route.id, body); else await api('POST', '/api/routes', body); }
     catch (e) {
       if (!(e instanceof ApiError)) throw e;
