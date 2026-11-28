@@ -2,11 +2,6 @@
  * The colour of the app is this ONE variable (COLOR-01): the accent itself, cyan; the base derives everything else from it. */
 :root { --accent-color: #00e5ff; }
 
-/* ===== FULL WIDTH (milestone 8, owner 2026-11-28): no "thin sausage" in the middle. The pages take the whole width of the main area with its side padding.
- * This block is the app's own stand-in for what the base will do in 0.4.2 (--content-w gone for every app): REMOVE THE WHOLE BLOCK when that version is synced. ===== */
-:root { --content-w: none; }
-@media (min-width: 900px) { .shell-main { padding-inline: var(--s6); } }   /* base: max(var(--s6), (100% - var(--content-w)) / 2), which is not valid with "none" */
-/* ===== end of FULL WIDTH ===== */
 
 
 .grid2 { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
