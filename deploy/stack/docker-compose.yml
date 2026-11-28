@@ -118,6 +118,7 @@ services:
     # NO "ports:": the app is reached through Caddy (a route for its own host), never directly from outside.
     networks:
       default:
+        aliases: [caddy-app]                 # the proxy reaches the app under this name (gate.appUpstream's default)
       apps:
         aliases: [caddy-app]                 # milestone 7: apps of the family on this shared network call http://caddy-app:8080/api/apps/v1 (a key is needed for anything)
     security_opt: ["no-new-privileges:true"]

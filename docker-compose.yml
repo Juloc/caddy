@@ -91,6 +91,9 @@ services:
         volume:
           subpath: db-secret
     # only this machine reaches the port; put a reverse proxy with HTTPS in front for anything else
+    networks:
+      default:
+        aliases: [caddy-app]                 # the proxy reaches the app under this name (gate.appUpstream's default), here and on the server
     ports:
       - "127.0.0.1:8080:8080"
     security_opt:

@@ -69,7 +69,7 @@ public static class ProxySettingRules
             WarnDays: stored.TryGetValue(CertWarnDays, out var w) && int.TryParse(w, out var wd) ? wd : DefaultWarnDays,
             CriticalDays: stored.TryGetValue(CertCriticalDays, out var c) && int.TryParse(c, out var cd) ? cd : DefaultCriticalDays,
             AppUrl: Str(GateAppUrl) is { Length: > 0 } au ? au : null,
-            AppUpstream: Str(GateAppUpstream) is { Length: > 0 } up ? up : "app:8080",
+            AppUpstream: Str(GateAppUpstream) is { Length: > 0 } up ? up : "caddy-app:8080",   // the alias of the app: unique also on a network shared with other stacks, whose services are often called "app" too
             PublicPort: stored.TryGetValue(GatePublicPort, out var gp) && int.TryParse(gp, out var gpp) ? gpp : 443);
     }
 }

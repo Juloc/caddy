@@ -344,14 +344,14 @@ public class AppRuleTests
     {
         var d = new DomainData(Guid.NewGuid(), "example.com", "single", true, "http", null, true);
         RouteData R(string label, string host, int port) => new(Guid.NewGuid(), d.Id, label, "/", "proxy", 0, true, "inherit", host, port, false, false, false, null, false, null, null, null, null);
-        var built = ConfigBuilder.Build(new Snapshot([], [d], [R("self", "app", 8080), R("hub", "hub", 3000)]), new ProxySettings());
+        var built = ConfigBuilder.Build(new Snapshot([], [d], [R("self", "caddy-app", 8080), R("hub", "hub", 3000)]), new ProxySettings());
         Assert.True(built.Ok);
         var routes = JsonNode.Parse(built.Value.Json)!["apps"]!["http"]!["servers"]!["main"]!["routes"]!.AsArray();
         var firstHostRoute = routes.Select((x, i) => (x, i)).First(t => t.x!["match"]?[0]?["host"] is not null && t.x["match"]![0]!["path"] is null).i;   // the first real route
         // the gate: every host
         var gate = routes.Single(x => x!["match"]?[0]?["path"]?.AsArray().Any(p => (string?)p == "/api/gate/*") == true)!;
         Assert.Null(gate["match"]![0]!["host"]);
-        // the door of the apps: only the host of the route that leads to this app (app:8080), before any real route; the hub's host passes it through to its upstream
+        // the door of the apps: only the host of the route that leads to this app (caddy-app:8080, the default), before any real route; the hub's host passes it through to its upstream
         var door = routes.Where(x => x!["match"]?[0]?["path"]?.AsArray().Any(p => (string?)p == "/api/apps/*") == true).ToList();
         var only = Assert.Single(door)!;
         Assert.Equal(["self.example.com"], only["match"]![0]!["host"]!.AsArray().Select(h => (string)h!).ToArray());
