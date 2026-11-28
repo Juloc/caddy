@@ -7,7 +7,7 @@ Drafts are throw-away files outside the repository; what counts is written here.
 ## For every page
 
 - **Look:** friendly Material 3 like JulOS. Tonal surfaces, no coloured stripes at the side of boxes, no rows of identical figure boxes, no axis and grid clutter. Few words, to the point.
-- **Accent:** cyan (#00e5ff, oklch 0.844 0.146 209) as a bright fill with dark text on it; lines and icons in a darker ink of the same hue (oklch about 0.55). Today the base can only take a hue (`--accent-hue`) and gives every app the same lightness, so cyan would come out dark: see "Wishes for the base".
+- **Accent (changed 2026-11-28 to match the icon):** petrol `#23a6a4` on a pastel cyan-mint background; before: cyan (#00e5ff, oklch 0.844 0.146 209) as a bright fill with dark text on it; lines and icons in a darker ink of the same hue (oklch about 0.55). Today the base can only take a hue (`--accent-hue`) and gives every app the same lightness, so cyan would come out dark: see "Wishes for the base".
 - **Red:** raspberry (oklch about 0.56 0.21 5) for faults. A curve or bar is one colour only: all raspberry in a fault, never green line over red area.
 - **Warning:** a soft pale amber surface with strong amber for text and icons (next to cyan: amber, hue about 75), not a big orange area.
 - **Buttons:** always bold text.
