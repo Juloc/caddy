@@ -8,6 +8,9 @@ namespace Caddy.Statistics;
 /// </summary>
 public sealed record AccessEvent(DateTimeOffset At, string Client, string Host, string Method, string Path, string RawPath, int Status, long Bytes, int DurationMs, string UserAgent, string ContentType)
 {
+    /// <summary>The client is one of the owner's addresses (set by <see cref="StatsStore.ClassifyAsync"/> when the line is read, never by the parser).</summary>
+    public bool Own { get; init; }
+
     /// <summary>A page view: a GET answered 2xx or 304 with an HTML body. Assets and API calls are only requests (a simplification of the old rule; a single-page app's client-side navigation is invisible).</summary>
     public bool IsPageView => Method == "GET" && (Status is >= 200 and < 300 || Status == 304) && ContentType.StartsWith("text/html", StringComparison.OrdinalIgnoreCase);
 }

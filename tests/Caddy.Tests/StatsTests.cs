@@ -193,8 +193,8 @@ public sealed class StatsStoreTests : IClassFixture<TestDb>, IDisposable
         Assert.True(folded >= 1);
         Assert.Equal(hours, await Count("select coalesce(sum(requests),0) from hourly") + await Count("select sum(requests) from daily"));   // nothing lost, nothing counted twice
         Assert.Equal(0, await Count("select count(*) from hourly where hour < '2026-08-01'"));
-        Assert.Equal(("/hot", 2L), (await _store.ReadAsync(c => StatsStore.Query(c, "select key, requests from daily_top where kind = 1 and rank = 1", r => (r.GetString(0), r.GetInt64(1))))).Single());
-        Assert.Equal("/hot", await _store.ReadAsync(c => StatsStore.Scalar<string>(c, "select key from daily_top where kind = 2 and rank = 1")));   // the slowest
+        Assert.Equal(("/hot", 2L), (await _store.ReadAsync(c => StatsStore.Query(c, "select key, requests from daily_top where kind = 1 and rank = 1 and no_own = false", r => (r.GetString(0), r.GetInt64(1))))).Single());
+        Assert.Equal("/hot", await _store.ReadAsync(c => StatsStore.Scalar<string>(c, "select key from daily_top where kind = 2 and rank = 1 and no_own = false")));   // the slowest
     }
 
     [Fact]
@@ -206,7 +206,7 @@ public sealed class StatsStoreTests : IClassFixture<TestDb>, IDisposable
         Assert.Equal((4L, 1L, 1L, 1L), (v.Totals.Requests, v.Totals.PageViews, v.Totals.S4, v.Totals.S5));
         Assert.Equal(0.5, v.Totals.ErrorRate); Assert.Equal(25, v.Totals.P50Ms);
         Assert.Equal(["a.example.com", "b.example.com"], v.Hosts.Select(h => h.Host).Order().ToArray());
-        Assert.Equal("/p/*", v.Paths[0].Key); Assert.Equal(2, v.Paths[0].Requests);
+        Assert.Equal(4, v.Paths.Count); Assert.Contains(v.Paths, p => p is { Key: "/p/*", Host: "b.example.com", Requests: 1 });          // a path comes with its host: the same path of two hosts is two lines
         Assert.Equal(700, v.Slowest[0].Millis); Assert.Equal("requests", v.TopSource); Assert.Equal("hour", v.Granularity);
         Assert.Equal(4L, v.Series.Sum(p => p.Requests));                                         // the series holds all four
         Assert.Equal("198.51.100.1", v.Clients[0].Key); Assert.Equal(4, v.Clients[0].Requests);
@@ -271,6 +271,80 @@ public sealed class StatsStoreTests : IClassFixture<TestDb>, IDisposable
         await _store.WriteAsync([Ev(host: "a.example.com"), Ev(host: "example.com"), Ev(host: "evil1.attacker.test"), Ev(host: "evil2.attacker.test"), Ev(host: "203.0.113.5"), Ev(host: "notexample.com")], Cp, true, default);
         Assert.Equal(["a.example.com", "example.com", "other"], (await _query.HostsAsync(default)).ToArray());
         Assert.Equal(4, await Count("select requests from hourly where host = 'other'"));
+    }
+
+    [Fact]
+    public async Task Requests_from_the_owners_addresses_are_told_apart_when_they_are_read_and_can_be_left_out_on_every_level()
+    {
+        await Setup();
+        await _t.Db.ExecAsync("truncate owner_addresses, sessions, users cascade", default);
+        var user = Ids.New();
+        await _t.Db.ExecAsync("insert into users (id, name, password_hash, totp_secret, totp_confirmed, roles, state) values ($1, 'me', 'x', 'x', true, $2, 'active')", default, user, new[] { "admin" });
+        await _t.Db.ExecAsync("insert into sessions (id, hash, user_id, created_at, last_seen, rotated_at, ip) values ($1, $2, $3, now(), now(), now(), '203.0.113.9')", default, Ids.New(), Ids.Token(8), user);
+        await _t.Db.ExecAsync("insert into owner_addresses (key, last_seen) values ('192.0.2.7', now()), ('2001:db8:0:1::/64', now())", default);
+        var events = await _store.ClassifyAsync([Ev(client: "192.0.2.7"), Ev(client: "203.0.113.9", path: "/mine"), Ev(client: "2001:db8:0:1:aaaa::5", path: "/v6"), Ev(client: "198.51.100.1", path: "/theirs"), Ev(client: "198.51.100.2", path: "/theirs")], default);
+        Assert.Equal([true, true, true, false, false], events.Select(e => e.Own).ToArray());      // a protection address, a signed-in device, an IPv6 address inside a known /64, and two strangers
+        await _store.WriteAsync(events, Cp, true, default);
+        Assert.Equal(5, (await _query.ViewAsync("24h", null, default))!.Totals.Requests);                              // shown: everything
+        var hidden = (await _query.ViewAsync("24h", null, default, hideOwn: true))!;
+        Assert.Equal(2, hidden.Totals.Requests); Assert.Equal(2, hidden.Series.Sum(p => p.Requests)); Assert.Equal(2, hidden.Hosts.Sum(x => x.Requests));
+        Assert.Equal(["/theirs"], hidden.Paths.Select(p => p.Key).ToArray()); Assert.DoesNotContain(hidden.Clients, c => c.Key is "192.0.2.7" or "203.0.113.9"); Assert.Equal(2, hidden.Clients.Count);
+        Assert.Equal(4, (await _query.ViewAsync("24h", "a.example.com", default))!.Paths.Count);
+        // after the fold the finished days have both lists, and the sums keep the two apart
+        await _store.WriteAsync([Ev(at: _clock.GetUtcNow().AddDays(-100), client: "192.0.2.7") with { Own = true }, Ev(at: _clock.GetUtcNow().AddDays(-100))], Cp, true, default);
+        await _store.WriteAsync([Ev(at: _clock.GetUtcNow().AddDays(-1), path: "/hot") with { Own = true }, Ev(at: _clock.GetUtcNow().AddDays(-1), path: "/hot") with { Own = true }, Ev(at: _clock.GetUtcNow().AddDays(-1), path: "/cold")], Cp, true, default);
+        await _store.FoldAsync(90, default);
+        var all = (await _query.ViewAsync("all", null, default))!; var noOwn = (await _query.ViewAsync("all", null, default, hideOwn: true))!;
+        Assert.Equal(10, all.Totals.Requests); Assert.Equal(4, noOwn.Totals.Requests);
+        var month = (await _query.ViewAsync("30d", null, default, hideOwn: true))!;
+        Assert.Equal(["/cold"], month.Paths.Select(p => p.Key).ToArray());                                                    // yesterday's list without the owner's: the two own requests of /hot are not in it
+        Assert.Contains((await _query.ViewAsync("30d", null, default))!.Paths, p => p.Key == "/hot" && p.Requests == 2);
+    }
+
+    [Fact]
+    public async Task A_top_path_comes_with_its_host_on_every_level_and_a_host_can_be_asked_alone()
+    {
+        await Setup();
+        await _store.WriteAsync([Ev(path: "/x"), Ev(path: "/x"), Ev(host: "b.example.com", path: "/x"), Ev(host: "b.example.com", path: "/y", ms: 900)], Cp, true, default);
+        var v = (await _query.ViewAsync("24h", null, default))!;
+        Assert.Equal([("a.example.com", "/x", 2L), ("b.example.com", "/x", 1L), ("b.example.com", "/y", 1L)], v.Paths.Select(p => (p.Host, p.Key, p.Requests)).ToArray());   // the same path of two hosts is two lines
+        Assert.Equal(("b.example.com", "/y"), (v.Slowest[0].Host, v.Slowest[0].Key));
+        Assert.Equal([("b.example.com", "/x"), ("b.example.com", "/y")], (await _query.ViewAsync("24h", "b.example.com", default))!.Paths.Select(p => (p.Host, p.Key)).Order().ToArray());
+        await _store.WriteAsync([Ev(at: _clock.GetUtcNow().AddDays(-1), path: "/old"), Ev(at: _clock.GetUtcNow().AddDays(-1), path: "/old"), Ev(at: _clock.GetUtcNow().AddDays(-1), host: "b.example.com", path: "/old")], Cp, true, default);
+        await _store.FoldAsync(90, default);
+        var month = (await _query.ViewAsync("30d", null, default))!;
+        Assert.Equal(("a.example.com", "/old", 2L), (month.Paths[0].Host, month.Paths[0].Key, month.Paths[0].Requests));
+        Assert.Equal(["b.example.com"], (await _query.ViewAsync("30d", "b.example.com", default))!.Paths.Select(p => p.Host).Distinct().ToArray());
+    }
+
+    [Fact]
+    public async Task A_file_of_the_old_shape_is_changed_once_nothing_is_lost_and_the_old_lists_count_for_both_views()
+    {
+        await Setup();
+        var file = Path.Combine(_dir, "old.duckdb"); Directory.CreateDirectory(_dir);
+        using (var c = new DuckDB.NET.Data.DuckDBConnection("Data Source=" + file))
+        {
+            c.Open();
+            var sums = string.Join(", ", StatsStore.SumColumns.Select(x => x + " bigint not null default 0"));
+            StatsStore.Exec(c, "create table requests (ts timestamp not null, host varchar not null, status smallint not null, method varchar not null, bytes bigint not null, dur integer not null, path varchar not null, client varchar not null, uaclass smallint not null, page boolean not null)");
+            StatsStore.Exec(c, $"create table hourly (hour timestamp not null, host varchar not null, {sums}, primary key (hour, host))");
+            StatsStore.Exec(c, $"create table daily (day date not null, host varchar not null, {sums}, primary key (day, host))");
+            StatsStore.Exec(c, "create table daily_top (day date not null, kind smallint not null, rank smallint not null, key varchar not null, requests bigint not null, bytes bigint not null, millis integer not null, primary key (day, kind, rank))");
+            StatsStore.Exec(c, "insert into requests values ('2026-11-24 10:00:00', 'a.example.com', 200, 'GET', 5, 5, '/p', '198.51.100.1', 1, true)");
+            StatsStore.Exec(c, "insert into hourly (hour, host, requests) values ('2026-11-25 11:00:00', 'a.example.com', 7)");
+            StatsStore.Exec(c, "insert into daily (day, host, requests) values ('2026-01-01', 'a.example.com', 9)");
+            StatsStore.Exec(c, "insert into daily_top values ('2026-01-01', 1, 1, '/old', 9, 90, 0)");
+        }
+        _store = new StatsStore(_t.Db, _clock, file); _query = new StatsQuery(_store, _clock);
+        var v = (await _query.ViewAsync("all", null, default))!;
+        Assert.Equal(16, v.Totals.Requests); Assert.Equal(16, (await _query.ViewAsync("all", null, default, hideOwn: true))!.Totals.Requests);     // before the change nothing was told apart: all of it counts as not own
+        Assert.Equal(("/old", ""), (v.Paths[0].Key, v.Paths[0].Host)); Assert.Equal("/old", (await _query.ViewAsync("all", null, default, hideOwn: true))!.Paths[0].Key);
+        Assert.NotNull(v.OwnSince);
+        Assert.Equal(1, await Count("select count(*) from requests")); Assert.False(await _store.ReadAsync(c => StatsStore.Scalar<bool>(c, "select own from requests")));
+        await _store.WriteAsync([Ev() with { Own = true }], Cp, true, default);                    // the new shape takes writes; a second open leaves the file alone
+        _store.Dispose(); _store = new StatsStore(_t.Db, _clock, file); _query = new StatsQuery(_store, _clock);
+        Assert.Equal(17, (await _query.ViewAsync("all", null, default))!.Totals.Requests);
+        Assert.Equal(16, (await _query.ViewAsync("all", null, default, hideOwn: true))!.Totals.Requests);
     }
 
     [Fact]

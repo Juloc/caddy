@@ -8,6 +8,7 @@ import en from '/i18n/en.js';
 import { overviewPage } from '/pages/overview.js';
 import { routesPage } from '/pages/routes.js';
 import { domainsPage } from '/pages/domains.js';
+import { domainPage } from '/pages/domain.js';
 import { settingsPage } from '/pages/settings.js';
 import { gatePage, deniedPage, decode as decodeGate } from '/pages/gate.js';
 import { protectionPage } from '/pages/protection.js';
@@ -55,8 +56,9 @@ function run(me) {
     '/domains': () => domainsPage(pages),
     '/providers': () => providersPage(pages),
     '/apps': () => appsPage(pages),
-    '/domains/:id/records': (p) => domainsPage(pages, { open: p.id }),
-    '/domains/:id/edit': (p) => domainsPage(pages, { edit: p.id }),
+    '/domains/:id': (p) => domainPage(pages, { id: p.id }),
+    '/domains/:id/records': (p) => domainPage(pages, { id: p.id, tab: 'dns' }),
+    '/domains/:id/edit': (p) => domainPage(pages, { id: p.id, edit: true }),
     '/protection': () => protectionPage(me),
     '/stats': () => statsPage(me),
     '/stats/:host': (p) => statsPage(me, { host: decodeURIComponent(p.host) }),

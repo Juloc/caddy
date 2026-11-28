@@ -42,8 +42,8 @@ internal static class StatsEndpoints
 
     public static void MapStats(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/stats", async (string? period, string? host, StatsQuery q, HttpContext ctx) =>
-            await q.ViewAsync(period ?? "24h", host, ctx.RequestAborted) is { } v ? Results.Ok(v) : Error.Invalid("stats.period", "Unknown period.").ToHttp()).RequireRole(Roles.Admin);   // the top lists hold client addresses
+        app.MapGet("/api/stats", async (string? period, string? host, bool? hideOwn, StatsQuery q, HttpContext ctx) =>
+            await q.ViewAsync(period ?? "24h", host, ctx.RequestAborted, hideOwn ?? false) is { } v ? Results.Ok(v) : Error.Invalid("stats.period", "Unknown period.").ToHttp()).RequireRole(Roles.Admin);   // the top lists hold client addresses
 
         app.MapGet("/api/stats/hosts", async (StatsQuery q, HttpContext ctx) => new { items = await q.HostsAsync(ctx.RequestAborted) });
 
