@@ -66,6 +66,14 @@ public sealed record BaseAppOptions(string Id, string Name, Assembly Assembly)
     /// </summary>
     public bool Embeddable { get; init; }
 
+    /// <summary>
+    /// An app with live data shows a page "Keine Verbindung" when a page is opened without a network (0.4.8, JulOS), instead of the kept start page whose every
+    /// request would then fail. The worker keeps that page (<c>/offline.html</c>, made by the base from the app's name and icon; a file of the same name in the
+    /// app's <c>wwwroot</c> wins) with the files it needs at its install, and answers every page navigation from the network, else with it (SEC-08: static only).
+    /// Off by default: the kept start page stays the fallback.
+    /// </summary>
+    public bool OfflinePage { get; init; }
+
     /// <summary>Paths under /api that accept large bodies (uploads); each of them checks its own limit.</summary>
     public IReadOnlyList<string> LargeBodyPaths { get; init; } = [];
 }

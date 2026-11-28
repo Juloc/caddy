@@ -84,11 +84,7 @@ details.card > summary { cursor: pointer; font-weight: 600; }
 .ov-state { font: 700 1.5rem/1.2 var(--font); letter-spacing: -0.4px; }
 .ov-sub { font-size: var(--text-s); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ov-tile.warn .ov-sub, .ov-tile.bad .ov-sub { color: inherit; }
-.spark { flex: none; width: 46%; max-width: 220px; height: 52px; overflow: visible; }
-.spark .sp-line { fill: none; stroke: var(--accent-ink); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
-.spark .sp-area { fill: var(--accent-soft); stroke: none; }
-.spark.danger .sp-line { stroke: var(--danger); }
-.spark.danger .sp-area { fill: var(--danger-soft); }
+.ov-figure .spark { flex: none; width: 46%; max-width: 220px; height: 52px; }   /* the curve of the base (spark), bigger beside the figure */
 .ov-list { list-style: none; margin: 0; padding: 0; min-height: calc(3 * 52px); }
 .ov-row { display: flex; align-items: center; gap: var(--s3); min-height: 52px; padding: 6px var(--s5); border-top: 1px solid var(--hair); }
 .ov-row-main { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; font-size: var(--text-s); }
@@ -253,8 +249,6 @@ tr.t-row:has(.dm-flag.pend) > td { background: color-mix(in oklab, var(--accent-
 .pr-from { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: var(--text-s); }
 .pr-from .icon { width: 15px; height: 15px; }
 .pr-ends { display: inline-flex; flex-direction: column; gap: 4px; min-width: 90px; font-size: var(--text-s); }
-.pr-track { display: block; height: 4px; border-radius: 2px; background: var(--surface-3); overflow: hidden; }
-.pr-track i { display: block; height: 100%; border-radius: 2px; background: var(--danger); }
 .pr-time { font-variant-numeric: tabular-nums; color: var(--text-2); }
 .pr-note { margin: 0; padding: var(--s3) var(--s4); border-radius: var(--r-m); background: var(--surface-1); color: var(--text-2); font-size: var(--text-s); }
 .pr-sentence { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: var(--text-s); line-height: 1.5; }
@@ -312,8 +306,6 @@ tr.t-row:has(.dm-flag.pend) > td { background: color-mix(in oklab, var(--accent-
 .st-name { display: flex; flex-direction: column; gap: 5px; flex: 1 1 auto; min-width: 0; font-size: var(--text-s); }
 .st-name .mono, .st-hostname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; word-break: normal; font-weight: 600; }
 .st-sub { color: var(--text-2); font-size: var(--text-xs); }
-.st-share { display: block; height: 3px; border-radius: 2px; background: var(--surface-3); overflow: hidden; }
-.st-share i { display: block; height: 100%; border-radius: 2px; background: color-mix(in oklab, var(--accent) 72%, var(--accent-ink)); }
 .st-num { flex: none; font: 700 var(--text-s)/1 var(--font); font-variant-numeric: tabular-nums; }
 .st-two { flex: none; min-width: 4.5em; text-align: right; color: var(--text-2); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .st-none { margin: 0; padding: var(--s5); color: var(--text-2); text-align: center; background: var(--surface); border-radius: 22px; }
@@ -394,8 +386,6 @@ button.set-toggle > .icon:last-child { margin-left: auto; flex: none; width: 18p
 .ap-rules { display: inline-flex; flex-wrap: wrap; gap: var(--s1); }
 .ap-pill { padding: 3px 10px; border-radius: 999px; background: var(--surface-2); font: 600 var(--text-xs)/1.3 var(--font); overflow-wrap: anywhere; }
 .ap-use { display: inline-flex; flex-direction: column; gap: 6px; min-width: 120px; font-size: var(--text-s); }
-.ap-bar { height: 6px; border-radius: 6px; background: var(--surface-2); overflow: hidden; }
-.ap-bar i { display: block; height: 100%; background: var(--accent); }
 .ap-detail { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s5); padding-top: var(--s2); }
 @media (max-width: 799px) { .ap-detail { grid-template-columns: minmax(0, 1fr); } }
 .ap-detail h3 { margin: 0 0 var(--s2); font: 700 var(--text-s)/1.3 var(--font); color: var(--text-2); }

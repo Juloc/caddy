@@ -3,7 +3,7 @@
  * Live: /api/live/stats (the reader's numbers) and /api/stats/live (the requests) are open only while the page is visible. Colours come from the tokens only (COLOR-01). */
 import { t, fmtNumber, fmtDate, locale } from '/base/i18n.js';
 import { h, icon, api, dropdown, confirmDialog, toast, errorText, notice, emptyState, switchField, prefs } from '/base/base.js';
-import { tabs, numberBox, numberStrip, chart, liveFeed, flash } from '/base/parts.js';
+import { tabs, numberBox, numberStrip, chart, liveFeed, flash, meter } from '/base/parts.js';
 import { closeBar, flagOf, countryName } from './common.js';
 import { liveStream, onPageEnd } from './live.js';
 
@@ -96,12 +96,12 @@ export async function statsPage(me, { host = '' } = {}) {
 
   /* ----- lists ----- */
   const listPane = h('div', { class: 'st-list' });
-  const bar = (share) => { const i = h('i'); i.style.width = Math.max(2, share * 100).toFixed(1) + '%'; return h('span', { class: 'st-share' }, i); };
+  const bar = (share, name) => meter({ value: share, max: 1, bare: true, label: name }).el;
   const rank = (rows) => (rows.length ? h('ol', { class: 'st-rank' }, rows.map((r, i) => {
     // a path comes with its host in front of it: notes.example.com/api/x (a list made before the host was kept has the path only)
     const label = r.host ? h('span', { class: 'mono st-hostpath' }, h('span', { class: 'st-pathhost', text: r.host }), r.name) : h('span', { class: r.mono ? 'mono' : 'st-hostname', text: r.name });
     const main = h(r.onClick ? 'button' : 'div', { class: 'st-rank-main' + (r.onClick ? ' click' : ''), type: r.onClick ? 'button' : null, onclick: r.onClick }, h('span', { class: 'st-n', text: String(i + 1) }),
-      h('span', { class: 'st-name' }, label, r.sub ? h('span', { class: 'st-sub', text: r.sub }) : null, bar(r.share)));
+      h('span', { class: 'st-name' }, label, r.sub ? h('span', { class: 'st-sub', text: r.sub }) : null, bar(r.share, (r.host || '') + r.name)));
     return h('li', { class: 'st-row' + (r.active ? ' on' : '') }, main, h('span', { class: 'st-num', text: r.num }), r.second || null);
   })) : h('p', { class: 'st-none', text: t('stats.noData') }));
   const clientBlock = (addr) => h('button', { class: 'btn mini quiet', type: 'button', onclick: async () => {

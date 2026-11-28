@@ -2,7 +2,7 @@
  * changes a grant; the key of an app is shown once in its own dialog. Draft A of the owner's choice. Everything an app sends (names, hosts, results) is shown as text only (SEC-05). */
 import { t, fmtAgo, fmtDate, hasKey } from '/base/i18n.js';
 import { h, icon, api, field, choiceTiles, switchField, formValues, showErrors, clearErrors, openDialog, confirmDialog, toast, emptyState, errorText, ApiError, notice, copyText } from '/base/base.js';
-import { table, chips } from '/base/parts.js';
+import { table, chips, meter } from '/base/parts.js';
 import { loadAll, mainBar, codeText } from './common.js';
 
 const DOOR = 'http://caddy-app:8080';
@@ -10,7 +10,7 @@ const stateTone = { active: 'ok', cert_pending: 'wait', asked: 'wait', removing:
 
 /** The state of one route of an app in words (the reason of a refusal with it). */
 // the usage bar: its width is set through the element, never as a style attribute (the base's CSP forbids inline styles, SEC-02)
-const usageBar = (used, max) => { const fill = h('i'); fill.style.width = `${Math.min(100, Math.round((used / Math.max(1, max)) * 100))}%`; return h('span', { class: 'ap-bar' }, fill); };
+const usageBar = (used, max) => meter({ value: used, max: Math.max(1, max), bare: true, label: t('ap.col.routes'), text: used + ' ' + t('ap.of', { max }) }).el;
 
 export const stateText = (state, reason) => state === 'refused' && reason ? `${t('ap.state.refused')}: ${reasonText(reason)}` : t('ap.state.' + state);
 export const reasonText = (code) => (hasKey('ap.reason.' + code) ? t('ap.reason.' + code) : code);

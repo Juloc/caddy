@@ -1,7 +1,7 @@
 /* The script of the catalogue page: shows the code of every example (read from the example itself), runs the examples that are
  * JavaScript, and lets one try light, dark and any accent hue. English only: the page is for people who build apps. */
 import { h, icon, hydrateIcons, toast, openDialog, confirmDialog, openMenu, splitButton, floatBar, actionBar, selectionBar, navBadge, dropdown, choiceTiles, switchField, field, passwordField, submit, segmented, theme, badge, ApiError } from './base.js';
-import { table, tabs, chips, numberBox, numberStrip, chart, liveFeed, timeline, ring, foldCard, flash, avatar, dayList, dayKey, dayLabelOf } from './parts.js';
+import { table, tabs, chips, numberBox, numberStrip, chart, liveFeed, timeline, ring, foldCard, flash, avatar, dayList, dayKey, dayLabelOf, toolbar, flowSteps, fileDrop, spark, meter } from './parts.js';
 import { authCard, stateCard } from './gate.js';
 import { confirmIdentity } from './account.js';
 import { GLYPHS } from './icons.js';
@@ -342,6 +342,61 @@ const demos = {
     });
     const own = h('button', { class: 'btn', type: 'button', 'aria-pressed': 'false', text: t('table.select'), onclick: () => list.choose() });
     return h('div', { class: 'stack' }, h('div', { class: 'row' }, h('span', { class: 'grow muted', text: 'An own "Select" button' }), own), list.el);
+  },
+  toolbar() {
+    // in an app: the bar stands above a long list (dayList, table); it stays under the shell's head while the list scrolls
+    let account = 'Girokonto', direction = '';
+    const chipsOf = () => [account && { label: account, onRemove: () => { account = ''; bar.setChips(chipsOf()); } }, direction && { label: direction, onRemove: () => { direction = ''; bar.setChips(chipsOf()); } }].filter(Boolean);
+    const bar = toolbar({
+      label: 'Bookings',
+      search: { placeholder: 'Search bookings', onInput: (v) => toast(v ? `Searching for “${v}”` : 'All bookings') },
+      filters: [{ label: 'Filter', icon: 'filter', run: () => { direction = 'Only income'; bar.setChips(chipsOf()); bar.setCount(0, chipsOf().length); } }],
+      menu: [{ label: 'Import a file', icon: 'upload', run: () => toast('Import') }, { label: 'Export', icon: 'download', run: () => toast('Export') }],
+      menuLabel: 'More for this list',
+      chips: chipsOf(),
+    });
+    bar.setCount(0, 1);
+    return bar.el;
+  },
+  flowSteps() {
+    const items = [{ key: 'file', label: 'Datei' }, { key: 'columns', label: 'Spalten und Konto' }, { key: 'dry', label: 'Probelauf' }];
+    let at = 1;
+    const go = (i) => { at = i; s.set(items[i].key); };
+    const s = flowSteps({ label: 'Import', items, value: items[at].key, onSelect: (key) => go(items.findIndex((it) => it.key === key)) });
+    return h('div', { class: 'stack' }, s.el, h('div', { class: 'cluster' }, h('button', { class: 'btn', type: 'button', text: 'Next step', onclick: () => go((at + 1) % items.length) })));
+  },
+  fileDrop() {
+    const drop = fileDrop({ title: 'Drop a file here', hint: 'CSV, MT940, CAMT (XML)', accept: '.csv,.txt,.sta,.mt940,.xml', multiple: true,
+      onFiles: (files) => toast(files.length + ' file(s) chosen') });
+    return drop.el;
+  },
+  tableChoice() {
+    // finance's CSV mapping: the first rows of the file, and above every column what it means
+    const means = [['day', 'Buchungstag'], ['value', 'Valuta'], ['who', 'Empfänger'], ['purpose', 'Zweck'], ['amount', 'Betrag'], ['currency', 'Währung'], ['', 'nicht nutzen']];
+    const rows = [
+      { id: 1, a: '27.11.2026', b: '27.11.2026', c: 'Market Hall', d: 'Card payment 0815', e: '-23,40', f: 'EUR' },
+      { id: 2, a: '26.11.2026', b: '26.11.2026', c: 'Example Energy', d: 'Monthly payment', e: '-64,00', f: 'EUR' },
+      { id: 3, a: '25.11.2026', b: '25.11.2026', c: 'Zora Example', d: 'Rent share', e: '420,00', f: 'EUR' },
+    ];
+    const guess = { a: 'day', b: 'value', c: 'who', d: 'purpose', e: 'amount', f: '' };
+    const columns = Object.keys(guess).map((key, i) => ({ key, label: 'Spalte ' + (i + 1), choice: { options: means, value: guess[key], onchange: (v) => toast(`Spalte ${i + 1}: ${means.find((m) => m[0] === v)[1]}`) } }));
+    return table({ label: 'First rows of the file', columns, rows }).el;
+  },
+  spark() {
+    const hours = [3, 5, 4, 8, 12, 30, 44, 41, 38, 52, 60, 58, 49, 40, 37, 45, 66, 80, 72, 50, 31, 20, 12, 7];
+    const box = (title, s) => h('div', { class: 'panel stack s cat-pad' }, h('div', { class: 'cluster' }, h('b', { class: 'grow', text: title }), h('span', { class: 'muted', text: Math.max(...hours) + ' / h' })), s.el);
+    return h('div', { class: 'cat-grid' },
+      box('Requests, 24 hours', spark(hours, { label: 'Requests in the last 24 hours, 3 to 80 per hour' })),
+      box('Errors', spark(hours.map((n) => Math.round(n / 9)), { tone: 'danger', label: 'Errors in the last 24 hours' })),
+      box('Groceries, 12 months', spark([210, 260, 190, 240, 300, 280, 260, 310, 250, 270, 330, 290], { cat: 0, min: null, label: 'Groceries per month' })));
+  },
+  meter() {
+    const disk = meter({ label: 'Storage', value: 3.2, max: 10, text: '3,2 von 10 GB' });
+    return h('div', { class: 'stack' }, disk.el,
+      meter({ label: 'Certificate', value: 21, max: 90, text: 'noch 21 Tage', tone: 'warn' }).el,
+      meter({ label: 'example.com', value: 0.62, max: 1, cat: 3 }).el,
+      h('div', { class: 'row' }, h('span', { class: 'grow', text: 'In a table cell (bare)' }), h('span', { class: 'cat-cell' }, meter({ value: 12, max: 40, label: 'Share of requests', bare: true }).el)),
+      h('button', { class: 'btn', type: 'button', text: 'Fill up', onclick: () => disk.set(Math.min(10, Math.random() * 10), 10, 'random') }));
   },
   formats() {
     const now = new Date(), hours = (n) => new Date(now.getTime() + n * 3600000);

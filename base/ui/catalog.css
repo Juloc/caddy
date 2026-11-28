@@ -63,3 +63,6 @@
 .cat-host-mark .icon { width: 15px; height: 15px; }
 .cat-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 9px; background: var(--surface-2); color: var(--text-2); font-size: var(--text-xs); }
 .cat-chip .icon { width: 13px; height: 13px; }
+.cat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--s3); }
+.cat-pad { padding: var(--s4); }
+.cat-cell { display: block; width: 160px; flex: none; }
