@@ -2,10 +2,14 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
-## Unreleased
+## 0.3.0 (2026-11-28)
 
 - **Breaking, stack:** minimal Compose files (OPS-02 of base 0.4.3). The app service is `caddy-app`; the app and the proxy share one volume mounted at `/run/caddy` (`admin/`, `secrets/`, `logs/`, `guard/`) instead of four; the two images set user, folders, capability, health check and start command themselves; production has three services and four volumes (`data`, `db`, `caddy`, `shared`) with the database password fixed in the file. Images of 0.2.0 do not fit the new file: set the tags to the next release. Moving an installation: `docs/MIGRATE-STACK.md`.
 - Protection: block lists (Spamhaus DROP, FireHOL Level 1; fetched daily and put into use by themselves from the live state) and country rules (DB-IP data; block or allow only chosen countries and continents; at most 100,000 networks), with flags next to addresses. Page: Schutz, tab "Listen & Länder".
+- Milestone 8, part 1: every page uses the full width; a domain has a page of its own with tabs (DNS records, DDNS and more) instead of a fold-out row; statistics show the host with each path and hide your own requests by default ("Meine Zugriffe ausblenden").
+- Look: a petrol accent and a pastel background in the style of Caddy's new icon (the icon itself shows once base 0.4.5 serves an app's own icon file). Base 0.4.4; faults stay raspberry.
+- Fixes: the DDNS loop reads its next due time (it fell back to 30 s every round); DDNS names `*` and `*.sub`; the statistics reader takes half a batch after a memory error instead of failing on the same piece for ever.
+- README with demo screenshots.
 
 ## 0.2.0 (2026-11-27)
 
