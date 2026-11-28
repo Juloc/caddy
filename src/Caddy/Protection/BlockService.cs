@@ -6,7 +6,7 @@ using Npgsql;
 
 namespace Caddy.Protection;
 
-public sealed record BlockView(Guid Id, string Address, string Reason, string Source, string? Rule, int[] RuleNumbers, DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt, DateTimeOffset? ReleasedAt, string? ActorName, bool Active, bool Trusted);
+public sealed record BlockView(Guid Id, string Address, string Reason, string Source, string? Rule, int[] RuleNumbers, DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt, DateTimeOffset? ReleasedAt, string? ActorName, bool Active, bool Trusted, string? Country = null);
 public sealed record TrustedView(string Address, string Note, DateTimeOffset CreatedAt);
 
 /// <summary>
@@ -24,7 +24,7 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
 
     private const string Columns = "id, address::text, reason, source, rule, rule_numbers, created_at, expires_at, released_at, actor_name, exists (select 1 from block_trusted t where t.address = blocks.address)";
     private BlockView Read(NpgsqlDataReader r) => new(r.GetGuid(0), Host(r.GetString(1)), r.GetString(2), r.GetString(3), r.TextOrNull(4), r.GetFieldValue<int[]>(5), r.Time(6), r.Time(7), r.IsDBNull(8) ? null : r.Time(8), r.TextOrNull(9),
-        r.IsDBNull(8) && r.Time(7) > clock.GetUtcNow(), r.GetBoolean(10));
+        r.IsDBNull(8) && r.Time(7) > clock.GetUtcNow(), r.GetBoolean(10), Caddy.Shield.CountryLookup.Of(r.GetString(1)));
     private static string Host(string inet) => inet.Contains('/') ? inet[..inet.IndexOf('/')] : inet;
 
     /// <summary>

@@ -24,12 +24,21 @@ public static class ConfigBuilder
     /// The digest an owner's preview and apply agree on: the configuration without the routes that apps made. An app may add or change a route between the owner's preview and apply;
     /// that must not make the apply fail with "the data changed after the preview". <paramref name="fallback"/> when the reduced data cannot be built.
     /// </summary>
-    public static string ExpectDigest(Snapshot data, ProxySettings settings, string fallback) =>
-        data.Routes.All(r => r.MadeBy is null) ? fallback : Build(data with { Routes = [.. data.Routes.Where(r => r.MadeBy is null)] }, settings) is { Ok: true } built ? built.Value.Digest : fallback;
+    public static string ExpectDigest(Snapshot data, ProxySettings settings, string fallback)
+    {
+        // the ranges of the block lists and countries are refreshed by the app by itself: they are not part of what a preview and an apply must agree on (section 12)
+        var noApps = data.Routes.All(r => r.MadeBy is null);
+        var shielded = settings.Shield is { } sh && (sh.ListRanges.Count > 0 || sh.CountryRanges.Count > 0 || sh.Never.Count > 0);
+        if (noApps && !shielded) return fallback;
+        var d = noApps ? data : data with { Routes = [.. data.Routes.Where(r => r.MadeBy is null)] };
+        var s = shielded ? settings with { Shield = settings.Shield!.Placeholder() } : settings;
+        return Build(d, s) is { Ok: true } built ? built.Value.Digest : fallback;
+    }
 
     public static Result<ProxyConfig> Build(Snapshot data, ProxySettings settings)
     {
         if (ProxyValidator.Validate(data, settings.CustomHandlers) is { } error) return error;
+        if (Caddy.Shield.Shield.Validate(settings.Shield) is { } shieldError) return shieldError;
         // a protected route needs the address people sign in at: without it the gate could only send them nowhere
         var enabledDomains = data.Domains.Where(d => d.Enabled).Select(d => d.Id).ToHashSet();
         if (string.IsNullOrEmpty(settings.AppUrl) && data.Routes.Where(r => r.Enabled && r.Protected && enabledDomains.Contains(r.DomainId)).ToList() is { Count: > 0 } open)
@@ -130,6 +139,8 @@ public static class ConfigBuilder
         // Other hosts pass /api/apps through to their upstream: another service (the hub) serves that path itself.
         foreach (var host in ordered.Where(x => x.Route.Kind == RouteKinds.Proxy && IsThisApp(x.Route, settings)).Select(x => x.Host).Distinct(StringComparer.Ordinal))
             list.Add(new JsonObject { ["match"] = new JsonArray(new JsonObject { ["host"] = new JsonArray(host), ["path"] = new JsonArray("/api/apps", "/api/apps/*") }), ["handle"] = new JsonArray(Static(404, "Not found")), ["terminal"] = true });
+        // the block lists and the country rules: before the gate's doors and every route of the owner (section 12)
+        foreach (var shieldRoute in ShieldRoutes(settings.Shield)) list.Add(shieldRoute);
         foreach (var host in ordered.Where(x => x.Route.Protected).Select(x => x.Host).Distinct(StringComparer.Ordinal)) foreach (var gateRoute in GateRoutes(host, settings)) list.Add(gateRoute);
         foreach (var (r, _, host) in ordered) list.Add(RouteJson(r, host, settings, protectedHosts));
         list.Add(new JsonObject { ["handle"] = new JsonArray(Static(404, "Not found")) });   // a host nobody owns
@@ -185,6 +196,24 @@ public static class ConfigBuilder
         if (s.GuardTrustedProxy is { Count: > 0 } t) h["trusted_proxy"] = new JsonArray(t.Select(x => (JsonNode)x).ToArray());
         if (s.GuardAllowlist is { Count: > 0 } a) h["allowlist"] = new JsonArray(a.Select(x => (JsonNode)x).ToArray());
         return h;
+    }
+
+    /// <summary>
+    /// The routes of the block lists and the country rules (section 12), in Caddy's own matcher: blocked is "in the ranges and not in the never-set", or in allow mode
+    /// "not in the allowed ranges and not in the never-set". None when nothing is on.
+    /// </summary>
+    internal static IEnumerable<JsonObject> ShieldRoutes(Caddy.Shield.Shield? s)
+    {
+        if (s is null) yield break;
+        var never = Caddy.Shield.Nets.NeverAlways.Concat(s.Never).Distinct(StringComparer.Ordinal).ToArray();
+        JsonObject Ranges(IEnumerable<string> r) => new() { ["client_ip"] = new JsonObject { ["ranges"] = new JsonArray(r.Select(x => (JsonNode)x).ToArray()) } };
+        JsonObject Refuse(JsonObject match, string text) => new() { ["match"] = new JsonArray(match), ["handle"] = new JsonArray(Static(403, text)), ["terminal"] = true };
+        JsonObject InAndNotNever(IEnumerable<string> r) { var m = Ranges(r); m["not"] = new JsonArray(Ranges(never)); return m; }
+        if (s.ListRanges.Count > 0) yield return Refuse(InAndNotNever(s.ListRanges), "Blocked by a block list.");
+        if (!s.CountriesActive) yield break;
+        if (s.CountryMode == Caddy.Shield.Shield.Block && s.CountryRanges.Count > 0) yield return Refuse(InAndNotNever(s.CountryRanges), "Not available from your country.");
+        if (s.CountryMode == Caddy.Shield.Shield.Allow && s.CountryRanges.Count > 0)
+            yield return Refuse(new JsonObject { ["not"] = new JsonArray(Ranges(s.CountryRanges.Concat(never))) }, "Not available from your country.");
     }
 
     private static readonly string[] GateHeaders = ["Remote-User", "X-Gate-Secret", "X-Gate-Host", "X-Gate-Client", "Remote_User", "X_Gate_Secret", "X_Gate_Host", "X_Gate_Client"];

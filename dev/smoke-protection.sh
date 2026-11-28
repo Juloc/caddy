@@ -25,7 +25,7 @@ if [ "$(api GET /api/routes | grep -c '"label":"app"')" = "0" ]; then
   D=$(api POST /api/domains "{\"name\":\"example.com\",\"certPlan\":\"wildcard\",\"challenge\":\"dns\",\"dnsProviderId\":\"$P\"}" | field 'd["id"]')
   api POST /api/routes "{\"domainId\":\"$D\",\"label\":\"app\",\"kind\":\"proxy\",\"upstreamHost\":\"upstream-a\",\"upstreamPort\":9000}" >/dev/null
 fi
-[ "$(apply)" = "applied" ] && pass "applied with the guard in the configuration" || fail "apply"
+case "$(apply)" in applied|noChanges) pass "applied with the guard in the configuration";; *) fail "apply";; esac
 st=$(api GET /api/protection)
 [ "$(echo "$st" | field '"activeBlocks" in d')" = "True" ] && pass "protection status answers" || fail "status: $st"
 ls=$(docker compose exec -T caddy-test ls -ln /run/caddy-guard | tail -n +2)
@@ -40,6 +40,7 @@ for l in reversed(sys.stdin.read().splitlines()):
     except Exception: pass")
 echo "      the proxy sees: $GW"
 [ -n "$GW" ] && pass "client address read from the access log" || fail "no address in the access log"
+set_s shield.drop.enabled false; set_s shield.firehol.enabled false   # the fixtures of the block lists name 203.0.113.0/25, the clients of this script (dev/smoke-lists.sh tests the lists)
 set_s guard.trustedProxy "[\"$GW\"]"; set_s guard.requests 120; set_s guard.burst 30; set_s guard.window '"1m"'
 [ "$(apply)" = "applied" ] && pass "limits and trusted proxy applied" || fail "apply with limits"
 
@@ -110,6 +111,6 @@ sleep 3
 
 echo "== clean up"
 for id in $(api GET /api/blocks | field '" ".join(b["id"] for b in d["active"])'); do api DELETE "/api/blocks/$id" >/dev/null; done
-for k in guard.trustedProxy guard.requests guard.burst guard.window protection.allowlist; do del_s $k; done
+for k in shield.drop.enabled shield.firehol.enabled guard.trustedProxy guard.requests guard.burst guard.window protection.allowlist; do del_s $k; done
 [ "$(apply)" = "applied" ] && pass "settings back to the defaults and applied" || fail "final apply"
 echo; [ "$fails" = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

@@ -6,7 +6,7 @@ public sealed record Totals(long Requests, long PageViews, long Bytes, long S2, 
 public sealed record Point(DateTimeOffset At, long Requests, long PageViews, long Bytes, long Errors, long S3 = 0, long S4 = 0, long S5 = 0);
 public sealed record HostRow(string Host, long Requests, long PageViews, long Bytes, long Errors);
 /// <summary>One line of a top list: the path (or client address) in Key, its host in Host (empty for clients and for lists made before the host was kept).</summary>
-public sealed record TopRow(string Key, long Requests, long Bytes, int Millis, string Host = "");
+public sealed record TopRow(string Key, long Requests, long Bytes, int Millis, string Host = "", string? Country = null);
 public sealed record StatsView(string Period, string? Host, string Granularity, Totals Totals, Totals? Previous, IReadOnlyList<Point> Series, IReadOnlyList<HostRow> Hosts, IReadOnlyList<TopRow> Paths, IReadOnlyList<TopRow> Clients, IReadOnlyList<TopRow> Slowest,
     string TopSource, bool CondensedEarly, string? GapAt, bool HideOwn, string? OwnSince);
 
@@ -92,6 +92,7 @@ public sealed class StatsQuery(StatsStore store, TimeProvider clock)
             slow = StatsStore.Query(c, $"select key, bytes, millis, host from daily_top where kind = 2 and day >= cast(? as date) and no_own = ?{hostPart} order by millis desc, host, key limit 10", x => new TopRow(x.GetString(0), 1, x.GetInt64(1), x.GetInt32(2), x.GetString(3)), a);
         }
         var early = StatsStore.Scalar<string>(c, "select value from meta where key = 'condensed_early'") == "1";
+        clients = [.. clients.Select(x => x with { Country = Caddy.Shield.CountryLookup.Of(x.Key) })];   // the country of each client (flag in the interface)
         return new StatsView(period, host, byDay ? "day" : "hour", total, previous, series, hosts, paths, clients, slow, topSource, early, StatsStore.Scalar<string>(c, "select value from meta where key = 'gap_at'"), hideOwn, StatsStore.Scalar<string>(c, "select value from meta where key = 'own_since'"));
     }
 

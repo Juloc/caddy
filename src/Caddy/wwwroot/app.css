@@ -262,6 +262,27 @@ tr.t-row:has(.dm-flag.pend) > td { background: color-mix(in oklab, var(--accent-
 .pr-dd .dd-button { min-height: 32px; height: 32px; padding: 0 10px; border-radius: 10px; font-size: var(--text-s); font-weight: 700; }
 .table.rich td .pr-sentence { white-space: normal; }
 
+/* Sperrlisten und Länder (ARCHITECTURE, section 12), and the country tag beside an address */
+.pr-addr-cell { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sh-flag { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 9px; background: var(--surface-2); color: var(--text-2); font: 600 var(--text-xs)/1.5 var(--font); white-space: nowrap; }
+.sh-flag-icon { font-size: 1.15em; line-height: 1; }
+.sh-card { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s4); }
+.sh-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); flex-wrap: wrap; }
+.sh-list { display: flex; flex-direction: column; gap: var(--s2); margin: 0; padding: 0; list-style: none; }
+.sh-row { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: var(--s3); padding: var(--s3); border-radius: var(--r-m); background: var(--surface-1); }
+.sh-row-main { display: flex; flex: 1 1 240px; flex-direction: column; gap: 4px; min-width: 0; }
+.sh-row-end { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); }
+.sh-facts, .sh-note, .sh-small, .sh-credit { margin: 0; color: var(--text-2); font-size: var(--text-s); }
+.sh-note, .sh-credit { font-size: var(--text-xs); }
+.sh-err { display: inline-flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--warn); font-size: var(--text-s); }
+.sh-err .icon { flex: none; width: 15px; height: 15px; }
+.sh-pick { display: flex; flex-direction: column; gap: var(--s2); }
+.sh-add { max-width: 22rem; }
+.sh-range { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.sh-range.over { color: var(--danger); }
+.sh-card > .dm-chip { align-self: flex-start; }
+.sh-card .seg span { padding-inline: 8px; font-size: var(--text-s); white-space: nowrap; }
+
 /* Statistik */
 .st-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: var(--s5); align-items: start; }
 .st-main { min-width: 0; }

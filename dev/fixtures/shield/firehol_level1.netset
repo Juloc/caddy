@@ -1,0 +1,7 @@
+# firehol_level1 (test fixture: documentation addresses only)
+# the full bogons are in the real list: the private networks must still pass
+10.0.0.0/8
+127.0.0.0/8
+172.16.0.0/12
+192.168.0.0/16
+203.0.113.0/25

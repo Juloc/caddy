@@ -5,7 +5,7 @@ using Microsoft.Extensions.Hosting;
 
 namespace Caddy.Statistics;
 
-public sealed record LiveLine(long Seq, DateTimeOffset At, string Client, string Method, string Host, string Path, int Status, int Ms, bool Own);
+public sealed record LiveLine(long Seq, DateTimeOffset At, string Client, string Method, string Host, string Path, int Status, int Ms, bool Own, string? Country = null);
 public sealed record ReaderMeters(long Lines, long Bytes, long BusyMs, long Cycles, long Offset, long Skipped, long Gaps, long Unparsed, long Rows, bool StatsOn);
 
 /// <summary>
@@ -93,7 +93,7 @@ public sealed class AccessLogReader(StatsStore stats, ProtectionService protecti
             var extra = ProtectionSettings.Read(await settings.GetInstanceAsync(ct)).Rules.ScannerExtra;
             protection.Count(events, extra);
             lock (_ringGate)
-                foreach (var e in events.TakeLast(RingSize)) { _ring.AddLast(new LiveLine(++_seq, e.At, e.Client, e.Method, e.Host, e.Path, e.Status, e.DurationMs, e.Own)); if (_ring.Count > RingSize) _ring.RemoveFirst(); }
+                foreach (var e in events.TakeLast(RingSize)) { _ring.AddLast(new LiveLine(++_seq, e.At, e.Client, e.Method, e.Host, e.Path, e.Status, e.DurationMs, e.Own, Caddy.Shield.CountryLookup.Of(e.Client))); if (_ring.Count > RingSize) _ring.RemoveFirst(); }
         }
         _busyMs += (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         // a backlog just ended: its lines and events were large short-lived garbage; give the memory back at once instead of keeping it until the next collection

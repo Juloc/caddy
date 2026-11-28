@@ -9,3 +9,6 @@ New ideas land here, not in code. One line each, with the date. The owner decide
 ## Wishes for the base (the owner, 2026-11-26)
 
 Done in base 0.4.0 and in use here: the floating bottom pill, the main actions at the lower edge, and the bright accent (cyan, `--accent-color: #00e5ff`).
+- 2026-11-28: a Caddy module (or a larger step in the guard) that matches a client against ranges with a prefix tree: the built-in `client_ip` compares with every range in turn, which is why a country selection is bounded at 100,000 networks (section 12). With it "only Europe" (300,000 networks) would cost microseconds. The guard module and netcp stay unchanged until the owner decides otherwise.
+- 2026-11-28: for the allow mode, close small gaps between ranges of the allowed countries (they hold addresses without a country) to cut the networks to a third; a rule of how large a gap may be closed has to be chosen and its false allows measured.
+- 2026-11-28: count what the list and country routes refuse (today they are 403s in the access log, so statistics count them, but the page does not show them apart).

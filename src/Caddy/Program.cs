@@ -27,7 +27,7 @@ builder.AddBase(new BaseAppOptions("caddy", "Caddy", typeof(Program).Assembly)
     // one person in 1.0: the owner, an administrator (SCOPE.md, decisions of 2026-11-24)
     Roles = [new AppRole("admin", new Localized("Administrator", "Administration"))],
     Migrations = [MigrationSet.FromAssembly(typeof(Program).Assembly, "app")],
-    Settings = [.. ProxySettingRules.All, .. ProtectionSettings.Rules_, .. Caddy.Statistics.StatsSettings.Rules, .. AppStore.Rules],
+    Settings = [.. ProxySettingRules.All, .. ProtectionSettings.Rules_, .. Caddy.Statistics.StatsSettings.Rules, .. AppStore.Rules, .. Caddy.Shield.ShieldSettings.Rules],
     // the gate is the one own door: the proxy proves itself with the gate secret, the session cookie never counts there (SEC-07)
     Doors = [GateEndpoints.Door, AppEndpoints.Door],
 });
@@ -63,6 +63,12 @@ builder.Services.AddSingleton<RevisionStore>();
 builder.Services.AddSingleton<IRevisionStore>(sp => sp.GetRequiredService<RevisionStore>());
 builder.Services.AddSingleton<ISnapshotSource, SnapshotSource>();
 builder.Services.AddSingleton<IProxySettingsSource, ProxySettingsSource>();
+// block lists and countries (milestone 8): the data, the fetching, and the one worker that applies new data from the live snapshot
+builder.Services.AddSingleton(_ => new Caddy.Shield.ShieldFetcher());
+builder.Services.AddSingleton<Caddy.Shield.ShieldService>();
+builder.Services.AddSingleton<Caddy.Shield.ShieldApplier>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Caddy.Shield.ShieldApplier>());
+builder.Services.AddHostedService<Caddy.Shield.ShieldBackground>();
 builder.Services.AddSingleton<ISecretFiles, SecretFiles>();
 builder.Services.AddSingleton<IApplyLock, PgApplyLock>();
 builder.Services.AddSingleton<IProxyGateway, ProxyGateway>();
@@ -77,6 +83,8 @@ builder.Services.AddSingleton<AppApplier>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<AppApplier>());
 
 var app = builder.Build();
+// a never-block entry that lies inside a listed range must reach the proxy soon: the applier looks again
+app.Services.GetRequiredService<BlockService>().Changed += app.Services.GetRequiredService<Caddy.Shield.ShieldApplier>().Poke;
 // the old statistics move from PostgreSQL into the DuckDB file BEFORE migration 017 drops their tables; a failure stops the start (the container restarts and tries again), never loses them
 await Caddy.Statistics.StatsMover.MoveWithRetryAsync(app.Services, app.Logger);
 await app.StartBaseAsync();
@@ -106,6 +114,7 @@ app.MapAppGrants();
 app.MapDns();
 app.MapDdns();
 app.MapProtection();
+Caddy.Shield.ShieldEndpoints.MapShield(app);
 Caddy.Statistics.StatsEndpoints.MapStats(app);
 Caddy.Live.LiveEndpoints.MapLive(app);
 app.Run();

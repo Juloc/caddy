@@ -716,6 +716,85 @@ The server part is built (`src/Caddy/Apps/`, migration 019). Everything above ho
 - **The owner's preview.** The digest of a preview (`expect`) is of the configuration without the routes apps made, so an ask between preview and apply does not end in `apply.changed_since_preview`.
 - **Smaller:** rotate-key accepts `{"overlap": false}` (the old key ends at once); `apps.reserved` always gets the label of this app's own host and of the hub's (`hub.url`) added; `last_call_at` is set only by a call with a valid key; `null` in `patterns` is a field error.
 
+## 12. Lists and countries (milestone 8, points 3 and 4; decided 2026-11-28)
+
+Two protections that act on **networks**, which the guard module's block file cannot (it takes single addresses and IPv6 /64 only; the module stays unchanged, section 5). They are enforced by **Caddy's own matcher** `client_ip`, written into the configuration by the pure builder. Code: `src/Caddy/Shield/`.
+
+### What comes from where
+
+| Source | URL (official) | Format | Fetched | Setting (default) |
+|---|---|---|---|---|
+| Spamhaus DROP v4 + v6 | `https://www.spamhaus.org/drop/drop_v4.json`, `.../drop_v6.json` | JSON lines `{"cidr":"1.10.16.0/20","sblid":..}`, last line `{"type":"metadata",...}` | once a day (the terms forbid more than hourly and ask for daily) | `shield.drop.enabled` (on) |
+| FireHOL Level 1 | `https://iplists.firehol.org/files/firehol_level1.netset` | text, `#` comments, one network or address per line (IPv4) | once a day | `shield.firehol.enabled` (on) |
+| DB-IP "IP to Country Lite" | `https://download.db-ip.com/free/dbip-country-lite-YYYY-MM.csv.gz` | gzip CSV `first,last,CC`, IPv4 and IPv6 mixed, no header, `ZZ` = unknown (checked on 2026-11-28: 732,796 rows, 4.6 MB gzip, 32 MB text) | monthly (this month's file, last month's if this one is not there yet) | no switch: loaded whenever a country feature or a flag is shown |
+
+Spamhaus asks for credit: the page shows the source name and the copyright line of the metadata record. DB-IP is CC BY 4.0: "IP-Daten von DB-IP.com" with a link to `https://db-ip.com` in "Über Caddy" and next to every country feature. **Not** Tor, **not** AbuseIPDB (owner's decision).
+
+FireHOL Level 1 contains the **full bogons** (10/8, 172.16/12, 192.168/16, 127/8, 224/3 ...), so "never block" is not optional (below): the app's own network is inside that list.
+
+### How a fetch works (the outbound rules of `Outbound.cs`)
+
+`ShieldFetcher` opens connections only through `Outbound.Handler` (no system proxy, no connection to private, loopback or link-local addresses, checked where it connects). On top: **https only**; the handler follows no redirect, the fetcher follows at most 2 and **only to the same host over https**; a time limit per file (60 s; 5 min for the country file); a size limit counted while reading (2 MiB per list, 40 MiB gzip and 256 MiB decompressed for the country file, so a bomb stops); **strict parsing**: a line counts only as a canonical address or network, not wider than /8 (IPv4) or /16 (IPv6) (a line `0.0.0.0/0` can never take the internet), no host bits set; every other line is skipped and counted (`skipped`); at most 100,000 networks per list. **A failed fetch, a parse that finds nothing, or a list that shrank to under half of the last good one keeps the last good list** and records the error (shown on the page). The result is stored aggregated (fewest CIDRs) in the table `shield_lists` (migration 022); the country file is kept as downloaded in the data folder (`BASE_DATA/shield/dbip-country-lite.csv.gz`, temp file and rename), with its row in `shield_lists`, and parsed into memory at start and after a download.
+
+**Development and tests never use the internet.** With `CADDY_DEVELOPMENT=1` and `CADDY_SHIELD_FIXTURES=<directory>` (environment only, never a setting: the same rule as `DevSetup`), the fetcher reads `drop_v4.json`, `drop_v6.json`, `firehol_level1.netset` and `dbip-country-lite.csv.gz` from that directory (`dev/fixtures/shield/`, mounted by `dev/test-caddy.yml`). In production the variable is ignored.
+
+### Country data in memory
+
+`CountryTable`: two sorted arrays (IPv4 as `uint`, IPv6 as `UInt128`; start, end, a packed two-letter code), binary search. Rows are accepted only when well formed and in order, and a row that overlaps the previous one is skipped and counted; `ZZ` means "no country". `Lookup(IPAddress)` gives the code or null; an IPv4-mapped address is looked up as IPv4. `CountryLookup` holds the current table (replaced as a whole) and the field `country` (a code, absent when unknown) is added to every answer that shows a client address: blocks, suggestions, events and limiter blocks of the protection page, the clients and live lines of statistics, the audit of the apps where an address shows. The browser makes the flag (regional indicator letters from the code) and the name (`Intl.DisplayNames`, the page's language); no country name is in the code.
+
+**Continents** are a fixed table in the code (`Continents`: ISO code to AF, AN, AS, EU, NA, OC, SA, as GeoNames has it: Russia and Cyprus are Europe; Turkey, Georgia, Armenia, Azerbaijan, Kazakhstan Asia; Central America and the Caribbean North America), tested against every code of the real DB-IP file. A rule names countries and/or continents; the app expands them to codes when it builds.
+
+### The config: routes before the owner's routes
+
+On the main server, **after** the guard, the header clean-up and the gate's and apps' 404 rules, and **before** the gate's doors and every route of the owner, the builder adds up to two routes (none when nothing is on):
+
+1. *lists*: `match: [{client_ip: {ranges: [<active list networks>]}, not: [{client_ip: {ranges: <never>}}]}]` -> static 403 "Blocked by a block list.", terminal.
+2. *countries*, block mode: the same with the chosen countries' CIDRs ("Not available from your country."); allow mode: `match: [{not: [{client_ip: {ranges: <allowed CIDRs + never>}}]}]` -> 403.
+
+The matchers of one set are ANDed; `not` with several sets means "none of them". `client_ip` is the address Caddy finds with the server's `trusted_proxies` (strict, right-most untrusted address of `X-Forwarded-For`, section 5): with `guard.trustedProxy` set it is the address the guard module and the access log use; without, the connecting address. So the three agree.
+
+**Never blocked, the sound way:** not a subtraction from the ranges (a /32 cut out of a /16 makes sixteen networks, and the owner's addresses change) but the `not` clause **in the same route**: a request is blocked only if its address is in the ranges **and not** in the never-set. The never-set: the private, loopback, link-local, unique-local and carrier-grade-NAT ranges (always: this keeps the app's own network, the verify step's probe and every container working), `protection.allowlist` (the owner's addresses), `guard.trustedProxy` (front proxies), the "never block this address again" list (`block_trusted`) and the owner's own addresses of the last 30 days (`owner_addresses`: the signed-in devices; IPv6 as /64). The last two are dynamic, so they go into the config only when they lie **inside** an active range (a pure test on the sorted ranges): an address no list names needs no entry and causes no apply. Country allow mode uses the same set; an address the table does not know is **refused** in allow mode ("only these countries" means exactly that; the page says it).
+
+**Safety:** allow mode with an empty or missing country table would block everybody, so the builder **refuses** (`shield.no_data`); a selection over the bound is refused (`shield.too_large`). A request answered by these routes is a 403 in the access log, so statistics count it.
+
+### Size, and the bound
+
+Measured on the real files (2026-11-28, aggregated to the fewest CIDRs):
+
+| Selection | CIDRs | JSON in the config |
+|---|---|---|
+| DROP + FireHOL L1 (both lists) | 4,696 (4,612 IPv4 + 84 IPv6) | about 90 KB |
+| countries `CN` + `RU` (block) | 38,163 | 0.7 MB |
+| `DE` | 55,789 | 1.1 MB |
+| `US` | 271,881 | 5.3 MB |
+| all of Europe (DB-IP's codes) | 299,890 | 5.8 MB |
+
+Caddy's `client_ip` compares with every range in turn, so the cost per request grows with the count. The bound `Shield.MaxCountryRanges` (100,000) is fixed from the measurement on the test stack (section "As built" below). Over it the build is refused and the page shows the count of the selection **before** the apply, with the bound.
+
+### The apply path
+
+The settings `shield.drop.enabled`, `shield.firehol.enabled`, `shield.country.mode` (off, block, allow), `shield.country.codes`, `shield.country.continents` are instance settings (OPS-03). Changing them is an **owner's change**: it goes live with the next apply (preview, validate, apply, verify, roll back; the page says so, as for the limiter).
+
+The data reach the builder through `ProxySettings.Shield`, which `ProxySettingsSource` fills at every read from the stored lists and the in-memory table. A revision stores the settings it was built with (milestone 7), but the ranges are **not** repeated in every revision: they are kept once, by digest, in `shield_sets` (migration 022), and the settings carry the digest; sets no revision names are deleted by the daily clean-up. The preview digest (`expect`) is made with placeholder ranges, so a list refresh between preview and apply does not end in `apply.changed_since_preview`; the apply takes the newest data.
+
+**The refresh applies by itself, from the live snapshot** (chosen, and why): `ShieldApplier` is built like milestone 7's `AppApplier`, with the same engine and rules. When a fetch changed a list, the country file of a new month arrived, or a never-block entry now lies inside a range, it builds from **the live revision's data and settings** with only `Shield` replaced (the live spec: which lists, which mode and codes; fresh ranges and never-set), so the owner's unapplied work never goes along, and runs `ApplyEngine` with `Kind = "app"`, `ExpectLiveRevision`, `KeepSecretFiles`, actor "Block lists (automatic)". Nothing is applied when the live proxy has drifted or the live revision has no settings snapshot (state `blocked`; the page says "new data waits for the next apply"), when the range digests equal the live ones, when no list or country rule is on in the **live** revision, or within a minute of the last apply. The owner's own apply always takes the newest data. Why not "mark pending only": a list a day old is a protection that does not protect, and the path exists and is tested with the wanted guarantees (live base, stale-base check, drift stop, rollback). Cost: one history entry per change (a list at most daily; the country file monthly; a never-block entry inside a range at most hourly).
+
+### The page
+
+On the protection page a new tab **Listen und Länder** with two cards. *Block lists*: per source a switch, the number of networks, last update (or the last error with the date of the last good list), "live / waits for the next apply", the copyright line; one sentence on what is never blocked. *Countries*: the mode (off / block these / only these), chosen countries and continents, the range count of the choice with the bound, the DB-IP attribution, the rule "your own addresses, your signed-in devices and the never-block list always pass". A flag and code (title: the name) appear next to the addresses of the protection page, statistics and the apps' audit. Every text through `t()` in German and English.
+
+### Tests and proof
+
+Unit: the three parsers (strict, malformed lines skipped and counted, wide networks refused, size limits), CIDR aggregation, the never-set and the "inside an active range" test, the builder's routes (order before the owner's routes, ranges, 403, both country modes, empty allow mode refused, over the bound refused, nothing when off, an evaluator of a built route against sample addresses incl. an own address inside a listed network), the country lookup (v4, v6, mapped, edges, gaps, `ZZ`), the continent table; with the database: the list store (the last good list kept), `shield_sets`, the revision round trip, the applier's rules. By running: `dev/smoke-lists.sh`.
+
+### As built (milestone 8, points 3 and 4; 2026-11-28)
+
+- **The bound is 100,000 networks for the country rule** (`Shield.MaxCountryRanges`; the lists 200,000 together, each list 100,000). Measured with Caddy 2.10 from `caddy/Dockerfile` on this machine (an own Caddy instance with one `client_ip` route of N networks plus the `not` clause; a client in no range, so every range is compared; 1,500 requests on one connection, a request without the route costs 360-500 us here): N = 38,163 (`CN` + `RU`): 673 us per request, config 0.7 MB, `POST /load` 111 ms; 55,789 (`DE`): 827 us, 1.1 MB, 157 ms; 100,000: 1,348 us, 1.8 MB, 234 ms; 271,881 (`US`): 2,677 us, 5.3 MB, 621 ms; 299,890 (Europe): 3,017 us, 5.8 MB, 697 ms. The cost is about 8 ns per network on every request of every host (and, in allow mode, also for the allowed ones). **Proposal and decision made here:** bound at 100,000 (about 1 ms more per request, a config under 2 MB, a load under a quarter of a second); "only Europe", "only the US" and "block the US" are over it and refused with the count shown before the apply. The two lists (4,696 networks) cost about 40 us. A prefix-tree module would remove the limit (IDEAS.md); a closing of small gaps in allow mode would cut the networks to a third (IDEAS.md).
+- **The apply itself on the test stack with the real file** (732,778 rows loaded into memory from the gzip in 0.8 s): selection `DE` (55,789 networks): preview 133 ms, apply 685 ms (build, secrets, load, verify, seal), the diff shows the ranges as one line; Europe: the preview answers `shield.too_large` at once. Memory: **the table is in memory only while something needs it** (decision of the coordinator, 2026-11-28). It is not read at the start; a page that shows a country, a build whose selection changed, or a country fetch loads it (a lookup on an empty table answers "no country" once and asks the loader; under a second), and the background loop drops it after 15 minutes without use and runs one compacting collection. A build whose key (the file's digest and the codes) is unchanged does not need the table at all, because Caddy matches the ranges, not the app. Measured idle anonymous memory of the app (RssAnon in the container, the real 732,778-row file on disk, fresh start): **36-37 MB with the table not loaded** (the idle state), 49-58 MB while loaded (peak 58 MB with an open protection page, whose live stream looks up every event), **46-47 MB a few minutes after the drop** (the runtime does not give back all of the freed heap). The earlier version, which loaded the table at the start, held 91 MB.
+- **Where the files are:** `src/Caddy/Shield/` (`Nets` networks as numbers, `ListParsers`, `CountryTable`, `Continents`, `Shield` the model and its checks, `ShieldFetcher`, `ShieldService`, `ShieldApplier` with `ShieldBackground`, `ShieldEndpoints`), the routes in `ConfigBuilder.ShieldRoutes`, migration 022, `pages/shield.js` for the page. The builder only reads `ProxySettings.Shield`; `ProxySettingsSource` fills it.
+- **Endpoints** (administrator): `GET /api/shield` (lists with state, count, last fetch, error, live or waiting; the country selection with its network count and the bound; the catalogue of codes and continents), `POST /api/shield/refresh` ("fetch now": at most once an hour per source), `GET /api/shield/country?address=`. The field `country` (absent when unknown) is added to blocks, suggestions, events, limiter blocks, the clients of statistics and the live lines. The apps' audit page shows no addresses, so it has no flag.
+- **Decided while building:** the history entry of an automatic apply has kind `shield` (migration 022 widens the check; the actor is "Block lists (automatic)"). The `not` set of dynamic entries (never-block list, signed-in devices) is recomputed at every build; a change of the never-block list pokes the applier (a minute), an owner's new device is looked at every hour. A request refused by these routes is also a 403 in the access log, so the rating's `errors` rule can see such a client as a suggestion; it is harmless (the address is refused anyway) and not filtered. **Not done:** a count of what the list and country routes refused, apart from the 403s in statistics.
+
 ## Open points: decided by the orchestrator (2026-11-24)
 
 1. **Reading the real installation: not yet.** The orchestrator asks the owner when milestone 1 runs against the test Caddy. Until then the import is built and tested against the fixture.

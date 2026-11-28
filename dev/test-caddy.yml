@@ -83,7 +83,9 @@ services:
     group_add: ["1900"]
     environment:
       CADDY_DEVELOPMENT: "1"   # plain http to the fakes, documentation addresses believed (review of milestone 3, point 7)
+      CADDY_SHIELD_FIXTURES: /fixtures/shield   # block lists and country data from small files, never from the internet (ARCHITECTURE.md, section 12); only counts together with CADDY_DEVELOPMENT
     volumes:
+      - ./dev/fixtures/shield:/fixtures/shield:ro
       - admin:/run/caddy-admin
       - secrets:/run/caddy-secrets
       - logs:/var/log/caddy:ro

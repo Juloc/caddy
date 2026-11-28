@@ -4,7 +4,8 @@
 import { t, fmtAgo, fmtDate, fmtNumber, hasKey } from '/base/i18n.js';
 import { h, icon, api, field, segmented, choiceTiles, dropdown, formValues, showErrors, clearErrors, openDialog, confirmDialog, toast, errorText, ApiError, notice, emptyState } from '/base/base.js';
 import { table, tabs, numberBox, numberStrip, chart, flash } from '/base/parts.js';
-import { mainBar, closeBar, fmtTime } from './common.js';
+import { mainBar, closeBar, fmtTime, countryTag } from './common.js';
+import { shieldPane } from './shield.js';
 import { liveStream, onPageEnd } from './live.js';
 
 /** The rules: key (the setting names use it), icon, and the numbers of its sentence: [name, setting key, default, min, max]. */
@@ -63,8 +64,8 @@ export async function protectionPage(me) {
 
   /* ----- Sperren ----- */
   const blockRows = () => [
-    ...blocks.active.map((b) => ({ id: b.id, kind: 'block', b, address: b.address, until: new Date(b.expiresAt).getTime(), since: b.createdAt, total: new Date(b.expiresAt) - new Date(b.createdAt) })),
-    ...(S.limiterBlocks || []).map((l) => ({ id: 'l:' + l.address, kind: 'limiter', address: l.address, until: new Date(l.until).getTime(), since: null, total: 0 })),
+    ...blocks.active.map((b) => ({ id: b.id, kind: 'block', b, address: b.address, country: b.country, until: new Date(b.expiresAt).getTime(), since: b.createdAt, total: new Date(b.expiresAt) - new Date(b.createdAt) })),
+    ...(S.limiterBlocks || []).map((l) => ({ id: 'l:' + l.address, kind: 'limiter', address: l.address, country: l.country, until: new Date(l.until).getTime(), since: null, total: 0 })),
   ];
   const whyOf = (b) => (b.source === 'auto' && b.rule ? t('prot.rule.' + b.rule, { a: fmtNumber(b.ruleNumbers[0] ?? 0), b: fmtNumber(b.ruleNumbers[1] ?? 0) }) : b.reason);
   const fromCell = (r) => {
@@ -94,7 +95,7 @@ export async function protectionPage(me) {
   const blocksTable = table({
     label: t('pr.tab.blocks'), rows: blockRows(), rowKey: (r) => r.id,
     columns: [
-      { key: 'address', label: t('prot.address'), render: (r) => h('span', { class: 'mono pr-addr', text: r.address }) },
+      { key: 'address', label: t('prot.address'), render: (r) => h('span', { class: 'pr-addr-cell' }, h('span', { class: 'mono pr-addr', text: r.address }), countryTag(r.country)) },
       { key: 'why', label: t('prot.reason'), phone: 'sub', render: (r) => (r.kind === 'limiter' ? t('pr.why.limiter') : whyOf(r.b)) },
       { key: 'from', label: t('pr.col.from'), phone: 'hide', render: fromCell },
       { key: 'since', label: t('pr.col.since'), phone: 'hide', render: (r) => (r.since ? fmtAgo(r.since) : '') },
@@ -105,11 +106,11 @@ export async function protectionPage(me) {
   });
 
   /* ----- Vorschläge ----- */
-  const sugRows = () => (S.suggestions || []).filter((x) => !ignored.has(x.address + '|' + x.hits.map((q) => q.rule).join(','))).map((x) => ({ id: x.address, address: x.address, hits: x.hits }));
+  const sugRows = () => (S.suggestions || []).filter((x) => !ignored.has(x.address + '|' + x.hits.map((q) => q.rule).join(','))).map((x) => ({ id: x.address, address: x.address, country: x.country, hits: x.hits }));
   const sugTable = table({
     label: t('pr.tab.suggest'), rows: sugRows(), rowKey: (r) => r.id,
     columns: [
-      { key: 'address', label: t('prot.address'), render: (r) => h('span', { class: 'mono pr-addr', text: r.address }) },
+      { key: 'address', label: t('prot.address'), render: (r) => h('span', { class: 'pr-addr-cell' }, h('span', { class: 'mono pr-addr', text: r.address }), countryTag(r.country)) },
       { key: 'rule', label: t('pr.col.rule'), phone: 'hide', render: (r) => r.hits.map((q) => ruleName(q.rule)).join(', ') },
       { key: 'what', label: t('pr.col.what'), phone: 'sub', render: (r) => r.hits.map(hitText).join(' · ') },
     ],
@@ -126,7 +127,7 @@ export async function protectionPage(me) {
     label: t('pr.tab.events'), rows: evRows(), rowKey: (r) => r.id,
     columns: [
       { key: 'at', label: t('pr.col.time'), render: (r) => h('span', { class: 'pr-time', title: fmtDate(r.at), text: fmtTime(r.at) }) },
-      { key: 'address', label: t('prot.address'), phone: 'sub', render: (r) => h('span', { class: 'mono pr-addr', text: r.address || '' }) },
+      { key: 'address', label: t('prot.address'), phone: 'sub', render: (r) => h('span', { class: 'pr-addr-cell' }, h('span', { class: 'mono pr-addr', text: r.address || '' }), countryTag(r.country)) },
       { key: 'kind', label: t('pr.col.what'), phone: 'sub', render: (r) => (r.kind === 'rate_limit' ? t('pr.ev.rate') : r.kind === 'blocked' || r.kind === 'list_block' ? t('pr.ev.blocked') : t('prot.event.other')) },
       { key: 'host', label: t('pr.col.request'), phone: 'hide', render: (r) => h('span', { class: 'mono', text: r.host || '' }) },
     ],
@@ -202,12 +203,16 @@ export async function protectionPage(me) {
     actions: (r) => (r.own ? [{ label: t('pr.ex.remove'), kind: 'main', run: async () => { try { await r.remove(); await refreshAll(); } catch (e) { toast(errorText(e), { kind: 'danger' }); } } }] : []),
   });
 
+  /* ----- Listen und Länder (section 12) ----- */
+  const shield = shieldPane();
+  shield.reload().catch(() => {});
+
   /* ----- the page: tabs, panels, bar ----- */
-  const panes = { blocks: blocksTable.el, suggest: h('div', { class: 'stack s' }, h('p', { class: 'pr-note', text: t('pr.sug.note') }), sugTable.el), events: evTable.el, rules: rulesTable.el, exceptions: exTable.el };
+  const panes = { blocks: blocksTable.el, suggest: h('div', { class: 'stack s' }, h('p', { class: 'pr-note', text: t('pr.sug.note') }), sugTable.el), events: evTable.el, rules: rulesTable.el, lists: shield.el, exceptions: exTable.el };
   const pane = h('div', { class: 'pr-pane' }, panes[tab]);
   const tabItems = () => [{ value: 'blocks', label: t('pr.tab.blocks'), count: blocks.activeTotal }, { value: 'suggest', label: t('pr.tab.suggest'), count: sugRows().length }, { value: 'events', label: t('pr.tab.events') },
-    { value: 'rules', label: t('pr.tab.rules') }, { value: 'exceptions', label: t('pr.tab.exceptions'), count: trusted.length + allow().length }];
-  const tabBar = tabs({ label: t('nav.protection'), value: tab, items: tabItems(), onchange: (v) => { tab = v; pane.replaceChildren(panes[v]); bar(); } });
+    { value: 'rules', label: t('pr.tab.rules') }, { value: 'lists', label: t('pr.tab.lists') }, { value: 'exceptions', label: t('pr.tab.exceptions'), count: trusted.length + allow().length }];
+  const tabBar = tabs({ label: t('nav.protection'), value: tab, items: tabItems(), onchange: (v) => { tab = v; pane.replaceChildren(panes[v]); if (v === 'lists') shield.reload().catch(() => {}); bar(); } });
   const setCount = (value, n) => { const b = tabBar.querySelector(`[data-value="${value}"] .tabbar-count`); if (b && b.textContent !== String(n)) b.textContent = String(n); };
   const bar = () => {
     if (tab === 'blocks') mainBar({ addLabel: t('prot.new'), onRoute: () => blockDialog({ done: refreshAll }) });
