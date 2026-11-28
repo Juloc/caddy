@@ -1,36 +1,41 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Caddy">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#1beeff"/>
-      <stop offset="1" stop-color="#00d2ee"/>
+      <stop offset="0" stop-color="#d2fcfb"/>
+      <stop offset="1" stop-color="#9eeef6"/>
     </linearGradient>
     <linearGradient id="wave" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#4ff5ff" stop-opacity=".55"/>
-      <stop offset="1" stop-color="#7ff9ff" stop-opacity=".75"/>
+      <stop offset="0" stop-color="#c4fafa" stop-opacity=".9"/>
+      <stop offset="1" stop-color="#8ce8f4" stop-opacity=".7"/>
     </linearGradient>
-    <radialGradient id="glow" cx=".5" cy=".38" r=".5">
-      <stop offset="0" stop-color="#ffffff" stop-opacity=".35"/>
-      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
-    </radialGradient>
+    <linearGradient id="shield" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5bc9c2"/>
+      <stop offset="1" stop-color="#168e93"/>
+    </linearGradient>
+    <filter id="soft" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#0b6f74" flood-opacity=".22"/>
+    </filter>
     <clipPath id="tile"><rect width="512" height="512" rx="120"/></clipPath>
   </defs>
   <g clip-path="url(#tile)">
     <rect width="512" height="512" fill="url(#bg)"/>
-    <path d="M0 470C70 380 160 330 250 320c90-10 170-70 262-150V512H0z" fill="url(#wave)"/>
+    <path d="M0 430c60-70 120-100 200-112 110-16 200-60 312-150V512H0z" fill="url(#wave)"/>
   </g>
-  <g fill="none" stroke="#0b2b37" stroke-width="22" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M256 92c-44 28-96 44-156 56v116c0 92 62 150 156 184 94-34 156-92 156-184V148c-60-12-112-28-156-56z" fill="url(#glow)"/>
-    <rect x="183" y="166" width="146" height="44" rx="14" fill="#f6fdff"/>
-    <rect x="183" y="222" width="146" height="44" rx="14" fill="#f6fdff"/>
-    <path d="M256 266v62"/>
-    <path d="M244 346c-6-18-20-26-38-26h-40M268 346c6-18 20-26 38-26h40"/>
-    <path d="M182 302l-18 18 18 18M330 302l18 18-18 18"/>
+  <path d="M256 100c-30 22-80 42-128 52-9 2-15 10-15 19v86c0 98 60 160 143 194 83-34 143-96 143-194v-86c0-9-6-17-15-19-48-10-98-30-128-52z" fill="url(#shield)" filter="url(#soft)"/>
+  <g fill="#eefafa">
+    <rect x="178" y="170" width="156" height="48" rx="20"/>
+    <rect x="178" y="226" width="156" height="48" rx="20"/>
   </g>
-  <g fill="#0b2b37">
-    <rect x="200" y="181" width="40" height="13" rx="6.5"/>
-    <rect x="200" y="237" width="40" height="13" rx="6.5"/>
-    <circle cx="295" cy="187.5" r="7.5"/><circle cx="313" cy="187.5" r="7.5"/>
-    <circle cx="295" cy="243.5" r="7.5"/><circle cx="313" cy="243.5" r="7.5"/>
+  <g fill="#5e9a96">
+    <rect x="198" y="187" width="38" height="13" rx="6.5"/>
+    <rect x="198" y="243" width="38" height="13" rx="6.5"/>
+    <circle cx="290" cy="193.5" r="7.5"/><circle cx="310" cy="193.5" r="7.5"/>
+    <circle cx="290" cy="249.5" r="7.5"/><circle cx="310" cy="249.5" r="7.5"/>
   </g>
-  <circle cx="256" cy="350" r="18" fill="#f6fdff" stroke="#0b2b37" stroke-width="14"/>
+  <g fill="none" stroke="#eefafa" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M256 274v60" stroke-width="10" stroke-opacity=".75"/>
+    <path d="M246 340c-6-24-24-36-50-36h-28M266 340c6-24 24-36 50-36h28" stroke-width="13"/>
+    <path d="M186 286l-18 18 18 18M326 286l18 18-18 18" stroke-width="13"/>
+  </g>
+  <circle cx="256" cy="348" r="19" fill="#eefafa"/>
 </svg>
