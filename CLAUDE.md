@@ -1,6 +1,6 @@
 # Caddy: working rules
 
-Built on the shared base of the app family. base version: **0.4.3** (the copy in `base/`).
+Built on the shared base of the app family. base version: **0.4.4** (the copy in `base/`).
 
 0. **Scope first.** Read [docs/SCOPE.md](docs/SCOPE.md) before starting: one milestone is open at a time, the design is in `docs/ARCHITECTURE.md` before any feature code, new ideas go into [docs/IDEAS.md](docs/IDEAS.md). The real proxy is production: development touches only the test Caddy.
 1. **The rulebook is [base/RULES.md](base/RULES.md).** Every rule there applies here; cite the numbers (`AUTH-03`) in comments and reviews. A SHOULD rule that this app does not follow is written down with its reason in `docs/DECISIONS.md`.
