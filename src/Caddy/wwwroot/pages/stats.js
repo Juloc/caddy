@@ -2,7 +2,7 @@
  * the lists in tabs (Hosts, Pfade, Langsamste, Clients; a click on a host filters the whole page), and the live feed beside (a fifth tab on a phone).
  * Live: /api/live/stats (the reader's numbers) and /api/stats/live (the requests) are open only while the page is visible. Colours come from the tokens only (COLOR-01). */
 import { t, fmtNumber, fmtDate, locale } from '/base/i18n.js';
-import { h, icon, api, dropdown, confirmDialog, toast, errorText, notice, emptyState } from '/base/base.js';
+import { h, icon, api, dropdown, confirmDialog, toast, errorText, notice, emptyState, switchField, prefs } from '/base/base.js';
 import { tabs, numberBox, numberStrip, chart, liveFeed, flash } from '/base/parts.js';
 import { closeBar } from './common.js';
 import { liveStream, onPageEnd } from './live.js';
@@ -35,19 +35,21 @@ const kindOf = (s) => (s >= 500 ? 'danger' : s >= 400 ? 'warn' : s >= 300 ? 'mut
 
 export async function statsPage(me, { host = '' } = {}) {
   closeBar();
-  const state = { period: '24h', host };
+  const state = { period: '24h', host, hideOwn: prefs.get('stats.hideOwn', true) !== false && prefs.get('stats.hideOwn', true) !== 'false' };   // "hide my requests": on unless the person turned it off
   const { items: hostNames } = await api('GET', '/api/stats/hosts');
   let counts = new Map(), view = null, listTab = 'hosts';
   const root = h('div', { class: 'page wide stack st-page' });
   const body = h('div', { class: 'st-main stack' });
   const aside = h('aside', { class: 'st-aside' });
   const phone = matchMedia('(max-width: 1099px)');
+  const columns = matchMedia('(min-width: 1500px)');   // wide: the four lists stand side by side, each with its title; narrower: tabs
 
   /* ----- the live feed (the same element sits beside the page, or in the fifth tab on a phone) ----- */
   const feed = liveFeed({ title: t('stats.live'), label: t('stats.live'), max: 60 });
   let source = null;
   const feedRow = (l) => {
     if (state.host && l.host.toLowerCase() !== state.host.toLowerCase()) return;
+    if (state.hideOwn && l.own) return;
     feed.add({ tone: kindOf(l.status), dotLabel: String(l.status), time: new Date(l.at).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
       title: h('span', { class: 'st-req' }, h('span', { class: 'st-method', text: l.method }), h('b', { text: l.host }), h('span', { class: 'mono', text: l.path })),
       meta: `${l.status} · ${l.client} · ${l.ms} ms` });
@@ -75,7 +77,13 @@ export async function statsPage(me, { host = '' } = {}) {
     state.host = v; try { history.replaceState(null, '', '#/stats' + (v ? '/' + encodeURIComponent(v) : '')); } catch { /* the address bar is a convenience */ }
     feed.clear(); drawHost(); load();
   }
-  const filters = h('div', { class: 'rt-bar st-filters' }, chipSlot, periodTabs, hostSlot);
+  const ownSwitch = switchField({ label: t('stats.hideOwn'), name: 'hideOwn', checked: state.hideOwn, onchange: async (e) => {
+    const on = e.currentTarget.checked; state.hideOwn = on;
+    prefs.set('stats.hideOwn', on).catch((err) => toast(errorText(err), { kind: 'danger' }));
+    closeFeed(); feed.clear(); openFeed(); load();
+  } });
+  ownSwitch.classList.add('st-own');
+  const filters = h('div', { class: 'rt-bar st-filters' }, chipSlot, periodTabs, hostSlot, ownSwitch);
 
   /* ----- numbers, chart ----- */
   let boxes = h('div');
@@ -90,8 +98,10 @@ export async function statsPage(me, { host = '' } = {}) {
   const listPane = h('div', { class: 'st-list' });
   const bar = (share) => { const i = h('i'); i.style.width = Math.max(2, share * 100).toFixed(1) + '%'; return h('span', { class: 'st-share' }, i); };
   const rank = (rows) => (rows.length ? h('ol', { class: 'st-rank' }, rows.map((r, i) => {
+    // a path comes with its host in front of it: notes.example.com/api/x (a list made before the host was kept has the path only)
+    const label = r.host ? h('span', { class: 'mono st-hostpath' }, h('span', { class: 'st-pathhost', text: r.host }), r.name) : h('span', { class: r.mono ? 'mono' : 'st-hostname', text: r.name });
     const main = h(r.onClick ? 'button' : 'div', { class: 'st-rank-main' + (r.onClick ? ' click' : ''), type: r.onClick ? 'button' : null, onclick: r.onClick }, h('span', { class: 'st-n', text: String(i + 1) }),
-      h('span', { class: 'st-name' }, h('span', { class: r.mono ? 'mono' : 'st-hostname', text: r.name }), r.sub ? h('span', { class: 'st-sub', text: r.sub }) : null, bar(r.share)));
+      h('span', { class: 'st-name' }, label, r.sub ? h('span', { class: 'st-sub', text: r.sub }) : null, bar(r.share)));
     return h('li', { class: 'st-row' + (r.active ? ' on' : '') }, main, h('span', { class: 'st-num', text: r.num }), r.second || null);
   })) : h('p', { class: 'st-none', text: t('stats.noData') }));
   const clientBlock = (addr) => h('button', { class: 'btn mini quiet', type: 'button', onclick: async () => {
@@ -101,22 +111,31 @@ export async function statsPage(me, { host = '' } = {}) {
   const listFor = (key, v) => {
     const top = (rows, f) => Math.max(1, ...rows.map(f));
     if (key === 'hosts') { const m = top(v.hosts, (r) => r.requests); return rank(v.hosts.map((r) => ({ name: r.host, num: compact(r.requests), share: r.requests / m, active: state.host === r.host, onClick: () => setHost(state.host === r.host ? '' : r.host), second: h('span', { class: 'st-two', text: bytes(r.bytes) }) }))); }
-    if (key === 'paths') { const m = top(v.paths, (r) => r.requests); return rank(v.paths.map((r) => ({ name: r.key, mono: true, num: compact(r.requests), share: r.requests / m, second: h('span', { class: 'st-two', text: bytes(r.bytes) }) }))); }
-    if (key === 'slowest') { const m = top(v.slowest, (r) => r.millis); return rank(v.slowest.map((r) => ({ name: r.key, mono: true, num: fmtNumber(r.millis) + ' ms', share: r.millis / m, second: h('span', { class: 'st-two', text: bytes(r.bytes) }) }))); }
+    const ofHost = (r) => (r.host ? { host: r.host, active: state.host === r.host, onClick: () => setHost(state.host === r.host ? '' : r.host) } : {});   // a click on the host of a path filters the page to it
+    if (key === 'paths') { const m = top(v.paths, (r) => r.requests); return rank(v.paths.map((r) => ({ name: r.key, mono: true, num: compact(r.requests), share: r.requests / m, ...ofHost(r), second: h('span', { class: 'st-two', text: bytes(r.bytes) }) }))); }
+    if (key === 'slowest') { const m = top(v.slowest, (r) => r.millis); return rank(v.slowest.map((r) => ({ name: r.key, mono: true, num: fmtNumber(r.millis) + ' ms', share: r.millis / m, ...ofHost(r), second: h('span', { class: 'st-two', text: bytes(r.bytes) }) }))); }
     const m = top(v.clients, (r) => r.requests);
     return rank(v.clients.map((r) => ({ name: r.key, mono: true, num: compact(r.requests), share: r.requests / m, second: clientBlock(r.key) })));
   };
   const tabItems = () => [{ value: 'hosts', label: t('stats.hosts') }, { value: 'paths', label: t('stats.paths') }, { value: 'slowest', label: t('stats.slowest') }, { value: 'clients', label: t('stats.clients') }, ...(phone.matches ? [{ value: 'live', label: t('stats.live') }] : [])];
   const tabSlot = h('div', { class: 'st-tabs' });
   function drawLists() {
+    if (columns.matches && !phone.matches) {
+      tabSlot.replaceChildren();
+      listPane.replaceChildren(h('div', { class: 'st-cols' }, ['hosts', 'paths', 'slowest', 'clients'].map((k) => h('section', { class: 'st-colbox' }, h('h3', { class: 'st-coltitle', text: t('stats.' + k) }), view ? listFor(k, view) : ''))), topNote());
+      aside.replaceChildren(feed.el);
+      return;
+    }
     if (listTab === 'live' && !phone.matches) listTab = 'hosts';
     tabSlot.replaceChildren(tabs({ label: t('stats.lists'), value: listTab, items: tabItems(), onchange: (v) => { listTab = v; drawLists(); } }));
     if (listTab === 'live') { listPane.replaceChildren(feed.el); aside.replaceChildren(); return; }
-    listPane.replaceChildren(view ? listFor(listTab, view) : '');
+    listPane.replaceChildren(view ? listFor(listTab, view) : '', ...(listTab === 'paths' || listTab === 'slowest' ? [topNote()] : []));
     aside.replaceChildren(feed.el);
   }
-  phone.addEventListener('change', drawLists);
-  onPageEnd(() => phone.removeEventListener('change', drawLists));
+  // over more than a week each finished day keeps only its 20 busiest paths: say so under the lists
+  const topNote = () => (view && view.topSource === 'daily' ? h('p', { class: 'st-note', text: t('stats.topDaily') }) : '');
+  phone.addEventListener('change', drawLists); columns.addEventListener('change', drawLists);
+  onPageEnd(() => { phone.removeEventListener('change', drawLists); columns.removeEventListener('change', drawLists); });
 
   const readerLine = h('p', { class: 'st-reader' });
   const notices = h('div', { class: 'stack s' });
@@ -124,7 +143,7 @@ export async function statsPage(me, { host = '' } = {}) {
   /* ----- loading ----- */
   let token = 0;
   async function load() {
-    const mine = ++token, q = (host) => `/api/stats?period=${state.period}${host ? '&host=' + encodeURIComponent(host) : ''}`;
+    const mine = ++token, q = (host) => `/api/stats?period=${state.period}&hideOwn=${state.hideOwn}${host ? '&host=' + encodeURIComponent(host) : ''}`;
     const [v, all, reader] = await Promise.all([api('GET', q(state.host)), state.host ? api('GET', q('')) : null, api('GET', '/api/stats/reader').catch(() => null)]);
     if (mine !== token) return;
     view = v;
@@ -138,7 +157,8 @@ export async function statsPage(me, { host = '' } = {}) {
     ], t('stats.title')));
     area.el.querySelector('.ch-head b').textContent = t(v.granularity === 'day' ? 'stats.perDay' : 'stats.perHour');
     area.update(chartData(v));
-    notices.replaceChildren(...[reader && !reader.enabled ? notice(t('stats.off'), 'warn') : null, v.condensedEarly ? notice(t('stats.early'), 'warn') : null, v.gapAt ? notice(t('stats.gap', { when: fmtDate(v.gapAt) }), 'info') : null].filter(Boolean));
+    notices.replaceChildren(...[reader && !reader.enabled ? notice(t('stats.off'), 'warn') : null, v.condensedEarly ? notice(t('stats.early'), 'warn') : null, v.gapAt ? notice(t('stats.gap', { when: fmtDate(v.gapAt) }), 'info') : null,
+      state.hideOwn && v.ownSince && v.series.length && new Date(v.series[0].at) < new Date(v.ownSince) ? notice(t('stats.ownSince', { when: fmtDate(v.ownSince) }), 'info') : null].filter(Boolean));
     drawHost(); drawLists();
     readerLine.textContent = reader ? t('stats.readerLine', { lines: fmtNumber(reader.meters.lines), size: bytes(reader.sizes.total), ceiling: bytes(reader.ceilingMegabytes * 1048576), days: reader.sizes.level1Days, skipped: fmtNumber(reader.meters.skipped + reader.meters.unparsed) }) : '';
   }
@@ -154,6 +174,6 @@ export async function statsPage(me, { host = '' } = {}) {
   await load();
   const empty = view.totals.requests === 0 && !state.host && state.period === '24h' && !view.hosts.length;
   body.append(notices, boxes, area.el, h('div', { class: 'st-lists' }, tabSlot, listPane), readerLine);
-  root.append(filters, empty ? emptyState({ icon: 'activity', title: t('stats.empty.title'), text: t('stats.empty.text') }) : h('div', { class: 'st-grid' }, body, aside));
+  root.append(filters, empty ? emptyState({ icon: 'activity', title: t('stats.empty.title'), text: t(state.hideOwn ? 'stats.empty.own' : 'stats.empty.text') }) : h('div', { class: 'st-grid' }, body, aside));
   return { title: '', body: root };
 }

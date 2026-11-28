@@ -301,7 +301,7 @@ Milestone 3 (list and change records, DDNS) is **not** done through the module: 
 |---|---|---|---|
 | 1 | **single requests**, compact: time, host, status, method, bytes, duration, shortened path, client, user-agent class, page-view flag | **7 days**, shorter when the ceiling asks for it (below) | `requests` (one table, rows in time order) |
 | 2 | **sums per host and hour**: requests, page views, bytes, status classes, a 12-bucket latency histogram | **90 days** | `hourly` |
-| 3 | **sums per day and host**, the same columns, plus the 20 busiest paths, the 20 slowest requests and the 20 loudest clients per day | **forever** (client addresses in the top lists: 90 days; they are personal data) | `daily`, `daily_top` |
+| 3 | **sums per day and host**, the same columns, plus the 20 busiest paths (with host), the 20 slowest requests (with host) and the 20 loudest clients per day, each list once over all requests and once without the owner's | **forever** (client addresses in the top lists: 90 days; they are personal data) | `daily`, `daily_top` |
 | | the reader's position (hash of the file's head, its length, the byte offset) and small facts (last fold, "condensed early", a gap) | | `checkpoint`, `meta` |
 
 *One writer, one transaction.* The reader is the only writer. One cycle is **one DuckDB transaction**: the single requests (the DuckDB appender, the bulk path), the hour sums (an upsert per host and hour) and the checkpoint, so a restart neither loses nor repeats a line (tested: a cycle that fails half way leaves neither rows nor a moved position). Every write, also the maintenance's, goes through one gate and one connection; queries open connections of their own and DuckDB serves them from a snapshot while the writer works (tested). DuckDB is told to use at most 128 MB of memory and 2 threads (its defaults are 80 % of the machine and every core).
@@ -391,6 +391,23 @@ The app is pointed at it only through settings (`proxy.adminSocket`, `proxy.prob
 ## Milestone 1 in detail
 
 Done when (SCOPE): a domain with a certificate plan; a list of all certificates with expiry and a warning; routes of four kinds (reverse proxy, redirect, fixed answer, custom); the certificate per route; preview with diff, apply in one step, verify, rollback, a list of what was applied with "back to this one"; the old app's routes and domains read in and looking the same.
+
+### Milestone 8: the host of a path, and "hide my requests" (owner's decisions of 2026-11-28)
+
+*The host of a path.* The top lists of paths and of slow requests are per **host and path** (`notes.example.com/api/x`): level 1 groups by `host, path`; `daily_top` got a column `host` (empty for clients). A click on the host of such a line filters the page to that host. Over more than 7 days the lists come from `daily_top`, which keeps only the 20 busiest (host, path) pairs of each day: a host asked alone sees what was among them, and the page says so ("Über mehr als 7 Tage ...").
+
+*Own requests.* The reader tells each line apart when it reads it (`StatsStore.ClassifyAsync`, before the write): a client is **own** when its address (IPv4 as it is, IPv6 as its /64) is one the protection knows as the owner's (`OwnerAddresses`: an administrator seen in the last 30 days, the DDNS addresses) or the address of a session (`sessions.ip`, the signed-in devices); the set is read from PostgreSQL at most once a minute. The flag is stored, so every level can leave it out afterwards:
+
+| Level | How "own" is kept | Hide my requests |
+|---|---|---|
+| 1 `requests` | column `own` | exact (also the client list) |
+| 2/3 `hourly`, `daily` | `own` is part of the primary key, so an hour has up to two rows per host | exact, every number and the chart |
+| `daily_top` | `no_own` is part of the key: each finished day gets **two** lists, one over every request, one without the owner's | exact for days made from now on |
+| live feed | `own` in each line of the ring | hidden in the page |
+
+*What is not exact.* Telling apart happens at reading time with the addresses known then (a device that signs in a minute after its first request is counted as foreign for that minute; an address that stops being the owner's keeps its old flags). **What was counted before the change is "not own"** (it could not be told apart): the file records when the telling apart began (`meta.own_since`), and the page shows a notice when the chosen period reaches back before it. Old top lists count for both views. The switch is a person setting (`stats.hideOwn`, on by default, follows the person to every device); the API takes `hideOwn=true|false`.
+
+*The change of the file's shape* is made once when the file is opened (`StatsStore.Upgrade`, one transaction): `requests` gets the column; `hourly`, `daily` and `daily_top` are made again with the new key and filled from the old ones (a column of a primary key cannot be added in place). A file of the new shape is left alone; tested with a file of the old one.
 
 ### Pages (the six entries of the navigation; only these four have content in milestone 1)
 

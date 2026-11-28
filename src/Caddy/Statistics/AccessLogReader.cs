@@ -5,7 +5,7 @@ using Microsoft.Extensions.Hosting;
 
 namespace Caddy.Statistics;
 
-public sealed record LiveLine(long Seq, DateTimeOffset At, string Client, string Method, string Host, string Path, int Status, int Ms);
+public sealed record LiveLine(long Seq, DateTimeOffset At, string Client, string Method, string Host, string Path, int Status, int Ms, bool Own);
 public sealed record ReaderMeters(long Lines, long Bytes, long BusyMs, long Cycles, long Offset, long Skipped, long Gaps, long Unparsed, long Rows, bool StatsOn);
 
 /// <summary>
@@ -69,6 +69,7 @@ public sealed class AccessLogReader(StatsStore stats, ProtectionService protecti
         if (cp is not null && r.Lines.Count == 0 && r.Skipped == 0 && !r.Gap && r.Checkpoint.Offset == cp.Offset && r.Checkpoint.HeadHash.AsSpan().SequenceEqual(cp.HeadHash)) { _checkHead = false; return false; }
         var events = new List<AccessEvent>(r.Lines.Count);
         foreach (var line in r.Lines) if (AccessLine.TryParse(line) is { } e) events.Add(e); else _unparsed++;
+        events = await stats.ClassifyAsync(events, ct);
         var s = StatsSettings.Read(await settings.GetInstanceAsync(ct));
         _statsOn = s.Enabled;
         if (s.Enabled)
@@ -92,7 +93,7 @@ public sealed class AccessLogReader(StatsStore stats, ProtectionService protecti
             var extra = ProtectionSettings.Read(await settings.GetInstanceAsync(ct)).Rules.ScannerExtra;
             protection.Count(events, extra);
             lock (_ringGate)
-                foreach (var e in events.TakeLast(RingSize)) { _ring.AddLast(new LiveLine(++_seq, e.At, e.Client, e.Method, e.Host, e.Path, e.Status, e.DurationMs)); if (_ring.Count > RingSize) _ring.RemoveFirst(); }
+                foreach (var e in events.TakeLast(RingSize)) { _ring.AddLast(new LiveLine(++_seq, e.At, e.Client, e.Method, e.Host, e.Path, e.Status, e.DurationMs, e.Own)); if (_ring.Count > RingSize) _ring.RemoveFirst(); }
         }
         _busyMs += (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         // a backlog just ended: its lines and events were large short-lived garbage; give the memory back at once instead of keeping it until the next collection
