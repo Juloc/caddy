@@ -12,9 +12,15 @@ public sealed class SnapshotSource(ProxyStore store) : ISnapshotSource
     public Task<Snapshot> ReadAsync(CancellationToken ct) => store.SnapshotAsync(ct);
 }
 
-public sealed class ProxySettingsSource(SettingsStore store) : IProxySettingsSource
+public sealed class ProxySettingsSource(SettingsStore store, Caddy.Shield.ShieldService? shield = null) : IProxySettingsSource
 {
-    public async Task<ProxySettings> ReadAsync(CancellationToken ct) => ProxySettingRules.Read(await store.GetInstanceAsync(ct));
+    public async Task<ProxySettings> ReadAsync(CancellationToken ct)
+    {
+        var stored = await store.GetInstanceAsync(ct);
+        var settings = ProxySettingRules.Read(stored);
+        // the block lists and the country rule: the choice from the settings, the ranges from what is stored now (ARCHITECTURE.md, section 12)
+        return shield is null ? settings : settings with { Shield = await shield.BuildAsync(Caddy.Shield.ShieldService.ChoiceFrom(stored), ct) };
+    }
 }
 
 /// <summary>One apply at a time: an in-process lock first, then a PostgreSQL advisory lock held on its own connection until the apply ends.</summary>
@@ -162,6 +168,7 @@ public sealed class RevisionStore(NpgsqlDataSource db) : IRevisionStore
     public async Task<Revision> InsertAsync(NewRevision n, CancellationToken ct)
     {
         var id = Ids.New();
+        if (n.Settings?.Shield is { } sh) { await SaveSetAsync(sh.ListsDigest, sh.ListRanges, ct); await SaveSetAsync(sh.CountriesDigest, sh.CountryRanges, ct); }
         return (await db.FirstAsync(
             $"insert into revisions (id, actor_id, actor_name, reason, kind, restored_from, data, config, digest, state, error_code, error_detail, changes, settings) values ($1, $2, $3, $4, $5, $6, $7::text::jsonb, $8::text::jsonb, $9, $10, $11, $12, $13::text::jsonb, $14::text::jsonb) returning {Columns}",
             Read, ct, id, n.ActorId, n.ActorName, n.Reason, n.Kind, n.RestoredFrom, JsonSerializer.Serialize(n.Data, Changes.Json), n.ConfigJson, n.Digest, n.State, n.ErrorCode, n.ErrorDetail, JsonSerializer.Serialize(n.Changes ?? [], Changes.Json), n.Settings is null ? null : JsonSerializer.Serialize(n.Settings, Changes.Json)))!;
@@ -195,8 +202,22 @@ public sealed class RevisionStore(NpgsqlDataSource db) : IRevisionStore
     public async Task<Snapshot?> DataAsync(Guid revisionId, CancellationToken ct) =>
         await db.ScalarAsync<string>("select data::text from revisions where id = $1", ct, revisionId) is { } json ? JsonSerializer.Deserialize<Snapshot>(json, Changes.Json) : null;
 
-    public async Task<ProxySettings?> SettingsAsync(Guid revisionId, CancellationToken ct) =>
-        await db.ScalarAsync<string>("select settings::text from revisions where id = $1", ct, revisionId) is { } json ? JsonSerializer.Deserialize<ProxySettings>(json, Changes.Json) : null;
+    public async Task<ProxySettings?> SettingsAsync(Guid revisionId, CancellationToken ct)
+    {
+        if (await db.ScalarAsync<string>("select settings::text from revisions where id = $1", ct, revisionId) is not { } json || JsonSerializer.Deserialize<ProxySettings>(json, Changes.Json) is not { } settings) return null;
+        // the ranges of the block lists and countries are kept once by digest; a revision carries the digests (ARCHITECTURE.md, section 12)
+        if (settings.Shield is { } sh)
+            settings = settings with { Shield = sh with { ListRanges = await SetAsync(sh.ListsDigest, ct), CountryRanges = await SetAsync(sh.CountriesDigest, ct) } };
+        return settings;
+    }
+
+    private async Task<IReadOnlyList<string>> SetAsync(string? digest, CancellationToken ct) =>
+        digest is null ? [] : await db.ScalarAsync<string>("select cidrs from shield_sets where digest = $1", ct, digest) is { } text ? text.Split('\n', StringSplitOptions.RemoveEmptyEntries) : [];
+
+    private async Task SaveSetAsync(string? digest, IReadOnlyList<string> cidrs, CancellationToken ct)
+    {
+        if (digest is not null && cidrs.Count > 0) await db.ExecAsync("insert into shield_sets (digest, cidrs) values ($1, $2) on conflict (digest) do nothing", ct, digest, string.Join('\n', cidrs));
+    }
 
     public Task<Revision?> FindUnfinishedAsync(string digest, CancellationToken ct) =>
         db.FirstAsync($"select {Columns} from revisions where digest = $1 and state in ('applying', 'unknown') order by id desc limit 1", Read, ct, digest);

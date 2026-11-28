@@ -119,5 +119,33 @@ public static class Changes
     }
 
     /// <summary>The canonical document, written with line breaks, for the diff (the order of keys is already fixed).</summary>
-    public static string Pretty(string canonical) => JsonNode.Parse(canonical)!.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+    public static string Pretty(string canonical)
+    {
+        var node = JsonNode.Parse(canonical)!;
+        Collapse(node);
+        return node.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+    }
+
+    /// <summary>
+    /// The long lists of networks (block lists, countries: thousands of lines, section 12 of the architecture) are one line in a diff: how many and a digest of them, so a change of one
+    /// network still shows and the preview stays small.
+    /// </summary>
+    private static void Collapse(JsonNode? node)
+    {
+        switch (node)
+        {
+            case JsonObject o:
+                foreach (var key in o.Select(p => p.Key).ToList())
+                {
+                    if (key == "ranges" && o[key] is JsonArray { Count: > 12 } ranges && ranges.All(x => x is JsonValue v && v.TryGetValue<string>(out _)))
+                    {
+                        var list = ranges.Select(x => x!.GetValue<string>()).ToList();
+                        o[key] = new JsonArray($"{list.Count} networks, {Caddy.Shield.Nets.Digest(list)}");
+                    }
+                    else Collapse(o[key]);
+                }
+                break;
+            case JsonArray a: foreach (var x in a) Collapse(x); break;
+        }
+    }
 }

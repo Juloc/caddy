@@ -4,7 +4,7 @@
 import { t, fmtNumber, fmtDate, locale } from '/base/i18n.js';
 import { h, icon, api, dropdown, confirmDialog, toast, errorText, notice, emptyState, switchField, prefs } from '/base/base.js';
 import { tabs, numberBox, numberStrip, chart, liveFeed, flash } from '/base/parts.js';
-import { closeBar } from './common.js';
+import { closeBar, flagOf, countryName } from './common.js';
 import { liveStream, onPageEnd } from './live.js';
 
 const PERIODS = ['24h', '7d', '30d', '90d', '365d'];
@@ -52,7 +52,7 @@ export async function statsPage(me, { host = '' } = {}) {
     if (state.hideOwn && l.own) return;
     feed.add({ tone: kindOf(l.status), dotLabel: String(l.status), time: new Date(l.at).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
       title: h('span', { class: 'st-req' }, h('span', { class: 'st-method', text: l.method }), h('b', { text: l.host }), h('span', { class: 'mono', text: l.path })),
-      meta: `${l.status} · ${l.client} · ${l.ms} ms` });
+      meta: `${l.status} · ${l.client}${l.country ? ' ' + flagOf(l.country) + ' ' + l.country : ''} · ${l.ms} ms` });
   };
   const openFeed = () => { if (source || document.hidden) return; source = new EventSource('/api/stats/live'); source.onmessage = (m) => feedRow(JSON.parse(m.data)); source.onerror = () => { closeFeed(); setTimeout(openFeed, 5000); }; };
   const closeFeed = () => { if (source) { source.close(); source = null; } };
@@ -115,7 +115,7 @@ export async function statsPage(me, { host = '' } = {}) {
     if (key === 'paths') { const m = top(v.paths, (r) => r.requests); return rank(v.paths.map((r) => ({ name: r.key, mono: true, num: compact(r.requests), share: r.requests / m, ...ofHost(r), second: h('span', { class: 'st-two', text: bytes(r.bytes) }) }))); }
     if (key === 'slowest') { const m = top(v.slowest, (r) => r.millis); return rank(v.slowest.map((r) => ({ name: r.key, mono: true, num: fmtNumber(r.millis) + ' ms', share: r.millis / m, ...ofHost(r), second: h('span', { class: 'st-two', text: bytes(r.bytes) }) }))); }
     const m = top(v.clients, (r) => r.requests);
-    return rank(v.clients.map((r) => ({ name: r.key, mono: true, num: compact(r.requests), share: r.requests / m, second: clientBlock(r.key) })));
+    return rank(v.clients.map((r) => ({ name: r.key, mono: true, sub: r.country ? `${flagOf(r.country)} ${countryName(r.country)}` : null, num: compact(r.requests), share: r.requests / m, second: clientBlock(r.key) })));
   };
   const tabItems = () => [{ value: 'hosts', label: t('stats.hosts') }, { value: 'paths', label: t('stats.paths') }, { value: 'slowest', label: t('stats.slowest') }, { value: 'clients', label: t('stats.clients') }, ...(phone.matches ? [{ value: 'live', label: t('stats.live') }] : [])];
   const tabSlot = h('div', { class: 'st-tabs' });

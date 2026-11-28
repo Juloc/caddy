@@ -3,6 +3,7 @@
 import { t, LANG_CHOICES, getPref, setPref, fmtNumber } from '/base/i18n.js';
 import { h, icon, api, dropdown, segmented, switchField, toast, theme, prefs, errorText, ApiError } from '/base/base.js';
 import { appearanceCard, securityCard, devicesCard, historyCard, installationCard, aboutCard } from '/base/account.js';
+import { dbipCredit } from './shield.js';
 import { peopleCard } from '/base/people.js';
 import { hubCard } from '/base/hub.js';
 import { importPanel } from './import.js';
@@ -92,7 +93,7 @@ export async function settingsPage(me) {
     ...(admin ? [row({ ic: 'user', name: t('set.people'), line: t('set.people.line'), fold: () => peopleCard(me) }), row({ ic: 'key', name: t('set.hub'), line: t('set.hub.line'), fold: () => hubCard(me) }),
       row({ ic: 'download', name: t('set.import'), line: t('set.import.line'), fold: () => importPanel(() => { location.hash = '#/routes'; }) }),
       row({ ic: 'database', name: t('set.install'), line: t('set.install.line'), fold: () => installationCard() })] : []),
-    row({ ic: 'info', name: t('set.about'), line: t('set.about.line'), fold: () => aboutCard(me) }),
+    row({ ic: 'info', name: t('set.about'), line: t('set.about.line'), fold: () => h('div', { class: 'stack s' }, aboutCard(me), h('p', { class: 'sh-small' }, t('sh.about') + ' ', dbipCredit())) }),
   ]);
   return { title: '', body: h('div', { class: 'page set-page stack l' }, you, proxy, system) };
 }

@@ -97,3 +97,13 @@ export function targetText(r) {
 
 export function when(v) { return v ? fmtAgo(v) : ''; }
 export { h, icon };
+
+/* ---------- countries (ARCHITECTURE, section 12): a flag from the ISO code (regional indicator letters) and the name in the language of the page; no country name is in the code ---------- */
+export const flagOf = (code) => (/^[A-Z]{2}$/.test(code || '') ? String.fromCodePoint(...[...code].map((c) => 0x1F1A5 + c.charCodeAt(0))) : '');
+let names = null, namesLang = '';
+export function countryName(code) {
+  const lang = document.documentElement.lang || 'de';
+  try { if (!names || namesLang !== lang) { names = new Intl.DisplayNames([lang], { type: 'region' }); namesLang = lang; } return names.of(code) || code; } catch { return code; }
+}
+/** The flag and the code beside an address, the country's name as its title; nothing when the server knows no country. */
+export const countryTag = (code) => (code ? h('span', { class: 'sh-flag', title: countryName(code) }, h('span', { class: 'sh-flag-icon', 'aria-hidden': 'true', text: flagOf(code) }), h('span', { class: 'sh-flag-code', text: code })) : null);

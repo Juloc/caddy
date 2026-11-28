@@ -2,6 +2,10 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
+## Unreleased
+
+- Protection: block lists (Spamhaus DROP, FireHOL Level 1; fetched daily and put into use by themselves from the live state) and country rules (DB-IP data; block or allow only chosen countries and continents; at most 100,000 networks), with flags next to addresses. Page: Schutz, tab "Listen & Länder".
+
 ## 0.2.0 (2026-11-27)
 
 - Milestone 7: apps of the family ask for their own routes. The owner connects an app on the new page "Apps" (domains, names, public or protected, limits, a key shown once); the app calls `/api/apps/v1` on the internal network; its routes are applied from the live state only, never with the owner's unapplied work, and show as "von <app>" in Routen. Independent security review, its 17 findings fixed.
