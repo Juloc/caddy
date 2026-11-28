@@ -64,7 +64,7 @@ public sealed class AccessLogReader(StatsStore stats, ProtectionService protecti
         var cp = await LoadAsync(ct);
         // nothing new: one look at the file's length, no read and no database call
         if (cp is not null && System.IO.File.Exists(File) && new FileInfo(File).Length == cp.Offset && cp.HeadLen > 0 && new FileInfo(File).Length >= cp.HeadLen && !_checkHead) { _cycles++; return false; }
-        var r = LogTail.Read(File, cp, null, MaxBatch);
+        var r = LogTail.Read(File, cp, null, _batch > 0 ? _batch : MaxBatch);
         _cycles++;
         if (cp is not null && r.Lines.Count == 0 && r.Skipped == 0 && !r.Gap && r.Checkpoint.Offset == cp.Offset && r.Checkpoint.HeadHash.AsSpan().SequenceEqual(cp.HeadHash)) { _checkHead = false; return false; }
         var events = new List<AccessEvent>(r.Lines.Count);
@@ -78,7 +78,14 @@ public sealed class AccessLogReader(StatsStore stats, ProtectionService protecti
             try
             {
                 await LoadTodayAsync(ct);   // the day so far, once, before this cycle is counted
-                _rows += await stats.WriteAsync(events, r.Checkpoint, level1: true, ct);
+                try { _rows += await stats.WriteAsync(events, r.Checkpoint, level1: true, ct); }
+                catch (DuckDB.NET.Data.DuckDBException e) when (e.Message.Contains("Out of Memory", StringComparison.OrdinalIgnoreCase))
+                {
+                    // a piece of backlog over many days can exceed the statistics' memory ceiling; the same piece again would fail for ever: take half next round
+                    _batch = Math.Max(MinBatch, (_batch > 0 ? _batch : MaxBatch) / 2);
+                    throw;
+                }
+                if (_batch > 0 && _batch < MaxBatch) _batch = Math.Min(MaxBatch, _batch * 2);   // after a success grow back step by step
                 Today.Add(events.Select(e => e with { Host = stats.HostFor(e.Host) }));
             }
             finally { _todayGate.Release(); }
@@ -102,6 +109,8 @@ public sealed class AccessLogReader(StatsStore stats, ProtectionService protecti
         return r.More;
     }
     private bool _bigRun;
+    private int _batch;   // 0: MaxBatch; smaller after a round failed for memory
+    public const int MinBatch = 32 << 10;
     private bool _checkHead = true;   // the first cycle after a start compares the file's head too, later cycles only its length
 
     protected override async Task ExecuteAsync(CancellationToken stop)
