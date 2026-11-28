@@ -515,6 +515,8 @@ export default {
   "rt.history": "History",
   "rt.search": "Search",
   "rt.active": "Active",
+  "rt.open": "Open",
+  "rt.open.title": "Open {url} in a new tab",
   "rt.stats": "Statistics",
   "rt.edit": "Edit",
   "rt.enable": "Activate",
