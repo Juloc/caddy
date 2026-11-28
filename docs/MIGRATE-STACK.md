@@ -1,6 +1,6 @@
 # Moving the installation to the minimal stack (milestone 8)
 
-For the owner's server, once. **Nothing here has been run on the real installation**; the new files were tried on the test stack with made-up data (see "Tried"). The old volumes are never changed or removed by these steps: they are read, and stay until you say so.
+For the owner's server, once. **Run on the real installation on 2026-11-28** (0.2.0 → 0.3.0); see "Done" at the end. The old volumes are never changed or removed by these steps: they are read, and stay until you say so.
 
 What changes: the old stack file (init containers, password in a file, six small volumes) becomes `deploy/stack/docker-compose.yml` (three services, four volumes). The new stack has **its own project name `caddy`**, so its volumes are new ones: `caddy_data` (the app's key file and statistics), `caddy_db` (the database), `caddy_caddy` (certificates), `caddy_shared` (admin socket, secret files, access log, guard files). The old ones are `proxy_data`, `proxy_caddy-data` and `proxy_config` (project `proxy`, as `docker volume ls` shows). Check the names first and change `OLD` below if yours differ.
 
@@ -93,12 +93,13 @@ docker compose exec caddy-app dotnet Caddy.dll health      # ok
 docker compose logs caddy | grep -i error | head           # nothing about certificates or files
 ```
 
-Cut over (the gap is a few seconds):
+Cut over (the gap is a few seconds). **Run it detached on the server**: a terminal that reaches the server through this Caddy (a web terminal behind it) drops when the old Caddy stops, and the second command would never run. On 2026-11-28 exactly this left every host offline until the owner started the new stack by hand.
 
 ```sh
-cd <old stack folder> && docker compose stop caddy         # the old Caddy releases 80 and 443
-cd ~/stacks/caddy && docker compose up -d                  # without trial.yml: Caddy is recreated on 80, 443, 443/udp and resumes from its autosave
+setsid nohup sh -c 'cd <old stack folder> && docker compose stop caddy; cd ~/stacks/caddy && docker compose up -d' > ~/caddy-move/cutover.log 2>&1 &
 ```
+
+Without `trial.yml`, Caddy is recreated on 80, 443 and 443/udp and resumes from its autosave. A warning that the network `julos-edge` belongs to the old project is harmless.
 
 Checks as in `docs/SWITCH.md`, "Checks after": every host from outside once, Übersicht "Läuft", Statistik counting, Schutz and the certificate list unchanged. The app is reached from now on through Caddy on its own host.
 
@@ -114,3 +115,7 @@ Changes made in the new app after the cut-over are not in the old database. The 
 ## Tried
 
 On the test stack with made-up data: the new files start from nothing (`docker compose up -d --build`), the app's user is in group 1900 from the image, the volume `shared` takes its owner from either image, the tests and smoke scripts pass (docs/STATE.md). **Not tried:** the copy steps with the real volumes (`pg_restore` of a real dump, key file and statistics from `proxy_data`, certificates from `proxy_caddy-data`), `!override` in `trial.yml` (needs Compose 2.24 or newer; with an older one comment out the `ports:` lines of `caddy` instead), the real network `julos-edge`, HTTP/3 on 443/udp.
+
+## Done (2026-11-28)
+
+The owner's server moved with these steps. Differences from the plan: `trial.yml` also kept Caddy off the networks (`networks: !override [default]`), because the old Caddy still held `10.89.1.2` on `julos-edge`; `proxy.trusted` was set to the new stack's subnet plus `proxy` before the first apply; the live revision was applied once through `/api/proxy/apply` (the app saw no drift against the empty Caddy, so the page offered no button). The cut-over was not run detached and dropped the web terminal, see above. Old containers removed afterwards with `docker compose down` (volumes kept).

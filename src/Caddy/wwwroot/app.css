@@ -113,7 +113,7 @@ details.card > summary { cursor: pointer; font-weight: 600; }
 .rt-bar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s3); }
 .rt-search { flex: 1 1 220px; max-width: 340px; min-width: 160px; }
 .rt-bar .chips { flex: 1 1 auto; }
-@media (max-width: 599px) { .rt-bar { flex-direction: column; align-items: stretch; } .rt-search { flex: none; max-width: none; order: -1; } .rt-bar .tabbar { order: 0; } }
+@media (max-width: 599px) { .rt-bar { flex-direction: column; flex-wrap: nowrap; align-items: stretch; }   /* nowrap: a wrapping column takes the width of its widest content (the chips), not of the page */ .rt-search { flex: none; max-width: none; order: -1; } .rt-bar .tabbar { order: 0; } }
 .rt-host { display: inline-flex; align-items: center; gap: var(--s3); min-width: 0; }
 .rt-icon { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 10px; background: var(--accent-soft); color: var(--on-accent-soft); }
 .rt-icon.quiet { background: var(--surface-2); color: var(--text-2); }
@@ -137,6 +137,7 @@ details.card > summary { cursor: pointer; font-weight: 600; }
 .rt-preview-label { font: 600 var(--text-xs)/1.3 var(--font); opacity: 0.8; }
 .rt-preview .mono { word-break: break-all; font-size: var(--text-s); }
 .rt-target-row { display: grid; grid-template-columns: minmax(0, 1fr) 110px; gap: var(--s3); }
+.rt-access { margin-top: var(--s5); padding-top: var(--s5); border-top: 1px solid var(--line); }   /* who gets in: apart from the address and the target */
 .rt-apply { margin-top: var(--s4); }
 .rt-rev { display: flex; flex-direction: column; gap: var(--s2); }
 .rt-reason { margin: 0; padding: var(--s2) var(--s3); border-radius: var(--r-s); background: var(--surface-1); color: var(--text-2); font-size: var(--text-s); overflow-wrap: anywhere; }
