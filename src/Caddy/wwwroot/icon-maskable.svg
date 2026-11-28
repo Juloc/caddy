@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Caddy">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1beeff"/>
+      <stop offset="1" stop-color="#00d2ee"/>
+    </linearGradient>
+    <linearGradient id="wave" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#4ff5ff" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#7ff9ff" stop-opacity=".75"/>
+    </linearGradient>
+    <radialGradient id="glow" cx=".5" cy=".38" r=".5">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".35"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="tile"><rect width="512" height="512"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="512" height="512" fill="url(#bg)"/>
+    <path d="M0 470C70 380 160 330 250 320c90-10 170-70 262-150V512H0z" fill="url(#wave)"/>
+  </g>
+  <g transform="translate(256 256) scale(.8) translate(-256 -256)">
+  <g fill="none" stroke="#0b2b37" stroke-width="22" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M256 92c-44 28-96 44-156 56v116c0 92 62 150 156 184 94-34 156-92 156-184V148c-60-12-112-28-156-56z" fill="url(#glow)"/>
+    <rect x="183" y="166" width="146" height="44" rx="14" fill="#f6fdff"/>
+    <rect x="183" y="222" width="146" height="44" rx="14" fill="#f6fdff"/>
+    <path d="M256 266v62"/>
+    <path d="M244 346c-6-18-20-26-38-26h-40M268 346c6-18 20-26 38-26h40"/>
+    <path d="M182 302l-18 18 18 18M330 302l18 18-18 18"/>
+  </g>
+  <g fill="#0b2b37">
+    <rect x="200" y="181" width="40" height="13" rx="6.5"/>
+    <rect x="200" y="237" width="40" height="13" rx="6.5"/>
+    <circle cx="295" cy="187.5" r="7.5"/><circle cx="313" cy="187.5" r="7.5"/>
+    <circle cx="295" cy="243.5" r="7.5"/><circle cx="313" cy="243.5" r="7.5"/>
+  </g>
+  <circle cx="256" cy="350" r="18" fill="#f6fdff" stroke="#0b2b37" stroke-width="14"/>
+  </g>
+</svg>
