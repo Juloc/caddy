@@ -1,6 +1,6 @@
 /* The app's own styles. The look comes from /base/base.css; here stands only what is special to this app, made of its tokens (COLOR-01).
- * The colour of the app is this ONE variable (COLOR-01): the accent itself, cyan; the base derives everything else from it. */
-:root { --accent-color: #00e5ff; }
+ * The colour of the app is this ONE variable (COLOR-01): the accent itself, petrol (the shield of the icon); the base derives everything else from it. */
+:root { --accent-color: #23a6a4; }
 
 /* The page background in the style of Caddy's icon: only the accent (no second hue), light at the top, and one soft wave across the lower right.
    Tokens only (COLOR-01); the wave is a shape (mask), its colour is the accent. */
