@@ -53,6 +53,7 @@ networks:
     ipam:
       config:
         - subnet: 10.89.1.0/29
+          ip_range: 10.89.1.4/30   # automatic addresses only from .4: .2 (Caddy) and .3 (JulOS) are never handed to another container
 
 volumes:
   data:
