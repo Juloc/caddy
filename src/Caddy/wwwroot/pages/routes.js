@@ -195,7 +195,7 @@ export async function openRouteDialog({ route = null, domainId, label, onDone } 
   let mode = route ? (route.label === '*' ? 'all' : route.label === '' ? 'apex' : 'sub') : label === '' ? 'apex' : 'sub';
   let kind = initial.kind;
   let outcome = null;                       // what happened when the dialog closed: 'saved'
-  let applyNow = true;
+  let applyNow = true;                      // the main button saves and applies; "Nur speichern" in its menu only saves
 
   const subField = field({ label: t('rt.subdomain'), name: 'label', value: initial.label === '*' ? '' : initial.label, placeholder: t('rt.subdomain.ph'), autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
   const domainField = field({ label: t('route.domain'), name: 'domainId', type: 'select', value: initial.domainId, options: domains.map((d) => [d.id, d.name]) });
@@ -243,13 +243,11 @@ export async function openRouteDialog({ route = null, domainId, label, onDone } 
   function showKind() { for (const [name, el] of Object.entries(groups)) el.hidden = name !== kind; }
   showKind(); sync();
 
-  const applyBox = h('input', { type: 'checkbox', checked: true, onchange: (e) => { applyNow = e.currentTarget.checked; } });
   const form = h('form', { class: 'form rt-form' },
     h('div', { class: 'dialog-cols' },
       h('div', { class: 'dialog-col' }, h('div', { class: 'stack s' }, h('span', { class: 'field-label', text: t('rt.host') }), modeSeg), subField, domainField, preview, pathField, certField),
       h('div', { class: 'dialog-col' }, h('div', { class: 'stack s' }, h('span', { class: 'field-label', text: t('rt.type') }), typeTiles), ...Object.values(groups))),
-    accessSection,
-    h('label', { class: 'check rt-apply' }, applyBox, h('span', { text: t('rt.applyNow') })));
+    accessSection);
 
   const save = async () => {
     clearErrors(form);
@@ -281,9 +279,9 @@ export async function openRouteDialog({ route = null, domainId, label, onDone } 
   const dlg = openDialog({
     title: route ? t('route.edit') : t('route.new'), body: form, size: 'l',
     actions: [
-      ...(route ? [{ label: route.enabled ? t('rt.disable') : t('rt.enable'), kind: 'ghost', side: 'start', run: toggle }, { label: t('common.delete'), kind: 'ghost danger', side: 'start', run: remove }] : []),
+      ...(route ? [{ label: route.enabled ? t('rt.disable') : t('rt.enable'), icon: route.enabled ? 'power' : 'play', kind: 'ghost', side: 'start', run: toggle }, { label: t('common.delete'), icon: 'trash', kind: 'ghost danger', side: 'start', run: remove }] : []),
       { label: t('common.cancel'), kind: 'ghost' },
-      { label: t('common.save'), kind: 'primary', run: save },
+      { label: t('rt.saveApply'), kind: 'primary', run: () => { applyNow = true; return save(); }, more: [{ label: t('rt.saveOnly'), icon: 'check', run: () => { applyNow = false; return save(); } }] },
     ],
     onClose: () => {
       if (!outcome) return;
