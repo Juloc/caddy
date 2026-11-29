@@ -1,13 +1,13 @@
 # The proxy image: Caddy (pinned) with the standard modules and the two modules of this project (ARCHITECTURE.md, section 5).
 # Build from the root of the repository: docker build -f caddy/Dockerfile .
-FROM golang:1.25-alpine AS build
+FROM golang:1.27-alpine AS build
 WORKDIR /src
 COPY caddy/go.mod caddy/go.sum ./
 RUN go mod download
 COPY caddy/ ./
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /caddy .
 
-FROM alpine:3.22
+FROM alpine:3.24
 # What the Compose file does not say lives here (OPS-02). Fixed numbers: user caddy 1900, shared group 1900 (ARCHITECTURE.md, section 3).
 # The binary may bind 80 and 443 without root (no sysctl in Compose). /run/caddy is the folder the app shares: the app's image makes it the same way,
 # so a new volume takes the same owner from either image (admin socket, secret files, access log, the guard's files).

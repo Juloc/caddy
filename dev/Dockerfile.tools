@@ -1,11 +1,11 @@
 # Development only: the fake DNS provider and the stub upstream (two tiny Go programs).
-FROM golang:1.25-alpine AS build
+FROM golang:1.27-alpine AS build
 WORKDIR /src
 COPY dev/go.mod ./
 COPY dev/fake-dns fake-dns
 COPY dev/stub-upstream stub-upstream
 RUN CGO_ENABLED=0 go build -o /fake-dns ./fake-dns && CGO_ENABLED=0 go build -o /stub-upstream ./stub-upstream
 
-FROM alpine:3.22
+FROM alpine:3.24
 COPY --from=build /fake-dns /stub-upstream /usr/bin/
 USER 65534:65534
