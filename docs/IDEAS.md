@@ -6,6 +6,10 @@ New ideas land here, not in code. One line each, with the date. The owner decide
 - 2026-11-24: DNS provider secrets on a tmpfs volume that the app rewrites at its start (stronger than a named volume; cost: if Caddy restarts while the app is down, renewal waits for the app).
 - 2026-11-24: a small beacon script for real page views and client-side navigation (statistics 1.0 uses only what Caddy's log has).
 
+- 2026-11-29 (the owner, live on 0.3.0): **bug to check** — Schutz, blocking an address: the dialog comes, but afterwards the address does not show as blocked in the list.
+- 2026-11-29 (the owner): Schutz gets a choice of the time span like Statistik; afterwards a general look at feedback, changes, flags and protection in the statistics.
+- 2026-11-29 (the owner, demo): an icon is too small, looks broken and is hard to make out (which one: to be asked).
+
 ## Wishes for the base (the owner, 2026-11-26)
 
 Done in base 0.4.0 and in use here: the floating bottom pill, the main actions at the lower edge, and the bright accent (cyan, `--accent-color: #00e5ff`).
