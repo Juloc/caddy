@@ -5,7 +5,7 @@ using Base.Web.Auth;
 
 namespace Caddy.Protection;
 
-public sealed record BlockBody(string? Address, string? Reason, int? Minutes);
+public sealed record BlockBody(string? Address, string? Reason, int? Minutes, bool? Forever = null);
 public sealed record TrustedBody(string? Address, string? Note);
 
 /// <summary>Protection (section 10). Reading needs a session; every change needs the administrator. The address the person comes from is the one the request itself came from, as the trusted proxies say.</summary>
@@ -30,7 +30,7 @@ internal static class ProtectionEndpoints
         app.MapPost("/api/blocks", async (BlockBody body, BlockService b, HttpContext ctx) =>
         {
             var who = ctx.Person();
-            return (await b.CreateManualAsync(body.Address, body.Reason, body.Minutes, ctx.Connection.RemoteIpAddress, who.UserId, who.UserName, ctx.RequestAborted)).ToHttp(Results.Ok);
+            return (await b.CreateManualAsync(body.Address, body.Reason, body.Minutes, ctx.Connection.RemoteIpAddress, who.UserId, who.UserName, ctx.RequestAborted, body.Forever == true)).ToHttp(Results.Ok);
         }).RequireRole(Roles.Admin);
 
         app.MapDelete("/api/blocks/{id:guid}", async (Guid id, BlockService b, HttpContext ctx) =>

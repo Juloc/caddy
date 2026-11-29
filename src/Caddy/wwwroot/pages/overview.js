@@ -14,6 +14,7 @@ const setText = (el, v) => { if (el.textContent !== v) el.textContent = v; };
 
 /** "noch 23 Min.": the time left until a date, in the smallest unit that says it. */
 export function timeLeft(until, now = Date.now()) {
+  if (new Date(until).getUTCFullYear() >= 9999) return t('pr.noEnd');   // a block for ever (BlockService.Forever)
   const min = Math.max(0, Math.round((new Date(until).getTime() - now) / 60000));
   if (min < 60) return t('ov.left', { v: t('dur.min', { n: min }) });
   if (min < 1440) return t('ov.left', { v: t('dur.hour', { n: Math.round(min / 60) }) });

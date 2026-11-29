@@ -16,7 +16,9 @@ const RULES = [
   { key: 'scanner', icon: 'search', on: 'protection.scanner.enabled', fields: [['hits', 'protection.scanner.hits', 5, 3, 1000]] },
   { key: 'agent', icon: 'eye-off', on: 'protection.agent.enabled', fields: [['minRequests', 'protection.agent.minRequests', 20, 10, 10000]] },
 ];
-const DURATIONS = [15, 60, 360, 1440, 10080, 43200];      // a block by hand: 15 min to 30 days
+const DURATIONS = [15, 60, 360, 1440, 10080, 43200, 0];   // a block by hand: 15 min to 30 days, or 0: for ever (until it is released; the owner, 2026-11-29)
+/** A block for ever ends on 9999-12-31 on the server (BlockService.Forever). */
+export const isForever = (until) => new Date(until).getUTCFullYear() >= 9999;
 const AUTO = [15, 60, 360, 1440];                          // a rule's block: at most a day (the server's cap)
 const hoursOf = (arr) => Array.from({ length: 24 }, (_, i) => Number(arr && arr[i]) || 0);
 const put = (key, value) => (value === null || value === undefined || value === '' ? api('DELETE', '/api/instance-settings/' + key) : api('PUT', '/api/instance-settings/' + key, { value }));
@@ -75,6 +77,7 @@ export async function protectionPage(me) {
     return h('span', { class: 'pr-from' }, icon(b.source === 'manual' ? 'user' : 'download'), t(b.source === 'manual' ? 'pr.from.manual' : 'prot.source.import'));
   };
   const endsCell = (r) => {
+    if (r.kind === 'block' && isForever(r.until)) return h('span', { class: 'pr-ends' }, h('span', { text: t('pr.noEnd') }));
     const left = r.until - Date.now(), words = left > 0 ? span(left) : t('pr.ending');
     // the time still left of the block's whole time (a limiter block has no known whole: a fixed part)
     const track = meter({ value: r.total > 0 ? Math.max(0, left) : 0.4, max: r.total > 0 ? r.total : 1, bare: true, tone: 'danger', min: 3, label: t('pr.col.ends') + ': ' + words, text: words });
@@ -314,15 +317,15 @@ function blockDialog({ address = '', reason = '', minutes = 60, done }) {
   const addr = field({ label: t('prot.address'), name: 'address', value: address, placeholder: t('pr.address.ph'), autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
   const why = field({ label: t('prot.reason'), name: 'reason', value: reason, autocomplete: 'off' });
   const what = h('p', { class: 'pr-note' });
-  const chips = h('div', { class: 'chips', role: 'group', 'aria-label': t('prot.minutes') }, DURATIONS.map((m) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(m === chosen), dataset: { m }, text: minutesLabel(m), onclick: () => { chosen = m; paint(); } })));
-  const paint = () => { for (const b of chips.children) b.setAttribute('aria-pressed', String(Number(b.dataset.m) === chosen)); what.textContent = t('pr.block.what', { until: fmtDate(new Date(Date.now() + chosen * 60000)) }); };
+  const chips = h('div', { class: 'chips', role: 'group', 'aria-label': t('prot.minutes') }, DURATIONS.map((m) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(m === chosen), dataset: { m }, text: m ? minutesLabel(m) : t('pr.forever'), onclick: () => { chosen = m; paint(); } })));
+  const paint = () => { for (const b of chips.children) b.setAttribute('aria-pressed', String(Number(b.dataset.m) === chosen)); what.textContent = chosen ? t('pr.block.what', { until: fmtDate(new Date(Date.now() + chosen * 60000)) }) : t('pr.block.whatForever'); };
   paint();
   const form = h('form', { class: 'form' }, h('div', { class: 'dialog-cols' }, h('div', { class: 'dialog-col' }, addr, why, h('div', { class: 'stack s' }, h('span', { class: 'field-label', text: t('prot.minutes') }), chips)),
     h('div', { class: 'dialog-col' }, h('h3', { class: 'section-title', text: t('dn.what') }), what, h('p', { class: 'pr-note', text: t('pr.block.safe') }), h('p', { class: 'pr-note', text: t('pr.block.release') }))));
   form.setAttribute('novalidate', '');
   const save = async () => {
     clearErrors(form); const v = formValues(form);
-    try { await api('POST', '/api/blocks', { address: v.address, reason: v.reason, minutes: chosen }); }
+    try { await api('POST', '/api/blocks', { address: v.address, reason: v.reason, ...(chosen ? { minutes: chosen } : { forever: true }) }); }
     catch (e) { if (e instanceof ApiError) { if (e.fields && Object.keys(e.fields).length) showErrors(form, e); else toast(errorText(e), { kind: 'danger' }); return false; } throw e; }
     saved = true; toast(t('prot.blocked'), { kind: 'ok' });
   };
