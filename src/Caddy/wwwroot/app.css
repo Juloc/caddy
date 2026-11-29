@@ -286,7 +286,7 @@ tr.t-row:has(.dm-flag.pend) > td { background: color-mix(in oklab, var(--accent-
 .st-aside { position: sticky; top: var(--s4); min-width: 0; }
 .st-aside .feed-list { max-height: calc(100vh - 160px); overflow-y: auto; }
 @media (max-width: 1099px) { .st-grid { grid-template-columns: minmax(0, 1fr); } .st-aside { display: none; } }
-.st-filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.st-filters { position: relative; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }   /* stopgap until the base fixes it: without position the switch's hidden input (absolute) escaped this scroller and made the phone page 860 px wide */
 .st-filters > * { flex: none; }
 .st-host { display: inline-flex; min-width: 220px; }
 .st-dd { width: 100%; }
