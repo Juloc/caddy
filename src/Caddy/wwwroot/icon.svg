@@ -1,41 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Caddy">
+  <!-- Caddy's logo (draft A, the owner's choice 2026-11-29): the shield alone, filling the place, two server bars; reads at 16 px -->
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#d2fcfb"/>
-      <stop offset="1" stop-color="#9eeef6"/>
-    </linearGradient>
-    <linearGradient id="wave" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#c4fafa" stop-opacity=".9"/>
-      <stop offset="1" stop-color="#8ce8f4" stop-opacity=".7"/>
-    </linearGradient>
     <linearGradient id="shield" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#5bc9c2"/>
+      <stop offset="0" stop-color="#3fbdb7"/>
       <stop offset="1" stop-color="#168e93"/>
     </linearGradient>
-    <filter id="soft" x="-20%" y="-20%" width="140%" height="140%">
-      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#0b6f74" flood-opacity=".22"/>
-    </filter>
-    <clipPath id="tile"><rect width="512" height="512" rx="120"/></clipPath>
   </defs>
-  <g clip-path="url(#tile)">
-    <rect width="512" height="512" fill="url(#bg)"/>
-    <path d="M0 430c60-70 120-100 200-112 110-16 200-60 312-150V512H0z" fill="url(#wave)"/>
-  </g>
-  <path d="M256 100c-30 22-80 42-128 52-9 2-15 10-15 19v86c0 98 60 160 143 194 83-34 143-96 143-194v-86c0-9-6-17-15-19-48-10-98-30-128-52z" fill="url(#shield)" filter="url(#soft)"/>
-  <g fill="#eefafa">
-    <rect x="178" y="170" width="156" height="48" rx="20"/>
-    <rect x="178" y="226" width="156" height="48" rx="20"/>
-  </g>
-  <g fill="#5e9a96">
-    <rect x="198" y="187" width="38" height="13" rx="6.5"/>
-    <rect x="198" y="243" width="38" height="13" rx="6.5"/>
-    <circle cx="290" cy="193.5" r="7.5"/><circle cx="310" cy="193.5" r="7.5"/>
-    <circle cx="290" cy="249.5" r="7.5"/><circle cx="310" cy="249.5" r="7.5"/>
-  </g>
-  <g fill="none" stroke="#eefafa" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M256 274v60" stroke-width="10" stroke-opacity=".75"/>
-    <path d="M246 340c-6-24-24-36-50-36h-28M266 340c6-24 24-36 50-36h28" stroke-width="13"/>
-    <path d="M186 286l-18 18 18 18M326 286l18 18-18 18" stroke-width="13"/>
-  </g>
-  <circle cx="256" cy="348" r="19" fill="#eefafa"/>
+  <path d="M256 32c-40 32-112 56-176 68.8-12.8 2.4-20.8 12.8-20.8 25.6V240c0 128 80 208 196.8 252.8C372.8 448 452.8 368 452.8 240V126.4c0-12.8-8-23.2-20.8-25.6C368 88 296 64 256 32z" fill="url(#shield)"/>
+  <rect x="144" y="160" width="224" height="72" rx="28" fill="#fff"/>
+  <rect x="144" y="264" width="224" height="72" rx="28" fill="#fff"/>
+  <circle cx="320" cy="196" r="14.4" fill="#168e93"/>
+  <circle cx="320" cy="300" r="14.4" fill="#168e93"/>
 </svg>
