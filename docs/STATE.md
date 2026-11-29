@@ -1,8 +1,21 @@
 # State: where caddy stands (hand-over page)
 
-Updated 2026-11-24 by the project's own chat (milestone 1 built). Every session updates this page at the end of its work.
+Updated 2026-11-29 by the project's own chat (1.0 being finished). Every session updates this page at the end of its work.
 
-## Where we are
+## Now (2026-11-29)
+
+- **Live: 0.3.0** on the owner's server, the stack `caddy` (three services: `caddy-app`, `db`, `caddy`), managed by Dockhand as a Git stack from `caddy/docker-compose.yml` in the owner's stack repository (a copy of `deploy/stack/docker-compose.yml`; scheduled sync and webhook off, deployed by hand). Caddy holds 80/443 on the network `julos-edge` at the fixed address `.2` (JulOS `.3`; automatic addresses only from `.4`, the `ip_range` takes effect when the network is recreated). The way the stack was moved: [MIGRATE-STACK.md](MIGRATE-STACK.md).
+- **On `main`, not released:** everything since 0.3.0 in `CHANGELOG.md` under "Unreleased" — the route dialog (access section, save and apply in one split button), "the proxy runs empty" on the overview, confirm-it-is-you before new DNS keys (AUTH-15), blocks for ever, the new logo, base 0.4.11 (0.4.12 is out and not taken yet), Caddy 2.11.9, Go 1.27, Alpine 3.24, LICENSE, the README in the user's words. 803 tests green.
+- **The goal now is 1.0, no new features** (the owner's plan, passed on by the base chief). What is left is in [SCOPE.md](SCOPE.md), "Before 1.0: still to do"; the owner's own notes in [IDEAS.md](IDEAS.md). Releases only with the owner's yes, pushes too.
+- **Checked on 2026-11-29 on the test stack (points that were "not checked" before):**
+  - **A real download of the block lists and the country data** by the app (the test app started once without its fixture folder): Spamhaus DROP 1,679 networks, FireHOL Level 1 4,599, DB-IP country lite 2026-11 with 732,778 rows (China and Russia chosen: 38,163 ranges). The first try right after the container's start failed with `fetch_failed` for all three (name lookups were not ready yet); the try after that, once the hourly limit was reset in the test database, worked. In production the daily fetch tries again by itself.
+  - **The country rules and the lists with real data, IPv4 and IPv6,** through the test Caddy with `X-Forwarded-For` from a trusted front proxy: addresses of China and Russia (v4 and v6) get 403 "Not available from your country", German and US ones pass, the first address of the real DROP lists (v4 and v6) gets 403 "Blocked by a block list".
+  - **Both languages at 375 px** on every page of the menu: no raw text keys, no German left in English. Found: the menu pill at the bottom is wider than the phone with seven entries (it scrolls; the scope allows six), see SCOPE.md.
+  - **A block for ever** reaches the guard's file (`9999-12-31`) and the proxy answers 403 for it.
+- **Not checked:** the hub sign-in together with JulOS; a real certificate order since 0.3.0 (the test stack uses its internal issuer); the new logo on a real phone's home screen; the owner's bug report from the live 0.3.0 (a block made by hand does not show in the list) — it did not happen on the test stack with the current code.
+- **Worktrees:** the old `m8-*` worktrees and branches are removed (their work is in `main` as squashed commits).
+
+## History (newest further down within each part)
 
 - **0.2.0 live (2026-11-27).** Milestone 7 deployed; the owner's domain has the extra wildcards (the two extra domains are gone), DDNS keeps `@`, `*` and the extra names on the address. **Found after the update:** the app is on two Docker networks (its stack's own and the shared `proxy`), and Docker answers the name `app` on both; when the proxy reached it over the shared network, the app did not trust the forwarded `https` (only the stack's subnet was in `proxy.trusted`), looked for the other cookie name and the owner seemed signed out. Fixed in the settings: `proxy.trusted` holds both subnets, and the app's own route and `gate.appUpstream` use the alias `caddy-app` (unique on the shared network; another stack's service called `app` there would otherwise be ambiguous). Not yet changed in the code: the default of `gate.appUpstream` is still `app:8080`.
 - **Now open: milestone 7** (routes asked for by an app of the family), started 2026-11-27; **the server part is built, the pages are next**. Design: ARCHITECTURE.md section 11, "As built". Owner's decisions: a place "Apps" in the menu (draft A), `pages` may take any free name on `example.com` plus `preview` on `pages.example.com`. Live since the same day: the domains `os.example.com` and `pages.example.com` with their own wildcard certificates (owner's wish, instead of single certificates), the route `preview.pages.example.com` by hand.
