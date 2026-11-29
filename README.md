@@ -1,6 +1,6 @@
 # Caddy
 
-A web interface for a [Caddy](https://caddyserver.com) reverse proxy in a home lab. You add a domain, a route and a certificate from your phone or your desktop, put a sign-in in front of what should not be public, and see what hits the proxy. Caddy stays the engine: this app writes its configuration, applies it safely and reads its logs.
+Run your home server's websites from your phone. Caddy gives each of your services a proper web address with a valid certificate, keeps strangers out where you want that, and shows you who knocks. It is a friendly face for the [Caddy](https://caddyserver.com) web server: you click, it writes the setup, checks it and puts it live.
 
 ![The overview page: the proxy is running, requests today, protection, certificates and DDNS](docs/screenshots/overview-wide-light.png)
 
@@ -8,15 +8,16 @@ A web interface for a [Caddy](https://caddyserver.com) reverse proxy in a home l
 
 ## What it does
 
-- **Domains and certificates.** Add a domain with one certificate per name or a wildcard (and extra wildcards such as `*.os.example.com`). Wildcards are ordered by the DNS challenge through your DNS provider, so nothing has to be reachable from the internet. Expiry is watched and shown on the overview.
-- **Routes.** A route is a host name that goes to a service (`photos.example.com` to `192.168.10.21:2283`), a redirect, a fixed answer or a few lines of your own Caddy text. Groups by domain, search, switch on and off, requests of the last 24 hours per route.
-- **Apply without fear.** Changes are collected, shown as a plain-words preview and applied together. The app checks the result against the running proxy; if the check fails it rolls back by itself. Every apply is a revision you can go back to.
-- **Sign-in in front of a route.** Mark a route "with login" and the proxy sends visitors to this app to sign in (accounts with authenticator app and recovery codes) before the service sees a request.
-- **DNS and DDNS.** Read and edit the records of a domain at your provider (collected, previewed, applied, undo). DDNS jobs keep `@`, `*` and chosen names on your changing home address.
-- **Protection.** A rate limiter and blocks by hand or by suggestion (request floods, error floods, scanners, bad user agents), two free block lists (Spamhaus DROP, FireHOL Level 1) and country rules (block these or allow only these, with continents). Your own addresses and signed-in devices always pass.
-- **Statistics.** Requests, page views, traffic, errors per hour, busiest hosts and paths, slow requests, the clients with their country, a live log. Kept in a small file and read from the proxy's log without load.
-- **Apps of the family ask for routes.** Another app can ask this one for its own host name through a key you hand out: only on the domains and names you allow, within limits, and every call is logged.
-- **Phone first.** The same interface from 375 px up, light and dark, German and English.
+- **A web address for every service.** `photos.example.com` opens your photo app, `media.example.com` your media server. Add one in under a minute; the certificate for the lock in the browser comes by itself and is renewed before it runs out.
+- **Nothing breaks by accident.** You see in plain words what will change before it goes live. If something goes wrong, the old state comes back by itself, and you can return to any earlier state with one tap.
+- **Only you get in, where you want that.** Put a sign-in in front of any address: visitors have to sign in with your account and authenticator app before they reach the service.
+- **Keep unwanted visitors out.** Block an address for a while or for good, let the app suggest blocks for scanners and floods, switch on two well-known lists of bad networks, or block whole countries. Your own devices always get through.
+- **See who visits.** Requests, errors and traffic per day and per service, the busiest pages, the slowest answers, where visitors come from, and a live view of what is happening right now.
+- **Your home address, always right.** If your internet provider changes your home address, the app updates your domain's records by itself. You can also see and change those records here.
+- **Works with your other apps.** Apps of the same family can ask for their own web address, only within the limits you set.
+- **On the phone and the desktop**, light and dark, in German and English.
+
+How each of these works inside is described in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 <p>
   <img src="docs/screenshots/routes-wide-light.png" alt="Routes grouped by domain" width="49%">
@@ -113,7 +114,7 @@ The interface should not be open on the internet as plain HTTP. Make a route to 
 
 ## Licence and credits
 
-MIT. The two Caddy modules in `caddy/` come from an earlier project of the author under the same licence; the notice is in [caddy/NOTICE](caddy/NOTICE). Caddy itself is Apache-2.0.
+MIT, see [LICENSE](LICENSE). The two Caddy modules in `caddy/` come from an earlier project of the author under the same licence; the notice is in [caddy/NOTICE](caddy/NOTICE). Caddy itself is Apache-2.0.
 
 - **IP data by [DB-IP.com](https://db-ip.com)** (IP to Country Lite, licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) gives the country of an address.
 - Block lists: [Spamhaus DROP](https://www.spamhaus.org/drop/) (copyright The Spamhaus Project) and [FireHOL Level 1](https://iplists.firehol.org/). Both are fetched by your installation, never bundled.
