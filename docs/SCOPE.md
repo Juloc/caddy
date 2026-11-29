@@ -51,6 +51,26 @@ One milestone is open at a time. Each ends in something that runs against the te
 7. A DNS record and a DDNS job can be set and tested.
 8. The navigation has **at most six entries** (proposal: Overview, Routes, Domains and certificates, Access, Protection, Statistics; settings in the person menu).
 
+## Before 1.0: still to do (2026-11-29)
+
+Nothing here is built until the owner says go (only two chats build at once). The owner's own notes of the same day are in [IDEAS.md](IDEAS.md).
+
+**From the cleanup of all repos (the owner, passed on by the base chief):**
+- **README (DOC-01 to DOC-05):** the README is the product page in English, in the user's words. "What it does" is still technical (DNS challenge, admin socket …): rewrite it for a person who runs a home server and move the details to `docs/`. Screenshots with made-up data in `docs/screenshots/`, made by a script (`dev/screenshots.mjs`; example: calendar's `dev/screenshots.sh`); work notes stay in `docs/`.
+- **Every release:** read the README again, renew the screenshots when something visible changed, and publish a GitHub Release with notes for users from `CHANGELOG.md`. **1.0 is released that way.**
+- **LICENSE** is missing although the README says MIT: create it like the base ("MIT License, Copyright (c) 2026 The JulOS authors").
+- **Commits only as** `Juloc <25334456+Juloc@users.noreply.github.com>` (the repository's own `user.email` is set to it since 2026-11-29; older commits carry another address).
+- **Nothing private anywhere** (`example.com`, `192.0.2.x`). Real domains and a personal path remain only in 6 old commits; the code is clean.
+- **Actions pinned by hash** (done); **Dependabot monthly**, one grouped pull request per kind.
+- **Base 0.4.12:** Compose truly minimal (app: no `environment`; db: only `POSTGRES_PASSWORD`; an existing database keeps `BASE_DB`; `TZ` can go; the database never gets a port). Read `base/LESSONS.md` and keep `docs/LESSONS.md`. Names in kebab-case. A missing shared part: a stopgap here, tell the base, hand it over. Versions looked up live. Npgsql stays on 10 (.NET 10 LTS).
+- **Answers to the owner** end with: Other important / What you need to know / Open questions.
+
+**Found while preparing the demo (2026-11-29):**
+- The navigation has seven entries (Übersicht, Routen, Domains, Anbieter, Apps, Schutz, Statistik); rule 8 of "Done for 1.0" says at most six.
+- "Zuletzt geändert" on the overview shows an English text ("asked for by pages: …").
+- After signing in, the setup page stayed on screen until a reload.
+- Signing in through the hub was never tried together with JulOS (item 1 of "Done for 1.0").
+
 ## Rules that are special to this app
 
 They come on top of the rulebook of the base (`base/RULES.md`) and the working rules in [CLAUDE.md](../CLAUDE.md).
