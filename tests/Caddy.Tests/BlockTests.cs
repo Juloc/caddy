@@ -47,12 +47,26 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
 
     [Theory]
     [InlineData(null)] [InlineData(0)] [InlineData(-5)] [InlineData(525601)]
-    public async Task A_block_never_lasts_forever_and_never_has_no_end(int? minutes)
+    public async Task A_block_with_a_duration_needs_one_between_a_minute_and_a_year(int? minutes)
     {
         await Setup();
         var r = await Block("198.51.100.9", minutes);
         Assert.False(r.Ok); Assert.Contains("minutes", r.Error!.Fields!.Keys);
         Assert.Equal("", FileText());
+    }
+
+    [Fact]
+    public async Task A_block_for_ever_stays_until_it_is_released()   // the owner, 2026-11-29
+    {
+        await Setup();
+        var b = await _blocks.CreateManualAsync("198.51.100.9", "scanner for good", null, Me, null, "owner", default, forever: true);
+        Assert.True(b.Ok); Assert.Equal(BlockService.Forever, b.Value.ExpiresAt);
+        Assert.Contains("198.51.100.9|9999-12-31", FileText());
+        _clock.Advance(TimeSpan.FromDays(3650));
+        await _blocks.SyncFileAsync(default);
+        Assert.Contains("198.51.100.9|", FileText());                                   // ten years later still in force
+        Assert.True(await _blocks.ReleaseAsync(b.Value.Id, default));
+        Assert.DoesNotContain("198.51.100.9|", FileText());
     }
 
     [Theory]

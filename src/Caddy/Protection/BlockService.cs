@@ -17,6 +17,8 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
 {
     public const string DefaultFile = "/run/caddy/guard/blocklist.txt";
     public const int MaxMinutes = 365 * 24 * 60;
+    /// <summary>The end of a block "for ever" (the owner, 2026-11-29): a date no one reaches, so the table, the guard's file and its reader need nothing new.</summary>
+    public static readonly DateTimeOffset Forever = new(9999, 12, 31, 0, 0, 0, TimeSpan.Zero);
     public string FilePath { get; init; } = DefaultFile;
     /// <summary>The last problem writing the file (null: it is as meant). Shown on the page and retried every minute.</summary>
     public string? FileError { get; private set; }
@@ -62,20 +64,21 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
     private async Task<BlockView?> ActiveFor(IPAddress ip, CancellationToken ct) =>
         await db.FirstAsync($"select {Columns} from blocks where address = $1::inet and released_at is null and expires_at > $2 limit 1", Read, ct, ip.ToString(), clock.GetUtcNow());
 
-    /// <summary>A block by hand. Refused for an invalid, allow-listed or trusted address and for the address the person is using right now; a duration is required and has an end.</summary>
-    public async Task<Result<BlockView>> CreateManualAsync(string? address, string? reason, int? minutes, IPAddress? caller, Guid? actorId, string actorName, CancellationToken ct)
+    /// <summary>A block by hand. Refused for an invalid, allow-listed or trusted address and for the address the person is using right now; a duration is required, or <paramref name="forever"/> for a block that lasts until it is released.</summary>
+    public async Task<Result<BlockView>> CreateManualAsync(string? address, string? reason, int? minutes, IPAddress? caller, Guid? actorId, string actorName, CancellationToken ct, bool forever = false)
     {
         var v = new Validator();
         var ip = AddressRules.Normalize(address);
         if (ip is null || !AddressRules.IsBlockable(ip)) v.Fail("address", Validator.NotValid);
         var why = v.Text("reason", reason, BlockList.MaxReason);
-        if (minutes is null) v.Fail("minutes", Validator.Required);
+        if (forever) { }
+        else if (minutes is null) v.Fail("minutes", Validator.Required);
         else if (minutes < 1 || minutes > MaxMinutes) v.Fail("minutes", Validator.OutOfRange);
         if (v.Error is { } e) return e;
         if (caller is not null && (AddressRules.Normalize(caller.ToString()) ?? caller).Equals(ip)) return Error.Conflict("block.yourself", "This is the address you are using now.");
         if (await ProtectedReasonAsync(ip!, await SettingsAsync(ct), ct) is { } why2) return Error.Conflict(why2, "This address can not be blocked.");
         if (await ActiveFor(ip!, ct) is not null) return Error.Conflict("block.exists", "This address is blocked already.");
-        return await InsertAsync(ip!, why, "manual", null, [], clock.GetUtcNow().AddMinutes(minutes!.Value), actorId, actorName, ct);
+        return await InsertAsync(ip!, why, "manual", null, [], forever ? Forever : clock.GetUtcNow().AddMinutes(minutes!.Value), actorId, actorName, ct);
     }
 
     private async Task<Result<BlockView>> InsertAsync(IPAddress ip, string reason, string source, string? rule, int[] numbers, DateTimeOffset expires, Guid? actorId, string actorName, CancellationToken ct, bool sync = true)
