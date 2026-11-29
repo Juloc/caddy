@@ -1,6 +1,6 @@
 # The rulebook of the app family
 
-Version 0, for base 0.2.1. Every app built on the base follows these rules; the copy of this file inside an app (`base/RULES.md`) is the rulebook of the version that app was made with.
+Every app built on the base follows these rules; the version of this rulebook is the version of the base (`VERSION`, OPS-05); the copy of this file inside an app (`base/RULES.md`) is the rulebook of the version that app was made with.
 
 How to read it:
 
@@ -9,7 +9,7 @@ How to read it:
 - *Why* is one sentence. *Test* names the test in `tests/Base.Tests` that checks the rule (`Class.Method`); a test (`RulebookTests`) makes sure every test named here exists. *Check* means `scripts/check-app.sh` looks at it in an app. A rule without either is checked by review and by looking at the running app.
 - Only rules the base itself keeps are in here. A rule is added when the second app needs it, not before (a part of the look is built in the base at once, CODE-07).
 
-The numbers by area: CODE, DATA, AUTH, SEC, OPS, CONTRACT, SHELL, FORM, LIST, DIALOG, COLOR, MOBILE, A11Y, I18N, KIT, TEST.
+The numbers by area: CODE, DATA, AUTH, SEC, OPS, CONTRACT, SHELL, FORM, LIST, DIALOG, COLOR, MOBILE, A11Y, I18N, KIT, TEST, DOC.
 
 ## CODE: how an app is built
 
@@ -66,6 +66,7 @@ The numbers by area: CODE, DATA, AUTH, SEC, OPS, CONTRACT, SHELL, FORM, LIST, DI
 - **OPS-04 (MUST)** `GET /api/health` answers without a session with the id of the app, its version, the version of the base, the contract version, the time and a status: `ok`, `degraded` (it works, something is wrong; 200, no reason in the answer) or `down` (the database does not answer; 503); the container's own health check asks it. *Why:* a person, a proxy and a hub can all tell from outside what runs and whether it works. *Test:* `HttpTests.Health_tells_the_versions_and_whether_the_database_answers`, `AboutTests.Health_tells_ok_degraded_or_down_with_the_contract_version`
 - **OPS-05 (MUST)** Versions follow SemVer and stand in exactly one place (the base: `VERSION`; an app: `Directory.Build.props`); every release has an entry in `CHANGELOG.md`. *Why:* "which version runs there" has one answer, and an update says what it changes. *Test:* `RuleFileTests.The_version_is_semver_and_has_a_changelog_entry`
 - **OPS-06 (MUST)** Workflows use actions pinned by commit hash and ask for the fewest permissions. *Why:* a moved tag must not be able to change what builds our code. *Test:* `RuleFileTests.Actions_are_pinned_by_commit`
+- **OPS-07 (MUST)** The base holds one .NET line, an LTS line (today .NET 10), until the owner moves it to the next one; within that line packages, actions and images are kept current. Before every release `scripts/outdated.sh` runs and asks the sources live; what it finds is updated, or its reason to wait is written in `docs/DECISIONS.md`. Dependabot proposes new versions every week (no major version of a package or an image). A version is never chosen from memory, it is looked up. *Why:* an old version carries old bugs and holes, and what a tool or a model remembers is months behind. *Check:* `scripts/outdated.sh` (base)
 
 ## CONTRACT: what an app says about itself
 
@@ -117,3 +118,11 @@ The numbers by area: CODE, DATA, AUTH, SEC, OPS, CONTRACT, SHELL, FORM, LIST, DI
 
 - **TEST-01 (MUST)** Automated tests are for what protects (sign-in, sessions, the guard, migrations) and for pure logic; never for how something looks. Database tests run against a real PostgreSQL, each in its own schema (`BASE_TEST_DB`, `scripts/test.sh`). A flaky test is fixed or deleted, not retried. *Why:* few tests that mean something are run and believed.
 - **TEST-02 (MUST)** Work is checked by running it: start the app, look at it in the browser (phone width and wide, light and dark), and say plainly what was not checked. *Why:* green tests do not show a broken page.
+
+## DOC: the README
+
+- **DOC-01 (MUST)** The README is the product page, not a work log. It is written in English for someone who sees the program for the first time and wants to use it: what it is, what it does, how it looks, how to run it, in the words of what that person gets, not of how it is built (no protocols, libraries or storage details outside the Install part). What a developer or an agent needs lives in its own files under `docs/` (`DEVELOPMENT.md`, `ARCHITECTURE.md`, `DECISIONS.md`, …) and is linked from the README. *Why:* the README is the first thing anyone sees; whoever has to read through internals, decisions and notes first walks away. *Test:* `RuleFileTests.The_readme_of_a_new_app_is_a_product_page`
+- **DOC-02 (MUST)** The README has these parts in this order: the name and one sentence (what it is, for whom); one large screenshot of the main page; **What it does**, three to seven points, each a benefit for the person, not a technique; more screenshots (phone and wide, light and dark, the two or three main flows); **Install**, from nothing to running and ready to copy (`docker compose up -d`, the first start, the setup code), with update and backup in two sentences each; **More**, links to the files under `docs/`, `CHANGELOG.md` and `base/RULES.md` that exist; the licence in one sentence when the repository has one. *Why:* every app of the family reads the same way, and the way to a running app is never longer than it has to be. *Test:* `RuleFileTests.The_readme_of_a_new_app_is_a_product_page` *Check:* yes (an Install part, links that point to files)
+- **DOC-03 (MUST)** Not in the README: the state of work, plans and phases, decisions and their reasons, the folder structure, class names, agent rules, dates, open questions, and nothing that repeats what the owner said or asked for. All of that goes to `docs/`. *Why:* a reader needs the product, not our conversation about it. *Test:* `RuleFileTests.The_readme_of_a_new_app_is_a_product_page` *Check:* yes (headings such as State, Plan, Roadmap, Structure, Decisions, Notes)
+- **DOC-04 (MUST)** Screenshots show the real program with made-up data (SEC-06: `example.com`, documentation addresses, invented names). They live in `docs/screenshots/`, are made from the test stack, are renewed with every visible change, and each has an alt text that says what it shows. The README fits on about 150 lines; what grows longer moves into its own file. *Why:* a picture shows in a second what a page of text cannot, and an old or private picture is worse than none. *Check:* a hint while the README has no picture or is longer than 150 lines
+- **DOC-05 (MUST)** Every release renews the README and is a GitHub Release. Before a version is tagged, the README is read again against what the version does, and the screenshots are made again by the repository's own script when something visible changed. The version becomes a GitHub Release whose notes are written for the people who use the app (what is new, what changed, what to do when updating), taken from `CHANGELOG.md`, not a list of commits. *Why:* the README and the screenshots age with every release unless the release itself renews them, and a person who updates wants to know what changes for them, not which commits went in.

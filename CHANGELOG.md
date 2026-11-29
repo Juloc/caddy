@@ -9,6 +9,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - Security: saving new keys of a DNS provider needs the person to confirm it is them in the last five minutes (AUTH-15 of base 0.4.7).
 - Base 0.4.7: on a phone, disable and delete keep icon and name; an opened save button shows "Nur speichern" as a full button above it; Caddy's own icon everywhere; routes as blocks; times of day from the base; the health check costs almost no CPU (bash over /dev/tcp instead of starting a runtime); memory goes back after a sign-in.
 - Base 0.4.8: the curves of the overview and the bars of Apps, Statistik and Schutz are the base's `spark()` and `meter()` (screen readers now hear the bars' values).
+- Versions kept current (OPS-07 of base 0.4.11, looked up live): Caddy 2.11.4 → 2.11.9, Go 1.25 → 1.27 and Alpine 3.22 → 3.24 for the proxy image, Npgsql 10.0.4, JsonWebTokens 8.23.0.
 - Fixes from the rule audit: every server error code has a text in both languages, no code reads the system clock directly, the gate answers unknown requests with a code.
 
 ## 0.3.0 (2026-11-28)
