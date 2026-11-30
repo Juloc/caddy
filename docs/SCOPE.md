@@ -49,7 +49,7 @@ One milestone is open at a time. Each ends in something that runs against the te
 5. I block an address or see why it was blocked, and unblock it.
 6. I see what hits a host today: requests, errors, the slowest, the loudest clients.
 7. A DNS record and a DDNS job can be set and tested.
-8. The navigation has **at most six entries** (proposal: Overview, Routes, Domains and certificates, Access, Protection, Statistics; settings in the person menu).
+8. The navigation has **seven entries** (Übersicht, Routen, Domains, Anbieter, Apps, Schutz, Statistik; settings in the person menu). It was "at most six"; the owner kept seven on 2026-11-30, see DECISIONS.md.
 
 ## Before 1.0: still to do (2026-11-29)
 
@@ -66,10 +66,15 @@ Nothing here is built until the owner says go (only two chats build at once). Th
 - **Answers to the owner** end with: Other important / What you need to know / Open questions.
 
 **Found while preparing the demo (2026-11-29):**
-- The navigation has seven entries (Übersicht, Routen, Domains, Anbieter, Apps, Schutz, Statistik); rule 8 of "Done for 1.0" says at most six.
+- ~~The navigation has seven entries~~: the owner keeps seven (2026-11-30).
 - "Zuletzt geändert" on the overview shows an English text ("asked for by pages: …").
 - After signing in, the setup page stayed on screen until a reload.
 - Signing in through the hub was never tried together with JulOS (item 1 of "Done for 1.0").
+
+**The owner's decisions of 2026-11-30 (asked as a form):**
+- **Before 1.0: what was refused, and by which rule.** List and country routes answer with a marker the app reads from the access log. Schutz: the chart splits refused requests into rate limit, blocks, block lists and countries (a click in the legend hides one), and in "Listen & Länder" every list and every country shows how many requests it refused. Statistik: "Blockiert" becomes a type of its own in the chart (out of 4xx), and a switch "Blockierte ausblenden" next to "Meine Zugriffe ausblenden" takes them out of numbers and lists too.
+- **Base 0.4.12 before 1.0.**
+- **1.0 waits for base 0.5.1** (switch, tables, chart axes on the phone), so it ships without Caddy's two stopgaps.
 
 ## Rules that are special to this app
 
