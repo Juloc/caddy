@@ -390,7 +390,7 @@ export default {
   "prot.rule.scanner": "{a} requests for paths that only scanners ask for",
   "prot.rule.agent": "{a} requests from a known attack tool",
   "prot.extraPaths": "More scanner paths",
-  "prot.trustedHint": "Addresses a rule may not block. Unlike your own addresses they are still limited.",
+  "prot.trustedHint": "Addresses that are never blocked and never slowed by the rate limit, like your signed-in devices.",
   "prot.trustedAdd": "Add an address",
   "prot.note": "Note",
   "err.block.yourself": "This is the address you are using now. Blocking it would lock you out.",

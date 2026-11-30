@@ -1,9 +1,14 @@
 package caddyguard
 
 import (
+	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
 )
 
 func TestGuardRateLimitAndTemporaryRestriction(t *testing.T) {
@@ -114,5 +119,33 @@ func TestGuardBlocklistLineMayNameAWholeIPv6Subnet(t *testing.T) {
 	}
 	if limiterKey("2001:db8:0:1:aaaa::7") != "2001:db8:0:1::/64" || limiterKey("203.0.113.5") != "203.0.113.5" {
 		t.Fatal("limiter key")
+	}
+}
+
+func TestGuardFileAlwaysLinesAreNeverBannedNorLimited(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "blocklist.txt")
+	until := time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano)
+	text := "203.0.113.7|" + until + "|noisy\n203.0.113.8|always\n2001:db8:0:1::/64|always\n203.0.113.8|" + until + "|also banned\n"
+	if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	guard := &Guard{Requests: 2, Window: "1m", Burst: 0, Block: "15m", BlocklistFile: file}
+	if err := guard.initialize(); err != nil {
+		t.Fatalf("initialize: %v", err)
+	}
+	if !guard.fileAllowed("203.0.113.8") || !guard.fileAllowed("2001:db8:0:1:aaaa::7") || guard.fileAllowed("203.0.113.7") || guard.fileAllowed("2001:db8:0:2::1") {
+		t.Fatal("only the always lines (and a whole /64) are let through")
+	}
+	if banned, _, _ := guard.fileBlocked("203.0.113.7"); !banned {
+		t.Fatal("an ordinary line still bans")
+	}
+	next := caddyhttp.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error { return nil })
+	for index := 0; index < 10; index++ {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("GET", "http://example.com/", nil)
+		r.RemoteAddr = "203.0.113.8:1234"
+		if err := guard.ServeHTTP(w, r, next); err != nil || w.Code != 200 {
+			t.Fatalf("request %d of an always address was refused: %d", index, w.Code)
+		}
 	}
 }

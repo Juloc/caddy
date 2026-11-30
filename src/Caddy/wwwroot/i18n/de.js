@@ -390,7 +390,7 @@ export default {
   "prot.rule.scanner": "{a} Anfragen nach Pfaden, die nur Scanner abfragen",
   "prot.rule.agent": "{a} Anfragen von einem bekannten Angriffswerkzeug",
   "prot.extraPaths": "Weitere Scanner-Pfade",
-  "prot.trustedHint": "Adressen, die keine Regel sperren darf. Anders als deine eigenen Adressen werden sie weiter begrenzt.",
+  "prot.trustedHint": "Adressen, die nie gesperrt und nie vom Tempolimit gebremst werden, wie deine angemeldeten Geräte.",
   "prot.trustedAdd": "Adresse hinzufügen",
   "prot.note": "Notiz",
   "err.block.yourself": "Das ist die Adresse, mit der du gerade arbeitest. Sie zu sperren würde dich aussperren.",

@@ -69,3 +69,4 @@ What the server cannot do yet, and what the interface does instead. None of the 
 - **Domains:** the provider's records are read when a card is shown (one login at the provider per domain, never more than once a minute, one after the other). "Alle n anzeigen" opens the card in place, as decided in "DNS und DDNS im Detail".
 - **Verlauf:** each revision stores what it changed (migration 018); older revisions show their kind only.
 - **Seven menu entries** (2026-11-30, the owner): Anbieter and Apps keep their own entries; scope rule 8 said at most six. The phone menu pill scrolls a little instead.
+- **Exceptions skip the rate limiter too** (2026-11-30, the owner): an "Ausnahme" and a signed-in device are never banned and never limited; they reach the guard as `always` lines of the block file, not through the proxy's configuration, so no apply is needed and a change works within seconds.

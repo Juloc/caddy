@@ -43,6 +43,7 @@ type Guard struct {
 	trustedNetworks []*net.IPNet
 	allowedNetworks []*net.IPNet
 	fileBans        map[string]fileBan
+	fileAlways      map[string]bool // lines "key|always": the owner's exceptions and signed-in devices, never banned and never limited (Caddy app 1.0)
 	blocklistMTime  time.Time
 	lastBlockCheck  time.Time
 	eventCooldown   map[string]time.Time
@@ -146,7 +147,7 @@ func (g *Guard) Validate() error {
 // ServeHTTP enforces dynamic bans and a token-bucket limiter before continuing the handler chain.
 func (g *Guard) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddyhttp.Handler) error {
 	clientIP := g.clientIP(r)
-	if clientIP == "" || g.isAllowlisted(clientIP) {
+	if clientIP == "" || g.isAllowlisted(clientIP) || g.fileAllowed(clientIP) {
 		return next.ServeHTTP(w, r)
 	}
 
@@ -278,6 +279,14 @@ func (g *Guard) fileBlocked(clientIP string) (bool, time.Duration, string) {
 	return true, time.Until(ban.ExpiresAt), ban.Reason
 }
 
+// fileAllowed: the file names this address (or its IPv6 /64) with "always". It is asked before the bans and the limiter, so an exception also ends a running restriction.
+func (g *Guard) fileAllowed(clientIP string) bool {
+	g.refreshBlocklist()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.fileAlways[clientIP] || g.fileAlways[limiterKey(clientIP)]
+}
+
 func (g *Guard) refreshBlocklist() {
 	if g.BlocklistFile == "" {
 		return
@@ -296,6 +305,7 @@ func (g *Guard) refreshBlocklist() {
 		if os.IsNotExist(err) {
 			g.mu.Lock()
 			g.fileBans = make(map[string]fileBan)
+			g.fileAlways = make(map[string]bool)
 			g.blocklistMTime = time.Time{}
 			g.mu.Unlock()
 		}
@@ -314,10 +324,15 @@ func (g *Guard) refreshBlocklist() {
 	}
 	defer file.Close()
 	bans := make(map[string]fileBan)
+	always := make(map[string]bool)
 	scanner := bufio.NewScanner(file)
 	for scanner.Scan() {
 		parts := strings.SplitN(scanner.Text(), "|", 3)
 		if len(parts) < 2 || !validBanKey(strings.TrimSpace(parts[0])) {
+			continue
+		}
+		if strings.TrimSpace(parts[1]) == "always" {
+			always[strings.TrimSpace(parts[0])] = true
 			continue
 		}
 		expires, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(parts[1]))
@@ -332,6 +347,7 @@ func (g *Guard) refreshBlocklist() {
 	}
 	g.mu.Lock()
 	g.fileBans = bans
+	g.fileAlways = always
 	g.blocklistMTime = info.ModTime()
 	g.mu.Unlock()
 }
