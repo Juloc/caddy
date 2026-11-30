@@ -285,6 +285,23 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
     }
 
     [Fact]
+    public async Task The_refused_requests_of_a_span_are_counted_per_day_like_todays_numbers()
+    {
+        await Setup();
+        var now = _clock.GetUtcNow();
+        await _t.Db.ExecAsync("insert into security_events (at, kind, address) values ($1, 'rate_limit', '198.51.100.9'), ($1, 'list_block', '198.51.100.9'), ($2, 'blocked', '198.51.100.9'), ($2, 'rate_limit', '198.51.100.9'), ($3, 'rate_limit', '198.51.100.9'), ($1, 'other', '198.51.100.9')",
+            default, now, now.AddDays(-6), now.AddDays(-7));
+        var s = (await _protection.SpanAsync("7d", default))!;
+        Assert.Equal(7, s.Days.Count); Assert.Equal(DateOnly.FromDateTime(now.UtcDateTime), s.Days[^1].Day);
+        Assert.Equal((1, 1), (s.Days[^1].Blocked, s.Days[^1].Rate));   // today: the list block and the limit; the unknown kind is not counted
+        Assert.Equal((1, 1), (s.Days[0].Blocked, s.Days[0].Rate));     // six days ago is the first day; seven days ago is outside
+        Assert.Equal((2, 2), (s.Blocked, s.Limited));
+        var month = (await _protection.SpanAsync("30d", default))!;
+        Assert.Equal((30, 2, 3), (month.Days.Count, month.Blocked, month.Limited));   // seven days ago is inside 30 days
+        Assert.Null(await _protection.SpanAsync("365d", default));     // the events are kept 90 days only
+    }
+
+    [Fact]
     public async Task A_poisoned_event_line_is_cleaned_or_skipped_and_never_stops_the_others_or_the_checkpoint()
     {
         await Setup();

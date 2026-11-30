@@ -21,6 +21,9 @@ internal static class ProtectionEndpoints
             return status with { GuardLive = live.Ok && live.Value.Trim() != "null" ? live.Value.Contains("caddy_ui_guard", StringComparison.Ordinal) : null };
         }).RequireRole(Roles.Admin);   // it lists addresses (personal data)
 
+        app.MapGet("/api/protection/span", async (string? period, ProtectionService p, HttpContext ctx) =>
+            await p.SpanAsync(period ?? "", ctx.RequestAborted) is { } v ? Results.Ok(v) : Error.Invalid("protection.period", "Unknown span.").ToHttp()).RequireRole(Roles.Admin);   // like /api/protection
+
         app.MapGet("/api/blocks", async (int? limit, string? cursor, BlockService b, HttpContext ctx) =>
         {
             var (active, history) = await b.ListAsync(PageRequest.From(limit, cursor), ctx.RequestAborted, activeLimit: 100);

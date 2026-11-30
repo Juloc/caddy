@@ -78,7 +78,7 @@ public class EndpointTests
     }
 
     [Theory]
-    [InlineData("/api/protection")] [InlineData("/api/blocks")] [InlineData("/api/protection/trusted")] [InlineData("/api/stats")] [InlineData("/api/stats/live")] [InlineData("/api/stats/reader")] [InlineData("/api/live/protection")] [InlineData("/api/live/stats")]
+    [InlineData("/api/protection")] [InlineData("/api/protection/span")] [InlineData("/api/blocks")] [InlineData("/api/protection/trusted")] [InlineData("/api/stats")] [InlineData("/api/stats/live")] [InlineData("/api/stats/reader")] [InlineData("/api/live/protection")] [InlineData("/api/live/stats")]
     [InlineData("/api/dns/{domainId:guid}/records")] [InlineData("/api/dns/changes")]
     public void Reads_that_return_addresses_or_cost_a_provider_login_demand_the_administrator_too(string pattern)
     {
