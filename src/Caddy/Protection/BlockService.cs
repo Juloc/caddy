@@ -111,7 +111,7 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
         return n == 1;
     }
 
-    /// <summary>Release, and never block this address again (app side: no block is written for it and the rating skips it; the limiter is not affected).</summary>
+    /// <summary>Release, and never block this address again: no block is written for it, the rating skips it, and the file names it "always", so the limiter lets it through too.</summary>
     public async Task<bool> TrustAsync(Guid id, string note, CancellationToken ct)
     {
         var addr = await db.ScalarAsync<string>("select address::text from blocks where id = $1", ct, id);
@@ -134,11 +134,15 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
         return Result.Success;
     }
 
-    public async Task<bool> RemoveTrustedAsync(string address, CancellationToken ct) =>
-        AddressRules.Normalize(address) is { } ip && await db.ExecAsync("delete from block_trusted where address = $1::inet", ct, ip.ToString()) == 1;
+    public async Task<bool> RemoveTrustedAsync(string address, CancellationToken ct)
+    {
+        if (AddressRules.Normalize(address) is not { } ip || await db.ExecAsync("delete from block_trusted where address = $1::inet", ct, ip.ToString()) != 1) return false;
+        _dirty = true; await SyncFileAsync(ct);   // its "always" line goes, and a block of it that is still running is written again
+        return true;
+    }
 
     /// <summary>
-    /// Writes the module's file from the table: the active blocks, without the allow-listed and the trusted addresses. Checked by parsing it back; a failure is kept in
+    /// Writes the module's file from the table: the active blocks, without the allow-listed, the trusted and the owner's addresses, and those last two as "always" lines. Checked by parsing it back; a failure is kept in
     /// <see cref="FileError"/> and tried again by the background service, the previous file stays in the meantime.
     /// </summary>
     private readonly SemaphoreSlim _sync = new(1, 1);
@@ -165,16 +169,22 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
         var ownerKeys = await OwnerKeysAsync(ct);
         var active = (await db.QueryAsync("select address::text, expires_at, reason from blocks where released_at is null and expires_at > $1", r => new BlockLine(Host(r.GetString(0)), r.Time(1), r.GetString(2)), ct, now))
             .Where(l => AddressRules.Normalize(l.Address) is { } ip && !AddressRules.InNetworks(ip, s.Allowlist) && !trusted.Contains(l.Address) && !ownerKeys.Contains(AddressRules.PrefixKey(ip))).ToList();   // the owner's own addresses are never written, whatever the table says
-        var error = BlockList.Write(FilePath, active, now);
+        // never banned nor limited by the module (the owner, 2026-11-30: an exception or a signed-in device was still stopped by the rate limiter): the exceptions and the owner's own addresses
+        var always = trusted.Concat(ownerKeys).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(MaxAlways).ToList();
+        var error = BlockList.Write(FilePath, active, now, always);
         FileError = error;
-        if (error is null) { _dirty = false; _nextExpiry = active.Count == 0 ? null : active.Min(l => l.ExpiresAt); }
+        if (error is null) { _dirty = false; _nextExpiry = active.Count == 0 ? null : active.Min(l => l.ExpiresAt); _writtenOwners = ownerKeys; }
         else log.LogWarning("The block list could not be written: {Error}", error);
     }
 
-    /// <summary>Called every minute: rewrites the file when a block ran out (the module ignores it anyway) or an earlier write failed.</summary>
+    /// <summary>At most this many "always" lines (exceptions and the owner's addresses of 30 days are a handful; a bound keeps the file small whatever the tables hold).</summary>
+    public const int MaxAlways = 2000;
+    private HashSet<string>? _writtenOwners;
+
+    /// <summary>Called every minute: rewrites the file when a block ran out (the module ignores it anyway), an earlier write failed, or the owner was seen at a new address (a new "always" line within a minute).</summary>
     public async Task TickAsync(CancellationToken ct)
     {
-        if (_dirty || FileError is not null || (_nextExpiry is { } t && t <= clock.GetUtcNow())) await SyncFileAsync(ct);
+        if (_dirty || FileError is not null || (_nextExpiry is { } t && t <= clock.GetUtcNow()) || _writtenOwners is null || !(await OwnerKeysAsync(ct)).SetEquals(_writtenOwners)) await SyncFileAsync(ct);
     }
 
     /// <summary>Daily: blocks that ended and events older than 90 days are deleted (an address is personal data).</summary>

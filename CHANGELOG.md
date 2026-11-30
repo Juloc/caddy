@@ -7,6 +7,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - Routes: the dialog has a separate "Zugang" section (everyone or sign-in required) and one save button that saves and applies, with "Nur speichern" next to it; disable and delete carry icons; a route opens in a new tab ("Öffnen"), host and target are links.
 - Overview: says when the proxy runs empty although a state is live (e.g. a new proxy container without its saved state) and offers to load that state again.
 - Schutz: an address can be blocked for ever ("Für immer"); such a block shows "unbefristet" and lasts until it is released.
+- **Fix:** an address in Ausnahmen and the owner's signed-in devices are never slowed by the rate limiter any more (before, only the list in the settings was; the owner was stopped while using JulOS). Needs the new proxy image too.
 - Schutz: a choice of the span on top, like Statistik (today, 7, 30 or 90 days): the two numbers of refused requests and the chart follow it, per hour for today and per day for a span; the lists keep showing now.
 - Security: saving new keys of a DNS provider needs the person to confirm it is them in the last five minutes (AUTH-15 of base 0.4.7).
 - Base 0.4.7: on a phone, disable and delete keep icon and name; an opened save button shows "Nur speichern" as a full button above it; Caddy's own icon everywhere; routes as blocks; times of day from the base; the health check costs almost no CPU (bash over /dev/tcp instead of starting a runtime); memory goes back after a sign-in.

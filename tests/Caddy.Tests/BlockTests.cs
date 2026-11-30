@@ -140,7 +140,7 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
         await Setup();
         var b = (await Block("198.51.100.9")).Value;
         Assert.True(await _blocks.TrustAsync(b.Id, "mine", default));
-        Assert.DoesNotContain("198.51.100.9", FileText());
+        Assert.Equal("198.51.100.9|always\n", FileText());   // no block line, only the line that lets it through the limiter too
         Assert.Equal("block.trusted", (await Block("198.51.100.9")).Error!.Code);
         Assert.Null(await _blocks.AutoBlockAsync(new RuleHit("scanner", "198.51.100.9", 9, 0), 15, default));
         Assert.Equal(["198.51.100.9"], (await _blocks.TrustedAsync(default)).Select(x => x.Address).ToArray());
@@ -285,6 +285,31 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
     }
 
     [Fact]
+    public async Task An_exception_is_written_as_always_so_the_limiter_lets_it_through_and_goes_when_it_is_removed()
+    {
+        await Setup();
+        await Block("198.51.100.9", 60);
+        Assert.True((await _blocks.AddTrustedAsync("198.51.100.9", "office", default)).Ok);
+        Assert.Equal("198.51.100.9|always\n", FileText());                     // the block is not written, the exception is, at once
+        Assert.True(await _blocks.RemoveTrustedAsync("198.51.100.9", default));
+        Assert.StartsWith("198.51.100.9|", FileText()); Assert.DoesNotContain("always", FileText());   // the running block is in force again
+    }
+
+    [Fact]
+    public async Task The_owners_own_addresses_are_always_lines_and_a_new_one_is_written_within_a_minute()
+    {
+        await Setup();
+        var owners = new OwnerAddresses(_t.Db, _clock);
+        await _t.Db.ExecAsync("truncate owner_addresses", default);
+        _blocks = new BlockService(_t.Db, _settings, _clock, NullLogger<BlockService>.Instance, owners) { FilePath = BlockFile };
+        await _blocks.SyncFileAsync(default);
+        Assert.Equal("", FileText());
+        await owners.SeenAsync(IPAddress.Parse("2001:db8:0:1:aaaa::7"), default);
+        await _blocks.TickAsync(default);                                         // the minute's tick sees the new address
+        Assert.Equal("2001:db8:0:1::/64|always\n", FileText());
+    }
+
+    [Fact]
     public async Task The_refused_requests_of_a_span_are_counted_per_day_like_todays_numbers()
     {
         await Setup();
@@ -337,7 +362,8 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
         // a block that was made before the address was seen is not written to the file
         await _t.Db.ExecAsync("insert into blocks (id, address, reason, source, created_at, expires_at, actor_name) values ($1, '203.0.113.90', 'old', 'manual', now(), now() + interval '1 day', 'x')", default, Guid.NewGuid());
         await b.SyncFileAsync(default);
-        Assert.DoesNotContain("203.0.113.90", FileText());
+        Assert.DoesNotContain("203.0.113.90", BlockList.Parse(FileText(), _clock.GetUtcNow()).Keys);   // no block line for it
+        Assert.Contains("203.0.113.90|always\n", FileText());                                                 // it is let through instead
         // the address a DDNS job keeps
         await _t.Db.ExecAsync("truncate ddns_jobs, domains, dns_providers cascade", default);
         var provider = Guid.NewGuid(); var domain = Guid.NewGuid();

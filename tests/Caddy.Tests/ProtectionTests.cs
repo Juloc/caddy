@@ -192,6 +192,17 @@ public sealed class BlockListFileTests : IDisposable
     }
 
     [Fact]
+    public void Always_lines_come_after_the_blocks_are_not_blocks_and_only_take_what_the_module_takes()
+    {
+        var text = BlockList.Format([new BlockLine("203.0.113.5", Now.AddHours(1), "a")], ["203.0.113.9", "2001:db8:0:1::/64", "2001:db8::/48", "203.0.113.0/24", "2001:db8:0:1::5/64", "203.0.113.9"]);
+        Assert.Equal("203.0.113.5|2026-11-25T13:00:00.0000000Z|a\n2001:db8:0:1::/64|always\n203.0.113.9|always\n", text);   // a /48, an IPv4 network, a /64 that is not one and a repeat are left out
+        Assert.Equal(["203.0.113.5"], BlockList.Parse(text, Now).Keys.ToArray());                                                 // the reader of blocks (and a guard before 1.0) skips them
+        Assert.Equal(["2001:db8:0:1::/64", "203.0.113.9"], BlockList.ParseAlways(text).Order(StringComparer.Ordinal).ToArray());
+        Assert.Null(BlockList.Write(File_, [], Now, ["203.0.113.9"]));
+        Assert.Equal("203.0.113.9|always\n", File.ReadAllText(File_));
+    }
+
+    [Fact]
     public void A_leftover_temp_file_does_not_block_the_next_write()
     {
         Directory.CreateDirectory(_dir); File.WriteAllText(File_ + ".tmp", "stale");
