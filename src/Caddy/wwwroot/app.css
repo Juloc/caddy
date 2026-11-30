@@ -288,6 +288,7 @@ tr.t-row:has(.dm-flag.pend) > td { background: color-mix(in oklab, var(--accent-
 @media (max-width: 1099px) { .st-grid { grid-template-columns: minmax(0, 1fr); } .st-aside { display: none; } }
 .st-filters { position: relative; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }   /* stopgap until the base fixes it: without position the switch's hidden input (absolute) escaped this scroller and made the phone page 860 px wide */
 .st-filters > * { flex: none; }
+.table-wrap { position: relative; }   /* stopgap until base 0.5.1: the hidden label of a table's action column (.sr-only, absolute) escaped the scroller and made the page wider than the window */
 .st-host { display: inline-flex; min-width: 220px; }
 .st-dd { width: 100%; }
 .st-dd .dd-button { min-height: 40px; height: 40px; }

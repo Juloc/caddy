@@ -1,10 +1,10 @@
-/* Schutz (REDESIGN, "Schutz"): four number boxes, one explained chart (refused requests today, per hour), five tabs (Sperren, Vorschläge, Ereignisse, Regeln, Ausnahmen).
+/* Schutz (REDESIGN, "Schutz"): the span on top (today, 7, 30 or 90 days, like Statistik), four number boxes, one explained chart (refused requests: today per hour, a span per day), five tabs (Sperren, Vorschläge, Ereignisse, Regeln, Ausnahmen).
  * Every rule is a sentence whose numbers change in place; a click on the row opens the big dialog. Live through /api/live/protection: the stream changes only the numbers and rows
  * that changed, nothing is rebuilt under the pointer. */
-import { t, fmtAgo, fmtDate, fmtNumber, hasKey } from '/base/i18n.js';
+import { t, fmtAgo, fmtDate, fmtNumber, hasKey, locale } from '/base/i18n.js';
 import { h, icon, api, field, segmented, choiceTiles, dropdown, formValues, showErrors, clearErrors, openDialog, confirmDialog, toast, errorText, ApiError, notice, emptyState } from '/base/base.js';
 import { table, tabs, numberBox, numberStrip, chart, flash, meter } from '/base/parts.js';
-import { mainBar, closeBar, fmtTime, countryTag } from './common.js';
+import { mainBar, closeBar, fmtTime, countryTag, dayLabel } from './common.js';
 import { shieldPane } from './shield.js';
 import { liveStream, onPageEnd } from './live.js';
 
@@ -19,6 +19,8 @@ const RULES = [
 const DURATIONS = [15, 60, 360, 1440, 10080, 43200, 0];   // a block by hand: 15 min to 30 days, or 0: for ever (until it is released; the owner, 2026-11-29)
 /** A block for ever ends on 9999-12-31 on the server (BlockService.Forever). */
 export const isForever = (until) => new Date(until).getUTCFullYear() >= 9999;
+/** The spans of the head: today comes live with the stream, the others are read from /api/protection/span (the events are kept 90 days, so no span is longer). */
+const SPANS = ['today', '7d', '30d', '90d'];
 const AUTO = [15, 60, 360, 1440];                          // a rule's block: at most a day (the server's cap)
 const hoursOf = (arr) => Array.from({ length: 24 }, (_, i) => Number(arr && arr[i]) || 0);
 const put = (key, value) => (value === null || value === undefined || value === '' ? api('DELETE', '/api/instance-settings/' + key) : api('PUT', '/api/instance-settings/' + key, { value }));
@@ -60,6 +62,18 @@ export async function protectionPage(me) {
     const rate = hoursOf(c.rateHours), blk = hoursOf(c.blockedHours), now = new Date().getUTCHours();
     return Array.from({ length: now + 1 }, (_, i) => ({ label: String(i).padStart(2, '0'), title: t('pr.hourSpan', { a: String(i).padStart(2, '0'), b: String((i + 1) % 24).padStart(2, '0') }), blocked: blk[i], rate: rate[i] }));
   };
+
+  /* ----- the span: today (live) or the last days; it changes the two boxes of refused requests and the chart, the lists always show now ----- */
+  let period = 'today', spanData = null, spanToken = 0, spanTimer = 0;
+  const setTitle = (text) => { const b = refused.el.querySelector('.ch-head b'), p = refused.el.querySelector('.ch-plot'); if (b) b.textContent = text; if (p) p.setAttribute('aria-label', text); };   // chart() takes its title once
+  const spanChart = (v) => v.days.map((d) => { const at = new Date(d.day + 'T12:00:00Z'); return { label: at.toLocaleDateString(locale(), { day: 'numeric', month: 'short' }), title: dayLabel(at), blocked: d.blocked, rate: d.rate }; });
+  async function loadSpan() {
+    const mine = ++spanToken;
+    try { const v = await api('GET', '/api/protection/span?period=' + period); if (mine !== spanToken || period === 'today') return; spanData = v; shown.chart = null; drawCounts(); }
+    catch (e) { if (mine === spanToken) toast(errorText(e), { kind: 'danger' }); }
+  }
+  const setSpan = (v) => { period = v; spanData = null; clearTimeout(spanTimer); setTitle(t(v === 'today' ? 'pr.chart' : 'pr.chart.days')); shown.chart = null; if (v === 'today') drawCounts(); else loadSpan(); };
+  const spanTabs = tabs({ label: t('stats.period'), size: 's', value: period, items: SPANS.map((p) => ({ value: p, label: t(p === 'today' ? 'pr.p.today' : 'stats.p.' + p) })), onchange: setSpan });
 
   const notes = h('div', { class: 'stack s' });
   const drawNotes = () => notes.replaceChildren(...[S.counts.fileError ? notice(t('prot.fileError'), 'warn') : null, first.guardLive === false ? notice(t('prot.noGuard'), 'danger') : null].filter(Boolean));
@@ -239,8 +253,9 @@ export async function protectionPage(me) {
   const drawRules = () => draw('rules', [S.ruleActions, S.counts.limitedToday, blocks.active.length, (S.suggestions || []).length], () => { if (!rulesTable.el.matches(':focus-within')) rulesTable.set({ rows: RULES.map((r) => ({ id: r.key, rule: r })) }); });
   const drawCounts = () => {
     const c = S.counts;
-    setNum(boxes.active, c.activeBlocks || 0); setNum(boxes.blocked, c.blockedToday || 0); setNum(boxes.limited, c.limitedToday || 0); setNum(boxes.suggest, sugRows().length);
-    draw('chart', chartData(c), () => refused.update(chartData(c)));
+    setNum(boxes.active, c.activeBlocks || 0); setNum(boxes.suggest, sugRows().length);
+    if (period === 'today') { setNum(boxes.blocked, c.blockedToday || 0); setNum(boxes.limited, c.limitedToday || 0); draw('chart', chartData(c), () => refused.update(chartData(c))); }
+    else if (spanData) { setNum(boxes.blocked, spanData.blocked); setNum(boxes.limited, spanData.limited); draw('chart', spanChart(spanData), () => refused.update(spanChart(spanData))); }
     drawNotes();
   };
   setNum(boxes.suggest, 0);
@@ -249,6 +264,7 @@ export async function protectionPage(me) {
   const stream = liveStream('/api/live/protection', (state, keys) => {
     S = { ...S, ...state };
     if (keys.includes('counts') || keys.includes('limiterBlocks')) { drawCounts(); }
+    if (keys.includes('counts') && period !== 'today' && !spanTimer) spanTimer = setTimeout(() => { spanTimer = 0; if (period !== 'today') loadSpan(); }, 20000);   // today moved, so the span did: read again, at most every 20 s
     if (keys.includes('limiterBlocks')) drawBlocks();
     if (keys.includes('suggestions')) drawSuggest();
     if (keys.includes('events')) drawEvents();
@@ -260,7 +276,7 @@ export async function protectionPage(me) {
     }
   });
   const tick = setInterval(() => { if (!document.hidden && !blocksTable.el.matches(':hover')) { shown.blocks = null; drawBlocks(); } }, 60000);
-  onPageEnd(() => { clearInterval(tick); clearTimeout(reloadTimer); });
+  onPageEnd(() => { clearInterval(tick); clearTimeout(reloadTimer); clearTimeout(spanTimer); });
   await Promise.race([stream.ready, new Promise((r) => setTimeout(r, 1500))]);
   drawAll();
 
@@ -307,7 +323,7 @@ export async function protectionPage(me) {
       actions: [{ label: stored[rule.on] !== false ? t('dm.disable') : t('dm.enable'), kind: 'ghost', side: 'start', run: toggle }, { label: t('common.cancel'), kind: 'ghost' }, { label: t('common.save'), kind: 'primary', run: save }] });
   }
 
-  return { title: '', body: h('div', { class: 'page wide stack' }, notes, numberStrip(Object.values(boxes), t('pr.numbers')), refused.el, h('div', { class: 'rt-bar' }, tabBar), pane) };
+  return { title: '', body: h('div', { class: 'page wide stack' }, h('div', { class: 'rt-bar pr-span' }, spanTabs), notes, numberStrip(Object.values(boxes), t('pr.numbers')), refused.el, h('div', { class: 'rt-bar' }, tabBar), pane) };
 }
 
 /* ---------- Adresse sperren, Ausnahme ---------- */

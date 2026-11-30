@@ -16,6 +16,10 @@ public sealed record ProtectionStatus(IReadOnlyList<RuleActionView> RuleActions,
 /// What the guard logged and what the access log shows (ARCHITECTURE.md, section 10): the events are stored (90 days), the counters of the last 15 minutes live in memory only,
 /// the rating runs over them every 30 seconds. Each rule has its own action: "suggest" (its hits are only suggestions) or "block" (a hit of an enabled rule makes a block of the rule's own length).
 /// </summary>
+/// <summary>The refused requests of a span of days (the owner, 2026-11-29: Schutz gets a span like Statistik): the totals and one point per UTC day, the oldest first.</summary>
+public sealed record ProtectionSpanView(string Period, int Blocked, int Limited, IReadOnlyList<ProtectionDay> Days);
+public sealed record ProtectionDay(DateOnly Day, int Blocked, int Rate);
+
 public sealed record ProtectionLiveView(ProtectionStatus Status, IReadOnlyList<BlockView> LastBlocks, int[] LimitedHours, int[] RateHours, int[] BlockedHours);
 
 public sealed class ProtectionService(NpgsqlDataSource db, BlockService blocks, TimeProvider clock, ILogger<ProtectionService> log)
@@ -163,6 +167,26 @@ public sealed class ProtectionService(NpgsqlDataSource db, BlockService blocks, 
         if (JsonSerializer.Serialize(result) != JsonSerializer.Serialize(_suggestions)) MarkLiveDirty();
         _suggestions = result;
         return result;
+    }
+
+    /// <summary>The spans the page offers besides today: the events are kept 90 days (<see cref="BlockService.CleanupAsync"/>), so no span is longer.</summary>
+    public static readonly IReadOnlyDictionary<string, int> SpanDays = new Dictionary<string, int> { ["7d"] = 7, ["30d"] = 30, ["90d"] = 90 };
+
+    /// <summary>Refused requests per UTC day over the last days (today included): over the rate limit (429), and blocked (403: the block list and the limiter's own escalation), counted like today's numbers.</summary>
+    public async Task<ProtectionSpanView?> SpanAsync(string period, CancellationToken ct)
+    {
+        if (!SpanDays.TryGetValue(period, out var days)) return null;
+        var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        var first = today.AddDays(1 - days);
+        var rate = new int[days]; var blocked = new int[days];
+        foreach (var (day, isRate, n) in await db.QueryAsync("select (at at time zone 'UTC')::date, kind = 'rate_limit', count(*)::int from security_events where at >= $1 and kind in ('rate_limit', 'blocked', 'list_block') group by 1, 2",
+            r => (r.GetFieldValue<DateOnly>(0), r.GetBoolean(1), r.GetInt32(2)), ct, new DateTimeOffset(first.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero)))
+        {
+            var i = day.DayNumber - first.DayNumber;
+            if (i < 0 || i >= days) continue;   // an event stamped in the future (a wrong clock in the proxy) is not drawn
+            if (isRate) rate[i] += n; else blocked[i] += n;
+        }
+        return new ProtectionSpanView(period, blocked.Sum(), rate.Sum(), [.. Enumerable.Range(0, days).Select(i => new ProtectionDay(first.AddDays(i), blocked[i], rate[i]))]);
     }
 
     public async Task<ProtectionStatus> StatusAsync(CancellationToken ct)
