@@ -257,6 +257,37 @@ public class ShieldTests
         Assert.Equal(plain, ConfigBuilder.Build(Snap(), new ProxySettings(Shield: Sh(mode: "block", codes: ["CN"]))).Value.Json);      // block mode without data blocks nobody
     }
 
+    private static int Proxies(JsonNode? n, ref int without)
+    {
+        var count = 0;
+        switch (n)
+        {
+            case JsonArray a: foreach (var x in a) count += Proxies(x, ref without); break;
+            case JsonObject o:
+                if ((string?)o["handler"] == "reverse_proxy")
+                {
+                    count++;
+                    if (!(o["headers"]?["response"]?["delete"]?.AsArray().Any(x => (string?)x == "X-Caddy-Refused") ?? false)) without++;
+                }
+                foreach (var kv in o) count += Proxies(kv.Value, ref without);
+                break;
+        }
+        return count;
+    }
+
+    [Fact]
+    public void Every_reverse_proxy_deletes_the_marker_from_what_its_upstream_answers_so_only_the_proxys_own_refusals_carry_it()
+    {
+        var without = 0;
+        var doc = JsonNode.Parse(ConfigBuilder.Build(Snap(), new ProxySettings(Shield: Sh(lists: ["drop"], listRanges: ["198.51.100.0/24"]))).Value.Json)!;
+        Assert.True(Proxies(doc, ref without) >= 1); Assert.Equal(0, without);
+        // a custom route's handlers, at any depth, and a handler that already has response headers of its own
+        var custom = JsonNode.Parse("""[{"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"up:1"}],"headers":{"response":{"delete":["X-Other"]}}}]}]}]}]""")!;
+        ConfigBuilder.StripMarker(custom); ConfigBuilder.StripMarker(custom);              // twice: no double entry
+        without = 0; Assert.Equal(1, Proxies(custom, ref without)); Assert.Equal(0, without);
+        Assert.Equal(["X-Other", "X-Caddy-Refused"], custom[0]!["handle"]![0]!["routes"]![0]!["handle"]![0]!["headers"]!["response"]!["delete"]!.AsArray().Select(x => (string)x!));
+    }
+
     [Fact]
     public void The_list_route_comes_before_the_owners_routes_and_after_the_closed_doors_and_answers_403()
     {
