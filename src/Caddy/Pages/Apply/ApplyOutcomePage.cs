@@ -10,9 +10,10 @@ namespace Caddy.Pages;
 /// a failure, go back to the state before, or refresh while it still runs. An apply that runs longer than a request waits is shown as it is at load with a plain "refresh" link: the page works without script and without a live channel.
 /// </summary>
 [Page("/apply/{id:guid}", "proxy.read")]
-public sealed class ApplyOutcomePage(ReadRevisionPage read) : Page
+public sealed class ApplyOutcomePage(ReadRevisionPage read, TextCatalog catalog) : Page
 {
     private RevisionPage _data = null!;
+    private string _title = "";
     private bool _canApply;
 
     public override async ValueTask Load(PageContext c)
@@ -21,12 +22,14 @@ public sealed class ApplyOutcomePage(ReadRevisionPage read) : Page
         var result = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _data = result.Value;
+        // the heading is the revision's reason, which the app may store as data: said in the reader's language here, since Define has no texts
+        _title = Title(catalog.For(c.Caller?.Language, c.Request.Headers.AcceptLanguage), _data.Revision);
     }
 
     public override void Define(PageBody page)
     {
         var r = _data.Revision;
-        page.TitleOf(Title(r)).Back("/routes/history").Layout("narrow stack");
+        page.TitleOf(_title).Back("/routes/history").Layout("narrow stack");
         page.Add(new Card(null, new Outcome(r, _data.Steps)));
         page.Add(new Card("apply.steps", new ApplyStepsView.Steps(ApplyStepsView.Of(r, _data.Steps))));
         if (r.Changes is { Count: > 0 } changes) page.Add(new Card("apply.changes", new ChangeWords.Lines(changes, "apply.none.text", 100)));
@@ -41,7 +44,7 @@ public sealed class ApplyOutcomePage(ReadRevisionPage read) : Page
         page.Add(new El(Tag.Div, [.. buttons]).Class("cluster"));
     }
 
-    private static string Title(Revision r) => r.Reason.Length > 0 ? r.Reason : r.Changes is { Count: 1 } one ? one[0].Subject : r.Id.ToString("N")[^8..];
+    private static string Title(TextSet texts, Revision r) => r.Reason.Length > 0 && RevisionWords.Reason(texts, r.Reason) is { Length: > 0 } reason ? reason : r.Changes is { Count: 1 } one ? one[0].Subject : r.Id.ToString("N")[^8..];
 
     /// <summary>How it went: a notice by state, the certificates that are still pending, and the reason of a refusal or a failure.</summary>
     private sealed class Outcome(Revision r, IReadOnlyList<RevisionStep> steps) : IComponent
@@ -80,7 +83,7 @@ public sealed class ApplyOutcomePage(ReadRevisionPage read) : Page
             h.Open(Tag.Dt); h.T("routes_history.when"); h.Close(Tag.Dt);
             h.Open(Tag.Dd); h.Moment(r.CreatedAt); h.Close(Tag.Dd);
             h.Open(Tag.Dt); h.T("history.who"); h.Close(Tag.Dt);
-            h.Open(Tag.Dd); h.Text(r.ActorName); h.Close(Tag.Dd);
+            h.Open(Tag.Dd); h.Text(RevisionWords.Actor(h.Texts, r.ActorName)); h.Close(Tag.Dd);
             h.Open(Tag.Dt); h.T("history.kind"); h.Close(Tag.Dt);
             h.Open(Tag.Dd); if (!h.TryT("rev.kind." + r.Kind)) h.Text(r.Kind); h.Close(Tag.Dd);
             h.Close(Tag.Dl);

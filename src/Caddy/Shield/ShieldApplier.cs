@@ -70,7 +70,7 @@ public sealed class ShieldApplier(ShieldService shield, ApplyEngine engine, IRev
         var fresh = await shield.BuildAsync(ShieldService.ChoiceOf(settings), ct);
         if (!Differs(running, fresh)) { Blocked = false; return ShieldRound.Nothing; }
 
-        var result = await engine.ApplyAsync(new ApplyRequest(null, "Block lists (automatic)", "New data of the block lists or countries", Snapshot: data, Kind: "shield", Settings: settings with { Shield = fresh },
+        var result = await engine.ApplyAsync(new ApplyRequest(null, RevisionReason.Code(RevisionReason.Shield), RevisionReason.Code(RevisionReason.Shield), Snapshot: data, Kind: "shield", Settings: settings with { Shield = fresh },
             AfterSealed: _ => { certificates?.Trigger(); return Task.CompletedTask; }, ExpectLiveRevision: live.RevisionId, KeepSecretFiles: true), ct);
         if (!result.Ok)
         {

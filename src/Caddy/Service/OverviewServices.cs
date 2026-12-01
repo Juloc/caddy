@@ -11,7 +11,7 @@ namespace Caddy.Services;
 
 public sealed record OverviewCert(string Subject, string State, DateTimeOffset? NotAfter);
 public sealed record OverviewJob(string FullName, string State, string? LastValue, DateTimeOffset? LastRunAt);
-public sealed record OverviewBlock(Guid Id, string Address, string Reason, DateTimeOffset ExpiresAt);
+public sealed record OverviewBlock(Guid Id, string Address, string Reason, DateTimeOffset ExpiresAt, string Source = "manual", string? Rule = null, int[]? RuleNumbers = null);
 
 /// <summary>What the tiles below the head and the feed of changes show, with the numbers the menu's badges are made of.</summary>
 public sealed record OverviewData(
@@ -47,8 +47,8 @@ public sealed class ReadOverview(TimeProvider clock, Caddy.Live.MenuCounts menu)
             r => (Domain: r.GetString(0), Name: r.GetString(1), State: r.GetString(2), Last: r.TextOrNull(3), At: r.IsDBNull(4) ? (DateTimeOffset?)null : r.Time(4)));
         var jobCounts = batch.Add(JobCountsSql, r => ((int)r.GetInt64(0), (int)r.GetInt64(1)));
         var blocks = batch.Add(BlockCountsSql, r => ((int)r.GetInt64(0), (int)r.GetInt64(1)), now, now.AddHours(-24));
-        var last = batch.Add($"select id, address::text, reason, expires_at from blocks where released_at is null and expires_at > $1 order by created_at desc limit {BlocksListed}",
-            r => new OverviewBlock(r.GetGuid(0), Host(r.GetString(1)), r.GetString(2), r.Time(3)), now);
+        var last = batch.Add($"select id, address::text, reason, expires_at, source, rule, rule_numbers from blocks where released_at is null and expires_at > $1 order by created_at desc limit {BlocksListed}",
+            r => new OverviewBlock(r.GetGuid(0), Host(r.GetString(1)), r.GetString(2), r.Time(3), r.GetString(4), r.TextOrNull(5), r.GetFieldValue<int[]>(6)), now);
         var away = batch.Add("select extract(hour from at)::int, count(*)::int, count(*) filter (where kind = 'rate_limit')::int from security_events where at >= $1 and kind in ('rate_limit', 'blocked') group by 1",
             r => (Hour: r.GetInt32(0), All: r.GetInt32(1), Rate: r.GetInt32(2)), day);
         await batch.RunAsync(c.Ct);

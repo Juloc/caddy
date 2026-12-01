@@ -329,12 +329,16 @@ public class AppRuleTests
     }
 
     [Fact]
-    public void The_reason_says_who_asked_for_what()
+    public void The_reason_stores_who_asked_for_what_as_data_and_not_as_a_sentence()
     {
         var names = new Dictionary<Guid, string> { [G] = "pages" };
-        Assert.Equal("asked for by pages: site-x.example.com (public)", AppApplyPlan.Reason([new("added", G, "site-x.example.com", false)], names));
-        Assert.Equal("asked for by pages: p.example.com (protected)", AppApplyPlan.Reason([new("changed", G, "p.example.com", true)], names));
-        Assert.Contains("and 2 more", AppApplyPlan.Reason([.. Enumerable.Range(0, 7).Select(i => new PlanItem("added", G, $"s{i}.example.com", false))], names));
+        var one = RevisionReason.Parse(AppApplyPlan.Reason([new("added", G, "site-x.example.com", false)], names))!;
+        Assert.Equal([new ReasonItem("added", "pages", "site-x.example.com", false)], one.Items);
+        Assert.Equal(0, one.More);
+        Assert.Equal([new ReasonItem("changed", "pages", "p.example.com", true)], RevisionReason.Parse(AppApplyPlan.Reason([new("changed", G, "p.example.com", true)], names))!.Items);
+        var many = RevisionReason.Parse(AppApplyPlan.Reason([.. Enumerable.Range(0, 7).Select(i => new PlanItem("added", G, $"s{i}.example.com", false))], names))!;
+        Assert.Equal(5, many.Items!.Count);
+        Assert.Equal(2, many.More);
     }
 
     // ---------- the door is not reachable from outside

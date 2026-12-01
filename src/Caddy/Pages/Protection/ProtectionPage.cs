@@ -30,11 +30,7 @@ public sealed class ProtectionPage(ReadBlocksPage read, TimeProvider clock) : Pa
 
     private void Address(ref Html h, BlockView b) => ProtectionWords.Address(ref h, b.Address, b.Country);
 
-    private static void Why(ref Html h, BlockView b)
-    {
-        if (b.Source == "auto" && b.Rule is not null && h.Texts.Has("prot.rule." + b.Rule)) ProtectionWords.Hit(ref h, b.Rule, b.RuleNumbers.Length > 0 ? b.RuleNumbers[0] : 0, b.RuleNumbers.Length > 1 ? b.RuleNumbers[1] : 0);
-        else h.Text(b.Reason);
-    }
+    private static void Why(ref Html h, BlockView b) => ProtectionWords.Why(ref h, b.Source, b.Rule, b.RuleNumbers, b.Reason);
 
     private static void From(ref Html h, BlockView b)
     {
