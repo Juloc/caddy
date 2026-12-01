@@ -35,10 +35,12 @@ public sealed class GateDeniedPage : Page
         var expired = code is "gate.ticket_invalid" or "gate.ticket_foreign";
         var known = Known.Contains(code);
         IComponent line = code == "gate.not_allowed" && host is not null ? new Say("gate.denied.host", ("host", host)) : new T(known ? "gate.denied." + code : "gate.denied.default");
-        var titleKey = expired ? "gate.expired_title" : "gate.denied_title";
+        // every refusal has the heading that fits it; "Sign out" is only for the one where another account is the way on
+        var titleKey = known && code != "gate.not_allowed" ? "gate.title." + code : expired ? "gate.expired_title" : code == "gate.not_allowed" ? "gate.denied_title" : "gate.title.default";
+        var other = signedIn && code == "gate.not_allowed";
         List<IComponent> actions = [];
-        if (signedIn && !expired) actions.Add(new SignOutButton());
-        actions.Add(new LinkButton("/", "gate.to_app", ButtonKind.Quiet) { Wide = true });
+        if (other) actions.Add(new SignOutButton());
+        actions.Add(new LinkButton("/", "gate.to_app", other ? ButtonKind.Quiet : ButtonKind.Primary) { Wide = true });
         page.Door().Title(titleKey).Add(new AuthCard(AppMark.Of(CaddyHost.Options), titleKey, line, null, 0, 0, new El(Tag.Div, [.. actions]).Class("auth-form")));
     }
 
