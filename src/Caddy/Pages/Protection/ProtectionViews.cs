@@ -76,6 +76,14 @@ internal static class ProtectionWords
     /// <summary>The sentence of a rule that fired, with its numbers ("300 requests a minute for 3 minutes").</summary>
     public static void Hit(ref Html h, string rule, int a, int b) => h.T("prot.rule." + rule, ("a", a), ("b", b));
 
+    /// <summary>Why a block is there, in the reader's language: an automatic block by its rule's words and numbers, the block of the statistics' page by its text (it is stored as English with a fixed wording), else what the person wrote.</summary>
+    public static void Why(ref Html h, string source, string? rule, int[] numbers, string reason)
+    {
+        if (source == "auto" && rule is not null && h.Texts.Has("prot.rule." + rule)) Hit(ref h, rule, numbers.Length > 0 ? numbers[0] : 0, numbers.Length > 1 ? numbers[1] : 0);
+        else if (reason == StatisticsBlockPage.Reason) h.T("stats.block_reason");
+        else h.Text(reason);
+    }
+
     public static bool Forever(DateTimeOffset until) => until.Year >= 9999;
 }
 

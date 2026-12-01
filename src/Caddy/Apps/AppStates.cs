@@ -93,22 +93,7 @@ public static class AppApplyPlan
         return new AppPlan(new Snapshot(live.Providers, live.Domains, routes), items, gone, added, collided);
     }
 
-    /// <summary>"asked for by pages: site-x.example.com (public)"; several things are joined, at most five are named.</summary>
-    public static string Reason(IReadOnlyList<PlanItem> items, IReadOnlyDictionary<Guid, string> names)
-    {
-        string One(PlanItem i)
-        {
-            var app = names.GetValueOrDefault(i.GrantId, "app");
-            return i.Kind switch
-            {
-                Added or Changed => $"asked for by {app}: {i.Host} ({(i.Protected ? "protected" : "public")})",
-                Removed => $"removed for {app}: {i.Host}",
-                _ => $"switched off for {app}: {i.Host}",
-            };
-        }
-        var named = items.Take(5).Select(One).ToList();
-        if (items.Count > 5) named.Add($"and {items.Count - 5} more");
-        var text = string.Join("; ", named);
-        return text.Length > 500 ? text[..500] : text;
-    }
+    /// <summary>The reason of the revision an apply of apps makes: the things asked for as data (<see cref="RevisionReason"/>), said in the reader's language when a page shows it (I18N-01); at most five are named, the rest is a count.</summary>
+    public static string Reason(IReadOnlyList<PlanItem> items, IReadOnlyDictionary<Guid, string> names) =>
+        RevisionReason.Apps([.. items.Select(i => new ReasonItem(i.Kind, names.GetValueOrDefault(i.GrantId, "app"), i.Host, i.Protected))]);
 }

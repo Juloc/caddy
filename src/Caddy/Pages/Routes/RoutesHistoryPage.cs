@@ -47,7 +47,7 @@ internal sealed class RevisionHistory(string labelKey, IReadOnlyList<Revision> r
         {
             var r = revisions[i];
             var live = r.Id == liveId;
-            var meta = r.ActorName + " · " + TimelineWords.Say(texts, "rev.state." + r.State) + (live ? " · " + TimelineWords.Say(texts, "rt.live_now") : "");
+            var meta = RevisionWords.Actor(texts, r.ActorName) + " · " + TimelineWords.Say(texts, "rev.state." + r.State) + (live ? " · " + TimelineWords.Say(texts, "rt.live_now") : "");
             var hasDetail = r.Changes is { Count: > 0 } || (r.State != "applied" && (r.ErrorCode is not null || r.ErrorDetail is not null));
             var state = r.State switch { "applied" or "applying" => "ok", "rolled_back" => "warn", _ => "danger" };
             var entry = Title(texts, r) is { } title ? new TimelineEntry(null, state, title, Meta: meta) : new TimelineEntry(null, state, null, Meta: meta) { TitleKey = "rev.kind." + r.Kind };
@@ -66,7 +66,7 @@ internal sealed class RevisionHistory(string labelKey, IReadOnlyList<Revision> r
     /// <summary>The title of a revision: its reason, else the one host it changed, else "n changes", else what kind it is.</summary>
     private static string? Title(TextSet texts, Revision r)
     {
-        if (r.Reason.Length > 0) return r.Reason;
+        if (r.Reason.Length > 0 && RevisionWords.Reason(texts, r.Reason) is { Length: > 0 } reason) return reason;
         if (r.Changes is { Count: 1 } one) return one[0].Subject;
         if (r.Changes is { Count: > 1 } many) return TimelineWords.Plural(texts, "rt.changes_n", many.Count);
         return texts.TryGet("rev.kind." + r.Kind, out _) ? null : r.Kind;     // null: the entry takes the text key of its kind
