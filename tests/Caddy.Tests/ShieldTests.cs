@@ -269,6 +269,7 @@ public class ShieldTests
         Assert.True((bool)route["terminal"]!);
         Assert.Equal(403, (int)route["handle"]![0]!["status_code"]!);
         Assert.Equal("Blocked by a block list.", (string)route["handle"]![0]!["body"]!);
+        Assert.Equal("list", (string)route["handle"]![0]!["headers"]!["X-Caddy-Refused"]![0]!);          // the marker the access log keeps and the statistics count
         var match = route["match"]![0]!;
         Assert.Equal(["198.51.100.0/24", "2001:db8::/32"], match["client_ip"]!["ranges"]!.AsArray().Select(x => (string)x!));
         var never = match["not"]![0]!["client_ip"]!["ranges"]!.AsArray().Select(x => (string)x!).ToList();
@@ -295,6 +296,7 @@ public class ShieldTests
         var block = Routes(Sh(mode: "block", codes: ["CN"], never: ["1.0.1.5/32"], countryRanges: cn));
         Assert.True(Refused(block, "1.0.1.9")); Assert.True(Refused(block, "2a00::1")); Assert.False(Refused(block, "1.0.1.5")); Assert.False(Refused(block, "8.8.8.8"));
         Assert.Equal("Not available from your country.", (string)block[IndexOfShield(block)]!["handle"]![0]!["body"]!);
+        Assert.Equal("country", (string)block[IndexOfShield(block)]!["handle"]![0]!["headers"]!["X-Caddy-Refused"]![0]!);
 
         var allow = Routes(Sh(mode: "allow", codes: ["DE"], never: ["203.0.113.5/32"], countryRanges: ["5.0.0.0/16", "2001:db8::/32"]));
         Assert.False(Refused(allow, "5.0.1.1")); Assert.False(Refused(allow, "2001:db8::7"));     // the allowed country
@@ -311,6 +313,9 @@ public class ShieldTests
         var i = IndexOfShield(routes);
         Assert.Equal("Blocked by a block list.", (string)routes[i]!["handle"]![0]!["body"]!);
         Assert.Equal("Not available from your country.", (string)routes[i + 1]!["handle"]![0]!["body"]!);
+        Assert.Equal(["list", "country"], new[] { routes[i], routes[i + 1] }.Select(r => (string)r!["handle"]![0]!["headers"]!["X-Caddy-Refused"]![0]!));
+        // an answer of the owner's own routes carries no marker
+        Assert.Null(routes.Select(r => r?["handle"]?[0]?["headers"]?["X-Caddy-Refused"]).Skip(i + 2).FirstOrDefault(x => x is not null));
         Assert.True(Refused(routes, "198.51.100.1")); Assert.True(Refused(routes, "1.0.1.1")); Assert.False(Refused(routes, "9.9.9.9"));
     }
 
