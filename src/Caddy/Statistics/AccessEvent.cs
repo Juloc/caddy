@@ -11,8 +11,26 @@ public sealed record AccessEvent(DateTimeOffset At, string Client, string Host, 
     /// <summary>The client is one of the owner's addresses (set by <see cref="StatsStore.ClassifyAsync"/> when the line is read, never by the parser).</summary>
     public bool Own { get; init; }
 
+    /// <summary>Which rule of the proxy refused this request (<see cref="Refusal"/>: rate, block, list or country), from the marker header of the answer; null when none did.</summary>
+    public string? Refused { get; init; }
+
     /// <summary>A page view: a GET answered 2xx or 304 with an HTML body. Assets and API calls are only requests (a simplification of the old rule; a single-page app's client-side navigation is invisible).</summary>
     public bool IsPageView => Method == "GET" && (Status is >= 200 and < 300 || Status == 304) && ContentType.StartsWith("text/html", StringComparison.OrdinalIgnoreCase);
+}
+
+/// <summary>The marker every refusal of the proxy carries (the header <see cref="Header"/>) and the four values it can have. Anything else in the header is not a marker.</summary>
+public static class Refusal
+{
+    public const string Header = "X-Caddy-Refused";
+    public const string Rate = "rate", Block = "block", List = "list", Country = "country";
+    public static readonly string[] All = [Rate, Block, List, Country];
+
+    /// <summary>The marker as one of the four values, or null (a header the app did not put there is ignored, so an upstream cannot make up a refusal).</summary>
+    public static string? Known(string? value)
+    {
+        foreach (var k in All) if (string.Equals(value, k, StringComparison.Ordinal)) return k;
+        return null;
+    }
 }
 
 public static class AccessLine
@@ -54,7 +72,8 @@ public static class AccessLine
             var type = Header(root, "resp_headers", "Content-Type");
             var bytes = root.TryGetProperty("size", out var sz) && sz.TryGetInt64(out var b) ? b : 0;
             var ms = root.TryGetProperty("duration", out var d) && d.TryGetDouble(out var secs) ? (int)Math.Clamp(secs * 1000, 0, int.MaxValue) : 0;
-            return new AccessEvent(ts, Caddy.Protection.SafeText.Clean(client, 64), Caddy.Protection.SafeText.Clean(host, 253).ToLowerInvariant(), Method(method), Caddy.Protection.SafeText.Clean(Shorten(uri), 130), Caddy.Protection.SafeText.Clean(uri, MaxPath), status, bytes, ms, Caddy.Protection.SafeText.Clean(ua, 200), Caddy.Protection.SafeText.Clean(type, 80));
+            return new AccessEvent(ts, Caddy.Protection.SafeText.Clean(client, 64), Caddy.Protection.SafeText.Clean(host, 253).ToLowerInvariant(), Method(method), Caddy.Protection.SafeText.Clean(Shorten(uri), 130), Caddy.Protection.SafeText.Clean(uri, MaxPath), status, bytes, ms, Caddy.Protection.SafeText.Clean(ua, 200), Caddy.Protection.SafeText.Clean(type, 80))
+            { Refused = Refusal.Known(Header(root, "resp_headers", Refusal.Header)) };
         }
         catch (JsonException) { return null; }
     }
@@ -87,7 +106,17 @@ public static class AccessLine
         long.TryParse(Field(tail, "size", false), out var bytes);
         var ms = double.TryParse(Field(tail, "duration", false), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var secs) ? (int)Math.Clamp(secs * 1000, 0, int.MaxValue) : 0;
         var P = Caddy.Protection.SafeText.Clean;
-        return new AccessEvent(ts, P(client, 64), P(host, 253).ToLowerInvariant(), Method(Field(head, "method", true)), P(Shorten(uri), 130), P(uri, MaxPath), status, bytes, ms, "(long line)", "");
+        return new AccessEvent(ts, P(client, 64), P(host, 253).ToLowerInvariant(), Method(Field(head, "method", true)), P(Shorten(uri), 130), P(uri, MaxPath), status, bytes, ms, "(long line)", "") { Refused = Refusal.Known(TailMarker(tail)) };
+    }
+
+    /// <summary>The marker in the end of a long line (the response headers come last in the log line): <c>"X-Caddy-Refused":["list"]</c>.</summary>
+    private static string? TailMarker(string tail)
+    {
+        var key = "\"" + Refusal.Header + "\":[\"";
+        var at = tail.IndexOf(key, StringComparison.Ordinal); if (at < 0) return null;
+        at += key.Length;
+        var end = tail.IndexOf('"', at);
+        return end < 0 ? null : tail[at..end];
     }
 
     private static string Header(JsonElement parent, string group, string name) =>

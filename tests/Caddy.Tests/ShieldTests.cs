@@ -257,6 +257,37 @@ public class ShieldTests
         Assert.Equal(plain, ConfigBuilder.Build(Snap(), new ProxySettings(Shield: Sh(mode: "block", codes: ["CN"]))).Value.Json);      // block mode without data blocks nobody
     }
 
+    private static int Proxies(JsonNode? n, ref int without)
+    {
+        var count = 0;
+        switch (n)
+        {
+            case JsonArray a: foreach (var x in a) count += Proxies(x, ref without); break;
+            case JsonObject o:
+                if ((string?)o["handler"] == "reverse_proxy")
+                {
+                    count++;
+                    if (!(o["headers"]?["response"]?["delete"]?.AsArray().Any(x => (string?)x == "X-Caddy-Refused") ?? false)) without++;
+                }
+                foreach (var kv in o) count += Proxies(kv.Value, ref without);
+                break;
+        }
+        return count;
+    }
+
+    [Fact]
+    public void Every_reverse_proxy_deletes_the_marker_from_what_its_upstream_answers_so_only_the_proxys_own_refusals_carry_it()
+    {
+        var without = 0;
+        var doc = JsonNode.Parse(ConfigBuilder.Build(Snap(), new ProxySettings(Shield: Sh(lists: ["drop"], listRanges: ["198.51.100.0/24"]))).Value.Json)!;
+        Assert.True(Proxies(doc, ref without) >= 1); Assert.Equal(0, without);
+        // a custom route's handlers, at any depth, and a handler that already has response headers of its own
+        var custom = JsonNode.Parse("""[{"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"up:1"}],"headers":{"response":{"delete":["X-Other"]}}}]}]}]}]""")!;
+        ConfigBuilder.StripMarker(custom); ConfigBuilder.StripMarker(custom);              // twice: no double entry
+        without = 0; Assert.Equal(1, Proxies(custom, ref without)); Assert.Equal(0, without);
+        Assert.Equal(["X-Other", "X-Caddy-Refused"], custom[0]!["handle"]![0]!["routes"]![0]!["handle"]![0]!["headers"]!["response"]!["delete"]!.AsArray().Select(x => (string)x!));
+    }
+
     [Fact]
     public void The_list_route_comes_before_the_owners_routes_and_after_the_closed_doors_and_answers_403()
     {
@@ -269,6 +300,7 @@ public class ShieldTests
         Assert.True((bool)route["terminal"]!);
         Assert.Equal(403, (int)route["handle"]![0]!["status_code"]!);
         Assert.Equal("Blocked by a block list.", (string)route["handle"]![0]!["body"]!);
+        Assert.Equal("list", (string)route["handle"]![0]!["headers"]!["X-Caddy-Refused"]![0]!);          // the marker the access log keeps and the statistics count
         var match = route["match"]![0]!;
         Assert.Equal(["198.51.100.0/24", "2001:db8::/32"], match["client_ip"]!["ranges"]!.AsArray().Select(x => (string)x!));
         var never = match["not"]![0]!["client_ip"]!["ranges"]!.AsArray().Select(x => (string)x!).ToList();
@@ -295,6 +327,7 @@ public class ShieldTests
         var block = Routes(Sh(mode: "block", codes: ["CN"], never: ["1.0.1.5/32"], countryRanges: cn));
         Assert.True(Refused(block, "1.0.1.9")); Assert.True(Refused(block, "2a00::1")); Assert.False(Refused(block, "1.0.1.5")); Assert.False(Refused(block, "8.8.8.8"));
         Assert.Equal("Not available from your country.", (string)block[IndexOfShield(block)]!["handle"]![0]!["body"]!);
+        Assert.Equal("country", (string)block[IndexOfShield(block)]!["handle"]![0]!["headers"]!["X-Caddy-Refused"]![0]!);
 
         var allow = Routes(Sh(mode: "allow", codes: ["DE"], never: ["203.0.113.5/32"], countryRanges: ["5.0.0.0/16", "2001:db8::/32"]));
         Assert.False(Refused(allow, "5.0.1.1")); Assert.False(Refused(allow, "2001:db8::7"));     // the allowed country
@@ -311,6 +344,9 @@ public class ShieldTests
         var i = IndexOfShield(routes);
         Assert.Equal("Blocked by a block list.", (string)routes[i]!["handle"]![0]!["body"]!);
         Assert.Equal("Not available from your country.", (string)routes[i + 1]!["handle"]![0]!["body"]!);
+        Assert.Equal(["list", "country"], new[] { routes[i], routes[i + 1] }.Select(r => (string)r!["handle"]![0]!["headers"]!["X-Caddy-Refused"]![0]!));
+        // an answer of the owner's own routes carries no marker
+        Assert.Null(routes.Select(r => r?["handle"]?[0]?["headers"]?["X-Caddy-Refused"]).Skip(i + 2).FirstOrDefault(x => x is not null));
         Assert.True(Refused(routes, "198.51.100.1")); Assert.True(Refused(routes, "1.0.1.1")); Assert.False(Refused(routes, "9.9.9.9"));
     }
 

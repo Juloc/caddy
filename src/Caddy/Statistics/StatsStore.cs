@@ -85,14 +85,15 @@ public sealed class StatsStore : IDisposable
     private static void CreateSchema(DuckDBConnection _writer, DateTimeOffset now)
     {
         // own: the request came from one of the owner's addresses when it was read (OwnTraffic); the sums and the top lists keep it apart, so "hide my requests" works on every level
-        Exec(_writer, "create table if not exists requests (ts timestamp not null, host varchar not null, status smallint not null, method varchar not null, bytes bigint not null, dur integer not null, path varchar not null, client varchar not null, uaclass smallint not null, page boolean not null, own boolean default false)");
-        Exec(_writer, $"create table if not exists hourly (hour timestamp not null, host varchar not null, own boolean not null default false, {SumDefs}, primary key (hour, host, own))");
-        Exec(_writer, $"create table if not exists daily (day date not null, host varchar not null, own boolean not null default false, {SumDefs}, primary key (day, host, own))");
+        Exec(_writer, "create table if not exists requests (ts timestamp not null, host varchar not null, status smallint not null, method varchar not null, bytes bigint not null, dur integer not null, path varchar not null, client varchar not null, uaclass smallint not null, page boolean not null, own boolean default false, refused varchar default '')");
+        Exec(_writer, $"create table if not exists hourly (hour timestamp not null, host varchar not null, own boolean not null default false, blocked boolean not null default false, {SumDefs}, primary key (hour, host, own, blocked))");
+        Exec(_writer, $"create table if not exists daily (day date not null, host varchar not null, own boolean not null default false, blocked boolean not null default false, {SumDefs}, primary key (day, host, own, blocked))");
         // no_own: the list was made without the owner's requests (every finished day gets both lists); host: the host of a path or of a slow request ('' for clients and for lists made before the host was kept)
-        Exec(_writer, "create table if not exists daily_top (day date not null, kind smallint not null, no_own boolean not null default false, rank smallint not null, key varchar not null, host varchar not null default '', requests bigint not null, bytes bigint not null, millis integer not null, primary key (day, kind, no_own, rank))");
+        Exec(_writer, "create table if not exists daily_top (day date not null, kind smallint not null, no_own boolean not null default false, no_blocked boolean not null default false, rank smallint not null, key varchar not null, host varchar not null default '', requests bigint not null, bytes bigint not null, millis integer not null, primary key (day, kind, no_own, no_blocked, rank))");
         Exec(_writer, "create table if not exists meta (key varchar primary key, value varchar not null)");
         Exec(_writer, "create table if not exists checkpoint (source varchar primary key, head_hash varchar not null, head_len integer not null, byte_offset bigint not null)");
         Upgrade(_writer, now);
+        UpgradeBlocked(_writer, now);
     }
 
     /// <summary>
@@ -119,6 +120,33 @@ public sealed class StatsStore : IDisposable
         Exec(c, "drop table daily_top");
         Exec(c, "alter table daily_top_v2 rename to daily_top");
         if (had) Exec(c, "insert or replace into meta (key, value) values ('own_since', ?)", now.UtcDateTime.ToString("O"));
+        tx.Commit();
+    }
+
+    /// <summary>
+    /// The change of the file's shape of 1.0 (what was refused, and by which rule), once, in one transaction, after the one above: requests get <c>refused</c> (the marker of the proxy, '' for none); hourly and daily get
+    /// <c>blocked</c> in their key (the sums of the requests that carry a marker are kept apart, like the owner's); daily_top gets <c>no_blocked</c> in its key. What was counted before counts as "not blocked" (nothing was marked then;
+    /// the meta key <c>blocked_since</c> says when the telling apart began), and an old top list counts for both lists. A file that has the shape already is left alone.
+    /// </summary>
+    private static void UpgradeBlocked(DuckDBConnection c, DateTimeOffset now)
+    {
+        if (Scalar<long>(c, "select count(*) from information_schema.columns where table_name = 'hourly' and column_name = 'blocked'") > 0) return;
+        var cols = string.Join(", ", SumColumns);
+        using var tx = c.BeginTransaction();
+        var had = Scalar<long>(c, "select count(*) from hourly") + Scalar<long>(c, "select count(*) from daily") > 0;
+        Exec(c, "alter table requests add column if not exists refused varchar default ''");
+        foreach (var (table, key, type) in new[] { ("hourly", "hour", "timestamp"), ("daily", "day", "date") })
+        {
+            Exec(c, $"create table {table}_v3 ({key} {type} not null, host varchar not null, own boolean not null default false, blocked boolean not null default false, {SumDefs}, primary key ({key}, host, own, blocked))");
+            Exec(c, $"insert into {table}_v3 ({key}, host, own, blocked, {cols}) select {key}, host, own, false, {cols} from {table}");
+            Exec(c, $"drop table {table}");
+            Exec(c, $"alter table {table}_v3 rename to {table}");
+        }
+        Exec(c, "create table daily_top_v3 (day date not null, kind smallint not null, no_own boolean not null default false, no_blocked boolean not null default false, rank smallint not null, key varchar not null, host varchar not null default '', requests bigint not null, bytes bigint not null, millis integer not null, primary key (day, kind, no_own, no_blocked, rank))");
+        Exec(c, "insert into daily_top_v3 select day, kind, no_own, f.v, rank, key, host, requests, bytes, millis from daily_top, (values (false), (true)) f(v)");
+        Exec(c, "drop table daily_top");
+        Exec(c, "alter table daily_top_v3 rename to daily_top");
+        if (had) Exec(c, "insert or replace into meta (key, value) values ('blocked_since', ?)", now.UtcDateTime.ToString("O"));
         tx.Commit();
     }
 
@@ -248,7 +276,7 @@ public sealed class StatsStore : IDisposable
 
     internal static string BuildUpsert(string table, string keyColumn)
     {
-        var sb = new StringBuilder($"insert into {table} ({keyColumn}, host, own, {string.Join(", ", SumColumns)}) values (?, ?, ?, {string.Join(", ", SumColumns.Select(_ => "?"))}) on conflict ({keyColumn}, host, own) do update set ");
+        var sb = new StringBuilder($"insert into {table} ({keyColumn}, host, own, blocked, {string.Join(", ", SumColumns)}) values (?, ?, ?, ?, {string.Join(", ", SumColumns.Select(_ => "?"))}) on conflict ({keyColumn}, host, own, blocked) do update set ");
         sb.Append(string.Join(", ", SumColumns.Select(c => $"{c} = {table}.{c} + excluded.{c}")));
         return sb.ToString();
     }
@@ -277,23 +305,23 @@ public sealed class StatsStore : IDisposable
                         if (d < from || d > to) continue;
                         var row = app.CreateRow();
                         row.AppendValue(Ts(e.At)).AppendValue(e.Host).AppendValue((short)e.Status).AppendValue(e.Method).AppendValue(e.Bytes).AppendValue(e.DurationMs)
-                           .AppendValue(e.Path).AppendValue(e.Client).AppendValue(UaClass(e.UserAgent)).AppendValue(e.IsPageView).AppendValue(e.Own).EndRow();
+                           .AppendValue(e.Path).AppendValue(e.Client).AppendValue(UaClass(e.UserAgent)).AppendValue(e.IsPageView).AppendValue(e.Own).AppendValue(e.Refused ?? "").EndRow();
                         rows++;
                     }
                     app.Close();
                 }
                 // level 2: sums per host and hour (and per own / not own), upserted in the same transaction
-                var sums = new Dictionary<(DateTime Hour, string Host, bool Own), Agg>();
+                var sums = new Dictionary<(DateTime Hour, string Host, bool Own, bool Blocked), Agg>();
                 foreach (var e in events)
                 {
                     var u = e.At.UtcDateTime; var hour = new DateTime(u.Year, u.Month, u.Day, u.Hour, 0, 0, DateTimeKind.Unspecified);
-                    if (!sums.TryGetValue((hour, e.Host, e.Own), out var a)) sums[(hour, e.Host, e.Own)] = a = new Agg();
+                    if (!sums.TryGetValue((hour, e.Host, e.Own, e.Refused is not null), out var a)) sums[(hour, e.Host, e.Own, e.Refused is not null)] = a = new Agg();
                     a.Requests++; if (e.IsPageView) a.Pages++; a.Bytes += e.Bytes;
                     if (e.Status is >= 200 and < 600) a.S[e.Status / 100 - 2]++;
                     a.L[Bucket(e.DurationMs)]++;
                 }
-                foreach (var ((hour, host, own), a) in sums)
-                    Exec(W, UpsertSql, [hour, host, own, a.Requests, a.Pages, a.Bytes, a.S[0], a.S[1], a.S[2], a.S[3], .. a.L.Cast<object>()]);
+                foreach (var ((hour, host, own, blocked), a) in sums)
+                    Exec(W, UpsertSql, [hour, host, own, blocked, a.Requests, a.Pages, a.Bytes, a.S[0], a.S[1], a.S[2], a.S[3], .. a.L.Cast<object>()]);
             }
             PutCheckpoint(W, checkpoint);
             tx.Commit();
@@ -405,8 +433,8 @@ public sealed class StatsStore : IDisposable
             int n;
             using (var tx = W.BeginTransaction())
             {
-                n = Exec(W, $"insert into daily (day, host, own, {string.Join(", ", SumColumns)}) select cast(date_trunc('day', hour) as date), host, own, {string.Join(", ", SumColumns.Select(c => $"sum({c})::bigint"))} from hourly where hour < ? group by 1, 2, 3 " +
-                    $"on conflict (day, host, own) do update set {string.Join(", ", SumColumns.Select(c => $"{c} = daily.{c} + excluded.{c}"))}", cut);
+                n = Exec(W, $"insert into daily (day, host, own, blocked, {string.Join(", ", SumColumns)}) select cast(date_trunc('day', hour) as date), host, own, blocked, {string.Join(", ", SumColumns.Select(c => $"sum({c})::bigint"))} from hourly where hour < ? group by 1, 2, 3, 4 " +
+                    $"on conflict (day, host, own, blocked) do update set {string.Join(", ", SumColumns.Select(c => $"{c} = daily.{c} + excluded.{c}"))}", cut);
                 Exec(W, "delete from hourly where hour < ?", cut);
                 tx.Commit();
             }
@@ -432,12 +460,13 @@ public sealed class StatsStore : IDisposable
                 if (Scalar<long>(W, "select count(*) from daily_top where day = cast(? as date)", day) > 0) continue;
                 using var tx = W.BeginTransaction();
                 var lo = day; var hi = day.AddDays(1);
-                foreach (var noOwn in new[] { false, true })
+                // four lists a day: with everything, without the owner's requests, without the blocked ones, without both (the page can leave out either after level 1 is gone)
+                foreach (var (noOwn, noBlocked) in new[] { (false, false), (true, false), (false, true), (true, true) })
                 {
-                    var f = noOwn ? " and not coalesce(own, false)" : "";
-                    Exec(W, $"insert into daily_top select cast(? as date), 1, ?, (row_number() over (order by c desc, host, path))::smallint, path, host, c, b, 0 from (select host, path, count(*)::bigint c, sum(bytes)::bigint b from requests where ts >= ? and ts < ?{f} group by host, path order by c desc, host, path limit {TopCount}) t", day, noOwn, lo, hi);
-                    Exec(W, $"insert into daily_top select cast(? as date), 2, ?, (row_number() over (order by dur desc, host, path))::smallint, path, host, 1, bytes, dur from (select host, path, bytes, dur from requests where ts >= ? and ts < ?{f} order by dur desc, host, path limit {TopCount}) t", day, noOwn, lo, hi);
-                    Exec(W, $"insert into daily_top select cast(? as date), 3, ?, (row_number() over (order by c desc, client))::smallint, client, '', c, b, 0 from (select client, count(*)::bigint c, sum(bytes)::bigint b from requests where ts >= ? and ts < ?{f} group by client order by c desc, client limit {TopCount}) t", day, noOwn, lo, hi);
+                    var f = (noOwn ? " and not coalesce(own, false)" : "") + (noBlocked ? " and coalesce(refused, '') = ''" : "");
+                    Exec(W, $"insert into daily_top select cast(? as date), 1, ?, ?, (row_number() over (order by c desc, host, path))::smallint, path, host, c, b, 0 from (select host, path, count(*)::bigint c, sum(bytes)::bigint b from requests where ts >= ? and ts < ?{f} group by host, path order by c desc, host, path limit {TopCount}) t", day, noOwn, noBlocked, lo, hi);
+                    Exec(W, $"insert into daily_top select cast(? as date), 2, ?, ?, (row_number() over (order by dur desc, host, path))::smallint, path, host, 1, bytes, dur from (select host, path, bytes, dur from requests where ts >= ? and ts < ?{f} order by dur desc, host, path limit {TopCount}) t", day, noOwn, noBlocked, lo, hi);
+                    Exec(W, $"insert into daily_top select cast(? as date), 3, ?, ?, (row_number() over (order by c desc, client))::smallint, client, '', c, b, 0 from (select client, count(*)::bigint c, sum(bytes)::bigint b from requests where ts >= ? and ts < ?{f} group by client order by c desc, client limit {TopCount}) t", day, noOwn, noBlocked, lo, hi);
                 }
                 tx.Commit();
             }

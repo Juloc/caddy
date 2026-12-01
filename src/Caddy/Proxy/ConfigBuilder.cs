@@ -144,6 +144,7 @@ public static class ConfigBuilder
         foreach (var host in ordered.Where(x => x.Route.Protected).Select(x => x.Host).Distinct(StringComparer.Ordinal)) foreach (var gateRoute in GateRoutes(host, settings)) list.Add(gateRoute);
         foreach (var (r, _, host) in ordered) list.Add(RouteJson(r, host, settings, protectedHosts));
         list.Add(new JsonObject { ["handle"] = new JsonArray(Static(404, "Not found")) });   // a host nobody owns
+        StripMarker(list);
 
         return new JsonObject
         {
@@ -207,13 +208,13 @@ public static class ConfigBuilder
         if (s is null) yield break;
         var never = Caddy.Shield.Nets.NeverAlways.Concat(s.Never).Distinct(StringComparer.Ordinal).ToArray();
         JsonObject Ranges(IEnumerable<string> r) => new() { ["client_ip"] = new JsonObject { ["ranges"] = new JsonArray(r.Select(x => (JsonNode)x).ToArray()) } };
-        JsonObject Refuse(JsonObject match, string text) => new() { ["match"] = new JsonArray(match), ["handle"] = new JsonArray(Static(403, text)), ["terminal"] = true };
+        JsonObject Refuse(JsonObject match, string text, string marker) => new() { ["match"] = new JsonArray(match), ["handle"] = new JsonArray(Static(403, text, marker: marker)), ["terminal"] = true };
         JsonObject InAndNotNever(IEnumerable<string> r) { var m = Ranges(r); m["not"] = new JsonArray(Ranges(never)); return m; }
-        if (s.ListRanges.Count > 0) yield return Refuse(InAndNotNever(s.ListRanges), "Blocked by a block list.");
+        if (s.ListRanges.Count > 0) yield return Refuse(InAndNotNever(s.ListRanges), "Blocked by a block list.", Caddy.Statistics.Refusal.List);
         if (!s.CountriesActive) yield break;
-        if (s.CountryMode == Caddy.Shield.Shield.Block && s.CountryRanges.Count > 0) yield return Refuse(InAndNotNever(s.CountryRanges), "Not available from your country.");
+        if (s.CountryMode == Caddy.Shield.Shield.Block && s.CountryRanges.Count > 0) yield return Refuse(InAndNotNever(s.CountryRanges), "Not available from your country.", Caddy.Statistics.Refusal.Country);
         if (s.CountryMode == Caddy.Shield.Shield.Allow && s.CountryRanges.Count > 0)
-            yield return Refuse(new JsonObject { ["not"] = new JsonArray(Ranges(s.CountryRanges.Concat(never))) }, "Not available from your country.");
+            yield return Refuse(new JsonObject { ["not"] = new JsonArray(Ranges(s.CountryRanges.Concat(never))) }, "Not available from your country.", Caddy.Statistics.Refusal.Country);
     }
 
     private static readonly string[] GateHeaders = ["Remote-User", "X-Gate-Secret", "X-Gate-Host", "X-Gate-Client", "Remote_User", "X_Gate_Secret", "X_Gate_Host", "X_Gate_Client"];
@@ -338,6 +339,28 @@ public static class ConfigBuilder
         return h;
     }
 
+    /// <summary>
+    /// Only the proxy's own refusals carry the marker <c>X-Caddy-Refused</c>: every reverse_proxy in the document (the routes, the gate's call to this app and the handlers of custom routes at any depth)
+    /// deletes it from what its upstream answers, so an upstream cannot make a request look refused.
+    /// </summary>
+    internal static void StripMarker(JsonNode? node)
+    {
+        switch (node)
+        {
+            case JsonArray a: foreach (var x in a) StripMarker(x); break;
+            case JsonObject o:
+                if (o["handler"] is JsonValue hv && hv.TryGetValue<string>(out var name) && name == "reverse_proxy")
+                {
+                    var headers = o["headers"] as JsonObject ?? (JsonObject)(o["headers"] = new JsonObject());
+                    var response = headers["response"] as JsonObject ?? (JsonObject)(headers["response"] = new JsonObject());
+                    var del = response["delete"] as JsonArray ?? (JsonArray)(response["delete"] = new JsonArray());
+                    if (!del.Any(x => x?.GetValue<string>() == Caddy.Statistics.Refusal.Header)) del.Add(Caddy.Statistics.Refusal.Header);
+                }
+                foreach (var kv in o.ToList()) StripMarker(kv.Value);
+                break;
+        }
+    }
+
     private static JsonObject Redirect(RouteData r)
     {
         var target = Escape(r.RedirectTarget!.Replace("{uri}", "\u0001", StringComparison.Ordinal)).Replace("\u0001", "{http.request.uri}", StringComparison.Ordinal);
@@ -350,9 +373,11 @@ public static class ConfigBuilder
     }
 
     /// <summary>A fixed answer. Caddy replaces placeholders in the body, so a stored text must not be able to ask for one (for example the proxy's environment): braces are escaped.</summary>
-    private static JsonObject Static(int status, string body, bool escape = true)
+    private static JsonObject Static(int status, string body, bool escape = true, string? marker = null)
     {
         var h = new JsonObject { ["handler"] = "static_response", ["status_code"] = status };
+        // A refusal of the proxy says which rule refused (the access log keeps the header, the statistics count it).
+        if (marker is not null) h["headers"] = new JsonObject { [Caddy.Statistics.Refusal.Header] = new JsonArray(marker) };
         if (body.Length > 0) h["body"] = escape ? Escape(body) : body;
         return h;
     }

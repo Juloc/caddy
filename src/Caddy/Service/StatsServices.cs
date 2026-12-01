@@ -12,7 +12,7 @@ public sealed class ReadStats(StatsQuery query) : Service<StatsIn, StatsView>
 {
     public override ServiceInfo Info => new(Op.Execute, "stats.read", Area.Admin);
     protected override async ValueTask<Result<StatsView>> Run(Call<StatsIn> c) =>
-        await query.ViewAsync(c.In.Period ?? "24h", c.In.Host, c.Ct, c.In.HideOwn ?? false) is { } v ? v : Error.Invalid("stats.period", "Unknown period.");
+        await query.ViewAsync(c.In.Period ?? "24h", c.In.Host, c.Ct, c.In.HideOwn ?? false, c.In.HideBlocked ?? false) is { } v ? v : Error.Invalid("stats.period", "Unknown period.");
 }
 
 public sealed record StatsHosts(IReadOnlyList<string> Items);
