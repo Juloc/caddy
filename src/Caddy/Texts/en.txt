@@ -972,6 +972,7 @@ dp.what.queued = Nothing is written yet: the change waits until you choose “Pr
 dp.certs.none.title = No certificate yet
 dp.col.cert = Certificate
 dp.col.until = Validity
+dm.until.unknown = Not known yet
 dp.col.state = State
 dp.col.address = Address
 dp.col.checked = Checked
