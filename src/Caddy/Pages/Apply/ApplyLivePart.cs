@@ -50,22 +50,30 @@ public sealed class ApplyLivePart(ReadApplyLive read) : Part
             if (lines == 0) { h.Open(Tag.P); h.Class("muted"u8); h.T("apply.no_json"); h.Close(Tag.P); }
             else
             {
-                h.Open(Tag.Details); h.Class("fold-json"u8);
-                h.Open(Tag.Summary); h.T("apply.json", ("n", lines)); h.Close(Tag.Summary);
-                h.Open(Tag.Pre); h.Class("diff"u8); h.Set(Attr.Tabindex, "0");
-                var written = 0;
-                foreach (var l in live.Diff)
-                {
-                    if (written++ == MaxLines) break;
-                    h.Open(Tag.Span); h.Class("diff-line"u8); h.Class(l.Op == DiffOp.Added ? "added" : l.Op == DiffOp.Removed ? "removed" : "same");
-                    h.Text(l.Op == DiffOp.Added ? "+ " : l.Op == DiffOp.Removed ? "- " : "  "); h.Text(l.Text); h.Text("\n");
-                    h.Close(Tag.Span);
-                }
-                h.Close(Tag.Pre);
-                if (live.Diff.Count > MaxLines) { h.Open(Tag.P); h.Class("muted"u8); h.T("apply.json_more", ("n", live.Diff.Count - MaxLines)); h.Close(Tag.P); }
-                h.Close(Tag.Details);
+                // the base's folding card (its chevron and its touch target) holds the technical change
+                var title = System.Text.Encoding.UTF8.GetString(h.Texts.Get("apply.json")).Replace("{n}", lines.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+                new FoldCard("apply.json", new Technical(live.Diff)) { TitleText = title }.Write(ref h);
             }
             h.Close(Tag.Div);
+        }
+    }
+
+    /// <summary>The lines of the technical change, as the diff of the live configuration and the built one.</summary>
+    private sealed class Technical(IReadOnlyList<DiffLine> diff) : IComponent
+    {
+        public void Write(ref Html h)
+        {
+            h.Open(Tag.Pre); h.Class("diff"u8); h.Set(Attr.Tabindex, "0");
+            var written = 0;
+            foreach (var l in diff)
+            {
+                if (written++ == MaxLines) break;
+                h.Open(Tag.Span); h.Class("diff-line"u8); h.Class(l.Op == DiffOp.Added ? "added" : l.Op == DiffOp.Removed ? "removed" : "same");
+                h.Text(l.Op == DiffOp.Added ? "+ " : l.Op == DiffOp.Removed ? "- " : "  "); h.Text(l.Text); h.Text("\n");
+                h.Close(Tag.Span);
+            }
+            h.Close(Tag.Pre);
+            if (diff.Count > MaxLines) { h.Open(Tag.P); h.Class("muted"u8); h.T("apply.json_more", ("n", diff.Count - MaxLines)); h.Close(Tag.P); }
         }
     }
 }
