@@ -21,8 +21,8 @@ public sealed class DomainDdnsPage(ReadDomainDdns read) : Page
         new("dn.name", static (ref Html h, DdnsJob j) => { h.Open(Tag.Span); h.Class("mono"u8); h.Text(j.FullName); h.Close(Tag.Span); }) { Link = static (ref Html h, DdnsJob j) => h.SetUrl(Attr.Href, "/ddns/", j.Id) },
         new("dn.col.type", static (ref Html h, DdnsJob j) => h.Text(j.RecordType)) { From = ColumnFrom.M },
         new("dp.col.address", static (ref Html h, DdnsJob j) => { h.Open(Tag.Span); h.Class("mono"u8); if (j.LastValue is { } v) h.Text(v); else h.T("ddns.no_value"); h.Close(Tag.Span); }),
-        new("dp.col.state", static (ref Html h, DdnsJob j) => State(ref h, j)),
-        new("dp.col.checked", static (ref Html h, DdnsJob j) => Ran(ref h, j)) { From = ColumnFrom.L },
+        new("dp.col.state", static (ref Html h, DdnsJob j) => State(ref h, j)) { OwnLine = true },
+        new("dp.col.checked", static (ref Html h, DdnsJob j) => Ran(ref h, j)) { From = ColumnFrom.L, OwnLine = true },
     ];
 
     internal static void State(ref Html h, DdnsJob j)

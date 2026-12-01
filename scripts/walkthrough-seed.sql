@@ -40,13 +40,13 @@ insert into ddns_jobs (id, domain_id, provider_id, name, record_type, interval_s
   ('00000000-0000-7000-8000-0000000000d3', '00000000-0000-7000-8000-0000000000c1', '00000000-0000-7000-8000-0000000000b1', 'nas', 'A', 3600, false, 'error', 'dns.unreachable', null, now() - interval '2 days');
 
 insert into dns_changes (id, at, actor_name, provider_id, domain_id, domain_name, kind, ops, before_digest, result, error_code, undone_by) values
-  ('00000000-0000-7000-8000-0000000000e1', now() - interval '2 hours', 'Test person', '00000000-0000-7000-8000-0000000000b1', '00000000-0000-7000-8000-0000000000c1', 'example.com', 'change',
+  ('00000000-0000-7000-8000-0000000000e4', now() - interval '2 hours', 'Test person', '00000000-0000-7000-8000-0000000000b1', '00000000-0000-7000-8000-0000000000c1', 'example.com', 'change',
    '[{"kind":"create","after":{"id":"101","name":"blog","type":"A","priority":null,"destination":"192.0.2.30"}}]', 'a1', 'applied', null, null),
-  ('00000000-0000-7000-8000-0000000000e2', now() - interval '5 hours', 'Test person', '00000000-0000-7000-8000-0000000000b1', '00000000-0000-7000-8000-0000000000c1', 'example.com', 'change',
+  ('00000000-0000-7000-8000-0000000000e3', now() - interval '5 hours', 'Test person', '00000000-0000-7000-8000-0000000000b1', '00000000-0000-7000-8000-0000000000c1', 'example.com', 'change',
    '[{"kind":"delete","before":{"id":"7","name":"old","type":"A","priority":null,"destination":"192.0.2.99"}}]', 'a2', 'applied', null, null),
-  ('00000000-0000-7000-8000-0000000000e3', now() - interval '1 day 3 hours', 'Test person', '00000000-0000-7000-8000-0000000000b1', '00000000-0000-7000-8000-0000000000c1', 'example.com', 'change',
+  ('00000000-0000-7000-8000-0000000000e2', now() - interval '1 day 3 hours', 'Test person', '00000000-0000-7000-8000-0000000000b1', '00000000-0000-7000-8000-0000000000c1', 'example.com', 'change',
    '[{"kind":"create","after":{"id":null,"name":"shop","type":"A","priority":null,"destination":"192.0.2.40"}}]', 'a3', 'unknown', 'dns.readback_failed', null),
-  ('00000000-0000-7000-8000-0000000000e4', now() - interval '2 days', 'Test person', '00000000-0000-7000-8000-0000000000b1', '00000000-0000-7000-8000-0000000000c1', 'example.com', 'change',
+  ('00000000-0000-7000-8000-0000000000e1', now() - interval '2 days', 'Test person', '00000000-0000-7000-8000-0000000000b1', '00000000-0000-7000-8000-0000000000c1', 'example.com', 'change',
    '[{"kind":"update","before":{"id":"2","name":"app","type":"A","priority":null,"destination":"192.0.2.20"},"after":{"id":"2","name":"app","type":"A","priority":null,"destination":"192.0.2.21"}}]', 'a4', 'failed', 'dns.provider_error', null);
 
 insert into dns_staged (id, user_id, domain_id, record_id, kind, ops)
