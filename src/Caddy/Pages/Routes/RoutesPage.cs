@@ -146,6 +146,9 @@ public sealed class RoutesPage(ReadRoutes read) : Page
     private static void Marks(ref Html h, RouteNode n)
     {
         var r = n.Route!;
+        var certMark = n.CertDays is not null && n.Kind == "host";
+        if (n.MadeBy is null && !r.Protected && !n.Pending && !certMark) return;
+        h.Open(Tag.Span); h.Class("rt-marks"u8);     // one box for the marks: on a phone they stand together on the line under the name
         if (n.MadeBy is { } app)
         {
             h.Open(Tag.Span); h.Class("ap-made"u8); Icon.Write(ref h, "grid");
@@ -163,6 +166,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
             h.Close(Tag.Span);
             h.Close(Tag.Span);
         }
+        h.Close(Tag.Span);
     }
 
     private static void Mark(ref Html h, ReadOnlySpan<byte> cls, string key, string icon)

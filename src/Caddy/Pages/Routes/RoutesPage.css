@@ -14,7 +14,16 @@
 .rt-mark.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 25%, transparent); }
 .rt-mark.clock { color: var(--on-warn-soft); padding: 3px 6px; border-radius: 8px; background: var(--warn-soft); }
 .rt-target { color: var(--text-2); font-family: var(--font-mono); font-size: var(--text-xs); overflow-wrap: anywhere; }
-.ap-made { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--on-accent-soft); font: 700 var(--text-xs)/1.4 var(--font); white-space: nowrap; }
-.ap-made .icon { width: 13px; height: 13px; }
+.rt-marks { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--s2) var(--s3); min-width: 0; }
+.ap-made { display: inline-flex; flex: 0 1 auto; min-width: 0; max-width: 100%; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--on-accent-soft); font: 700 var(--text-xs)/1.4 var(--font); white-space: nowrap; }
+.ap-made .icon { flex: none; width: 13px; height: 13px; }
+.ap-made > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* on a phone: the icon beside the name, the marks on the line under it (the table panel is the container, as in the base) */
+@container t-table (max-width: 639px) {
+  .rt-host { display: grid; grid-template-columns: 30px minmax(0, 1fr); align-items: start; column-gap: var(--s3); row-gap: 4px; width: 100%; }
+  .rt-host > .rt-name { grid-column: 2; align-self: center; }
+  .rt-host > .rt-marks { grid-column: 2; }
+  .rt-host > .rt-icon { grid-row: 1; }
+}
 
 /* the line above the list: whether anything waits for an apply (arrives after the page, in a box of its own height) */
