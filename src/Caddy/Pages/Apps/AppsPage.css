@@ -16,3 +16,5 @@
 .ap-checks [role=group] { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s1) var(--s4); max-height: 16rem; overflow-y: auto; padding: var(--s1) 0; }
 @media (min-width: 640px) { .ap-checks [role=group] { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .ap-checks .check > span { overflow-wrap: anywhere; }
+/* the note of "any free name" belongs to that choice: it shows only while it is chosen (a browser without :has() shows it always, as a plain note) */
+form:has(input[name="names"][value="list"]:checked) .ap-any-note { display: none; }
