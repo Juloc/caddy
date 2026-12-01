@@ -564,6 +564,35 @@ var skippedBehaviours = new List<string>();
     {
         // the head of a phone lies over the page's text once the page scrolled (found when looking at step 5: the app name stood on top of a row). It must be a glass surface from the first byte, with no script:
         // the check reads the colour of the head while the page is scrolled and wants it mostly opaque, and takes one more picture of a long page scrolled down. Tried against the see-through head first.
+        // the pill of a phone holds every place and is swiped sideways: the place you are in must stand inside its visible box on every page (1.0.1, found by an app with eight places: nothing scrolled the
+        // current one into view). CSS does it (scroll-initial-target, Chromium); a browser without it starts at the left, which this check cannot see: it runs in Chromium.
+        await SetView(375, 812);
+        await Behave("the current place stands inside the pill of a phone, whichever place it is", async expect =>
+        {
+            await Open(address + "/");
+            var hrefs = (await Q("[...document.querySelectorAll('.shell-tabs .tab')].map(a => a.getAttribute('href'))")) as JsonArray;
+            expect(hrefs is { Count: > 0 }, "the pill of the phone has no place");
+            if (hrefs is null) return;
+            var worst = "";
+            foreach (var href in hrefs.Select(h => h!.GetValue<string>()))
+            {
+                await Open(address + href);
+                await Task.Delay(150);
+                var box = await Q("""
+                    (() => {
+                      const s = document.querySelector('.shell-tabs .tabs-scroll'), t = s?.querySelector('.tab[aria-current="page"]');
+                      if (!t) return null;
+                      const a = s.getBoundingClientRect(), b = t.getBoundingClientRect();
+                      return { left: b.left - a.left, right: a.right - b.right, places: s.querySelectorAll('.tab').length };
+                    })()
+                    """);
+                if (box is null) continue;       // a page that is not one of the places (no current tab) has nothing to check
+                if ((double)box["left"]! < -1 || (double)box["right"]! < -1) worst = $"{href}: the current place lies outside the pill (left {(double)box["left"]!:0}, right {(double)box["right"]!:0} px; {box["places"]} places)";
+            }
+            expect(worst.Length == 0, worst);
+            await Shot("pill-current-phone");
+        });
+
         await SetView(375, 812);
         await BehaveOwn("the head of a phone is a glass surface over scrolled content (a long page, scrolled down)", async expect =>
         {

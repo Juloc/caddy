@@ -136,7 +136,9 @@ public static class ServiceEndpoints
             {
                 // SEC-04: a changing request comes from the app's own page (a custom header a foreign page cannot send without a preflight, and an Origin of this host), by headers alone
                 if (_changes && (request.Headers[RequestChecks.Header] != "1" || !RequestChecks.SameOrigin(request) || !RequestChecks.FetchSiteOk(request))) { await HttpErrors.WriteAsync(ctx, Refused); return; }
-                if (!LimitBody(ctx, max)) { await HttpErrors.WriteAsync(ctx, TooLarge); return; }
+                // before the caller is known a declared length up to the endpoint's own limit is not refused (the refusal would come before the session and the permission were looked at, so a
+                // larger limit could never be reached); the stream stays cut at the default until the caller is allowed, and nothing of the body is read before
+                if (!LimitBody(ctx, max, _info.Area != Area.Public ? at.MaxBody : max)) { await HttpErrors.WriteAsync(ctx, TooLarge); return; }
                 if (_info.Area != Area.Public)
                 {
                     var caller = await scope.ResolveCallerAsync(request.Cookies[Cookies.SessionName(app, request.IsHttps)], ct);
@@ -167,10 +169,13 @@ public static class ServiceEndpoints
         }
 
         /// <summary>The body is cut off at the limit however it is sent (a declared length over it is refused at once).</summary>
-        private static bool LimitBody(HttpContext ctx, long max)
+        private static bool LimitBody(HttpContext ctx, long max) => LimitBody(ctx, max, max);
+
+        /// <summary>The stream is cut at <paramref name="max"/>; a declared length is refused only above <paramref name="declaredMax"/> (never below <paramref name="max"/>).</summary>
+        private static bool LimitBody(HttpContext ctx, long max, long declaredMax)
         {
             var request = ctx.Request;
-            if (request.ContentLength > max) return false;
+            if (request.ContentLength > Math.Max(max, declaredMax)) return false;
             if (ctx.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit) limit.MaxRequestBodySize = max;
             if (request.Body is not LimitedBody) request.Body = new LimitedBody(request.Body, max);
             else request.Body = new LimitedBody(((LimitedBody)request.Body).Inner, max);

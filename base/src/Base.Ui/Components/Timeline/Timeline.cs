@@ -20,6 +20,16 @@ public readonly record struct TimelineEntry(string? Day, string State, string? T
     public DateTimeOffset? At { get; init; }
 
     public string? MetaKey { get; init; }
+
+    /// <summary>The words of the data in the text of <see cref="MetaKey"/> (<c>{actor}</c>), each encoded, as <see cref="TitleValues"/>.</summary>
+    public (string Name, string Value)[]? MetaValues { get; init; }
+
+    /// <summary>The title as several pieces joined by " · " (a key with values, a count, plain data; see <see cref="Words"/>). Wins over <see cref="TitleKey"/>, which wins over <see cref="Title"/>. The array is the page's.</summary>
+    public Words[]? TitleParts { get; init; }
+
+    /// <summary>The line under the title as several pieces joined by " · " ("{actor} · {kind} · {result}"). Wins over <see cref="MetaKey"/>, which wins over <see cref="Meta"/>. The array is the page's.</summary>
+    public Words[]? MetaParts { get; init; }
+
     public string? BodyKey { get; init; }
 
     /// <summary>Where the title leads (the page of the thing the entry is about): the title is then a link. The writer refuses an unsafe address.</summary>
@@ -77,8 +87,18 @@ public sealed class Timeline(string labelKey, IReadOnlyList<TimelineEntry> entri
 
     private static void Title(ref Html h, in TimelineEntry e)
     {
-        if (e.TitleKey is not null && e.TitleValues is { Length: > 0 } values) h.T(e.TitleKey, values);
+        if (e.TitleParts is { Length: > 0 } parts) Words.WriteAll(ref h, parts);
+        else if (e.TitleKey is not null && e.TitleValues is { Length: > 0 } values) h.T(e.TitleKey, values);
         else PartWords.Put(ref h, e.TitleKey, e.Title);
+    }
+
+    private static bool HasMeta(in TimelineEntry e) => e.MetaParts is { Length: > 0 } || PartWords.Has(e.MetaKey, e.Meta);
+
+    private static void Meta(ref Html h, in TimelineEntry e)
+    {
+        if (e.MetaParts is { Length: > 0 } parts) Words.WriteAll(ref h, parts);
+        else if (e.MetaKey is not null && e.MetaValues is { Length: > 0 } values) h.T(e.MetaKey, values);
+        else PartWords.Put(ref h, e.MetaKey, e.Meta);
     }
 
     private static void Item(ref Html h, in TimelineEntry e)
@@ -102,7 +122,7 @@ public sealed class Timeline(string labelKey, IReadOnlyList<TimelineEntry> entri
         if (e.At is { } moment) { h.Open(Tag.Span); h.Class("timeline-time"u8); h.Clock(moment); h.Close(Tag.Span); }
         else if (e.Time is not null) { h.Open(Tag.Span); h.Class("timeline-time"u8); h.Text(e.Time); h.Close(Tag.Span); }
         h.Close(Tag.Div);
-        if (PartWords.Has(e.MetaKey, e.Meta)) { h.Open(Tag.Div); h.Class("timeline-meta"u8); PartWords.Put(ref h, e.MetaKey, e.Meta); h.Close(Tag.Div); }
+        if (HasMeta(e)) { h.Open(Tag.Div); h.Class("timeline-meta"u8); Meta(ref h, e); h.Close(Tag.Div); }
         if (PartWords.Has(e.BodyKey, e.Body)) { h.Open(Tag.Div); h.Class("timeline-body"u8); PartWords.Put(ref h, e.BodyKey, e.Body); h.Close(Tag.Div); }
         if (e.Actions is { Length: > 0 } actions)
         {

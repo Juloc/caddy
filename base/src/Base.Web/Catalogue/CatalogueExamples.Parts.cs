@@ -24,7 +24,7 @@ internal static partial class CatalogueExamples
         // end
     }
 
-    [Example("Lists", "Timeline", "Day headings and cards on a line, each with a round node that tells the state (also in words for a screen reader). The entries are one array of structs, written straight into the buffer. An entry may have a title that is a link, link buttons and a part that folds open (the browser's own details element, no script); the writer allocates nothing for them, the page allocates the component of an entry that has a fold.", typeof(Timeline), typeof(TimelineEntry), typeof(TimelineAction))]
+    [Example("Lists", "Timeline", "Day headings and cards on a line, each with a round node that tells the state (also in words for a screen reader). The entries are one array of structs, written straight into the buffer. An entry may have a title or a line under it that is several texts joined by a dot (TitleParts and MetaParts: a key with values, a count, or words of the data), a title that is a link, link buttons and a part that folds open (the browser's own details element, no script); the writer allocates nothing for them, the page allocates the component of an entry that has a fold.", typeof(Timeline), typeof(TimelineEntry), typeof(TimelineAction))]
     private static IComponent TimelineExample()
     {
         // show
@@ -33,6 +33,12 @@ internal static partial class CatalogueExamples
             new("Today", "ok", "Backup finished", Time: "02:10", Meta: "3 files, 48 MB"),
             new("Today", "warn", "Certificate runs out soon", Time: "01:00", Meta: "14 days left", Body: "It renews by itself a week before."),
             new(null, "ok", null) { At = new DateTimeOffset(2026, 11, 29, 8, 15, 0, TimeSpan.Zero), TitleKey = "catalog.p7a.timeline.at", TitleValues = [("host", "a.example.com")], Meta = "Its own moment, in your zone" },
+            new(null, "ok", null)
+            {
+                At = new DateTimeOffset(2026, 11, 28, 9, 30, 0, TimeSpan.Zero),
+                TitleParts = [Words.Key("catalog.p7a.timeline.dns.a", ("name", "www")), Words.Key("catalog.p7a.timeline.dns.b", ("name", "old")), Words.Count("catalog.p7a.timeline.changes", 3)],
+                MetaParts = [Words.Data("maria@example.com"), Words.Key("catalog.p7a.timeline.kind.dns"), Words.Key("catalog.p7a.timeline.result.ok")],
+            },
             new("Yesterday", "danger", "Sync failed", Time: "23:40", Meta: "The server did not answer")
             {
                 Href = "/base/catalog",
