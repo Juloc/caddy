@@ -55,8 +55,10 @@ public sealed class ProtectionPage(ReadBlocksPage read, TimeProvider clock) : Pa
     private void Buttons(ref Html h, BlockView b)
     {
         if (!_canWrite) return;
-        RowAction.Post(ref h, "/protection/blocks/", b.Id, "/release", "prot.release", Ic.Check, RowKind.Main, "go", "1", _here);       // the main action of a block row: it stays beside the row on a phone
-        if (b.Source == "auto") RowAction.Link(ref h, "/protection/blocks/", b.Id, "/never", "prot.never", Ic.CheckCircle);
+        // "Never block again" first, and an invisible place of the same size where a row has none, so "Release" stands in one column in every row
+        if (b.Source == "auto") RowAction.Link(ref h, "/protection/blocks/", b.Id, "/never", "prot.never", "shield");
+        else { h.Open(Tag.Span); h.Class("btn"u8); h.Class("mini"u8); h.Class("quiet"u8); h.Class("icon-only"u8); h.Class("pr-act-gap"u8); h.Set(Attr.AriaHidden, "true"); Icon.Write(ref h, "shield"); h.Close(Tag.Span); }
+        RowAction.Post(ref h, "/protection/blocks/", b.Id, "/release", "prot.release", "x", RowKind.Main, "go", "1", _here);       // the main action of a block row: it stays beside the row on a phone (an x: the block is taken away; a tick read as "done")
     }
 
     public override void Define(PageBody page)
@@ -78,7 +80,7 @@ public sealed class ProtectionPage(ReadBlocksPage read, TimeProvider clock) : Pa
             LabelKey = "pr.tab.blocks",
             Empty = new EmptyState(Ic.Shield, "prot.no_blocks", "prot.no_blocks_text"),
             Actions = _canWrite ? Buttons : null,
-            Selection = _canWrite ? new TableSelection<BlockView>("/protection/blocks/bulk", "id", static (ref Html h, BlockView b) => h.SetValue(Attr.Value, b.Id), new BulkAction("prot.release", "release", Ic.Check)) : null,
+            Selection = _canWrite ? new TableSelection<BlockView>("/protection/blocks/bulk", "id", static (ref Html h, BlockView b) => h.SetValue(Attr.Value, b.Id), new BulkAction("prot.release", "release", "x")) : null,
         });
         page.Add(new Pager(_data.Next is { } next ? "/protection?" + (_span == "today" ? "" : BackSpans.Param + "=" + _span + "&") + "after=" + next : null));
     }
