@@ -22,7 +22,7 @@ public sealed class StatisticsPage(ReadStatsHosts hosts, ReadLiveLog log) : Page
 
     public override async ValueTask Load(PageContext c)
     {
-        _p = StatsParams.From(c.Query(BackSpans.Param), c.Query("host"), c.Query("own"));
+        _p = StatsParams.From(c.Query(BackSpans.Param), c.Query("host"), c.Query("own"), c.Query("hideblocked"));
         var names = await c.Run(hosts, default(None));
         if (!names.Ok) { c.Fail(names.Error!); return; }
         var recent = await c.Run(log, new LiveLogIn(!_p.ShowOwn));
@@ -66,8 +66,8 @@ public sealed class StatisticsViewPart(ReadStats read, ReadReaderLine reader) : 
 
     public override async ValueTask Load(PageContext c)
     {
-        _p = StatsParams.From(c.Query(BackSpans.Param), c.Query("host"), c.Query("own"));
-        var view = await c.Run(read, new StatsIn(_p.Period, _p.Host, !_p.ShowOwn));
+        _p = StatsParams.From(c.Query(BackSpans.Param), c.Query("host"), c.Query("own"), c.Query("hideblocked"));
+        var view = await c.Run(read, new StatsIn(_p.Period, _p.Host, !_p.ShowOwn, _p.HideBlocked));
         if (!view.Ok) { c.Fail(view.Error!); return; }
         _view = view.Value;
         var status = await c.Run(reader, default(None));

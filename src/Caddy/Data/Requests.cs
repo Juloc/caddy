@@ -53,7 +53,7 @@ public sealed record TrustedIn(string? Address, string? Note);
 public sealed record AddressIn(string? Address);
 public sealed record PeriodIn(string? Period);
 
-public sealed record StatsIn(string? Period, string? Host, bool? HideOwn);
+public sealed record StatsIn(string? Period, string? Host, bool? HideOwn, bool? HideBlocked = null);
 
 public sealed record GrantRequest(string? Name, string? Label, string? UpstreamHost, int? UpstreamPort, bool? UpstreamTls, string? Mode, Guid[]? DomainIds, string?[]? Patterns, bool? AnyName, int? MaxRoutes, int? NewNamesPerDay, int? ChangesPerDay = null, Guid? Id = null);
 public sealed record EnabledIn(Guid Id, bool? Enabled);
