@@ -125,7 +125,7 @@ public sealed class ProvidersPage(ReadProviderList read) : Page
             Empty = new EmptyState(Ic.Key, "pv.empty.title", "pv.empty.text", _canWrite ? "/providers/new" : null, "pv.add"),
             Actions = _canWrite ? static (ref Html h, ProviderRow r) =>
             {
-                RowAction.Link(ref h, "/providers/", r.Provider.Id, "/test", "pv.test", Ic.Check, RowKind.Main);
+                RowAction.Link(ref h, "/providers/", r.Provider.Id, "/test", "pv.test", "play", RowKind.Main);
                 RowAction.Link(ref h, "/providers/", r.Provider.Id, "/edit", "common.edit", Ic.Edit);
             } : null,
         });

@@ -42,7 +42,7 @@ internal static class DdnsForm
         List<IComponent> body = [];
         if (notice is not null) body.Add(notice);
         body.Add(new DialogCols([.. left], [.. right]));
-        return new DialogCard(titleKey, closeHref, [new Form(action, [.. body]) { Id = FormId, Layout = "" }], [.. start],
+        return new DialogCard(titleKey, closeHref, [new Form(action, [.. body]) { Id = FormId }], [.. start],
             [new LinkButton(closeHref, "common.cancel", ButtonKind.Quiet), new Button(mainKey, ButtonKind.Primary) { FormId = FormId, Name = "do", Value = mainDo }], 'l');
     }
 }

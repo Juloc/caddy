@@ -19,8 +19,8 @@ public class RevisionWordsTests
     public void What_an_app_asked_for_is_said_in_both_languages()
     {
         var stored = AppApplyPlan.Reason([new("added", G, "site-x.example.com", false), new("changed", G, "p.example.com", true), new("removed", G, "old.example.com", false), new("switched_off", G, "off.example.com", false)], Names);
-        Assert.Equal("Asked for by pages: site-x.example.com (public); Asked for by pages: p.example.com (protected); Removed for pages: old.example.com; Switched off for pages: off.example.com", Say("en", stored));
-        Assert.Equal("Angefragt von pages: site-x.example.com (öffentlich); Angefragt von pages: p.example.com (geschützt); Entfernt für pages: old.example.com; Ausgeschaltet für pages: off.example.com", Say("de", stored));
+        Assert.Equal("Asked for by pages: site-x.example.com (public); Asked for by pages: p.example.com (sign-in required); Removed for pages: old.example.com; Switched off for pages: off.example.com", Say("en", stored));
+        Assert.Equal("Angefragt von pages: site-x.example.com (öffentlich); Angefragt von pages: p.example.com (Anmeldung nötig); Entfernt für pages: old.example.com; Ausgeschaltet für pages: off.example.com", Say("de", stored));
     }
 
     [Fact]
@@ -36,7 +36,7 @@ public class RevisionWordsTests
 
     [Theory]
     [InlineData("asked for by pages: site-x.example.com (public)", "Angefragt von pages: site-x.example.com (öffentlich)")]
-    [InlineData("asked for by pages: p.example.com (protected)", "Angefragt von pages: p.example.com (geschützt)")]
+    [InlineData("asked for by pages: p.example.com (protected)", "Angefragt von pages: p.example.com (Anmeldung nötig)")]
     [InlineData("removed for pages: old.example.com", "Entfernt für pages: old.example.com")]
     [InlineData("switched off for pages: off.example.com; and 3 more", "Ausgeschaltet für pages: off.example.com; und 3 weitere")]
     [InlineData("asked for by pages: a.example.com (public); removed for pages: b.example.com", "Angefragt von pages: a.example.com (öffentlich); Entfernt für pages: b.example.com")]
@@ -76,7 +76,7 @@ public class RevisionWordsTests
     public void The_feed_of_the_overview_says_the_reason_and_the_actor_in_the_language_of_the_reader()
     {
         var r = new Revision(Guid.NewGuid(), DateTimeOffset.UtcNow, null, RevisionReason.Code(RevisionReason.Shield), AppApplyPlan.Reason([new("added", G, "site-x.example.com", true)], Names), "app", null, "applied", null, null, "", null);
-        Assert.StartsWith("Angefragt von pages: site-x.example.com (geschützt)", RevisionFeed.Item(Sets["de"], r).Title);
+        Assert.StartsWith("Angefragt von pages: site-x.example.com (Anmeldung nötig)", RevisionFeed.Item(Sets["de"], r).Title);
         Assert.StartsWith("Block lists (automatic) · ", RevisionFeed.Item(Sets["en"], r).Sub);
     }
 }

@@ -62,7 +62,7 @@ public sealed class ProtectionExceptionsPage(ReadExceptions read) : Page
         page.Add(new El(Tag.P, new T("prot.trusted_hint")).Class("pr-note"));
         page.Add(new Table<ExRow>(_rows, [
             new("prot.address", static (ref Html h, ExRow r) => Address(ref h, r)),
-            new("pr.col.what", static (ref Html h, ExRow r) => Note(ref h, r)),
+            new("pr.col.what", static (ref Html h, ExRow r) => Note(ref h, r)) { OwnLine = true },
             new("pr.col.origin", static (ref Html h, ExRow r) => Origin(ref h, r)) { From = ColumnFrom.M, PhoneHide = true },
         ], "pr.tab.exceptions") { LabelKey = "pr.tab.exceptions", Actions = Buttons });
         page.Add(new Pager(_data.Next is { } next ? "/protection/exceptions?after=" + next : null));

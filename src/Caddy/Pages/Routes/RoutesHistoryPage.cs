@@ -109,8 +109,7 @@ internal sealed class RevisionDetail(Revision r) : IComponent
         if (r.State != "applied" && (r.ErrorCode is not null || r.ErrorDetail is not null))
         {
             h.Open(Tag.P); h.Class("rt-reason"u8);
-            if (r.ErrorCode is null || !h.TryT("err." + r.ErrorCode)) { if (r.ErrorCode is not null) h.Text(r.ErrorCode); }
-            if (r.ErrorDetail is { Length: > 0 } detail) { h.Text(": "); h.Text(detail); }
+            h.Text(RevisionWords.Failure(h.Texts, r));
             h.Close(Tag.P);
         }
         h.Close(Tag.Div);

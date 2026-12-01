@@ -25,7 +25,7 @@ public sealed class ProtectionEventsPage(ReadEventsPage read) : Page
             new("pr.col.time", static (ref Html h, EventRow e) => { h.Open(Tag.Span); h.Class("pr-time"u8); h.At(e.At); h.Close(Tag.Span); }),
             new("prot.address", static (ref Html h, EventRow e) => ProtectionWords.Address(ref h, e.Address, e.Country)),
             new("pr.col.what", static (ref Html h, EventRow e) => Kind(ref h, e)),
-            new("pr.col.request", static (ref Html h, EventRow e) => { h.Open(Tag.Span); h.Class("mono"u8); h.Text(e.Host ?? ""); h.Close(Tag.Span); }) { From = ColumnFrom.M, PhoneHide = true },
+            new("pr.col.request", static (ref Html h, EventRow e) => { h.Open(Tag.Span); h.Class("mono"u8); h.Text(e.Host ?? ""); h.Close(Tag.Span); }) { OwnLine = true },
         ], "pr.ev.none")
         {
             LabelKey = "pr.tab.events",

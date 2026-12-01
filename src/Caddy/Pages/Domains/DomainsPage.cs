@@ -56,6 +56,7 @@ public sealed class DomainsPage(ReadDomainList read) : Page
     private static void Until(ref Html h, DomainRow r)
     {
         if (r.Soonest is { NotAfter: { } until }) h.On(until);
+        else { h.Open(Tag.Span); h.Class("muted"u8); h.T("dm.until.unknown"); h.Close(Tag.Span); }     // no certificate yet, or one that has not been read: said, not left empty
     }
 
     private static void Jobs(ref Html h, DomainRow r)
