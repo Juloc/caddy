@@ -337,7 +337,7 @@ public sealed partial class DnsPageTests
         // a domain without a provider: no records, a way to connect one, no page of the records
         var none = (await kit.Store.CreateDomainAsync(new Caddy.Proxy.DomainData(Guid.Empty, "plain.example.net", "single", true, "http", null, true))).Value.Id;
         var noneTab = await kit.PageAsync($"/domains/{none}/dns", admin);
-        Assert.Contains("No DNS provider", noneTab);
+        Assert.Contains("no DNS provider yet", noneTab);
         Assert.Contains($"href=\"/domains/{none}/edit\"", noneTab);
         Assert.DoesNotContain("data-src", noneTab);
         Assert.Equal($"/domains/{none}/dns", (await kit.GetAsync($"/domains/{none}/dns/new", admin)).Headers.Location!.OriginalString);
