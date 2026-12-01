@@ -102,6 +102,6 @@
 /protection/exceptions/own
 /protection/proxies
 /protection/blocks/new
-/protection/blocks/new?address=198.51.100.24&reason=scanner%3A+7&minutes=60
+/protection/blocks/new?address=198.51.100.24&reason=7+requests+for+paths+that+only+scanners+ask+for&minutes=60
 /protection/reload
 /protection/blocks/00000000-0000-7000-8000-000000000e02/never

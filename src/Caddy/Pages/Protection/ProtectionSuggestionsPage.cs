@@ -34,17 +34,17 @@ public sealed class ProtectionSuggestionsPage(ReadSuggestions read) : Page
         for (var i = 0; i < s.Hits.Count; i++) { if (i > 0) h.Text(" · "); ProtectionWords.Hit(ref h, s.Hits[i].Rule, s.Hits[i].A, s.Hits[i].B); }
     }
 
-    /// <summary>The block form, filled: the address, the sentence of the hits (English, as a block by a rule is written), and the length of the first rule.</summary>
-    private string BlockAddress(SuggestionView s)
+    /// <summary>The block form, filled: the address, the sentence of the hits (in the reader's language: it is a manual block, the text is the person's own), and the length of the first rule.</summary>
+    private string BlockAddress(TextSet texts, SuggestionView s)
     {
         var minutes = _data.Actions.FirstOrDefault(a => a.Rule == s.Hits[0].Rule)?.BlockMinutes ?? 60;
-        return "/protection/blocks/new?address=" + Uri.EscapeDataString(s.Address) + "&reason=" + Uri.EscapeDataString(string.Join("; ", s.Hits.Select(RuleSentences.English))) + "&minutes=" + minutes;
+        return "/protection/blocks/new?address=" + Uri.EscapeDataString(s.Address) + "&reason=" + Uri.EscapeDataString(string.Join("; ", s.Hits.Select(x => ProtectionWords.Sentence(texts, x.Rule, x.A, x.B)))) + "&minutes=" + minutes;
     }
 
     private void Buttons(ref Html h, SuggestionView s)
     {
         if (!_canWrite || s.Hits.Count == 0) return;
-        h.Open(Tag.A); h.Class("btn"u8); h.Class("mini"u8); h.Set(Attr.Href, BlockAddress(s)); h.T("prot.block"); h.Close(Tag.A);
+        h.Open(Tag.A); h.Class("btn"u8); h.Class("mini"u8); h.Set(Attr.Href, BlockAddress(h.Texts, s)); h.T("prot.block"); h.Close(Tag.A);
     }
 
     public override void Define(PageBody page)
