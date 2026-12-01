@@ -669,6 +669,7 @@ pr.n.limited = Über dem Tempolimit abgelehnt
 pr.n.suggest = Vorschläge offen
 pr.chart = Abgelehnte Anfragen pro Stunde
 pr.chart.days = Abgelehnte Anfragen pro Tag
+pr.hour_span = {from}–{to} Uhr
 pr.legend.blocked = gesperrte Adressen
 pr.legend.rate = über dem Tempolimit
 pr.tab.blocks = Sperren

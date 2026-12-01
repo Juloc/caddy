@@ -32,9 +32,13 @@ public sealed class ProtectionChartPart(ReadProtectionChart read) : Part
         {
             if (today)
             {
-                // the tip of an hour names its span in the 24-hour clock, the same in both languages (a point's title is words of the data, not a text key)
+                // the tip of an hour says its span in the reader's language (TitleKey of base 1.0.1: "00–01 Uhr" / "00–01 h")
                 var from = i.ToString("00", CultureInfo.InvariantCulture);
-                points[i] = new ChartPoint(from, [_data.Limited[i], _data.Blocked[i], _data.Lists[i], _data.Countries[i]], from + ":00–" + ((i + 1) % 24).ToString("00", CultureInfo.InvariantCulture) + ":00");
+                points[i] = new ChartPoint(from, [_data.Limited[i], _data.Blocked[i], _data.Lists[i], _data.Countries[i]])
+                {
+                    TitleKey = "pr.hour_span",
+                    TitleValues = [("from", from), ("to", ((i + 1) % 24).ToString("00", CultureInfo.InvariantCulture))],
+                };
             }
             else
             {
