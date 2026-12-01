@@ -21,6 +21,16 @@ A second stack `caddy-trial` on the same server, next to the live stack, removed
 8. **OWNER, optional:** one DNS write through the pages (a throwaway `TXT` record, then deleted) and one staging certificate for a throwaway name.
 9. **Remove the trial:** containers, volumes, networks, images and the copies.
 
+## Phase 1, done (2026-12-01)
+
+On the live server beside live, removed afterwards (containers, volumes, images, files):
+- **Apply:** the 1.0 code built the configuration for a real proxy and applied it, all eight steps ok, once the probe address named the trial's proxy (`proxy.probeAddress`; the default `caddy:443` is the live service's name).
+- **Every host compared** with live, the same request on the server: 27 of 30 the same in status, `Location` and body. The three others are expected: the app's own host shows the 1.0 sign-in instead of the 0.x page, and the two protected hosts lead to `/gate/…` instead of `/#/gate/…`.
+- **The gate end to end:** a sign-in, the ticket, the hand-off to the protected host and its own page (200). The gate refused port 18443 until `gate.publicPort` named it, which is right.
+- **Protection and statistics:** the guard file held the twelve `always` lines (exceptions and the owner's devices); the trial counted its own log.
+- **DNS through the pages:** a throwaway `TXT` record created, read back from the provider and deleted again (the provider's list confirms it is gone).
+- **Certificates:** not proven. With `acme.staging` on, the trial's proxy did not use the copied certificates (they are kept per issuer) and asked the staging service for all six names through the real DNS; the challenges failed (the provider serves new records only after minutes) and four challenge `TXT` values stayed in one zone. The trial's proxy was stopped; with the copied certificates also under the staging issuer's folder it ordered nothing. A real order stays untested until a certificate is due.
+
 ## Phase 2: the update (OWNER: yes to the release, yes to the update)
 
 1. **Release** Caddy 1.0.0: `dev` into `main`, tag, the two images, a GitHub Release with notes.
