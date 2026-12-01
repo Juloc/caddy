@@ -41,6 +41,17 @@ public class StatsArithmeticTests
     }
 
     [Fact]
+    public void Only_hideblocked_equal_one_hides_the_blocked_requests_and_it_travels_with_the_other_choices()
+    {
+        Assert.True(StatsParams.From(null, null, null, "1").HideBlocked); Assert.False(StatsParams.From(null, null, null, "true").HideBlocked); Assert.False(StatsParams.From(null, null, null).HideBlocked);
+        var p = StatsParams.From("30d", "a.example.com", "1", "1");
+        Assert.Equal("/statistics?span=30d&host=a.example.com&own=1&hideblocked=1", p.Href());
+        Assert.Equal("/statistics?span=30d&host=a.example.com&own=1", p.Href(hideBlocked: false));
+        Assert.Equal("/statistics?hideblocked=1", StatsParams.From(null, null, null, "1").Href());
+        Assert.Equal("host=a.example.com&own=1&hideblocked=1", p.Keep());                       // what the span chooser keeps
+    }
+
+    [Fact]
     public void The_change_is_none_without_a_period_before_new_without_a_before_and_flat_under_half_a_percent()
     {
         Assert.Equal(StatChange.None, StatChange.Of(5, null).Kind);                                  // "all" has no period before it
@@ -153,6 +164,21 @@ public class StatisticsPageTests
     }
 
     [Fact]
+    public async Task The_switch_hide_blocked_requests_is_off_by_default_leads_to_the_address_that_hides_them_and_travels_with_the_other_choices()
+    {
+        await using var kit = await StartAsync();
+        var admin = await kit.AdminAsync();
+        var (_, html) = await kit.VisitAsync("/statistics?span=7d&own=1", admin);
+        Assert.Contains("Hide blocked requests", html);
+        Assert.Contains("href=\"/statistics?span=7d&amp;own=1&amp;hideblocked=1\"", html);                       // the chip that switches it on
+        Assert.DoesNotContain("name=\"hideblocked\"", html);
+        var (_, hidden) = await kit.VisitAsync("/statistics?span=7d&own=1&hideblocked=1", admin);
+        Assert.Contains("<b-deferred data-src=\"/statistics/view?span=7d&amp;own=1&amp;hideblocked=1\"", hidden);   // the numbers are asked for with it
+        Assert.Contains("href=\"/statistics?span=7d&amp;own=1\"", hidden);                                          // the chip that switches it off again
+        Assert.Contains("name=\"hideblocked\" value=\"1\"", hidden);                                               // the host form keeps it
+    }
+
+    [Fact]
     public async Task The_chart_of_the_part_holds_the_known_rows_per_hour_and_kind_and_the_numbers_add_up()
     {
         await using var kit = await StartAsync();
@@ -165,11 +191,11 @@ public class StatisticsPageTests
         var (response, html) = await kit.PartAsync("/statistics/view", admin);
         PageKit.Dump("statistics-view", html);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        // the table behind the chart (what a screen reader reads, and the script of the tip): one row per hour with a value per series (answered, redirects, client errors, server errors) and the total
+        // the table behind the chart (what a screen reader reads, and the script of the tip): one row per hour with a value per series (answered, redirects, client errors, server errors, blocked) and the total
         var label = hour.UtcDateTime.ToString("HH:mm", CultureInfo.InvariantCulture);
         var next = hour.AddHours(1).UtcDateTime.ToString("HH:mm", CultureInfo.InvariantCulture);
-        Assert.Matches(Regex.Escape($"<th scope=\"row\" data-title=") + "[^>]*>" + label + "</th><td>2</td><td>1</td><td>1</td><td>1</td><td>5</td>", html);
-        Assert.Matches("<th scope=\"row\"[^>]*>" + next + "</th><td>0</td><td>0</td><td>0</td><td>1</td><td>1</td>", html);
+        Assert.Matches(Regex.Escape($"<th scope=\"row\" data-title=") + "[^>]*>" + label + "</th><td>2</td><td>1</td><td>1</td><td>1</td><td>0</td><td>5</td>", html);
+        Assert.Matches("<th scope=\"row\"[^>]*>" + next + "</th><td>0</td><td>0</td><td>0</td><td>1</td><td>0</td><td>1</td>", html);
         var text = PageKit.Plain(html);
         Assert.Contains("6", text);                                                                                  // the requests
         Assert.Matches("50\\s?%", text);                                                                            // 404, 500 and 503 are three of six: half of them are errors
