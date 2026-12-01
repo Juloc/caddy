@@ -34,7 +34,7 @@ public sealed class DnsHistoryPage(ReadDnsChanges read, TimeProvider clock) : Pa
 
 /// <summary>
 /// The timeline of changes as the base's <see cref="Timeline"/>: a heading per day, a card per change with its words, its time, who and how it ended, "Undo" as a link button for a change that can be undone, and "Undone" for one that was.
-/// The entries are made when the component is written: the line under a title is plain words, made from texts (<see cref="TimelineWords"/>); the moment is the entry's own (<c>At</c>).
+/// The entries are made when the component is written: the title and the line under it are pieces of words the base writes in the reader's language (<c>TitleParts</c>, <c>MetaParts</c>); the moment is the entry's own (<c>At</c>).
 /// </summary>
 internal sealed class ChangeTimeline(Guid domain, IReadOnlyList<DnsChangeRow> rows, bool canWrite, DateTimeOffset now) : IComponent
 {
@@ -43,16 +43,19 @@ internal sealed class ChangeTimeline(Guid domain, IReadOnlyList<DnsChangeRow> ro
 
     public void Write(ref Html h)
     {
-        var texts = h.Texts;
         var entries = new TimelineEntry[rows.Count];
         for (var i = 0; i < entries.Length; i++)
         {
             var c = rows[i];
-            var meta = c.Actor + " · " + TimelineWords.Say(texts, "records.kind." + c.Kind) + (c.Result != "applied" ? " · " + TimelineWords.Say(texts, "dn.result." + c.Result) : "");
+            Words[] meta = c.Result != "applied"
+                ? [Words.Data(c.Actor), Words.Key("records.kind." + c.Kind), Words.Key("dn.result." + c.Result)]
+                : [Words.Data(c.Actor), Words.Key("records.kind." + c.Kind)];
             var state = c.Result is "applied" ? "ok" : c.Result is "partial" or "unknown" ? "warn" : "danger";
-            // one change is a text key with its values; several are joined into one line of words (an entry's title is one key)
-            var entry = c.Changes.Count == 1 ? new TimelineEntry(null, state, null, Meta: meta) { TitleKey = c.Changes[0].Code, TitleValues = Values(c, c.Changes[0]) }
-                : new TimelineEntry(null, state, c.Changes.Count == 0 ? "—" : string.Join(" · ", c.Changes.Select(x => TimelineWords.Say(texts, x.Code, Values(c, x)))), Meta: meta);
+            // one change or several: the base joins the pieces of the title with " · " in the reader's language
+            var title = new Words[Math.Max(c.Changes.Count, 1)];
+            if (c.Changes.Count == 0) title[0] = Words.Data("—");
+            for (var k = 0; k < c.Changes.Count; k++) title[k] = Words.Key(c.Changes[k].Code, Values(c, c.Changes[k]));
+            var entry = new TimelineEntry(null, state, null) { TitleParts = title, MetaParts = meta };
             entries[i] = entry with
             {
                 At = c.At,
