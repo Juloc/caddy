@@ -153,7 +153,7 @@ func (g *Guard) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddyhttp
 
 	if banned, retry, reason := g.fileBlocked(clientIP); banned {
 		g.emitLimited("blocked", "warning", clientIP, r, reason, retry)
-		writeBlocked(w, http.StatusForbidden, retry)
+		writeBlocked(w, http.StatusForbidden, retry, "block")
 		return nil
 	}
 
@@ -166,19 +166,27 @@ func (g *Guard) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddyhttp
 			severity = "warning"
 		}
 		g.emitLimited(kind, severity, clientIP, r, reason, retry)
-		writeBlocked(w, http.StatusTooManyRequests, retry)
+		marker := "rate"
+		if kind == "blocked" {
+			marker = "block"
+		}
+		writeBlocked(w, http.StatusTooManyRequests, retry, marker)
 		return nil
 	}
 	return next.ServeHTTP(w, r)
 }
 
-func writeBlocked(w http.ResponseWriter, status int, retry time.Duration) {
+// refusedHeader tells which rule refused the request ("rate" or "block"); the access log keeps it and the app counts it.
+const refusedHeader = "X-Caddy-Refused"
+
+func writeBlocked(w http.ResponseWriter, status int, retry time.Duration, marker string) {
 	seconds := int(retry.Round(time.Second).Seconds())
 	if seconds < 1 {
 		seconds = 1
 	}
 	w.Header().Set("Retry-After", strconv.Itoa(seconds))
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set(refusedHeader, marker)
 	http.Error(w, http.StatusText(status), status)
 }
 

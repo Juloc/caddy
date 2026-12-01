@@ -207,13 +207,13 @@ public static class ConfigBuilder
         if (s is null) yield break;
         var never = Caddy.Shield.Nets.NeverAlways.Concat(s.Never).Distinct(StringComparer.Ordinal).ToArray();
         JsonObject Ranges(IEnumerable<string> r) => new() { ["client_ip"] = new JsonObject { ["ranges"] = new JsonArray(r.Select(x => (JsonNode)x).ToArray()) } };
-        JsonObject Refuse(JsonObject match, string text) => new() { ["match"] = new JsonArray(match), ["handle"] = new JsonArray(Static(403, text)), ["terminal"] = true };
+        JsonObject Refuse(JsonObject match, string text, string marker) => new() { ["match"] = new JsonArray(match), ["handle"] = new JsonArray(Static(403, text, marker: marker)), ["terminal"] = true };
         JsonObject InAndNotNever(IEnumerable<string> r) { var m = Ranges(r); m["not"] = new JsonArray(Ranges(never)); return m; }
-        if (s.ListRanges.Count > 0) yield return Refuse(InAndNotNever(s.ListRanges), "Blocked by a block list.");
+        if (s.ListRanges.Count > 0) yield return Refuse(InAndNotNever(s.ListRanges), "Blocked by a block list.", Caddy.Statistics.Refusal.List);
         if (!s.CountriesActive) yield break;
-        if (s.CountryMode == Caddy.Shield.Shield.Block && s.CountryRanges.Count > 0) yield return Refuse(InAndNotNever(s.CountryRanges), "Not available from your country.");
+        if (s.CountryMode == Caddy.Shield.Shield.Block && s.CountryRanges.Count > 0) yield return Refuse(InAndNotNever(s.CountryRanges), "Not available from your country.", Caddy.Statistics.Refusal.Country);
         if (s.CountryMode == Caddy.Shield.Shield.Allow && s.CountryRanges.Count > 0)
-            yield return Refuse(new JsonObject { ["not"] = new JsonArray(Ranges(s.CountryRanges.Concat(never))) }, "Not available from your country.");
+            yield return Refuse(new JsonObject { ["not"] = new JsonArray(Ranges(s.CountryRanges.Concat(never))) }, "Not available from your country.", Caddy.Statistics.Refusal.Country);
     }
 
     private static readonly string[] GateHeaders = ["Remote-User", "X-Gate-Secret", "X-Gate-Host", "X-Gate-Client", "Remote_User", "X_Gate_Secret", "X_Gate_Host", "X_Gate_Client"];
@@ -350,9 +350,11 @@ public static class ConfigBuilder
     }
 
     /// <summary>A fixed answer. Caddy replaces placeholders in the body, so a stored text must not be able to ask for one (for example the proxy's environment): braces are escaped.</summary>
-    private static JsonObject Static(int status, string body, bool escape = true)
+    private static JsonObject Static(int status, string body, bool escape = true, string? marker = null)
     {
         var h = new JsonObject { ["handler"] = "static_response", ["status_code"] = status };
+        // A refusal of the proxy says which rule refused (the access log keeps the header, the statistics count it).
+        if (marker is not null) h["headers"] = new JsonObject { [Caddy.Statistics.Refusal.Header] = new JsonArray(marker) };
         if (body.Length > 0) h["body"] = escape ? Escape(body) : body;
         return h;
     }
