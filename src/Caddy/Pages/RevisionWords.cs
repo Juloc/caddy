@@ -14,6 +14,25 @@ internal static class RevisionWords
 {
     public static string Reason(TextSet texts, string stored) => Parse(texts, stored, "rev.reason.", stored);
 
+    /// <summary>The title of a revision, the same wherever it is shown (the history and the page of the revision): its reason, else the one host it changed, else "n changes", else what kind it is.</summary>
+    public static string Title(TextSet texts, Revision r)
+    {
+        if (r.Reason.Length > 0 && Reason(texts, r.Reason) is { Length: > 0 } reason) return reason;
+        if (r.Changes is { Count: 1 } one) return one[0].Subject;
+        if (r.Changes is { Count: > 1 } many) return Plural(texts, "rt.changes_n", many.Count);
+        return texts.Has("rev.kind." + r.Kind) ? Say(texts, "rev.kind." + r.Kind) : r.Kind;
+    }
+
+    /// <summary>Why a revision did not end well, said once: the text of its code, and the detail when it adds something (a detail that already holds the sentence of the code stands alone).</summary>
+    public static string Failure(TextSet texts, Revision r)
+    {
+        var code = r.ErrorCode is null ? "" : texts.Has("err." + r.ErrorCode) ? Say(texts, "err." + r.ErrorCode) : r.ErrorCode;
+        var detail = r.ErrorDetail ?? "";
+        if (detail.Length == 0) return code;
+        if (code.Length == 0 || detail.Contains(code, StringComparison.OrdinalIgnoreCase)) return detail;
+        return code + ": " + detail;
+    }
+
     public static string Actor(TextSet texts, string stored) => Parse(texts, stored, "rev.actor.", stored);
 
     private static string Parse(TextSet texts, string stored, string prefix, string fallback)

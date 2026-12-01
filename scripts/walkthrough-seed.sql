@@ -93,7 +93,10 @@ insert into revision_steps (revision_id, seq, name, state, at) values
   ('00000000-0000-7000-8000-000000001f02', 7, 'verify', 'failed', now()), ('00000000-0000-7000-8000-000000001f02', 8, 'rollback', 'ok', now()),
   ('00000000-0000-7000-8000-000000001f03', 1, 'lock', 'ok', now()), ('00000000-0000-7000-8000-000000001f03', 2, 'read_live', 'ok', now()), ('00000000-0000-7000-8000-000000001f03', 3, 'build', 'ok', now()),
   ('00000000-0000-7000-8000-000000001f03', 4, 'secrets', 'ok', now()), ('00000000-0000-7000-8000-000000001f03', 5, 'record', 'ok', now()), ('00000000-0000-7000-8000-000000001f03', 6, 'load', 'ok', now()),
-  ('00000000-0000-7000-8000-000000001f03', 7, 'verify', 'ok', now()), ('00000000-0000-7000-8000-000000001f03', 8, 'seal', 'ok', now());
+  ('00000000-0000-7000-8000-000000001f03', 7, 'verify', 'ok', now()), ('00000000-0000-7000-8000-000000001f03', 8, 'seal', 'ok', now()),
+  ('00000000-0000-7000-8000-000000001f04', 1, 'lock', 'ok', now()), ('00000000-0000-7000-8000-000000001f04', 2, 'read_live', 'ok', now()), ('00000000-0000-7000-8000-000000001f04', 3, 'build', 'ok', now()),
+  ('00000000-0000-7000-8000-000000001f04', 4, 'secrets', 'ok', now()), ('00000000-0000-7000-8000-000000001f04', 5, 'record', 'ok', now()), ('00000000-0000-7000-8000-000000001f04', 6, 'load', 'ok', now()),
+  ('00000000-0000-7000-8000-000000001f04', 7, 'verify', 'failed', now()), ('00000000-0000-7000-8000-000000001f04', 8, 'rollback', 'failed', now());
 update proxy_state set live_revision_id = '00000000-0000-7000-8000-000000001f03', live_digest = 'wt-3', checked_at = now() where id = 1;
 -- Apps and the gate (pilot, group D; ids of this group end in 0d...): three apps of the family in their states (working, with a long name and the limit reached, switched off), the routes they hold (one that waits, one that is to be removed, one of the switched-off app),
 -- the hosts they were refused and their last calls to the door.

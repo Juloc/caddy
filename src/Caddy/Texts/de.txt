@@ -1010,6 +1010,7 @@ apply.state.queued = Wartet
 apply.state.run = Läuft
 apply.state.ok = Fertig
 apply.state.failed = Fehlgeschlagen
+apply.state.skipped = Nicht erreicht
 apply.outcome.running = Das Anwenden läuft noch. Lade diese Seite neu, um zu sehen, wie weit es ist.
 apply.outcome.certs_pending.one = Angewendet. 1 Zertifikat wird noch bestellt.
 apply.outcome.certs_pending.other = Angewendet. {n} Zertifikate werden noch bestellt.
