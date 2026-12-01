@@ -17,7 +17,6 @@
 @keyframes ap-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .ap-step.run .icon { animation: none; } }
 .ap-live { font: 700 var(--text-xs)/1 var(--font); color: var(--on-ok-soft); background: var(--ok-soft); padding: 4px 8px; border-radius: 8px; }
-.fold-json > summary { cursor: pointer; font-weight: 700; padding: var(--s2) 0; }
 .diff { margin: var(--s2) 0 0; max-height: 50vh; overflow: auto; font: var(--text-s)/1.5 var(--font-mono); white-space: pre; border-radius: var(--r-m); background: var(--surface-1); padding: var(--s3); }
 .diff-line { display: block; }
 .diff-line.added { background: var(--ok-soft); color: var(--on-ok-soft); }
