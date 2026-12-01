@@ -67,7 +67,7 @@ public sealed class DomainCertsPage(ReadDomainCerts read, ReadDomain readDomain,
     {
         if (d.CertPlan != "wildcard" || d.Challenge != "dns") return [new El(Tag.P, new T("dp.extra.na")).Class("muted")];
         if (!_canWrite) return [new El(Tag.P, new Text(string.Join(", ", d.Extra))).Class("muted")];
-        return [new Form($"/domains/{d.Id}/certs", new FormControl("extraWildcards", "domain.extra", Form, maxLength: 400, start: string.Join(", ", d.Extra)).Placeholder("domain.extra.ph").Hint("domain.extra.hint_static").Hints("off").Raw(),
+        return [new Form($"/domains/{d.Id}/certs", new FormControl("extraWildcards", "domain.extra.field", Form, maxLength: 400, start: string.Join(", ", d.Extra)).Placeholder("domain.extra.ph").Hint("domain.extra.hint_static").Hints("off").Raw(),
             new El(Tag.Div, new Button("common.save", ButtonKind.Tonal)).Class("cluster")) { Id = "extra-wildcards" }];
     }
 }
