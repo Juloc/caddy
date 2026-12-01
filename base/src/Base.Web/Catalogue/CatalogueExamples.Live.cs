@@ -12,7 +12,7 @@ internal static partial class CatalogueExamples
 {
     // ---- Parts with script (step 7b) ----
 
-    [Example("Parts with script", "Chart", "A stacked area chart drawn on the server: smooth layers in the category colours (or a tone: ok, warn, danger, as the last layer here), three guide lines with their numbers (four round steps, whole numbers for counts), an axis, a legend and a sentence and a hidden table for a screen reader. With script a dark tip with every value follows the pointer, a tap and the arrow keys. Without script that is the whole chart.", typeof(Chart), typeof(ChartSeries), typeof(ChartPoint))]
+    [Example("Parts with script", "Chart", "A stacked area chart drawn on the server: smooth layers in the category colours (or a tone: ok, warn, danger, as the last layer here), three guide lines with their numbers (four round steps, whole numbers for counts), an axis, a legend and a sentence and a hidden table for a screen reader. The title of a tip is a text key with values (ChartPoint.TitleKey and TitleValues), so it follows the person's language. With script a dark tip with every value follows the pointer, a tap and the arrow keys. Without script that is the whole chart.", typeof(Chart), typeof(ChartSeries), typeof(ChartPoint))]
     private static IComponent ChartExample()
     {
         // show
@@ -23,7 +23,7 @@ internal static partial class CatalogueExamples
             [830, 480, 260], [830, 430, 190], [840, 400, 150], [840, 460, 120], [840, 520, 310], [840, 610, 380],
         ];
         var points = new ChartPoint[months.Length];
-        for (var i = 0; i < months.Length; i++) points[i] = new ChartPoint(months[i], values[i], Title: months[i] + " 2026");
+        for (var i = 0; i < months.Length; i++) points[i] = new ChartPoint(months[i], values[i]) { TitleKey = "catalog.live.chart.month", TitleValues = [("month", months[i]), ("year", "2026")] };
         return new Chart("catalog-chart", [ChartSeries.Keyed("catalog.live.chart.rent"), new("Food"), new("Fun", Tone: "danger")], points) { TitleKey = "catalog.live.chart.title" };
         // end
     }

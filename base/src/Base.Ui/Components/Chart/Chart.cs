@@ -22,7 +22,14 @@ public readonly record struct ChartSeries(string Label, int Colour = -1, string 
 }
 
 /// <summary>One place on the x axis: its label, the title the tip shows (the label when null) and one value per series, in the order of the series.</summary>
-public readonly record struct ChartPoint(string Label, double[] Values, string? Title = null);
+public readonly record struct ChartPoint(string Label, double[] Values, string? Title = null)
+{
+    /// <summary>The title of the tip as a text key of the person's language (an hour "00-01" from <c>{from}</c> and <c>{to}</c>); wins over <see cref="Title"/>. Translated when written, so the page's <c>Define</c> needs no text set.</summary>
+    public string? TitleKey { get; init; }
+
+    /// <summary>The words of the data in the text of <see cref="TitleKey"/>, each encoded: <c>TitleValues = [("from", "00:00"), ("to", "01:00")]</c>. The array is the page's.</summary>
+    public (string Name, string Value)[]? TitleValues { get; init; }
+}
 
 /// <summary>
 /// The arithmetic of a chart, pure and tested: the top of the scale, the smooth curve through the points and the closed path of a layer. Ported from <c>chart()</c> of 0.x; the same numbers draw the same picture.
@@ -275,7 +282,8 @@ public sealed class Chart(string id, IReadOnlyList<ChartSeries> series, IReadOnl
         {
             var p = points[i];
             h.Open(Tag.Tr);
-            h.Open(Tag.Th); h.Set(Attr.Scope, "row"); if (p.Title is not null) h.Set(DataTitle, p.Title); h.Text(p.Label); h.Close(Tag.Th);
+            h.Open(Tag.Th); h.Set(Attr.Scope, "row"); if (p.TitleKey is not null) { if (p.TitleValues is { Length: > 0 } values) h.AttrT(DataTitle, p.TitleKey, values); else h.AttrT(DataTitle, p.TitleKey); }
+            else if (p.Title is not null) h.Set(DataTitle, p.Title); h.Text(p.Label); h.Close(Tag.Th);
             double sum = 0;
             foreach (var v in p.Values) { sum += v; h.Open(Tag.Td); h.Text(format(v)); h.Close(Tag.Td); }
             if (series.Count > 1) { h.Open(Tag.Td); h.Text(format(sum)); h.Close(Tag.Td); }

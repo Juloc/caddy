@@ -108,7 +108,7 @@ img, svg { display: block; max-width: 100%; }
 /* while a bar floats above the menu the page leaves room for it */
 body:has(.action-bar, .selection-bar) .shell-main { padding-bottom: calc(var(--tabs-h) + var(--s7) + 72px + env(safe-area-inset-bottom)); }
 
-/* the menu on a phone (0.4): a floating white pill that holds every place; you swipe it sideways. About 68 px per place, the current one is scrolled to the middle, the edges fade where more is hidden. */
+/* the menu on a phone (0.4): a floating white pill that holds every place; you swipe it sideways. About 68 px per place. The current place is brought into view with no script: `scroll-initial-target` on it (Chromium 133 and later; Firefox and Safari do not have it yet, and there the pill starts at the left as before, so a late place may need a swipe). */
 .shell-tabs {
   position: fixed; z-index: 20; left: var(--s3); right: var(--s3); bottom: calc(var(--s3) + env(safe-area-inset-bottom)); max-width: 420px; margin-inline: auto;
   padding: 6px; border-radius: 30px; background: var(--surface); box-shadow: var(--shadow-float);
@@ -117,13 +117,10 @@ body:has(.action-bar, .selection-bar) .shell-main { padding-bottom: calc(var(--t
 body:has(:is(textarea, [contenteditable]:not([contenteditable="false"]), input:not([type=checkbox], [type=radio], [type=button], [type=submit], [type=reset], [type=range], [type=color], [type=file], [type=image])):focus) .shell-tabs { display: none; }
 .tabs-scroll {
   position: relative; display: flex; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; overscroll-behavior-x: contain;
-  --fade-l: 0px; --fade-r: 0px;
-  -webkit-mask-image: linear-gradient(90deg, transparent 0, black var(--fade-l), black calc(100% - var(--fade-r)), transparent 100%);
-  mask-image: linear-gradient(90deg, transparent 0, black var(--fade-l), black calc(100% - var(--fade-r)), transparent 100%);
 }
 .tabs-scroll::-webkit-scrollbar { display: none; }
-.tabs-scroll.more-left { --fade-l: 18px; }
-.tabs-scroll.more-right { --fade-r: 18px; }
+/* the place you are in is scrolled to when the pill is first laid out (not on every change, so a swipe stays free); the proximity snap then settles it at the middle */
+.tab[aria-current="page"] { scroll-initial-target: nearest; }
 .tab {
   position: relative; flex: 1 0 auto; min-width: 68px; max-width: 120px; padding-inline: 4px; min-height: var(--touch); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; scroll-snap-align: center;
   color: var(--text-2); text-decoration: none; font: 600 10.5px/1.1 var(--font); border-radius: var(--r-m);
