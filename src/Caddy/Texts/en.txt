@@ -1010,6 +1010,7 @@ apply.state.queued = Waiting
 apply.state.run = Running
 apply.state.ok = Done
 apply.state.failed = Failed
+apply.state.skipped = Not reached
 apply.outcome.running = The apply is still running. Refresh this page to see how far it is.
 apply.outcome.certs_pending.one = Applied. 1 certificate is still being ordered.
 apply.outcome.certs_pending.other = Applied. {n} certificates are still being ordered.
