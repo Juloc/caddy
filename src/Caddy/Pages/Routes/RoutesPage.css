@@ -3,7 +3,7 @@
 .rt-icon { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 10px; background: var(--accent-soft); color: var(--on-accent-soft); }
 .rt-icon.quiet { background: var(--surface-3); color: var(--text-2); }
 .rt-icon .icon { width: 16px; height: 16px; }
-.rt-name { display: inline-flex; align-items: baseline; min-width: 0; flex-wrap: wrap; overflow-wrap: anywhere; }
+.rt-name { display: inline-flex; align-items: center; column-gap: var(--s2); min-width: 0; flex-wrap: wrap; overflow-wrap: anywhere; }
 .rt-name strong { font-weight: 700; min-width: 0; overflow-wrap: anywhere; }
 .rt-host > * { min-width: 0; }
 .rt-dom { color: var(--text-2); }

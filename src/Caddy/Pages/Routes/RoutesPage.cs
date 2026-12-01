@@ -130,6 +130,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
         h.Open(Tag.Span); h.Class("rt-name"u8);
         if (n.Kind == "path") { h.Open(Tag.Strong); h.Class("mono"u8); h.Text(r.PathPrefix); h.Close(Tag.Strong); }
         else Parts(ref h, n);
+        if (n.Pending) { h.Open(Tag.Span); h.Class("rt-mark"u8); h.Class("dot"u8); h.Set(Attr.Role, "img"); h.AttrT(Attr.AriaLabel, "rt.mark.pending"); h.AttrT(Attr.Title, "rt.mark.pending"); h.Close(Tag.Span); }     // the dot of a change that waits stays beside the name
         h.Close(Tag.Span);
         Marks(ref h, n);
         h.Close(Tag.Span);
@@ -147,7 +148,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
     {
         var r = n.Route!;
         var certMark = n.CertDays is not null && n.Kind == "host";
-        if (n.MadeBy is null && !r.Protected && !n.Pending && !certMark) return;
+        if (n.MadeBy is null && !r.Protected && !certMark) return;
         h.Open(Tag.Span); h.Class("rt-marks"u8);     // one box for the marks: on a phone they stand together on the line under the name
         if (n.MadeBy is { } app)
         {
@@ -156,7 +157,6 @@ public sealed class RoutesPage(ReadRoutes read) : Page
             h.Close(Tag.Span);
         }
         if (r.Protected) Mark(ref h, "lock"u8, "rt.mark.login", Ic.Lock);
-        if (n.Pending) { h.Open(Tag.Span); h.Class("rt-mark"u8); h.Class("dot"u8); h.Set(Attr.Role, "img"); h.AttrT(Attr.AriaLabel, "rt.mark.pending"); h.AttrT(Attr.Title, "rt.mark.pending"); h.Close(Tag.Span); }
         if (n.CertDays is { } days && n.Kind == "host")
         {
             h.Open(Tag.Span); h.Class("rt-mark"u8); h.Class("clock"u8); h.AttrT(Attr.Title, "rt.mark.cert_title");
