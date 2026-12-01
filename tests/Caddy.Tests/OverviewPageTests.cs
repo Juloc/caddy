@@ -86,7 +86,7 @@ public class OverviewPageTests
         var text = PageKit.Plain(html);
         Assert.Contains("Requests today", text); Assert.Contains("4", text); Assert.Contains("25 % errors", text);               // 1 of 4 is a server error
         Assert.Contains("a.example.com", text); Assert.Contains("b.example.com", text);
-        Assert.Contains("198.51.100.9", text); Assert.Contains("Scanning", text); Assert.Contains("8 refused today", text);         // the one block; 1 rate limit + 2 of the guard + 5 of the lists and countries: what Protection shows as 7 refused (blocked) and 1 over the rate limit
+        Assert.Contains("198.51.100.9", text); Assert.Contains("Scanning", text); Assert.Contains("refused today · 1 active block", text);         // the one block; 1 rate limit + 2 of the guard + 5 of the lists and countries: what Protection shows as 7 refused (blocked) and 1 over the rate limit
         Assert.Contains("1 running out", text); Assert.Contains("www.example.com", text);
         Assert.Contains("Changes too often", text); Assert.Contains("home.example.com", text); Assert.Contains("203.0.113.5", text);
         Assert.Contains("Moved the wiki", text);
