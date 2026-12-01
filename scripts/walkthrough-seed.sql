@@ -159,3 +159,12 @@ insert into shield_lists (source, networks, network_count, skipped, note, digest
   ('drop', '', 0, 0, null, null, null, null, now() - interval '1 hour', 'error', 'fetch_failed')
 on conflict (source) do update set networks = excluded.networks, network_count = excluded.network_count, skipped = excluded.skipped, note = excluded.note, digest = excluded.digest, fetched_at = excluded.fetched_at, changed_at = excluded.changed_at,
   attempted_at = excluded.attempted_at, state = excluded.state, error = excluded.error;   -- the app's own loop may have fetched a list before the seed ran
+
+-- What the block lists and the countries refused (made up): per hour over the last days, two lists and eight countries, one count of an unknown country.
+insert into refused_counts (hour, rule, key, requests)
+select date_trunc('hour', now() - g * interval '1 hour'), 'list', (array['drop', 'firehol'])[1 + k], 3 + (g * (k + 3)) % 41
+from generate_series(0, 95) g, generate_series(0, 1) k;
+insert into refused_counts (hour, rule, key, requests)
+select date_trunc('hour', now() - g * interval '1 hour'), 'country', (array['CN', 'RU', 'US', 'BR', 'IN', 'VN', 'IR', '??'])[1 + (g + 3 * k) % 8], 2 + (g * 5 + k * 7) % 29
+from generate_series(0, 95) g, generate_series(0, 2) k
+on conflict (hour, rule, key) do nothing;
