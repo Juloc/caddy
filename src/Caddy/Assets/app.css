@@ -20,7 +20,7 @@ body::after { content: ""; position: fixed; inset: auto 0 0 0; height: 46vh; z-i
 
 /* Stopgap for the base (CODE-07, base chief told): a long title in the head of a table group (a long domain) is cut with an ellipsis and keeps the add button, the menu and the switch in view. */
 .t-ghead { min-width: 0; }
-.t-ghead > :not(.t-gname) { flex: none; }
+.t-ghead > :not(.t-gname):not(.grow) { flex: none; }
 .t-gname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* a notice that holds a button: the button has room above it (the notice's text and its step were one block) */

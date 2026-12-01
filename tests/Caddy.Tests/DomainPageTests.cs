@@ -55,11 +55,11 @@ public sealed class DomainPageTests
         Assert.Equal(0, await kit.ScalarAsync<long>("select count(*) from domains where id = $1 and (dns_provider_id is not null or cardinality(extra_wildcards) > 0)", id));
 
         // switch off and on: a button of the same form that changes nothing else
-        Assert.Contains("Disable", edit);
+        Assert.Contains("Switch off", edit);
         await kit.SendAsync($"/domains/{id}/edit", admin, ("do", "toggle"), ("name", "ignored.example.com"));
         Assert.False(await kit.ScalarAsync<bool>("select enabled from domains where id = $1", id));
         Assert.Equal("example.com", await kit.ScalarAsync<string>("select name from domains where id = $1", id));
-        Assert.Contains("Enable", await kit.PageAsync($"/domains/{id}/edit", admin));
+        Assert.Contains("Switch on", await kit.PageAsync($"/domains/{id}/edit", admin));
         await kit.SendAsync($"/domains/{id}/edit", admin, ("do", "toggle"));
         Assert.True(await kit.ScalarAsync<bool>("select enabled from domains where id = $1", id));
 

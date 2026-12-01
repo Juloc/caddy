@@ -139,13 +139,13 @@ public class GatePageTests
     public static TheoryData<string, int, string> Codes => new()
     {
         { "gate.not_allowed", 403, "This account is not allowed to open that page." },
-        { "gate.host_unknown", 403, "That address is not a protected page of this installation." },
+        { "gate.host_unknown", 403, "That address is not a page of this installation that needs a sign-in." },
         { "gate.ticket_invalid", 403, "The sign-in link has run out or was used already." },
         { "gate.ticket_foreign", 403, "The sign-in link was not made for this browser." },
         { "gate.bad_request", 400, "The request is not valid." },
-        { "gate.too_many", 429, "Too many sign-in attempts in a short time." },
-        { "gate.something_else", 403, "The sign-in did not work." },
-        { "anything", 403, "The sign-in did not work." },
+        { "gate.too_many", 429, "Too many sign-in attempts" },
+        { "gate.something_else", 403, "The sign-in did not work" },
+        { "anything", 403, "The sign-in did not work" },
     };
 
     [Theory]
@@ -192,7 +192,7 @@ public class GatePageTests
         Assert.DoesNotContain(decoded, html);
         Assert.DoesNotContain("evil.example", html);
         Assert.False(response.Headers.Contains("Set-Cookie") && response.Headers.GetValues("Set-Cookie").Any(c => c.Contains("x=y")));
-        if (response.StatusCode == HttpStatusCode.Forbidden) Assert.Contains("The sign-in did not work.", html);
+        if (response.StatusCode == HttpStatusCode.Forbidden) Assert.Contains("The sign-in did not work", html);
     }
 
     [Fact]
