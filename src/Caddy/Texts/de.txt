@@ -972,6 +972,7 @@ dp.what.queued = Es wird noch nichts geschrieben: Die Änderung wartet, bis du �
 dp.certs.none.title = Noch kein Zertifikat
 dp.col.cert = Zertifikat
 dp.col.until = Gültigkeit
+dm.until.unknown = Noch nicht bekannt
 dp.col.state = Zustand
 dp.col.address = Adresse
 dp.col.checked = Geprüft
