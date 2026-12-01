@@ -6,6 +6,20 @@ using Base.Web.Settings;
 
 namespace Base.Web;
 
+/// <summary>The groups of the base's own pages an app may leave out (1.0).</summary>
+[Flags]
+public enum BasePageSet
+{
+    None = 0,
+    /// <summary>The account of the person: password, authenticator, devices and the history (<c>/account</c>).</summary>
+    Account = 1,
+    /// <summary>The people of the app and the invitation behind a link (<c>/people</c>, <c>/invite</c>).</summary>
+    People = 2,
+    /// <summary>The settings every app has: the person's appearance and the installation's settings (<c>/settings/appearance</c>, <c>/settings/installation</c>).</summary>
+    Settings = 4,
+    All = Account | People | Settings,
+}
+
 /// <summary>What an app tells the base about itself.</summary>
 /// <param name="Id">Short technical name (lower case, digits, dash): names the session cookie, so two apps on one host do not collide.</param>
 /// <param name="Name">The name people see; also shown by authenticator apps.</param>
@@ -30,14 +44,27 @@ public sealed record BaseAppOptions(string Id, string Name, Assembly Assembly)
     /// <summary>The app's own settings (the base brings language, light or dark and the trusted proxies).</summary>
     public IReadOnlyList<SettingRule> Settings { get; init; } = [];
 
-    /// <summary>Paths under /api that answer without a session. Keep this list short; every entry is a door (SEC-03).</summary>
-    public IReadOnlyList<string> PublicPaths { get; init; } = [];
+    /// <summary>
+    /// A line under the sign-in card for one visit ("Afterwards you go on to {host}"): the app answers with a HOST NAME its own server made for this visit (from a cookie it set, a memory of its own; NEVER from the address as it stands: the
+    /// sign-in page does not trust the address for what it says). The text is the fixed key <c>auth.go_on</c>; the host is written encoded, and only a plain host name (letters, digits, dots, dashes, an optional port) is shown at all, anything else is
+    /// dropped. Null: no line. The call must be quick and in memory (the page waits for it).
+    /// </summary>
+    public Func<Microsoft.AspNetCore.Http.HttpRequest, string?>? SignInHost { get; init; }
 
     /// <summary>What the app is, in a sentence people read (English required, German expected). The app's name when not given.</summary>
     public Localized? Description { get; init; }
 
-    /// <summary>The icon of the app: a name from the icon file of the base (<c>ui/icons.js</c>).</summary>
+    /// <summary>The icon of the app: a name from the icon file of the base (<c>Base.Ui/Icons/icons.svg</c>).</summary>
     public string Icon { get; init; } = "grid";
+
+    /// <summary>
+    /// The places of the app's menu (SHELL-01): path, text key, icon, permission. A place the signed-in person may not open is not shown; the place with <c>Foot</c> is the
+    /// settings (in the person menu and at the bottom of the side list). Empty means a shell without places.
+    /// </summary>
+    public IReadOnlyList<Base.Ui.Place> Places { get; init; } = [];
+
+    /// <summary>The icon pack of the whole app, named once (KIT-01): <c>outline</c> (the default) or <c>filled</c>. The two are never mixed on a page.</summary>
+    public string IconPack { get; init; } = "outline";
 
     /// <summary>The colour of the app as an angle on the colour wheel (0 to 359): the same number as <c>--accent-hue</c> in its stylesheet (COLOR-01).</summary>
     public int AccentHue { get; init; } = 250;
@@ -49,10 +76,15 @@ public sealed record BaseAppOptions(string Id, string Name, Assembly Assembly)
     public string? AccentColor { get; init; }
 
     /// <summary>
-    /// More static files the offline shell keeps (SEC-08), besides the page, <c>app.css</c>, <c>app.js</c>, <c>/base/</c> and <c>/i18n/</c>: paths that begin with a slash,
-    /// a folder ends with one. Never a page or an answer that needs a session.
+    /// The app can be installed on a phone or a computer (1.0): its pages link the manifest and the icons and register the worker with one small module, and the base serves <c>/manifest.webmanifest</c>, the icons, <c>/sw.js</c> and
+    /// <c>/offline.html</c>. On by default. An app that must not be installed says so with false and its pages carry no script at all unless a part needs one.
     /// </summary>
-    public IReadOnlyList<string> ShellPaths { get; init; } = [];
+    public bool Installable { get; init; } = true;
+
+    /// <summary>
+    /// Which of the base's own pages the app shows (1.0): by default all of them. A page the app does not show is not there (404) and not in its menu. The pages of the door and the confirm page that a step with a step-up leads to are always there.
+    /// </summary>
+    public BasePageSet BaseApp { get; init; } = BasePageSet.All;
 
     /// <summary>Where the app starts, a path on its own address.</summary>
     public string Start { get; init; } = "/";
@@ -65,17 +97,6 @@ public sealed record BaseAppOptions(string Id, string Name, Assembly Assembly)
     /// allow that one origin as frame ancestor (SEC-01, SEC-02); otherwise nobody may frame the app. Declared in code, so the answer belongs to a version.
     /// </summary>
     public bool Embeddable { get; init; }
-
-    /// <summary>
-    /// An app with live data shows a page "Keine Verbindung" when a page is opened without a network (0.4.8, JulOS), instead of the kept start page whose every
-    /// request would then fail. The worker keeps that page (<c>/offline.html</c>, made by the base from the app's name and icon; a file of the same name in the
-    /// app's <c>wwwroot</c> wins) with the files it needs at its install, and answers every page navigation from the network, else with it (SEC-08: static only).
-    /// Off by default: the kept start page stays the fallback.
-    /// </summary>
-    public bool OfflinePage { get; init; }
-
-    /// <summary>Paths under /api that accept large bodies (uploads); each of them checks its own limit.</summary>
-    public IReadOnlyList<string> LargeBodyPaths { get; init; } = [];
 }
 
 /// <summary>
@@ -91,7 +112,7 @@ public sealed record ApiDoor(string Prefix, Func<HttpContext, ValueTask<bool>> C
     /// <summary>The first segment under /api that the base itself serves; a door cannot sit on any of them.</summary>
     public static readonly IReadOnlySet<string> ReservedFirstSegments = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        "auth", "setup", "invite", "account", "health", "about", "people", "settings", "instance-settings", "hub-settings",
+        "auth", "setup", "invite", "account", "health", "about", "people", "settings", "instance-settings", "hub-settings", "hub-connection",
     };
 
     /// <summary>

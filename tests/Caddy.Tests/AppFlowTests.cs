@@ -566,12 +566,12 @@ public sealed class AppFlowTests : IClassFixture<TestDb>
         await _service.PutAsync(who, "site-a.example.com", false, default);
         var route = (await _proxy.RoutesAsync()).Single();
         Assert.Equal(new Dictionary<Guid, string> { [grant.Id] = "Pages" }, await _proxy.AppLabelsAsync([grant.Id]));
-        Assert.False(ProxyEndpoints.ChangesMoreThanEnabled(new RouteRequest(null, null, null, null, null, false, null, null, null, null, null, null, null, null, null, null, null, null), route));
-        Assert.True(ProxyEndpoints.ChangesMoreThanEnabled(new RouteRequest(null, "other", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null), route));
-        Assert.True(ProxyEndpoints.ChangesMoreThanEnabled(new RouteRequest(null, null, null, null, null, null, null, "evil", null, null, null, null, null, null, null, null, null, null), route));
-        Assert.True(ProxyEndpoints.ChangesMoreThanEnabled(new RouteRequest(null, null, null, null, null, null, null, null, 1, null, null, null, null, null, null, null, null, null), route));
-        Assert.True(ProxyEndpoints.ChangesMoreThanEnabled(new RouteRequest(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, true), route));
-        Assert.False(ProxyEndpoints.ChangesMoreThanEnabled(new RouteRequest(route.DomainId, "site-a", "/", "proxy", 0, true, "inherit", "up", 9000, false, false, true, null, false, null, null, null, "", false), route));   // the same values are no change
+        Assert.False(ProxyInput.ChangesMoreThanEnabled(new RouteRequest(null, null, null, null, null, false, null, null, null, null, null, null, null, null, null, null, null, null), route));
+        Assert.True(ProxyInput.ChangesMoreThanEnabled(new RouteRequest(null, "other", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null), route));
+        Assert.True(ProxyInput.ChangesMoreThanEnabled(new RouteRequest(null, null, null, null, null, null, null, "evil", null, null, null, null, null, null, null, null, null, null), route));
+        Assert.True(ProxyInput.ChangesMoreThanEnabled(new RouteRequest(null, null, null, null, null, null, null, null, 1, null, null, null, null, null, null, null, null, null), route));
+        Assert.True(ProxyInput.ChangesMoreThanEnabled(new RouteRequest(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, true), route));
+        Assert.False(ProxyInput.ChangesMoreThanEnabled(new RouteRequest(route.DomainId, "site-a", "/", "proxy", 0, true, "inherit", "up", 9000, false, false, true, null, false, null, null, null, "", false), route));   // the same values are no change
     }
 
     // ---------- the findings of the security review
@@ -788,7 +788,7 @@ public sealed class AppFlowTests : IClassFixture<TestDb>
     public async Task A_list_of_patterns_with_a_null_in_it_is_a_field_error_not_a_crash()
     {
         await Setup();
-        var (input, error) = AppEndpoints.Check(new GrantRequest("x", "X", "up", 9000, false, "public", [_example], [null], false, 5, 5), await _proxy.DomainsAsync(), true);
+        var (input, error) = Caddy.Apps.GrantChecks.Check(new GrantRequest("x", "X", "up", 9000, false, "public", [_example], [null], false, 5, 5), await _proxy.DomainsAsync(), true);
         Assert.Null(input); Assert.Equal("invalid", error!.Fields!["patterns"]);
     }
 }

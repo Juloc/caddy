@@ -1,0 +1,169 @@
+using Base.Accounts;
+using Base.Core;
+using Base.Data;
+using Base.Service;
+using Base.Ui;
+using Base.Web;
+using Caddy.Apps;
+using Caddy.Dns;
+using Caddy.Gate;
+using Caddy.Protection;
+using Caddy.Proxy;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+namespace Caddy;
+
+/// <summary>
+/// The app's definition (what it is, its menu, its roles with their permissions, its settings and doors) and the four calls of the base, on 1.0 (docs/DESIGN-1.0.md). The background services and the stores are
+/// registered as in 0.x; every endpoint of 0.x is a service now (Service/), every screen a page (Pages/).
+/// </summary>
+public static class CaddyHost
+{
+    public const string AppIdValue = "caddy";
+
+    /// <summary>The migration set's name stays "app": the checksums of the applied scripts belong to it (DATA-02, DATA-04).</summary>
+    public static MigrationSet Migrations => MigrationSet.FromAssembly(typeof(CaddyHost).Assembly, "app");
+
+    /// <summary>
+    /// The one person of Caddy is the owner, an administrator (SCOPE.md, decisions of 2026-11-24); <c>admin</c> holds every permission, so the permissions below name what a service or page needs and no other role exists. They are the keys of
+    /// docs/DECISIONS.md (1.0 pilot): reads of the installation's data (<c>proxy.read</c>), its changes (<c>proxy.write</c>), the apply that changes the proxy (<c>proxy.apply</c>), the DNS (<c>dns.read</c>, <c>dns.write</c>), protection and the lists
+    /// (<c>protection.*</c>, <c>shield.*</c>), the statistics (<c>stats.*</c>) and the apps of the family (<c>apps.manage</c>).
+    /// </summary>
+    public static BaseAppOptions Options => new(AppIdValue, "Caddy", typeof(CaddyHost).Assembly)
+    {
+        Description = new Localized("Manages a Caddy reverse proxy: domains, routes and certificates.", "Verwaltet einen Caddy-Reverse-Proxy: Domains, Routen und Zertifikate."),
+        Icon = "shield",
+        AccentColor = "#23a6a4",                          // the same colour as --accent-color in Assets/app.css (COLOR-01)
+        Start = "/overview",                              // the overview is the start page; "/" leads to it (Pages/StartPage.cs)
+        Roles = [new AppRole(Roles.Admin, new Localized("Administrator", "Administration"))],
+        Migrations = [Migrations],
+        Settings = [.. ProxySettingRules.All, .. ProtectionSettings.Rules_, .. Caddy.Statistics.StatsSettings.Rules, .. AppStore.Rules, .. Caddy.Shield.ShieldSettings.Rules],
+        // the menu shows only what exists: the pages of the pilot come one after the other
+        Places =
+        [
+            new("/overview", "nav.overview", "home", "proxy.read"),
+            new("/routes", "nav.routes", "list", "proxy.read"),
+            new("/domains", "nav.domains", "globe", "proxy.read"),
+            new("/providers", "nav.providers", "key", "dns.read"),
+            new("/apps", "nav.apps", "grid", "apps.manage"),
+            new("/protection", "nav.protection", "shield", "protection.read"),
+            new("/statistics", "nav.stats", "activity", "stats.read"),
+            new("/settings", "settings.title", "sliders", Permissions.Session, Foot: true),
+        ],
+        // the gate and the door of the apps are own doors: the proxy proves itself with the gate secret, an app with its key; the session cookie never counts there (SEC-07)
+        Doors = [GateEndpoints.Door, AppEndpoints.Door],
+        // "Afterwards you go on to {host}" under the sign-in card of a visit the gate sent away: the host is what this server checked, found by the nonce (Gate/GateVisits.cs), never read from the address
+        SignInHost = Caddy.Gate.GateVisits.HostFor,
+    };
+
+    /// <summary>Makes the app (the four calls of the base, and what is Caddy's own).</summary>
+    public static WebApplication Build(string[] args, Action<WebApplicationBuilder>? configure = null, Func<BaseAppOptions, BaseAppOptions>? options = null, Action<IServiceCollection>? replace = null)
+    {
+        var builder = WebApplication.CreateSlimBuilder(args);
+        configure?.Invoke(builder);
+        builder.AddBase(options is null ? Options : options(Options));
+        AddCaddy(builder);
+        replace?.Invoke(builder.Services);   // tests put their fakes (the proxy, the secret files, the wait of an apply) in place of the real ones: what is added last wins
+        var app = builder.Build();
+        // a never-block entry that lies inside a listed range must reach the proxy soon: the applier looks again
+        app.Services.GetRequiredService<BlockService>().Changed += app.Services.GetRequiredService<Caddy.Shield.ShieldApplier>().Poke;
+        // the address of the one that is connected, noted before the base's forwarded-headers step may rewrite it: the door of the apps limits and audits by it (a header can be sent by any container on the shared network)
+        app.Use((ctx, next) => { ctx.Items[AppDoor.PeerKey] = ctx.Connection.RemoteIpAddress; return next(); });
+        app.UseBase();
+        app.MapBase();
+        app.MapGate();
+        app.MapAppDoor();
+        Caddy.Live.CaddyLive.MapCaddyLive(app);   // the live streams of the overview and the live log, on the base's live channel (Live/CaddyLive.cs)
+        // a committed write says "look again" to the live view of the proxy (it is rebuilt then, not per tick); an Execute service that writes through its own store says it with c.Wrote() (ProxyTouch)
+        var live = app.Services.GetRequiredService<ProxyLive>();
+        app.Services.GetRequiredService<WriteNotifier>().Subscribe(_ => live.Touch());
+        // and the live channel hears the same news (nothing happens while no overview is open): the head and the tiles of the overview look again, the feed of changes looks at the history, the protection's numbers raise the tiles
+        var beat = app.Services.GetRequiredService<Caddy.Live.LiveBeat>();
+        var feed = app.Services.GetRequiredService<Caddy.Live.OverviewFeed>();
+        var menu = app.Services.GetRequiredService<Caddy.Live.MenuCounts>();
+        live.Touched += () => { beat.HeadChanged(); beat.TilesChanged(); feed.Touched(); menu.Poke(); };
+        app.Services.GetRequiredService<ProtectionService>().LiveChanged += () => { beat.TilesChanged(); menu.Poke(); };
+        app.Services.GetRequiredService<BlockService>().Changed += menu.Poke;
+        // a job that was changed, resumed or deleted by a write service: the runner looks for the next due job again (the stores of 0.x poked it themselves)
+        var ddns = app.Services.GetRequiredService<DdnsRunner>();
+        app.Services.GetRequiredService<WriteNotifier>().Subscribe(_ => ddns.Poke());
+        // the addresses an administrator is seen at are never blocked (review of milestone 4, point 2): noted after the answer to every request of a signed-in person (the base's hook; it never slows or fails a request)
+        var owners = app.Services.GetRequiredService<OwnerAddresses>();
+        app.Services.GetRequiredService<PersonRequestNotifier>().Subscribe(owners.SeenAsync);
+        return app;
+    }
+
+    /// <summary>The stores, the background services and the outside doors of Caddy, registered as before 1.0.</summary>
+    private static void AddCaddy(WebApplicationBuilder builder)
+    {
+        var services = builder.Services;
+        services.AddSingleton<ProxyStore>();
+        services.AddSingleton<ProviderChecks>();
+        services.AddSingleton<ProviderCallLog>();
+        // TryAdd: a test that registered its own provider client (and address finder) before the app's registrations keeps it; a real start has none
+        services.TryAddSingleton<IDnsClient>(sp => new LoggedDnsClient(new NetcupClient(), sp.GetRequiredService<ProviderCallLog>()));
+        services.AddSingleton<DnsService>();
+        services.AddSingleton<OwnerAddresses>();
+        services.AddSingleton<BlockService>();
+        services.AddSingleton(sp => { var p = ActivatorUtilities.CreateInstance<ProtectionService>(sp); sp.GetRequiredService<BlockService>().Changed += p.MarkLiveDirty; return p; });
+        services.AddSingleton<ProxyStatusService>();
+        services.AddSingleton<ProxyLive>();
+        services.AddSingleton<Caddy.Live.LiveBeat>(sp => new Caddy.Live.LiveBeat(sp.GetRequiredService<LiveHub>(), sp.GetRequiredService<TextCatalog>(), sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<Caddy.Live.OverviewFeed>();
+        services.AddSingleton<Caddy.Live.MenuCounts>();
+        services.AddSingleton<Base.Ui.IMenuBadges>(sp => sp.GetRequiredService<Caddy.Live.MenuCounts>());
+        services.AddHostedService<Caddy.Live.MenuCountsBackground>();
+        services.AddHostedService<ProtectionBackground>();
+        // the statistics: one DuckDB file in the data folder of the app (BASE_DATA), next to the key file
+        services.AddSingleton(sp => new Caddy.Statistics.StatsStore(sp.GetRequiredService<Npgsql.NpgsqlDataSource>(), sp.GetRequiredService<TimeProvider>(), Path.Combine(builder.Configuration["BASE_DATA"] ?? "data", "stats.duckdb")));
+        services.AddSingleton<Caddy.Statistics.StatsQuery>();
+        services.AddSingleton<Caddy.Statistics.AccessLogReader>();
+        services.AddHostedService(sp => sp.GetRequiredService<Caddy.Statistics.AccessLogReader>());   // the one reader of the access log
+        services.AddSingleton<Caddy.Statistics.StatsMaintenance>();
+        services.AddHostedService(sp => sp.GetRequiredService<Caddy.Statistics.StatsMaintenance>());
+        services.TryAddSingleton<IAddressFinder, AddressFinder>();
+        services.AddSingleton<DdnsRunner>();
+        services.AddHostedService<DdnsBackground>();
+        services.AddSingleton<GateService>();
+        services.AddSingleton<ISettingsReader, SettingsReader>();
+        services.AddSingleton<CustomRouteChecker>();
+        services.AddSingleton<ICertificateProbe, TlsCertificateProbe>();
+        services.AddSingleton<CertificateService>();
+        services.AddHostedService<CertificateBackground>();
+        services.AddSingleton<RevisionStore>();
+        services.AddSingleton<IRevisionStore>(sp => sp.GetRequiredService<RevisionStore>());
+        services.AddSingleton<ISnapshotSource, SnapshotSource>();
+        services.AddSingleton<IProxySettingsSource, ProxySettingsSource>();
+        // block lists and countries (milestone 8): the data, the fetching, and the one worker that applies new data from the live snapshot
+        services.AddSingleton(_ => new Caddy.Shield.ShieldFetcher());
+        services.AddSingleton<Caddy.Shield.ShieldService>();
+        services.AddSingleton<Caddy.Shield.ShieldApplier>();
+        services.AddHostedService(sp => sp.GetRequiredService<Caddy.Shield.ShieldApplier>());
+        services.AddHostedService<Caddy.Shield.ShieldBackground>();
+        services.AddSingleton<ISecretFiles, SecretFiles>();
+        services.AddSingleton<IApplyLock, PgApplyLock>();
+        services.AddSingleton<IProxyGateway, ProxyGateway>();
+        services.AddSingleton<ApplyEngine>();
+        services.AddSingleton<ApplyRunner>();
+        services.AddHostedService<ProxyBackground>();
+        // the apps of the family (milestone 7): the grants, the door with its limits, and the one worker that applies what the apps asked
+        services.AddSingleton<AppStore>();
+        services.AddSingleton<AppLimiter>();
+        services.AddSingleton<AppDoor>();
+        services.AddSingleton<AppService>();
+        services.AddSingleton<AppApplier>();
+        services.AddHostedService(sp => sp.GetRequiredService<AppApplier>());
+    }
+
+    /// <summary>
+    /// The order of the start as before: the old statistics move from PostgreSQL into the DuckDB file BEFORE migration 017 drops their tables (a failure stops the start, the container restarts and tries again, it never loses them), then the migrations, then the server.
+    /// </summary>
+    public static async Task StartAsync(WebApplication app)
+    {
+        await Caddy.Statistics.StatsMover.MoveWithRetryAsync(app.Services, app.Logger);
+        await app.StartBaseAsync();
+        try { await app.Services.GetRequiredService<Caddy.Live.OverviewFeed>().LookAsync(); }   // the feed of the overview remembers the history it starts with
+        catch (Exception e) { app.Logger.LogWarning(e, "The overview's feed could not read the history at the start"); }
+        await app.StartAsync();
+    }
+}

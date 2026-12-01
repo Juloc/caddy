@@ -1,0 +1,200 @@
+using Base.Core;
+using Base.Data;
+using Base.Service;
+using Caddy.Apps;
+using Caddy.Proxy;
+using RouteData = Caddy.Proxy.RouteData;
+
+namespace Caddy.Services;
+
+// The owner's side of the apps of the family (the grants: reads too name the key ids, so the administrator). The reads are real reads on the request's connection, the statements in Logic/AppRows.cs; the changes are Execute over the AppStore, which the door the apps
+// call (/api/apps/v1) and the worker that applies what the apps asked use as well. The door and the gate's doors stay raw endpoints under their own ApiDoor (SEC-07): their addresses have route values and answer with redirects and cookies, which a
+// service endpoint cannot. stopgap: the changes are Op.Execute over the stores that own their connections, see ProxyServices.cs.
+
+/// <summary>A page of the grants with what waits for an apply, and whether the apply of apps is blocked (the running proxy drifted from what the owner applied: nothing is applied for the apps).</summary>
+public sealed record AppList(Page<GrantView> Apps, bool Blocked);
+
+/// <summary>One route of an app (or a host it asked for and was refused) in the words of its state.</summary>
+public sealed record AppRoute(string Host, bool Protected, string State, string? Reason, DateTimeOffset Since);
+
+public sealed record AppDetail(GrantView Grant, IReadOnlyList<AppRoute> Routes, bool MoreRoutes, IReadOnlyList<AuditRow> Audit, bool Blocked);
+
+public sealed record AppDomainChoice(Guid Id, string Name, string Plan);
+
+/// <summary>The grant a form edits (none for a new one) and the domains to choose from.</summary>
+public sealed record AppForm(GrantView? Grant, IReadOnlyList<AppDomainChoice> Domains, bool MoreDomains);
+
+public sealed record AppFormQuery(Guid? Id);
+
+/// <summary>The one time the whole key is shown: the key never prints, not even in a log line or a test message.</summary>
+public sealed record GrantMade(GrantView Grant, string Key)
+{
+    public override string ToString() => $"GrantMade {{ Grant = {Grant.Id}, Key = *** }}";
+}
+
+public sealed record KeyRotated(string Key, int OverlapMinutes)
+{
+    public override string ToString() => $"KeyRotated {{ Key = ***, OverlapMinutes = {OverlapMinutes} }}";
+}
+
+/// <summary>A page of the grants by label and name with the routes each holds and how many wait: ONE trip however many apps and routes there are.</summary>
+public sealed class ReadAppList(AppApplier applier) : Service<PageIn, AppList>
+{
+    public override ServiceInfo Info => new(Op.Read, "apps.manage", Area.Admin);
+
+    protected override async ValueTask<Result<AppList>> Run(Call<PageIn> c)
+    {
+        var page = c.In.Request;
+        var after = Cursor.TryDecode(page.Cursor, 2, out var parts) ? parts : [null!, null!];
+        var batch = c.Sql.Batch();
+        var grants = batch.Add(AppRows.Page, AppRows.Grant, after[0], after[1], page.Limit + 1);
+        var domains = batch.Add(AppRows.PageDomains, AppRows.Domain, after[0], after[1], page.Limit + 1);
+        await batch.RunAsync(c.Ct);
+        var byGrant = domains.Items.ToLookup(x => x.Grant, x => x.Domain);
+        var rows = grants.Items.Select(x => AppRows.WithDomains(x.Grant, byGrant)).ToList();
+        var blocked = grants.Items.Count > 0 && grants.Items[0].AnyWaiting && applier.IsBlocked(grants.Items[0].LiveRevision);
+        return new AppList(Page<GrantView>.From(rows, page.Limit, g => Cursor.Encode(g.Label, g.Name)), blocked);
+    }
+}
+
+/// <summary>One app with its routes in the words of their states, the hosts it was refused, its last calls and the facts the form needs: ONE trip.</summary>
+public sealed class ReadApp(AppApplier applier, TimeProvider clock) : Service<ById, AppDetail>
+{
+    public const int MaxRoutes = 100, MaxRefused = 50, MaxCalls = 20;
+
+    public override ServiceInfo Info => new(Op.Read, "apps.manage", Area.Admin);
+
+    private static readonly string Cols = string.Join(", ", ProxyStore.RouteColumns.Split(", ").Select(x => "r." + x));
+
+    private static readonly string Routes = $"""
+        with {AppRows.Live}
+        select {Cols}, r.removal_asked, r.updated_at, (case when r.label = '' then d.name else r.label || '.' || d.name end) as host, l.en, l.pr, c.issuer, c.not_before, c.not_after, c.names, c.error
+        from routes r
+        join domains d on d.id = r.domain_id
+        left join live l on l.id = r.id::text
+        left join lateral (select issuer, not_before, not_after, names, error from certificate_checks k
+                           where k.subject = (case when r.label = '' then d.name else r.label || '.' || d.name end) or k.subject = '*.' || d.name
+                           order by (k.subject = (case when r.label = '' then d.name else r.label || '.' || d.name end)) desc limit 1) c on true
+        where r.made_by = $1
+        order by r.created_at, r.id
+        limit {MaxRoutes + 1}
+        """;
+
+    private sealed record Held(AppRouteRow Row, bool? LiveOn, bool? LiveProtected, CertificateInfo? Certificate);
+
+    protected override async ValueTask<Result<AppDetail>> Run(Call<ById> c)
+    {
+        var batch = c.Sql.Batch();
+        var grant = batch.Add(AppRows.One, AppRows.Grant, c.In.Id);
+        var domains = batch.Add(AppRows.OneDomains, AppRows.Domain, c.In.Id);
+        var routes = batch.Add(Routes, static r => new Held(new AppRouteRow(ProxyStore.ReadRoute(r), r.GetString(25), r.GetBoolean(23), r.GetFieldValue<DateTimeOffset>(24)), r.IsDBNull(26) ? null : r.GetBoolean(26), r.IsDBNull(27) ? null : r.GetBoolean(27),
+            r.IsDBNull(29) && r.IsDBNull(28) ? null : new CertificateInfo(r.TextOrNull(28), r.IsDBNull(29) ? null : r.GetFieldValue<DateTimeOffset>(29), r.IsDBNull(30) ? null : r.GetFieldValue<DateTimeOffset>(30), r.IsDBNull(31) ? [] : r.GetFieldValue<string[]>(31), r.TextOrNull(32))), c.In.Id);
+        var refused = batch.Add($"select host, reason, at from app_removed where grant_id = $1 order by at desc limit {MaxRefused}", r => new RefusedRow(r.GetString(0), r.GetString(1), r.GetFieldValue<DateTimeOffset>(2)), c.In.Id);
+        var audit = batch.Add($"select id, at, key_id, address, call, host, result from app_audit where grant_id = $1 order by at desc, id desc limit {MaxCalls}",
+            r => new AuditRow(r.GetInt64(0), r.GetFieldValue<DateTimeOffset>(1), r.GetString(2), r.GetString(3), r.GetString(4), r.TextOrNull(5), r.GetString(6)), c.In.Id);
+        var settings = batch.Add(DomainQueries.SettingsSql, DomainQueries.Setting);
+        await batch.RunAsync(c.Ct);
+        if (grant.Items.Count == 0) return Error.NotFound();
+
+        var read = grant.Items[0];
+        var g = AppRows.WithDomains(read.Grant, domains.Items.ToLookup(x => x.Grant, x => x.Domain));
+        var blocked = applier.IsBlocked(read.LiveRevision);
+        var (warn, critical) = DomainQueries.Days(settings.Items);
+        var now = clock.GetUtcNow();
+        var list = new List<AppRoute>();
+        foreach (var held in routes.Items.Take(MaxRoutes))
+        {
+            var twin = held.LiveOn is { } on ? held.Row.Route with { Enabled = on, Protected = held.LiveProtected ?? false } : null;
+            var valid = CertificateRules.State(held.Certificate, held.Row.Host, now, warn, critical) is CertificateRules.Ok or CertificateRules.Warning or CertificateRules.Critical;
+            if (AppStates.Of(g.Enabled, held.Row, twin, null, blocked, valid) is { } state) list.Add(new AppRoute(held.Row.Host, held.Row.Route.Protected, state.State, state.Reason, held.Row.UpdatedAt));
+        }
+        var hosts = routes.Items.Select(x => x.Row.Host).ToHashSet();
+        foreach (var x in refused.Items) if (!hosts.Contains(x.Host)) list.Add(new AppRoute(x.Host, false, AppStates.Refused, x.Reason, x.At));
+        return new AppDetail(g, list, routes.Items.Count > MaxRoutes, audit.Items, blocked);
+    }
+}
+
+/// <summary>What the form of an app needs: the grant to change (none for a new one) and the domains to choose from (at most two hundred are offered).</summary>
+public sealed class ReadAppForm : Service<AppFormQuery, AppForm>
+{
+    public const int MaxDomains = 200;
+
+    public override ServiceInfo Info => new(Op.Read, "apps.manage", Area.Admin);
+
+    protected override async ValueTask<Result<AppForm>> Run(Call<AppFormQuery> c)
+    {
+        var batch = c.Sql.Batch();
+        var grant = batch.Add(AppRows.One, AppRows.Grant, c.In.Id ?? Guid.Empty);
+        var granted = batch.Add(AppRows.OneDomains, AppRows.Domain, c.In.Id ?? Guid.Empty);
+        var domains = batch.Add($"select id, name, cert_plan from domains order by name limit {MaxDomains + 1}", r => new AppDomainChoice(r.GetGuid(0), r.GetString(1), r.GetString(2)));
+        await batch.RunAsync(c.Ct);
+        if (c.In.Id is not null && grant.Items.Count == 0) return Error.NotFound();
+        var g = grant.Items.Count == 0 ? null : AppRows.WithDomains(grant.Items[0].Grant, granted.Items.ToLookup(x => x.Grant, x => x.Domain));
+        return new AppForm(g, [.. domains.Items.Take(MaxDomains)], domains.Items.Count > MaxDomains);
+    }
+}
+
+/// <summary>The one time the whole key is shown.</summary>
+public sealed class CreateGrant(AppStore store, ProxyStore proxy) : Service<GrantRequest, GrantMade>
+{
+    public override ServiceInfo Info => new(Op.Execute, "apps.manage", Area.Admin);
+    protected override async ValueTask<Result<GrantMade>> Run(Call<GrantRequest> c)
+    {
+        var (input, error) = GrantChecks.Check(c.In, await proxy.DomainsAsync(c.Ct), true);
+        if (error is not null) return error;
+        var made = await store.CreateAsync(input!, c.Ct);
+        return made.Ok ? new GrantMade(made.Value.Grant, made.Value.Key) : made.Error!;
+    }
+}
+
+public sealed class UpdateGrant(AppStore store, ProxyStore proxy) : Service<GrantRequest, GrantView>
+{
+    public override ServiceInfo Info => new(Op.Execute, "apps.manage", Area.Admin);
+    protected override Error? Validate(GrantRequest input) => input.Id is null ? Error.Invalid("invalid", "The id is missing.") : null;
+    protected override async ValueTask<Result<GrantView>> Run(Call<GrantRequest> c)
+    {
+        var (input, error) = GrantChecks.Check(c.In, await proxy.DomainsAsync(c.Ct), false);
+        if (error is not null) return error;
+        var result = await store.UpdateAsync(c.In.Id!.Value, input!, c.Ct);
+        if (!result.Ok) return result.Error!;
+        return result.Value is { } g ? g : Error.NotFound();
+    }
+}
+
+public sealed class SetGrantEnabled(AppStore store, AppApplier applier) : Service<EnabledIn, GrantView>
+{
+    public override ServiceInfo Info => new(Op.Execute, "apps.manage", Area.Admin);
+    protected override Error? Validate(EnabledIn input) => input.Enabled is null ? new Validator().Also(v => v.Fail("enabled", Validator.Required)).Error : null;
+    protected override async ValueTask<Result<GrantView>> Run(Call<EnabledIn> c)
+    {
+        var on = c.In.Enabled!.Value;
+        if (!await store.SetEnabledAsync(c.In.Id, on, c.Ct)) return Error.NotFound();
+        applier.Poke(urgent: !on);   // switched off: the routes leave the proxy at once, not at the owner's next apply
+        c.Wrote();                   // switching it off switched its routes off in the tables: the live view of the proxy looks again
+        return await store.FindAsync(c.In.Id, c.Ct) is { } g ? g : Error.NotFound();
+    }
+}
+
+/// <summary>{"overlap": false} for a key that was stolen: the old one stops at once instead of after ten minutes.</summary>
+public sealed class RotateGrantKey(AppStore store) : Service<RotateIn, KeyRotated>
+{
+    public override ServiceInfo Info => new(Op.Execute, "apps.manage", Area.Admin);
+    protected override async ValueTask<Result<KeyRotated>> Run(Call<RotateIn> c) =>
+        await store.RotateKeyAsync(c.In.Id, c.In.Overlap ?? true, c.Ct) is { } key ? new KeyRotated(key, (c.In.Overlap ?? true) ? (int)AppStore.KeyOverlap.TotalMinutes : 0) : Error.NotFound();
+}
+
+public sealed class DeleteGrant(AppStore store) : Service<ById, None>
+{
+    public override ServiceInfo Info => new(Op.Execute, "apps.manage", Area.Admin);
+    protected override async ValueTask<Result<None>> Run(Call<ById> c)
+    {
+        var result = await store.DeleteAsync(c.In.Id, c.Ct);
+        if (!result.Ok) return result.Error!;
+        return result.Value ? default(None) : Error.NotFound();
+    }
+}
+
+internal static class ValidatorExtensions
+{
+    public static Validator Also(this Validator v, Action<Validator> act) { act(v); return v; }
+}

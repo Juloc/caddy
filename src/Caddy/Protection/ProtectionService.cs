@@ -32,11 +32,16 @@ public sealed class ProtectionService(NpgsqlDataSource db, BlockService blocks, 
     private readonly ClientCounters _counters = new();
     private readonly object _gate = new();
     private IReadOnlyList<SuggestionView> _suggestions = [];
+    /// <summary>The suggestions of the last rating (memory only): the page of the suggestions reads them with its own services.</summary>
+    public IReadOnlyList<SuggestionView> Suggestions => _suggestions;
 
     // ---------- the live view: kept in memory, rebuilt (a few queries) only when something changed, never per tick of a stream
     private ProtectionLiveView? _live; private volatile bool _liveDirty = true; private DateOnly _liveDay;
     private readonly SemaphoreSlim _liveGate = new(1, 1);
-    public void MarkLiveDirty() => _liveDirty = true;
+    /// <summary>Raised when the live view is marked dirty (events, blocks, suggestions): the live channel tells the overview to look again.</summary>
+    public event Action? LiveChanged;
+
+    public void MarkLiveDirty() { _liveDirty = true; LiveChanged?.Invoke(); }
 
     public async Task<ProtectionLiveView> LiveAsync(CancellationToken ct)
     {

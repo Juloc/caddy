@@ -1,0 +1,149 @@
+using Base.Core;
+using Base.Ui;
+using Caddy.Proxy;
+using Caddy.Services;
+using RouteData = Caddy.Proxy.RouteData;
+
+namespace Caddy.Pages;
+
+/// <summary>The addresses of the pages of the domains that the pages of the routes lead to (the pages of the domains are built by their own group: the addresses are kept in one place so they can follow).</summary>
+internal static class DomainLinks
+{
+    public static string Page(Guid id) => "/domains/" + id;
+    public static string Edit(Guid id) => "/domains/" + id + "/edit";
+    public static string Delete(Guid id) => "/domains/" + id + "/delete";
+    public const string List = "/domains";
+}
+
+/// <summary>What the fields of the route form start with: a stored route, or what a new route starts as.</summary>
+internal sealed record RouteDraft(
+    string Mode, string Label, Guid DomainId, string Path, string CertSource, string Kind, string UpstreamHost, string UpstreamPort, bool UpstreamTls, bool UpstreamTlsSkipVerify, bool PreserveHost,
+    string RedirectTarget, bool RedirectPermanent, string AnswerStatus, string AnswerBody, string CustomText, string Access, bool Enabled, int Position, string Note)
+{
+    public static RouteDraft Of(RouteData r) => new(
+        r.Label == "*" ? "all" : r.Label.Length == 0 ? "apex" : "sub", r.Label == "*" ? "" : r.Label, r.DomainId, r.PathPrefix == "/" ? "" : r.PathPrefix, r.CertSource, r.Kind, r.UpstreamHost ?? "", r.UpstreamPort?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "",
+        r.UpstreamTls, r.UpstreamTlsSkipVerify, r.PreserveHost, r.RedirectTarget ?? "", r.RedirectPermanent, r.AnswerStatus?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "200", r.AnswerBody ?? "", r.CustomText ?? "",
+        r.Protected ? "login" : "open", r.Enabled, r.Position, r.Note);
+
+    /// <summary>A new route: for the domain (and host) the person came from, or the first domain.</summary>
+    public static RouteDraft New(Guid domain, string? label) => new(label is null or { Length: > 0 } ? "sub" : "apex", label ?? "", domain, "", "inherit", "proxy", "", "80", false, false, false, "", false, "200", "", "", "open", true, 0, "");
+}
+
+/// <summary>
+/// The form of a route, shared by the page of a new one and the page of an existing one: the host (a subdomain, the domain itself, or all of them), the domain, the path and the certificate in the first column; the type, what it does and who may reach it in the second.
+/// What belongs to a type shows only for that type (the stylesheet, not script: a page without script shows them all). The state the route is in (on or off, its order, its note) travels as hidden fields: a save does not change what the form does not show.
+/// </summary>
+internal static class RouteForm
+{
+    public const string FormId = "dialog-form";
+
+    /// <summary>The words of the custom text the server says in detail after the code (the adapter's own message).</summary>
+    public static readonly string[] Detailed = ["custom.syntax", "custom.handler", "custom.matcher", "custom.upstream", "custom.transport"];
+
+    public static DialogCard Dialog(string titleKey, string action, string closeHref, FormState state, RouteDraft d, IReadOnlyList<RouteDomainChoice> domains, IComponent[] start, params IComponent[] more)
+    {
+        var domainChoices = new Choice[domains.Count];
+        for (var i = 0; i < domainChoices.Length; i++) domainChoices[i] = new Choice(domains[i].Id.ToString(), "", Text: domains[i].Name);
+        var proxy = new El(Tag.Div,
+            new El(Tag.Div,
+                new FormControl("upstreamHost", "rt.target", state, maxLength: 253, start: d.UpstreamHost).Placeholder("rt.target.ph").Hints("off").Raw(),
+                new FormControl("upstreamPort", "route.upstream_port", state, ControlKind.Number, start: d.UpstreamPort).Hints("off", "numeric").Range("1", "65535")).Class("rt-target-row"),
+            new FormSwitch("upstreamTls", "rt.tls", state, d.UpstreamTls),
+            new FormSwitch("upstreamTlsSkipVerify", "rt.skip_verify", state, d.UpstreamTlsSkipVerify),
+            new FormSwitch("preserveHost", "rt.preserve_host", state, d.PreserveHost)).Class("stack").Class("rt-k").Class("rt-k-proxy");
+        var redirect = new El(Tag.Div,
+            new FormControl("redirectTarget", "rt.redirect_to", state, maxLength: 2000, start: d.RedirectTarget).Placeholder("rt.redirect_to.ph").Hints("off").Raw(),
+            new FormSwitch("redirectPermanent", "rt.permanent", state, d.RedirectPermanent)).Class("stack").Class("rt-k").Class("rt-k-redirect");
+        var answer = new El(Tag.Div,
+            new FormControl("answerStatus", "route.answer_status", state, ControlKind.Number, start: d.AnswerStatus).Hints("off", "numeric").Range("100", "599"),
+            new FormControl("answerBody", "route.answer_body", state, ControlKind.Multiline, 4096, d.AnswerBody).Placeholder("rt.body.ph")).Class("stack").Class("rt-k").Class("rt-k-answer");
+        var custom = new El(Tag.Div,
+            new Notice("warn", new T("route.custom_warning")),
+            Detail(state),
+            new FormControl("customText", "route.custom_text", state, ControlKind.Multiline, 16384, d.CustomText).Placeholder("rt.custom.ph").Raw().InputClass("mono")).Class("stack").Class("rt-k").Class("rt-k-custom");
+
+        var left = new IComponent[]
+        {
+            new FormSegmented("hostMode", "rt.host", state, [new("sub", "rt.mode.sub"), new("apex", "rt.mode.apex"), new("all", "rt.mode.all")], d.Mode),
+            new El(Tag.Div, new FormControl("label", "rt.subdomain", state, maxLength: 200, start: d.Label).Placeholder("rt.subdomain.ph").Hints("off").Raw()).Class("rt-sub"),
+            new FormSelect("domainId", "route.domain", state, domainChoices, d.DomainId.ToString()),
+            new FormControl("pathPrefix", "rt.path", state, maxLength: 200, start: d.Path).Placeholder("rt.path.ph").Hints("off").Raw(),
+            new FormSelect("certSource", "rt.cert", state, [new("inherit", "route.cert.inherit"), new("wildcard", "route.cert.wildcard"), new("own", "route.cert.own")], d.CertSource),
+        };
+        var right = new IComponent[]
+        {
+            new ChoiceTiles("kind", "rt.type", state, [new("proxy", "rt.type.proxy", "rt.type.proxy.line"), new("redirect", "rt.type.redirect", "rt.type.redirect.line"), new("answer", "rt.type.answer", "rt.type.answer.line"), new("custom", "rt.type.custom", "rt.type.custom.line")], d.Kind),
+            proxy, redirect, answer, custom,
+        };
+        // who reaches the route: a section of its own below the two columns, so it is not read as one more detail of the address (0.x, the owner's wish of 2026-11-28)
+        var access = new El(Tag.Div,
+            new ChoiceTiles("access", "rt.access", state, [new("open", "rt.access.open", "rt.access.open.line"), new("login", "rt.access.login", "rt.access.login.line")], d.Access)).Class("rt-access");
+        var form = new Form(action, new DialogCols(left, right), access, new HiddenField("enabled", d.Enabled ? "1" : "0"), new HiddenField("position", d.Position.ToString(System.Globalization.CultureInfo.InvariantCulture)), new HiddenField("note", d.Note)) { Id = FormId };
+        return new DialogCard(titleKey, closeHref, [new Styled(form), .. more], start,
+            [new LinkButton(closeHref, "common.cancel", ButtonKind.Quiet), new SplitButton(new SplitChoice("rt.save_apply", Name: "then", Value: "apply"), new SplitChoice("rt.save_only", Name: "then", Value: "save")) { FormId = FormId }], 'l');
+    }
+
+    /// <summary>
+    /// The adapter's own words after the code, as a notice above the text (0.x added them to the line under the field; the base's field line has room for the code only). They travel in the state of the form under a name no control has
+    /// (<see cref="DetailField"/>): the state holds a code for each wrong field and nothing else.
+    /// </summary>
+    private static IComponent Detail(FormState state) => state.Error(DetailField) is { Length: > 0 } words ? new Notice("warn", new Text(words)) : new Empty();
+
+    private const string DetailField = "customDetail";
+
+    /// <summary>Links the stylesheet of the form around what it holds.</summary>
+    private sealed class Styled(IComponent inner) : IComponent
+    {
+        public void Write(ref Html h) { h.Use("p/RouteForm.css"); h.Open(Tag.Div); h.Class("rt-form"u8); inner.Write(ref h); h.Close(Tag.Div); }
+    }
+
+    private sealed class Empty : IComponent { public void Write(ref Html h) { } }
+
+    /// <summary>What a posted form says as a request: the host mode, the label, the path made absolute, the numbers read (a number that is not one is left empty, so its field says "required").</summary>
+    public static RouteRequest Read(FormData f, Guid? id)
+    {
+        var mode = f.Get("hostMode");
+        var path = f.Get("pathPrefix").Trim();
+        return new RouteRequest(
+            Guid.TryParse(f.Get("domainId"), out var domain) ? domain : null,
+            mode == "apex" ? "" : mode == "all" ? "*" : f.Get("label").Trim().ToLowerInvariant(),
+            path.Length == 0 ? "/" : path.StartsWith('/') ? path : "/" + path,
+            f.Get("kind"), int.TryParse(f.Get("position"), out var position) ? position : 0, f.Get("enabled") != "0", f.Get("certSource"),
+            f.Get("upstreamHost"), int.TryParse(f.Get("upstreamPort"), out var port) ? port : null, f.Get("upstreamTls") == "1", f.Get("upstreamTlsSkipVerify") == "1", f.Get("preserveHost") == "1",
+            f.Get("redirectTarget"), f.Get("redirectPermanent") == "1", f.Get("customText"), int.TryParse(f.Get("answerStatus"), out var status) ? status : null, f.Get("answerBody"), f.Get("note"),
+            f.Get("access") == "login", id);
+    }
+
+    /// <summary>
+    /// Saves what the form describes: for a custom route the text goes to Caddy's adapter first (a call outside, in a service of its own), then the route is written. An error that names no field (the same host and path twice) is shown at the label
+    /// it is about, so the form comes back with what was typed.
+    /// </summary>
+    public static async ValueTask<(Error? Error, string Then)> SaveAsync(PageContext c, FormData form, Guid? id, CheckCustomRoute check, CreateRoute create, UpdateRoute update)
+    {
+        var request = Read(form, id);
+        var then = form.Get("then") == "save" ? "save" : "apply";
+        System.Text.Json.Nodes.JsonNode? adapted = null;
+        if (request.Kind == RouteKinds.Custom)
+        {
+            var checkedText = await c.Run(check, new CustomText(request.CustomText));
+            if (!checkedText.Ok) return (WithDetail(checkedText.Error), then);
+            adapted = checkedText.Value.Adapted;
+        }
+        var save = new RouteSave(request, adapted);
+        var error = id is null ? (await c.Run(create, save)).Error : (await c.Run(update, save)).Error;
+        return (Refusal(error), then);
+    }
+
+    /// <summary>An error of the text of a custom route carries the adapter's words along (a name no control has), to be written above the field.</summary>
+    private static Error? WithDetail(Error? error) =>
+        error is { Fields: { } f } && f.TryGetValue("customText", out var code) && Array.IndexOf(Detailed, code) >= 0 && error.Message.Length > 0
+            ? error with { Fields = new Dictionary<string, string>(f) { [DetailField] = error.Message } }
+            : error;
+
+    /// <summary>A refusal that names no field (a host and path that exist) is shown at the field it is about.</summary>
+    public static Error? Refusal(Error? error) => error switch
+    {
+        { Code: "route.duplicate" } e => Error.Invalid(e.Code, e.Message) with { Fields = new Dictionary<string, string> { ["label"] = e.Code, ["pathPrefix"] = e.Code } },
+        _ => error,
+    };
+}

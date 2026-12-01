@@ -6,7 +6,7 @@
 set -u
 cd "$(dirname "$0")/.."
 if (exec 3<>/dev/tcp/127.0.0.1/15432) 2>/dev/null; then   # the database password of the test stack is fixed (OPS-02)
-  export CADDY_TEST_DB="Host=127.0.0.1;Port=15432;Database=app;Username=app;Password=caddy"
+  export BASE_TEST_DB="Host=127.0.0.1;Port=15432;Database=app;Username=app;Password=caddy"   # the one name of the test database (the app kit of the base, TEST-01)
 else
   echo "no test database on 127.0.0.1:15432: the database tests are skipped"
 fi

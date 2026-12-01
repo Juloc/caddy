@@ -1,0 +1,5 @@
+/* The bar of the changes that wait for an apply (the part /routes/pending, drawn on the routes, the domains and the domain's routes tab). Tokens only (COLOR-01). */
+.rt-pending { display: flex; align-items: center; gap: var(--s3); min-height: 40px; padding-inline: var(--s3); border-radius: var(--r-m); background: var(--surface-1); color: var(--text-2); font-size: var(--text-s); }
+.rt-pending .icon { flex: none; width: 18px; height: 18px; }
+.rt-pending.wait { background: var(--accent-soft); color: var(--on-accent-soft); font-weight: 600; }
+.rt-pending .btn { margin-block: 2px; }

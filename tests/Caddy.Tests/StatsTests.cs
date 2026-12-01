@@ -280,7 +280,7 @@ public sealed class StatsStoreTests : IClassFixture<TestDb>, IDisposable
         await _t.Db.ExecAsync("truncate owner_addresses, sessions, users cascade", default);
         var user = Ids.New();
         await _t.Db.ExecAsync("insert into users (id, name, password_hash, totp_secret, totp_confirmed, roles, state) values ($1, 'me', 'x', 'x', true, $2, 'active')", default, user, new[] { "admin" });
-        await _t.Db.ExecAsync("insert into sessions (id, hash, user_id, created_at, last_seen, rotated_at, ip) values ($1, $2, $3, now(), now(), now(), '203.0.113.9')", default, Ids.New(), Ids.Token(8), user);
+        await _t.Db.ExecAsync("insert into sessions (id, hash, user_id, created_at, last_seen, rotated_at, ip, form_token) values ($1, $2, $3, now(), now(), now(), '203.0.113.9', $4)", default, Ids.New(), Ids.Token(8), user, Ids.Token(32));
         await _t.Db.ExecAsync("insert into owner_addresses (key, last_seen) values ('192.0.2.7', now()), ('2001:db8:0:1::/64', now())", default);
         var events = await _store.ClassifyAsync([Ev(client: "192.0.2.7"), Ev(client: "203.0.113.9", path: "/mine"), Ev(client: "2001:db8:0:1:aaaa::5", path: "/v6"), Ev(client: "198.51.100.1", path: "/theirs"), Ev(client: "198.51.100.2", path: "/theirs")], default);
         Assert.Equal([true, true, true, false, false], events.Select(e => e.Own).ToArray());      // a protection address, a signed-in device, an IPv6 address inside a known /64, and two strangers

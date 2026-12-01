@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Net;
+using Base.Accounts;
 using Base.Data;
+using Base.Service;
 using Npgsql;
 
 namespace Caddy.Protection;
@@ -22,6 +24,20 @@ public sealed class OwnerAddresses(NpgsqlDataSource db, TimeProvider clock)
         _written[key] = now;
         if (_written.Count > 1000) _written.Clear();
         await db.ExecAsync("insert into owner_addresses (key, last_seen) values ($1, $2) on conflict (key) do update set last_seen = excluded.last_seen", ct, key, now);
+    }
+
+    private readonly ConcurrentDictionary<(Guid, string), DateTimeOffset> _checked = new();
+
+    /// <summary>The hook after a request of a signed-in person (the base's <c>PersonRequestNotifier</c>): the address of an administrator is noted, never one of another role. The role is looked up at most every ten minutes per person and address.</summary>
+    public async ValueTask SeenAsync(PersonRequest request)
+    {
+        if (!IPAddress.TryParse(request.Client.Ip, out var ip)) return;
+        var key = (request.UserId, AddressRules.PrefixKey(ip)); var now = clock.GetUtcNow();
+        if (_checked.TryGetValue(key, out var last) && now - last < TimeSpan.FromMinutes(10)) return;
+        if (_checked.Count > 1000) _checked.Clear();
+        _checked[key] = now;
+        var admin = await db.QueryAsync("select true from users where id = $1 and $2 = any(roles)", r => r.GetBoolean(0), CancellationToken.None, request.UserId, Roles.Admin);
+        if (admin.Count > 0) await SeenAsync(ip, CancellationToken.None);
     }
 
     /// <summary>The keys of every address that must not be blocked because it is the owner's: an administrator session in the last 30 days, or the address a DDNS job keeps.</summary>

@@ -11,9 +11,9 @@ public sealed record ReaderMeters(long Lines, long Bytes, long BusyMs, long Cycl
 /// <summary>
 /// The one reader of Caddy's access log (ARCHITECTURE.md, sections 6 and 10; there is never a second one). Every 10 seconds it looks at the file's length; with nothing new it does
 /// nothing else (no read, no database call). Otherwise it reads at most 8 MiB of whole lines, writes level 1 and 2 of the statistics (DuckDB) and the checkpoint in one transaction, and
-/// only then hands the same lines to the protection counters and to the live log, which is a ring of the last 200 lines in memory. While a live stream is open it wakes every second.
+/// only then hands the same lines to the protection counters and to the live log, which is a ring of the last 200 lines in memory. While a live stream is open (the live channel, <see cref="Caddy.Live.LiveBeat"/>) it wakes every second.
 /// </summary>
-public sealed class AccessLogReader(StatsStore stats, ProtectionService protection, SettingsStore settings, TimeProvider clock, ILogger<AccessLogReader> log) : BackgroundService
+public sealed class AccessLogReader(StatsStore stats, ProtectionService protection, SettingsStore settings, TimeProvider clock, ILogger<AccessLogReader> log, Caddy.Live.LiveBeat? beat = null) : BackgroundService
 {
     public string File { get; init; } = "/run/caddy/logs/access.json";
     public const int RingSize = 200;
@@ -25,18 +25,11 @@ public sealed class AccessLogReader(StatsStore stats, ProtectionService protecti
     private TailCheckpoint? _cp; private bool _loaded;
     private long _lines, _bytes, _busyMs, _cycles, _skipped, _gaps, _unparsed, _rows, _seq; private bool _statsOn = true;
     private readonly LinkedList<LiveLine> _ring = new(); private readonly object _ringGate = new();
-    private int _watchers;
-    /// <summary>The most live streams (the live log and the page streams together) that may be open at once.</summary>
-    public const int MaxStreams = 10;
     /// <summary>Today's numbers per host, in memory: what the live streams send (loaded from the file at the first cycle, raised by every cycle).</summary>
     public TodayCounters Today { get; } = new(clock);
     public long LastSeq => Interlocked.Read(ref _seq);
 
     public ReaderMeters Meters => new(_lines, _bytes, _busyMs, _cycles, _cp?.Offset ?? 0, _skipped, _gaps, _unparsed, _rows, _statsOn);
-
-    /// <summary>A live stream registers while it is open (the reader then wakes every second); false when too many are open.</summary>
-    public bool TryWatch() { if (Interlocked.Increment(ref _watchers) > MaxStreams) { Interlocked.Decrement(ref _watchers); return false; } return true; }
-    public void Unwatch() => Interlocked.Decrement(ref _watchers);
 
     public IReadOnlyList<LiveLine> Since(long seq, int max) { lock (_ringGate) return [.. _ring.Where(l => l.Seq > seq).Take(max)]; }
     public IReadOnlyList<LiveLine> Recent() { lock (_ringGate) return [.. _ring]; }
@@ -99,8 +92,11 @@ public sealed class AccessLogReader(StatsStore stats, ProtectionService protecti
         {
             var extra = ProtectionSettings.Read(await settings.GetInstanceAsync(ct)).Rules.ScannerExtra;
             protection.Count(events, extra);
+            var fresh = new List<LiveLine>();
             lock (_ringGate)
-                foreach (var e in events.TakeLast(RingSize)) { _ring.AddLast(new LiveLine(++_seq, e.At, e.Client, e.Method, e.Host, e.Path, e.Status, e.DurationMs, e.Own, Caddy.Shield.CountryLookup.Of(e.Client))); if (_ring.Count > RingSize) _ring.RemoveFirst(); }
+                foreach (var e in events.TakeLast(RingSize)) { var line = new LiveLine(++_seq, e.At, e.Client, e.Method, e.Host, e.Path, e.Status, e.DurationMs, e.Own, Caddy.Shield.CountryLookup.Of(e.Client)); fresh.Add(line); _ring.AddLast(line); if (_ring.Count > RingSize) _ring.RemoveFirst(); }
+            // the live channel (memory only, and nothing at all while nobody watches): the new rows of the live log, and "the numbers of today changed" for the overview
+            if (beat is { Watched: true }) { beat.LogRows(fresh); beat.RequestsChanged(); }
         }
         _busyMs += (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         // a backlog just ended: its lines and events were large short-lived garbage; give the memory back at once instead of keeping it until the next collection
@@ -123,7 +119,7 @@ public sealed class AccessLogReader(StatsStore stats, ProtectionService protecti
             catch (OperationCanceledException) { return; }
             catch (Exception e) { log.LogWarning(e, "The access log reader failed"); }
             try { await stats.CloseIfIdleAsync(stop); } catch (OperationCanceledException) { return; } catch (Exception e) { log.LogWarning(e, "Closing the statistics file failed"); }
-            try { await Task.Delay(more ? BacklogPause : Volatile.Read(ref _watchers) > 0 ? TimeSpan.FromSeconds(1) : TimeSpan.FromSeconds(10), stop); } catch (OperationCanceledException) { return; }
+            try { await Task.Delay(more ? BacklogPause : beat is { Watched: true } ? TimeSpan.FromSeconds(1) : TimeSpan.FromSeconds(10), stop); } catch (OperationCanceledException) { return; }
         }
     }
 }

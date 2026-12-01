@@ -1,16 +1,12 @@
-using Base.Accounts;
 using Base.Core;
 using Base.Web;
-using Base.Web.Auth;
 using Caddy.Proxy;
 
 namespace Caddy.Gate;
 
-public sealed record TicketRequest(string? Host, string? Return, string? Nonce);
-
 /// <summary>
 /// The doors of the gate. <c>/api/gate/*</c> is an own door of the base (SEC-07): the session cookie never counts there and the proxy proves itself with the gate
-/// secret (constant time). <c>/api/access/ticket</c> is an ordinary endpoint behind the session guard: the signed-in administrator asks for a ticket.
+/// secret (constant time). The ticket of the signed-in administrator is a service (IssueGateTicket).
 /// </summary>
 internal static class GateEndpoints
 {
@@ -58,7 +54,7 @@ internal static class GateEndpoints
         app.MapGet(Prefix + "/accept", async (string? t, GateService gate, ISettingsReader settings, HttpContext ctx) =>
         {
             var appUrl = (await settings.ReadAsync(ctx.RequestAborted)).AppUrl ?? "";
-            IResult Denied(string code) => Results.Redirect($"{appUrl}/#/gate-denied/{Uri.EscapeDataString(code)}");
+            IResult Denied(string code) => Results.Redirect($"{appUrl}/gate-denied/{Uri.EscapeDataString(code)}");
             var client = Client(ctx);
             if (!gate.HandoffAllowed(client, out var wait)) { ctx.Response.Headers.RetryAfter = wait.ToString(); return Denied("gate.too_many"); }   // a browser lands here: the page says why (CODE-04, I18N-02)
             var result = await gate.AcceptAsync(t, ctx.Request.Headers["X-Gate-Host"].FirstOrDefault(), Cookie(ctx, GateRules.NonceCookie), ctx.RequestAborted);
@@ -75,13 +71,6 @@ internal static class GateEndpoints
             ClearCookie(ctx, GateRules.SessionCookie);
             return Results.Redirect("/");
         });
-
-        // an ordinary endpoint: the signed-in administrator (session, X-Base, Origin as everywhere) asks for a ticket for a protected host
-        app.MapPost("/api/access/ticket", async (TicketRequest body, GateService gate, HttpContext ctx) =>
-        {
-            var who = ctx.Person();
-            return (await gate.IssueTicketAsync(who.UserId, who.Id, body.Host, body.Return, body.Nonce, ctx.RequestAborted)).ToHttp(Results.Ok);
-        }).RequireRole(Roles.Admin);
     }
 }
 

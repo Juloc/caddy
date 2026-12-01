@@ -5,10 +5,10 @@ using Npgsql;
 
 namespace Caddy.Tests;
 
-/// <summary>A real PostgreSQL for the tests that protect (TEST-01): one schema per test class, all migrations of the base and the app, dropped afterwards. Skipped without CADDY_TEST_DB.</summary>
+/// <summary>A real PostgreSQL for the tests that protect (TEST-01): one schema per test class, all migrations of the base and the app, dropped afterwards. Skipped without BASE_TEST_DB.</summary>
 public sealed class TestDb : IAsyncLifetime
 {
-    private readonly string? _connection = Environment.GetEnvironmentVariable("CADDY_TEST_DB");
+    private readonly string? _connection = Environment.GetEnvironmentVariable("BASE_TEST_DB");
     private readonly string _schema = "t_" + Guid.NewGuid().ToString("N");
     public NpgsqlDataSource Db { get; private set; } = null!;
     public bool Available => _connection is not null;
@@ -30,5 +30,5 @@ public sealed class TestDb : IAsyncLifetime
         await admin.ExecAsync($"drop schema {_schema} cascade", default);
     }
 
-    public void SkipIfMissing() => Assert.SkipUnless(Available, "no test database (CADDY_TEST_DB); run scripts/test.sh");
+    public void SkipIfMissing() => Assert.SkipUnless(Available, "no test database (BASE_TEST_DB); run scripts/test.sh");
 }
