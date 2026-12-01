@@ -166,7 +166,7 @@ internal sealed class DataTiles(OverviewData data) : IComponent
             h.Open(Tag.Li); h.Class("ov-row"u8); h.Class("block"u8);
             h.Open(Tag.Span); h.Class("ov-row-main"u8);
             h.Open(Tag.Span); h.Class("mono"u8); h.Text(b.Address); h.Close(Tag.Span);
-            h.Open(Tag.Span); h.Class("ov-row-sub"u8); h.Text(b.Reason); h.Close(Tag.Span);
+            h.Open(Tag.Span); h.Class("ov-row-sub"u8); ProtectionWords.Why(ref h, b.Source, b.Rule, b.RuleNumbers ?? [], b.Reason); h.Close(Tag.Span);
             h.Close(Tag.Span);
             h.Open(Tag.Span); h.Class("ov-row-end"u8); h.Class("left"u8); TimeLeft(ref h, b.ExpiresAt); h.Close(Tag.Span);
             h.Close(Tag.Li);

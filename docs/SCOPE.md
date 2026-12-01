@@ -67,7 +67,7 @@ Nothing here is built until the owner says go (only two chats build at once). Th
 
 **Found while preparing the demo (2026-11-29):**
 - ~~The navigation has seven entries~~: the owner keeps seven (2026-11-30).
-- "Zuletzt geändert" on the overview shows an English text ("asked for by pages: …").
+- ~~"Zuletzt geändert" on the overview shows an English text ("asked for by pages: …")~~: fixed, the reason is stored as data and said in the reader's language (DECISIONS.md, "The reason of a revision").
 - After signing in, the setup page stayed on screen until a reload.
 - Signing in through the hub was never tried together with JulOS (item 1 of "Done for 1.0").
 
