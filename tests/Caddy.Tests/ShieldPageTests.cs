@@ -40,6 +40,26 @@ public class ShieldPageTests : IDisposable
     private static async Task<string?> StoredAsync(AppKit kit, string key) => await kit.Data.ScalarAsync<string>("select value::text from instance_settings where key = $1", default, key);
 
     [Fact]
+    public async Task Each_list_and_each_country_with_a_refusal_shows_how_many_requests_it_refused_in_the_span_that_was_chosen()
+    {
+        await using var kit = await StartAsync(new Fake(_ => new HttpResponseMessage(HttpStatusCode.NotFound)));
+        var admin = await kit.AdminAsync();
+        var now = DateTimeOffset.UtcNow; var hour = new DateTimeOffset(now.UtcDateTime.Date.AddHours(now.UtcDateTime.Hour), TimeSpan.Zero);
+        await kit.Data.ExecAsync("insert into refused_counts (hour, rule, key, requests) values ($1, 'list', 'drop', 40), ($2, 'list', 'drop', 2), ($1, 'list', 'firehol', 3), ($1, 'country', 'CN', 5), ($2, 'country', 'CN', 6), ($1, 'country', 'RU', 9), ($1, 'country', '??', 1), ($3, 'country', 'FR', 100)", default, hour, hour.AddDays(-3), hour.AddDays(-40));
+        var lists = Flat((await kit.VisitAsync("/protection/lists", admin)).Html);
+        Assert.Matches(@"Spamhaus DROP\s*40\b", lists.Substring(lists.IndexOf("Refused requests", StringComparison.Ordinal))); Assert.Matches(@"FireHOL Level 1\s*3\b", lists.Substring(lists.IndexOf("Refused requests", StringComparison.Ordinal)));
+        var week = Flat((await kit.VisitAsync("/protection/lists?span=7d", admin)).Html);
+        Assert.Matches(@"Spamhaus DROP\s*42\b", week.Substring(week.IndexOf("Refused requests", StringComparison.Ordinal)));
+        var countries = (await kit.VisitAsync("/protection/countries", admin)).Html; var plain = Flat(countries);
+        var table = plain.Substring(plain.IndexOf("Refused requests", StringComparison.Ordinal));
+        Assert.True(table.IndexOf("RU", StringComparison.Ordinal) < table.IndexOf("CN", StringComparison.Ordinal));          // the most first
+        Assert.Contains("Country unknown", table); Assert.DoesNotContain("FR", table.Replace("Refused", "").Replace("FREE", ""));
+        Assert.Matches(@"CN\s*(China\s*)?5\b", table);
+        Assert.Matches(@"CN\s*(China\s*)?11\b", Flat((await kit.VisitAsync("/protection/countries?span=7d", admin)).Html));
+        Assert.Contains("href=\"/protection/countries?span=30d\"", countries);                                                  // the same chooser as the head of Protection
+    }
+
+    [Fact]
     public async Task The_lists_show_their_state_and_the_switches_are_saved_with_the_button()
     {
         await using var kit = await StartAsync(new Fake(_ => new HttpResponseMessage(HttpStatusCode.NotFound)));

@@ -149,3 +149,42 @@ func TestGuardFileAlwaysLinesAreNeverBannedNorLimited(t *testing.T) {
 		}
 	}
 }
+
+// Every refusal says which rule refused: "rate" for the limiter, "block" for the block file and for a temporary block after repeated violations.
+func TestGuardMarksEveryRefusalWithItsRule(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "blocklist.txt")
+	until := time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano)
+	if err := os.WriteFile(file, []byte("203.0.113.7|"+until+"|noisy\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	guard := &Guard{Requests: 1, Window: "1m", Burst: 0, Block: "15m", BlocklistFile: file}
+	if err := guard.initialize(); err != nil {
+		t.Fatalf("initialize: %v", err)
+	}
+	next := caddyhttp.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error { return nil })
+	ask := func(ip string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("GET", "http://example.com/", nil)
+		r.RemoteAddr = ip + ":1234"
+		if err := guard.ServeHTTP(w, r, next); err != nil {
+			t.Fatal(err)
+		}
+		return w
+	}
+	if w := ask("203.0.113.7"); w.Code != 403 || w.Header().Get("X-Caddy-Refused") != "block" {
+		t.Fatalf("block file: got %d %q", w.Code, w.Header().Get("X-Caddy-Refused"))
+	}
+	if w := ask("203.0.113.20"); w.Code != 200 || w.Header().Get("X-Caddy-Refused") != "" {
+		t.Fatalf("an allowed request carries no marker: got %d %q", w.Code, w.Header().Get("X-Caddy-Refused"))
+	}
+	if w := ask("203.0.113.20"); w.Code != 429 || w.Header().Get("X-Caddy-Refused") != "rate" {
+		t.Fatalf("rate limit: got %d %q", w.Code, w.Header().Get("X-Caddy-Refused"))
+	}
+	var last *httptest.ResponseRecorder
+	for i := 0; i < 5; i++ {
+		last = ask("203.0.113.20")
+	}
+	if last.Header().Get("X-Caddy-Refused") != "block" {
+		t.Fatalf("a temporary block after repeated violations is a block: got %q", last.Header().Get("X-Caddy-Refused"))
+	}
+}

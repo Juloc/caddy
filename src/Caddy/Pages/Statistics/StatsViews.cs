@@ -25,12 +25,14 @@ internal sealed class StatsFilters(StatsParams p, IReadOnlyList<string> hosts) :
         h.Open(Tag.Form); h.Class("st-host"u8); h.Set(Attr.Method, "get"); h.Set(Attr.Action, "/statistics");
         Hidden(ref h, BackSpans.Param, BackSpans.Name(StatsParams.SpanOf(p.Period)));
         if (p.ShowOwn) Hidden(ref h, "own", "1");
+        if (p.HideBlocked) Hidden(ref h, "hideblocked", "1");
         new FormSelect("host", "stats.host", FormState.Empty, [.. choices], p.Host ?? "") { Search = true }.Write(ref h);
         new Button("stats.show", ButtonKind.Tonal).Write(ref h);
         h.Close(Tag.Form);
 
         h.Open(Tag.Div); h.Class("st-switches"u8);
         new Chips("stats.hide_own_group", new Chip(p.Href(showOwn: !p.ShowOwn), "stats.hide_own", !p.ShowOwn, IconName: p.ShowOwn ? null : Ic.Check)).Write(ref h);
+        new Chips("stats.hide_blocked_group", new Chip(p.Href(hideBlocked: !p.HideBlocked), "stats.hide_blocked", p.HideBlocked, IconName: p.HideBlocked ? Ic.Check : null)).Write(ref h);
         if (p.Host is not null)
         {
             h.Open(Tag.A); h.Class("chip"u8); h.Class("on"u8); h.Set(Attr.Href, p.Href(host: null)); h.Set(Attr.Role, "button");
@@ -58,7 +60,7 @@ internal sealed class StatsViewBody(StatsView v, ReaderLine? reader, StatsParams
         // nothing counted yet (a new installation, or the owner's own requests hidden and nobody else came): one empty state in place of four zeros and an empty chart
         if (v.Totals.Requests == 0 && p.Host is null && p.Period == StatsParams.DefaultPeriod && v.Hosts.Count == 0)
         {
-            new EmptyState("activity", "stats.empty.title", p.ShowOwn ? "stats.empty.text" : "stats.empty.own").Write(ref h);
+            new EmptyState("activity", "stats.empty.title", p.HideBlocked ? "stats.empty.blocked" : p.ShowOwn ? "stats.empty.text" : "stats.empty.own").Write(ref h);
             if (reader is not null) { h.Open(Tag.P); h.Class("st-reader"u8); WriteReaderLine(ref h, reader); h.Close(Tag.P); }
             h.Close(Tag.Div);
             return;
@@ -95,18 +97,21 @@ internal sealed class StatsViewBody(StatsView v, ReaderLine? reader, StatsParams
         if (v.GapAt is { } gap && DateTimeOffset.TryParse(gap, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var when)) new Notice("info", new Say("stats.gap", ("when", When(h.Texts, when)))).Write(ref h);
         if (!p.ShowOwn && v.OwnSince is { } since && DateTimeOffset.TryParse(since, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var from) && v.Series.Count > 0 && v.Series[0].At < from)
             new Notice("info", new Say("stats.own_since", ("when", When(h.Texts, from)))).Write(ref h);
+        // before the proxy marked its refusals nothing could be told apart: those requests are still among the client errors (and cannot be hidden)
+        if (v.BlockedSince is { } blockedSince && DateTimeOffset.TryParse(blockedSince, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var blockedFrom) && v.Series.Count > 0 && v.Series[0].At < blockedFrom)
+            new Notice("info", new Say("stats.blocked_since", ("when", When(h.Texts, blockedFrom)))).Write(ref h);
     }
 
     private void Chart(ref Html h)
     {
         var texts = h.Texts;
         // the layers say what they are by their tone (ok, warn, danger), not by a category colour: a server error is the app's raspberry, a client error amber
-        ChartSeries[] series = [new(Name(texts, "stats.kind.ok"), Tone: "ok"), new(Name(texts, "stats.kind.redirect"), 0), new(Name(texts, "stats.kind.client"), Tone: "warn"), new(Name(texts, "stats.kind.server"), Tone: "danger")];
+        ChartSeries[] series = [new(Name(texts, "stats.kind.ok"), Tone: "ok"), new(Name(texts, "stats.kind.redirect"), 0), new(Name(texts, "stats.kind.client"), Tone: "warn"), new(Name(texts, "stats.kind.server"), Tone: "danger"), new(Name(texts, "stats.kind.blocked"), 6)];
         var points = new ChartPoint[v.Series.Count];
         for (var i = 0; i < points.Length; i++)
         {
             var s = v.Series[i];
-            points[i] = new ChartPoint(StatsSpan.Label(v.Period, s.At, texts), [Math.Max(0, s.Requests - s.S3 - s.S4 - s.S5), s.S3, s.S4, s.S5], StatsSpan.Title(v.Period, s.At, texts));
+            points[i] = new ChartPoint(StatsSpan.Label(v.Period, s.At, texts), [Math.Max(0, s.Requests - s.S3 - s.S4 - s.S5 - s.Blocked), s.S3, s.S4, s.S5, s.Blocked], StatsSpan.Title(v.Period, s.At, texts));
         }
         new Chart("st-chart", series, points) { TitleKey = v.Granularity == "day" ? "stats.per_day" : "stats.per_hour", Height = 200 }.Write(ref h);
     }

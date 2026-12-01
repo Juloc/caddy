@@ -203,6 +203,7 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
         // kept 90 days after the end: the release when there was one, else the planned end
         await db.ExecAsync("delete from blocks where case when released_at is not null then released_at else expires_at end < $1", ct, limit);
         await db.ExecAsync("delete from security_events where at < $1", ct, limit);
+        await db.ExecAsync("delete from refused_counts where hour < $1", ct, limit);   // what the lists and countries refused: counts only, kept as long as the events
         if (owners is not null) await owners.CleanupAsync(ct);
     }
 }

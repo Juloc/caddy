@@ -117,6 +117,7 @@ public static class CaddyHost
         // the statistics: one DuckDB file in the data folder of the app (BASE_DATA), next to the key file
         services.AddSingleton(sp => new Caddy.Statistics.StatsStore(sp.GetRequiredService<Npgsql.NpgsqlDataSource>(), sp.GetRequiredService<TimeProvider>(), Path.Combine(builder.Configuration["BASE_DATA"] ?? "data", "stats.duckdb")));
         services.AddSingleton<Caddy.Statistics.StatsQuery>();
+        services.AddSingleton<Caddy.Shield.RefusalCounter>();
         services.AddSingleton<Caddy.Statistics.AccessLogReader>();
         services.AddHostedService(sp => sp.GetRequiredService<Caddy.Statistics.AccessLogReader>());   // the one reader of the access log
         services.AddSingleton<Caddy.Statistics.StatsMaintenance>();

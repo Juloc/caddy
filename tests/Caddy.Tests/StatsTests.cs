@@ -193,8 +193,8 @@ public sealed class StatsStoreTests : IClassFixture<TestDb>, IDisposable
         Assert.True(folded >= 1);
         Assert.Equal(hours, await Count("select coalesce(sum(requests),0) from hourly") + await Count("select sum(requests) from daily"));   // nothing lost, nothing counted twice
         Assert.Equal(0, await Count("select count(*) from hourly where hour < '2026-08-01'"));
-        Assert.Equal(("/hot", 2L), (await _store.ReadAsync(c => StatsStore.Query(c, "select key, requests from daily_top where kind = 1 and rank = 1 and no_own = false", r => (r.GetString(0), r.GetInt64(1))))).Single());
-        Assert.Equal("/hot", await _store.ReadAsync(c => StatsStore.Scalar<string>(c, "select key from daily_top where kind = 2 and rank = 1 and no_own = false")));   // the slowest
+        Assert.Equal(("/hot", 2L), (await _store.ReadAsync(c => StatsStore.Query(c, "select key, requests from daily_top where kind = 1 and rank = 1 and no_own = false and no_blocked = false", r => (r.GetString(0), r.GetInt64(1))))).Single());
+        Assert.Equal("/hot", await _store.ReadAsync(c => StatsStore.Scalar<string>(c, "select key from daily_top where kind = 2 and rank = 1 and no_own = false and no_blocked = false")));   // the slowest
     }
 
     [Fact]
@@ -315,6 +315,77 @@ public sealed class StatsStoreTests : IClassFixture<TestDb>, IDisposable
         var month = (await _query.ViewAsync("30d", null, default))!;
         Assert.Equal(("a.example.com", "/old", 2L), (month.Paths[0].Host, month.Paths[0].Key, month.Paths[0].Requests));
         Assert.Equal(["b.example.com"], (await _query.ViewAsync("30d", "b.example.com", default))!.Paths.Select(p => p.Host).Distinct().ToArray());
+    }
+
+    [Fact]
+    public async Task A_blocked_request_is_a_type_of_its_own_out_of_the_client_errors_and_can_be_hidden_in_the_numbers_and_the_lists_on_every_level()
+    {
+        await Setup();
+        var now = _clock.GetUtcNow();
+        AccessEvent Refused(string marker, string path, DateTimeOffset? at = null, bool own = false) => Ev(status: marker == "rate" ? 429 : 403, path: path, type: "text/plain", at: at, client: "203.0.113.7") with { Refused = marker, Own = own };
+        // today: two answered, one 404 (a real client error), one 500, and four refusals of the proxy (rate, block, list, country)
+        await _store.WriteAsync([Ev(path: "/ok"), Ev(path: "/ok"), Ev(status: 404, path: "/gone", type: "text/plain"), Ev(status: 500, path: "/boom", type: "text/plain"),
+            Refused("rate", "/r"), Refused("block", "/b"), Refused("list", "/l"), Refused("country", "/c")], Cp, true, default);
+        var v = (await _query.ViewAsync("24h", null, default))!;
+        Assert.Equal(8, v.Totals.Requests); Assert.Equal(4, v.Totals.Blocked); Assert.Equal(1, v.Totals.S4); Assert.Equal(1, v.Totals.S5); Assert.Equal(2, v.Totals.S2);
+        Assert.Equal(v.Totals.Requests, v.Totals.S2 + v.Totals.S3 + v.Totals.S4 + v.Totals.S5 + v.Totals.Blocked);          // the types add up
+        Assert.Equal(4, v.Series.Sum(p => p.Blocked)); Assert.Equal(1, v.Series.Sum(p => p.S4)); Assert.Equal(2, v.Series.Sum(p => p.Errors)); Assert.Equal(0.25, v.Totals.ErrorRate);   // the blocked are not errors of the apps
+        var hidden = (await _query.ViewAsync("24h", null, default, hideBlocked: true))!;
+        Assert.Equal(4, hidden.Totals.Requests); Assert.Equal(0, hidden.Totals.Blocked); Assert.Equal(4, hidden.Series.Sum(p => p.Requests)); Assert.Equal(4, hidden.Hosts.Sum(h => h.Requests));
+        Assert.DoesNotContain(hidden.Paths, p => p.Key is "/r" or "/b" or "/l" or "/c"); Assert.Equal(3, hidden.Paths.Count); Assert.DoesNotContain(hidden.Clients, c => c.Key == "203.0.113.7");
+        Assert.Contains(v.Paths, p => p.Key == "/l"); Assert.Contains(v.Clients, c => c.Key == "203.0.113.7");
+        // both switches together: the owner's refused request goes with either
+        await _store.WriteAsync([Refused("list", "/own-refused", own: true)], Cp, true, default);
+        Assert.Equal(4, (await _query.ViewAsync("24h", null, default, hideOwn: true, hideBlocked: true))!.Totals.Requests);
+        Assert.Equal(8, (await _query.ViewAsync("24h", null, default, hideOwn: true))!.Totals.Requests);
+        Assert.Equal(9, (await _query.ViewAsync("24h", null, default, hideBlocked: false))!.Totals.Requests);
+        // the finished days: the fold keeps blocked apart, and a day's top lists exist without the blocked too
+        await _store.WriteAsync([Ev(at: now.AddDays(-100), path: "/old"), Refused("list", "/old-refused", now.AddDays(-100))], Cp, true, default);
+        await _store.WriteAsync([Ev(at: now.AddDays(-1), path: "/hot"), Ev(at: now.AddDays(-1), path: "/hot"), Refused("list", "/loud", now.AddDays(-1)), Refused("list", "/loud", now.AddDays(-1)), Refused("list", "/loud", now.AddDays(-1))], Cp, true, default);
+        await _store.FoldAsync(90, default);
+        var all = (await _query.ViewAsync("all", null, default))!; var noBlocked = (await _query.ViewAsync("all", null, default, hideBlocked: true))!;
+        Assert.Equal(9 + 2 + 5, all.Totals.Requests); Assert.Equal(5 + 1 + 3, all.Totals.Blocked);                      // today (five refused, one of them the owner's), the old day, yesterday
+        Assert.Equal(all.Totals.Requests - all.Totals.Blocked, noBlocked.Totals.Requests);
+        var month = (await _query.ViewAsync("30d", null, default, hideBlocked: true))!; var monthAll = (await _query.ViewAsync("30d", null, default))!;
+        Assert.Contains(monthAll.Paths, p => p.Key == "/loud" && p.Requests == 3); Assert.DoesNotContain(month.Paths, p => p.Key == "/loud"); Assert.Contains(month.Paths, p => p.Key == "/hot" && p.Requests == 2);
+        Assert.Equal(1, await Count("select count(*) from requests where refused = 'country'"));
+    }
+
+    [Fact]
+    public async Task A_file_of_the_shape_before_the_marker_changes_once_in_place_and_keeps_every_number_its_lists_and_its_requests()
+    {
+        await Setup();
+        var file = Path.Combine(_dir, "own-shape.duckdb"); Directory.CreateDirectory(_dir);
+        using (var c = new DuckDB.NET.Data.DuckDBConnection("Data Source=" + file))
+        {
+            c.Open();
+            var sums = string.Join(", ", StatsStore.SumColumns.Select(x => x + " bigint not null default 0"));
+            // the shape of 0.x after milestone 8: own in the keys of the sums, no_own in the key of the top lists, no marker
+            StatsStore.Exec(c, "create table requests (ts timestamp not null, host varchar not null, status smallint not null, method varchar not null, bytes bigint not null, dur integer not null, path varchar not null, client varchar not null, uaclass smallint not null, page boolean not null, own boolean default false)");
+            StatsStore.Exec(c, $"create table hourly (hour timestamp not null, host varchar not null, own boolean not null default false, {sums}, primary key (hour, host, own))");
+            StatsStore.Exec(c, $"create table daily (day date not null, host varchar not null, own boolean not null default false, {sums}, primary key (day, host, own))");
+            StatsStore.Exec(c, "create table daily_top (day date not null, kind smallint not null, no_own boolean not null default false, rank smallint not null, key varchar not null, host varchar not null default '', requests bigint not null, bytes bigint not null, millis integer not null, primary key (day, kind, no_own, rank))");
+            StatsStore.Exec(c, "create table meta (key varchar primary key, value varchar not null)");
+            StatsStore.Exec(c, "create table checkpoint (source varchar primary key, head_hash varchar not null, head_len integer not null, byte_offset bigint not null)");
+            StatsStore.Exec(c, "insert into requests values ('2026-11-24 10:00:00', 'a.example.com', 403, 'GET', 5, 5, '/p', '198.51.100.1', 1, false, false)");
+            StatsStore.Exec(c, "insert into hourly (hour, host, own, requests, s4) values ('2026-11-25 11:00:00', 'a.example.com', false, 7, 2), ('2026-11-25 11:00:00', 'a.example.com', true, 3, 0)");
+            StatsStore.Exec(c, "insert into daily (day, host, own, requests) values ('2026-01-01', 'a.example.com', false, 9)");
+            StatsStore.Exec(c, "insert into daily_top values ('2026-01-01', 1, false, 1, '/old', '', 9, 90, 0), ('2026-01-01', 1, true, 1, '/old', '', 9, 90, 0)");
+            StatsStore.Exec(c, "insert into meta values ('own_since', '2026-11-20T00:00:00.0000000Z')");
+        }
+        _store = new StatsStore(_t.Db, _clock, file); _query = new StatsQuery(_store, _clock);
+        var v = (await _query.ViewAsync("all", null, default))!;
+        Assert.Equal(19, v.Totals.Requests); Assert.Equal(0, v.Totals.Blocked); Assert.Equal(2, v.Totals.S4);               // nothing was marked before: all of it counts as not blocked, the client errors stay
+        Assert.Equal(19, (await _query.ViewAsync("all", null, default, hideBlocked: true))!.Totals.Requests);
+        Assert.Equal(16, (await _query.ViewAsync("all", null, default, hideOwn: true, hideBlocked: true))!.Totals.Requests);
+        Assert.Equal("/old", v.Paths[0].Key); Assert.Equal("/old", (await _query.ViewAsync("all", null, default, hideOwn: true, hideBlocked: true))!.Paths[0].Key);   // an old list counts for all four views
+        Assert.Equal("/old", (await _query.ViewAsync("all", null, default, hideBlocked: true))!.Paths[0].Key);
+        Assert.NotNull(v.BlockedSince); Assert.Equal("2026-11-20T00:00:00.0000000Z", v.OwnSince);                         // the old marker is not overwritten
+        Assert.Equal(1, await Count("select count(*) from requests")); Assert.Equal("", await _store.ReadAsync(c => StatsStore.Scalar<string>(c, "select refused from requests")));
+        await _store.WriteAsync([Ev(status: 403, type: "text/plain") with { Refused = "list" }], Cp, true, default);        // the new shape takes a marked request; a second open leaves the file alone
+        _store.Dispose(); _store = new StatsStore(_t.Db, _clock, file); _query = new StatsQuery(_store, _clock);
+        var again = (await _query.ViewAsync("all", null, default))!;
+        Assert.Equal(20, again.Totals.Requests); Assert.Equal(1, again.Totals.Blocked); Assert.Equal(2, again.Totals.S4); Assert.Equal(v.BlockedSince, again.BlockedSince);
     }
 
     [Fact]

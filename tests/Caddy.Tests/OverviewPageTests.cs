@@ -72,7 +72,8 @@ public class OverviewPageTests
         var d = await kit.DomainAsync("example.com");
         // a block, an event that turned a request away, a certificate that runs out, a DDNS job in trouble and a revision
         await kit.Data.ExecAsync("insert into blocks (id, address, reason, source, expires_at, created_at) values ($1, '198.51.100.9', 'Scanning', 'manual', now() + interval '2 hours', now())", default, Guid.CreateVersion7());
-        await kit.Data.ExecAsync("insert into security_events (at, kind, address, host, reason) values (now(), 'rate_limit', '198.51.100.10', 'a.example.com', 'too fast'), (now(), 'blocked', '198.51.100.9', 'a.example.com', 'blocked')", default);
+        await kit.Data.ExecAsync("insert into security_events (at, kind, address, host, reason) values (now(), 'rate_limit', '198.51.100.10', 'a.example.com', 'too fast'), (now(), 'blocked', '198.51.100.9', 'a.example.com', 'blocked'), (now(), 'list_block', '198.51.100.9', 'a.example.com', 'listed')", default);
+        await kit.Data.ExecAsync("insert into refused_counts (hour, rule, key, requests) values (date_trunc('hour', now()), 'list', 'drop', 3), (date_trunc('hour', now()), 'country', 'CN', 2)", default);
         await kit.Data.ExecAsync("insert into certificate_checks (subject, probed_host, issuer, not_before, not_after, names, error, checked_at) values ('www.example.com', 'www.example.com', 'Test CA', now() - interval '80 days', now() + interval '5 days', '{www.example.com}', null, now()), ('api.example.com', 'api.example.com', 'Test CA', now(), now() + interval '60 days', '{api.example.com}', null, now())", default);
         await kit.Data.ExecAsync("insert into dns_providers (id, kind, label, customer_number, endpoint, secret_box) values ('00000000-0000-7000-8000-0000000000b1', 'netcup', 'Main', '1', '', '\\x00')", default);
         await kit.Data.ExecAsync("update domains set dns_provider_id = '00000000-0000-7000-8000-0000000000b1', challenge = 'dns' where id = $1", default, d);
@@ -85,7 +86,7 @@ public class OverviewPageTests
         var text = PageKit.Plain(html);
         Assert.Contains("Requests today", text); Assert.Contains("4", text); Assert.Contains("25 % errors", text);               // 1 of 4 is a server error
         Assert.Contains("a.example.com", text); Assert.Contains("b.example.com", text);
-        Assert.Contains("198.51.100.9", text); Assert.Contains("Scanning", text); Assert.Contains("1 turned away today", text);         // the one block, the one rate limit
+        Assert.Contains("198.51.100.9", text); Assert.Contains("Scanning", text); Assert.Contains("8 refused today", text);         // the one block; 1 rate limit + 2 of the guard + 5 of the lists and countries: what Protection shows as 7 refused (blocked) and 1 over the rate limit
         Assert.Contains("1 running out", text); Assert.Contains("www.example.com", text);
         Assert.Contains("Changes too often", text); Assert.Contains("home.example.com", text); Assert.Contains("203.0.113.5", text);
         Assert.Contains("Moved the wiki", text);

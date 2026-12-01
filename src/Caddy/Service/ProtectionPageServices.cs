@@ -43,6 +43,9 @@ internal static class ProtectionRows
     public static BlockView ReadBlock(Npgsql.NpgsqlDataReader r, DateTimeOffset now) => new(r.GetGuid(0), Host(r.GetString(1)), r.GetString(2), r.GetString(3), r.TextOrNull(4), r.GetFieldValue<int[]>(5), r.Time(6), r.Time(7),
         r.IsDBNull(8) ? null : r.Time(8), r.TextOrNull(9), r.IsDBNull(8) && r.Time(7) > now, r.GetBoolean(10), CountryLookup.Of(r.GetString(1)));
 
+    /// <summary>What the block lists and the country rules refused since a time (the table the reader of the access log fills: <c>refused_counts</c>): the lists, then the countries.</summary>
+    public const string RefusedSumSql = "select coalesce(sum(requests) filter (where rule = 'list'), 0)::int, coalesce(sum(requests) filter (where rule = 'country'), 0)::int from refused_counts where hour >= $1";
+
     public const string CountsSql = "select count(*) filter (where kind = 'rate_limit')::int, count(*) filter (where kind in ('blocked', 'list_block'))::int from security_events where at >= $1";
 
     public const string LimiterSql = "select address::text, max(at + make_interval(secs => retry_after)) from security_events where kind = 'blocked' and retry_after is not null and address is not null and at + make_interval(secs => retry_after) > $1 group by address order by 2 desc limit 50";
@@ -67,19 +70,22 @@ public sealed class ReadBlocksPage(ProtectionService protection, BlockService bl
         var active = batch.Add("select count(*)::int from blocks where released_at is null and expires_at > $1", r => r.GetInt32(0), now);
         var counts = batch.Add(ProtectionRows.CountsSql, r => (Limited: r.GetInt32(0), Blocked: r.GetInt32(1)), ProtectionSpan.From(span, now));
         var limiter = batch.Add(ProtectionRows.LimiterSql, ProtectionRows.ReadLimiter, now);
+        var refused = batch.Add(ProtectionRows.RefusedSumSql, r => (Lists: r.GetInt32(0), Countries: r.GetInt32(1)), ProtectionSpan.From(span, now));
         await batch.RunAsync(c.Ct);
 
         var more = rows.Items.Count > ProtectionRows.PerPage;
         var kept = more ? rows.Items.Take(ProtectionRows.PerPage).ToList() : rows.Items;
         var next = more ? Cursor.Encode(kept[^1].ExpiresAt.ToString("O", CultureInfo.InvariantCulture), kept[^1].Id.ToString()) : null;
         var n = counts.Items[0];
-        var head = new ProtectionHead(span, active.Items[0], n.Blocked, n.Limited, protection.Suggestions.Count, blocks.FileError);
+        var rc = refused.Items[0];
+        // "refused: blocked" is everything a rule of blocking refused: the guard (an address on its block list or blocked for a while), the block lists and the countries
+        var head = new ProtectionHead(span, active.Items[0], n.Blocked + rc.Lists + rc.Countries, n.Limited, protection.Suggestions.Count, blocks.FileError);
         return new BlocksPageData(head, kept, next, afterAt is null ? limiter.Items : [], afterAt is not null);
     }
 }
 
 /// <summary>The refused requests of the head's chart: per hour of today up to the hour that runs, or per UTC day of a span (blocked: 403, the block list and the limiter's own escalation; over the rate limit: 429). Read on its own, since a chart over many events is not for the page's own request.</summary>
-public sealed record ChartData(string Span, DateOnly First, int[] Blocked, int[] Limited);
+public sealed record ChartData(string Span, DateOnly First, int[] Blocked, int[] Limited, int[] Lists, int[] Countries);
 
 public sealed class ReadProtectionChart(TimeProvider clock) : Service<PeriodIn, ChartData>
 {
@@ -93,18 +99,50 @@ public sealed class ReadProtectionChart(TimeProvider clock) : Service<PeriodIn, 
         var first = DateOnly.FromDateTime(now.UtcDateTime).AddDays(1 - days);
         var from = ProtectionSpan.From(span, now);
         var buckets = span == "today" ? now.UtcDateTime.Hour + 1 : days;
-        var blocked = new int[buckets]; var limited = new int[buckets];
+        var blocked = new int[buckets]; var limited = new int[buckets]; var lists = new int[buckets]; var countries = new int[buckets];
+        // the guard's own refusals are rows of security_events, what the block lists and the countries refused is counted per hour (refused_counts); one trip for both
+        var batch = c.Sql.Batch();
         var rows = span == "today"
-            ? await c.Sql.QueryAsync("select extract(hour from at)::int, kind = 'rate_limit', count(*)::int from security_events where at >= $1 and kind in ('rate_limit', 'blocked', 'list_block') group by 1, 2",
-                r => (Bucket: r.GetInt32(0), Rate: r.GetBoolean(1), N: r.GetInt32(2)), c.Ct, from)
-            : await c.Sql.QueryAsync("select ((at at time zone 'UTC')::date - $2::date), kind = 'rate_limit', count(*)::int from security_events where at >= $1 and kind in ('rate_limit', 'blocked', 'list_block') group by 1, 2",
-                r => (Bucket: r.GetInt32(0), Rate: r.GetBoolean(1), N: r.GetInt32(2)), c.Ct, from, first);
-        foreach (var (bucket, rate, n) in rows)
+            ? batch.Add("select extract(hour from at)::int, kind = 'rate_limit', count(*)::int from security_events where at >= $1 and kind in ('rate_limit', 'blocked', 'list_block') group by 1, 2",
+                r => (Bucket: r.GetInt32(0), Rate: r.GetBoolean(1), N: r.GetInt32(2)), from)
+            : batch.Add("select ((at at time zone 'UTC')::date - $2::date), kind = 'rate_limit', count(*)::int from security_events where at >= $1 and kind in ('rate_limit', 'blocked', 'list_block') group by 1, 2",
+                r => (Bucket: r.GetInt32(0), Rate: r.GetBoolean(1), N: r.GetInt32(2)), from, first);
+        var refused = span == "today"
+            ? batch.Add("select extract(hour from hour)::int, rule = 'list', sum(requests)::int from refused_counts where hour >= $1 group by 1, 2",
+                r => (Bucket: r.GetInt32(0), List: r.GetBoolean(1), N: r.GetInt32(2)), from)
+            : batch.Add("select ((hour at time zone 'UTC')::date - $2::date), rule = 'list', sum(requests)::int from refused_counts where hour >= $1 group by 1, 2",
+                r => (Bucket: r.GetInt32(0), List: r.GetBoolean(1), N: r.GetInt32(2)), from, first);
+        await batch.RunAsync(c.Ct);
+        foreach (var (bucket, rate, n) in rows.Items)
         {
             if (bucket < 0 || bucket >= buckets) continue;     // an event stamped in the future (a wrong clock in the proxy) is not drawn
             if (rate) limited[bucket] += n; else blocked[bucket] += n;
         }
-        return new ChartData(span, first, blocked, limited);
+        foreach (var (bucket, list, n) in refused.Items)
+        {
+            if (bucket < 0 || bucket >= buckets) continue;
+            if (list) lists[bucket] += n; else countries[bucket] += n;
+        }
+        return new ChartData(span, first, blocked, limited, lists, countries);
+    }
+}
+
+/// <summary>What one rule refused in a span: for each list (<c>rule = list</c>) or country (<c>rule = country</c>) the number of requests, the most first. Counted by the reader of the access log from the proxy's marker, per hour, kept 90 days.</summary>
+public sealed record RefusedByIn(string? Rule, string? Span);
+public sealed record RefusedCount(string Key, long Requests);
+public sealed record RefusedByData(string Span, IReadOnlyList<RefusedCount> Rows);
+
+public sealed class ReadRefusedBy(TimeProvider clock) : Service<RefusedByIn, RefusedByData>
+{
+    public override ServiceInfo Info => new(Op.Read, "shield.read", Area.Admin);
+
+    protected override async ValueTask<Result<RefusedByData>> Run(Call<RefusedByIn> c)
+    {
+        var span = ProtectionSpan.Clean(c.In.Span);
+        var rule = c.In.Rule == "country" ? "country" : "list";
+        var rows = await c.Sql.QueryAsync("select key, sum(requests)::bigint from refused_counts where rule = $1 and hour >= $2 group by key order by 2 desc, 1 limit 100",
+            r => new RefusedCount(r.GetString(0), r.GetInt64(1)), c.Ct, rule, ProtectionSpan.From(span, clock.GetUtcNow()));
+        return new RefusedByData(span, rows);
     }
 }
 

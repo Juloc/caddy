@@ -7,7 +7,7 @@ using Caddy.Services;
 namespace Caddy.Pages;
 
 /// <summary>
-/// The chart of the head: the requests the guard refused, per hour of today or per day of the span (blocked, and over the rate limit). It counts many events, so it is not the page's own request: it arrives after the page in a box of a fixed height (SHELL-02) and has its own
+/// The chart of the head: the requests the proxy refused, per hour of today or per day of the span, one layer for each rule: over the rate limit, blocked (the guard's block), block lists and countries. It counts many events, so it is not the page's own request: it arrives after the page in a box of a fixed height (SHELL-02) and has its own
 /// budget. The span is in the address (<c>p</c>), like the page's.
 /// </summary>
 [Part("/protection/chart", "protection.read")]
@@ -34,15 +34,15 @@ public sealed class ProtectionChartPart(ReadProtectionChart read) : Part
             {
                 // the tip of an hour names its span in the 24-hour clock, the same in both languages (a point's title is words of the data, not a text key)
                 var from = i.ToString("00", CultureInfo.InvariantCulture);
-                points[i] = new ChartPoint(from, [_data.Blocked[i], _data.Limited[i]], from + ":00–" + ((i + 1) % 24).ToString("00", CultureInfo.InvariantCulture) + ":00");
+                points[i] = new ChartPoint(from, [_data.Limited[i], _data.Blocked[i], _data.Lists[i], _data.Countries[i]], from + ":00–" + ((i + 1) % 24).ToString("00", CultureInfo.InvariantCulture) + ":00");
             }
             else
             {
                 var day = _data.First.AddDays(i);
-                points[i] = new ChartPoint(day.Day.ToString(CultureInfo.InvariantCulture) + "." + day.Month.ToString(CultureInfo.InvariantCulture) + ".", [_data.Blocked[i], _data.Limited[i]], day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+                points[i] = new ChartPoint(day.Day.ToString(CultureInfo.InvariantCulture) + "." + day.Month.ToString(CultureInfo.InvariantCulture) + ".", [_data.Limited[i], _data.Blocked[i], _data.Lists[i], _data.Countries[i]], day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
             }
         }
-        return new Chart("pr-refused", [ChartSeries.Keyed("pr.legend.blocked", tone: "danger"), ChartSeries.Keyed("pr.legend.rate", tone: "warn")], points) { TitleKey = today ? "pr.chart" : "pr.chart.days", Height = 150 };
+        return new Chart("pr-refused", [ChartSeries.Keyed("pr.legend.rate", tone: "warn"), ChartSeries.Keyed("pr.legend.blocked", tone: "danger"), ChartSeries.Keyed("pr.legend.lists", 6), ChartSeries.Keyed("pr.legend.countries", 4)], points) { TitleKey = today ? "pr.chart" : "pr.chart.days", Height = 150 };
     }
 }
 

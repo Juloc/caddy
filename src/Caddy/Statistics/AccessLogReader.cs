@@ -13,7 +13,7 @@ public sealed record ReaderMeters(long Lines, long Bytes, long BusyMs, long Cycl
 /// nothing else (no read, no database call). Otherwise it reads at most 8 MiB of whole lines, writes level 1 and 2 of the statistics (DuckDB) and the checkpoint in one transaction, and
 /// only then hands the same lines to the protection counters and to the live log, which is a ring of the last 200 lines in memory. While a live stream is open (the live channel, <see cref="Caddy.Live.LiveBeat"/>) it wakes every second.
 /// </summary>
-public sealed class AccessLogReader(StatsStore stats, ProtectionService protection, SettingsStore settings, TimeProvider clock, ILogger<AccessLogReader> log, Caddy.Live.LiveBeat? beat = null) : BackgroundService
+public sealed class AccessLogReader(StatsStore stats, ProtectionService protection, SettingsStore settings, TimeProvider clock, ILogger<AccessLogReader> log, Caddy.Live.LiveBeat? beat = null, Caddy.Shield.RefusalCounter? refusals = null) : BackgroundService
 {
     public string File { get; init; } = "/run/caddy/logs/access.json";
     public const int RingSize = 200;
@@ -92,6 +92,7 @@ public sealed class AccessLogReader(StatsStore stats, ProtectionService protecti
         {
             var extra = ProtectionSettings.Read(await settings.GetInstanceAsync(ct)).Rules.ScannerExtra;
             protection.Count(events, extra);
+            if (refusals is not null) await refusals.CountAsync(events, ct);   // what the block lists and the country rules refused (the marker in the log), per hour
             var fresh = new List<LiveLine>();
             lock (_ringGate)
                 foreach (var e in events.TakeLast(RingSize)) { var line = new LiveLine(++_seq, e.At, e.Client, e.Method, e.Host, e.Path, e.Status, e.DurationMs, e.Own, Caddy.Shield.CountryLookup.Of(e.Client)); fresh.Add(line); _ring.AddLast(line); if (_ring.Count > RingSize) _ring.RemoveFirst(); }
