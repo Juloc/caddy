@@ -669,6 +669,7 @@ pr.n.limited = Refused: over the rate limit
 pr.n.suggest = Open suggestions
 pr.chart = Refused requests per hour
 pr.chart.days = Refused requests per day
+pr.hour_span = {from}–{to} h
 pr.legend.blocked = blocked addresses
 pr.legend.rate = over the rate limit
 pr.tab.blocks = Blocks
