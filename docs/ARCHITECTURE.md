@@ -631,7 +631,7 @@ A grant is made by the owner for one app and holds every limit; **the app can as
 |---|---|---|
 | `PUT /api/apps/v1/routes/{host}` | `{ "protected": false }` | Ask for this host (full name, lower case) with this protection. **Idempotent by host**: the same host with the same protection changes nothing and answers the current state; a changed `protected` is a change. |
 | `GET /api/apps/v1/routes/{host}` | | The state of this host, as far as this app made it (another app's or the owner's host answers `404`). |
-| `GET /api/apps/v1/routes` | | Every route this app holds, with state. |
+| `GET /api/apps/v1/routes` | | Every route this app holds, with state, and its refused asks: `{ "items": [ <answer>, … ] }`, each item the same shape as the answer of one host below (an empty list is `{ "items": [] }`). |
 | `GET /api/apps/v1/grant` | | The public part of this app's own grant: domains, patterns, the mode (public or protected), the maximum and how many are in use. Nothing about other apps or routes. It also serves as "test connection". |
 | `DELETE /api/apps/v1/routes/{host}` | | The app does not need it any more. Idempotent: deleting a host that is gone answers `204`. |
 
