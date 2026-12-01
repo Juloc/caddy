@@ -309,6 +309,24 @@ public class ProtectionPageTests
     }
 
     [Fact]
+    public async Task What_the_lists_and_the_countries_refused_is_in_the_chart_as_layers_of_their_own_and_in_the_number_of_blocked_requests()
+    {
+        await using var kit = await AppKit.StartAsync(background: false);
+        var admin = await kit.AdminAsync();
+        var now = DateTimeOffset.UtcNow; var hour = new DateTimeOffset(now.UtcDateTime.Date.AddHours(now.UtcDateTime.Hour), TimeSpan.Zero);
+        await EventAsync(kit, "blocked", "203.0.113.3", now.AddSeconds(-5));
+        await kit.Data.ExecAsync("insert into refused_counts (hour, rule, key, requests) values ($1, 'list', 'drop', 4), ($1, 'list', 'firehol', 3), ($1, 'country', 'CN', 5), ($2, 'country', 'CN', 7), ($3, 'country', '??', 1)", default, hour, hour.AddDays(-2), hour.AddDays(-20));
+        var chart = (await kit.PartAsync("/protection/chart", admin)).Html;
+        foreach (var layer in new[] { "over the rate limit", "blocked addresses", "block lists", "countries" }) Assert.Contains(layer, Flat(chart));
+        Assert.Contains("block lists: 7 in total", Flat(chart)); Assert.Contains("countries: 5 in total", Flat(chart));
+        var week = Flat((await kit.PartAsync("/protection/chart?span=7d", admin)).Html);
+        Assert.Contains("countries: 12 in total", week); Assert.Contains("block lists: 7 in total", week);
+        var quarter = Flat((await kit.PartAsync("/protection/chart?span=90d", admin)).Html);
+        Assert.Contains("countries: 13 in total", quarter);
+        Assert.Contains("13 Refused: blocked", Flat((await kit.VisitAsync("/protection", admin)).Html));                       // 1 (guard) + 7 (lists) + 5 (countries) of today
+    }
+
+    [Fact]
     public async Task The_guard_bar_says_when_the_proxy_cannot_be_read()
     {
         await using var kit = await AppKit.StartAsync(background: false);

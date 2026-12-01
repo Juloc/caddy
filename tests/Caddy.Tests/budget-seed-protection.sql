@@ -18,6 +18,16 @@ bl as (
          case when g % 11 = 0 then now() - interval '2 minutes' end, 'Test Admin'
   from generate_series(1, 5000) g where $1::uuid is not null
   returning 1),
+rc as (
+  -- what the block lists and the countries refused: every hour of 90 days, two lists and three of forty countries
+  insert into refused_counts (hour, rule, key, requests)
+  select date_trunc('hour', now() - g * interval '1 hour'), 'list', (array['drop', 'firehol'])[1 + k], 1 + (g + k) % 50
+  from generate_series(0, 2159) g, generate_series(0, 1) k where $1::uuid is not null
+  union all
+  select date_trunc('hour', now() - g * interval '1 hour'), 'country',
+         (array['CN', 'RU', 'US', 'BR', 'IN', 'ID', 'VN', 'TR', 'IR', 'UA', 'PL', 'NL', 'FR', 'GB', 'JP', 'KR', 'TH', 'MX', 'AR', 'EG', 'ZA', 'NG', 'PK', 'BD', 'PH', 'CO', 'CL', 'PE', 'VE', 'KZ', 'RO', 'BG', 'HU', 'CZ', 'SE', 'NO', 'FI', 'DK', 'IT', 'ES'])[1 + (g + 13 * k) % 40], 1 + (g * 3 + k) % 90
+  from generate_series(0, 2159) g, generate_series(0, 2) k where $1::uuid is not null
+  returning 1),
 tr as (
   insert into block_trusted (address, note, created_at)
   select ('192.0.' || (g / 250) || '.' || (g % 250 + 1))::inet, 'friend ' || g, now() - g * interval '1 hour' from generate_series(1, 500) g where $1::uuid is not null
