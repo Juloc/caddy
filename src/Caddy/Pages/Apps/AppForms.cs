@@ -37,8 +37,8 @@ internal static class AppFormView
         fields.Add(new El(Tag.Div, new AppsStyle(), new CheckList("domainIds", "ap.domains", state, [.. domains.Select(d => new CheckRow(d.Id.ToString(), null, have.Contains(d.Id.ToString()), d.Name + (d.Plan == "wildcard" ? " · *" : "")))])).Class("ap-checks"));
         fields.Add(new El(Tag.P, new T(moreDomains ? "ap.domains.hint_more" : "ap.domains.hint")).Class("field-hint"));
         fields.Add(new ChoiceTiles("names", "ap.names", state, [new Tile("list", "ap.names.list", "ap.names.list.line"), new Tile("any", "ap.names.any", "ap.names.any.line")], names));
+        fields.Add(new El(Tag.P, new T("ap.any.warn")).Class("field-hint").Class("ap-any-note"));     // a plain note at its choice: with a browser that has :has() it shows only for "any free name"
         fields.Add(new FormControl("patterns", "ap.patterns", state, maxLength: 1500, start: g is null ? "" : string.Join(", ", g.Patterns)).Placeholder("ap.patterns.ph").Hint("ap.patterns.hint").Hints("off").Raw());
-        fields.Add(new Notice("warn", new T("ap.any.warn")));
         if (!existing)
             fields.Add(new ChoiceTiles("mode", "ap.mode", state, [new Tile("public", "ap.mode.public", "ap.mode.public.line"), new Tile("protected", "ap.mode.protected", "ap.mode.protected.line")], "public"));
         fields.Add(new FormControl("maxRoutes", "ap.max_routes", state, ControlKind.Number, start: (g?.MaxRoutes ?? 20).ToString()).Range("1", "1000").Hints(inputmode: "numeric"));

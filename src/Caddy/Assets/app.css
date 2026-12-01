@@ -17,3 +17,11 @@ body::after { content: ""; position: fixed; inset: auto 0 0 0; height: 46vh; z-i
   background: light-dark(color-mix(in oklab, var(--accent) 16%, transparent), color-mix(in oklab, var(--accent) 9%, transparent));
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 400' preserveAspectRatio='none'%3E%3Cpath d='M0 400V330C180 250 330 215 500 205S800 140 1000 20V400Z'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
           mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 400' preserveAspectRatio='none'%3E%3Cpath d='M0 400V330C180 250 330 215 500 205S800 140 1000 20V400Z'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+
+/* Stopgap for the base (CODE-07, base chief told): a long title in the head of a table group (a long domain) is cut with an ellipsis and keeps the add button, the menu and the switch in view. */
+.t-ghead { min-width: 0; }
+.t-ghead > :not(.t-gname):not(.grow) { flex: none; }
+.t-gname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* a notice that holds a button: the button has room above it (the notice's text and its step were one block) */
+.notice .cluster { margin-top: var(--s3); }

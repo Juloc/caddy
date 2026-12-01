@@ -3,4 +3,4 @@
 .rt-changes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: var(--text-s); }
 .rt-changes li { overflow-wrap: anywhere; }
 .rt-ba { margin-left: var(--s2); color: var(--text-2); overflow-wrap: anywhere; }
-.rt-reason { margin: 0; padding: var(--s2) var(--s3); border-radius: var(--r-s); background: var(--surface-1); color: var(--text-2); font-size: var(--text-s); overflow-wrap: anywhere; }
+.rt-reason { margin: 0; padding: 0; color: var(--text-2); font-size: var(--text-s); overflow-wrap: anywhere; }

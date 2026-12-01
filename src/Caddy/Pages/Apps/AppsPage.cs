@@ -39,7 +39,7 @@ public sealed class AppsPage(ReadAppList read) : Page
         h.Open(Tag.Span); h.Class("ap-mark"u8); h.Text(Initial(g.Label)); h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("ap-app-text"u8);
         h.Open(Tag.Strong); h.Text(g.Label); h.Close(Tag.Strong);
-        h.Open(Tag.Span); h.Class("muted"u8); h.Text(g.Name); h.Text(" · "); h.T("ap.target"); h.Text(" "); h.Text(g.UpstreamHost); h.Text(":"); h.Text(Port(g)); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("muted"u8); h.Text(g.Name); h.Text(" · "); h.T("ap.target"); h.Text(" "); h.Open(Tag.Span); h.Class("ap-target"u8); h.Text(g.UpstreamHost); h.Text(":"); h.Text(Port(g)); h.Close(Tag.Span); h.Close(Tag.Span);
         h.Close(Tag.Span);
         h.Close(Tag.Span);
     }

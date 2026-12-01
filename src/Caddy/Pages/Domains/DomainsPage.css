@@ -1,4 +1,5 @@
 /* The list of domains: the ring before the name, the badges of the plan and the proof. Tokens only (COLOR-01). */
-.dm-namerow { display: inline-flex; align-items: center; gap: var(--s3); min-width: 0; }
-.dm-namerow strong { overflow-wrap: anywhere; }
+.dm-namerow { display: flex; align-items: center; gap: var(--s3); min-width: 0; max-width: 100%; }
+.dm-namerow > * { flex: none; }
+.dm-namerow strong { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }     /* a long domain ends in an ellipsis and keeps its "Off" in view */
 .dm-chips { display: inline-flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }

@@ -31,7 +31,8 @@ public sealed class ApplyOutcomePage(ReadRevisionPage read, TextCatalog catalog)
         var r = _data.Revision;
         page.TitleOf(_title).Back("/routes/history").Layout("narrow stack");
         page.Add(new Card(null, new Outcome(r, _data.Steps)));
-        page.Add(new Card("apply.steps", new ApplyStepsView.Steps(ApplyStepsView.Of(r, _data.Steps))));
+        var steps = ApplyStepsView.Of(r, _data.Steps);
+        if (steps.Count > 0) page.Add(new Card("apply.steps", new ApplyStepsView.Steps(steps)));
         if (r.Changes is { Count: > 0 } changes) page.Add(new Card("apply.changes", new ChangeWords.Lines(changes, "apply.none.text", 100)));
         page.Add(new Card(null, new Facts(r, _data.IsLive)));
         List<IComponent> buttons = [];
@@ -44,7 +45,7 @@ public sealed class ApplyOutcomePage(ReadRevisionPage read, TextCatalog catalog)
         page.Add(new El(Tag.Div, [.. buttons]).Class("cluster"));
     }
 
-    private static string Title(TextSet texts, Revision r) => r.Reason.Length > 0 && RevisionWords.Reason(texts, r.Reason) is { Length: > 0 } reason ? reason : r.Changes is { Count: 1 } one ? one[0].Subject : r.Id.ToString("N")[^8..];
+    private static string Title(TextSet texts, Revision r) => RevisionWords.Title(texts, r);
 
     /// <summary>How it went: a notice by state, the certificates that are still pending, and the reason of a refusal or a failure.</summary>
     private sealed class Outcome(Revision r, IReadOnlyList<RevisionStep> steps) : IComponent
@@ -63,8 +64,7 @@ public sealed class ApplyOutcomePage(ReadRevisionPage read, TextCatalog catalog)
             if (r.State != "applied" && (r.ErrorCode is not null || r.ErrorDetail is not null))
             {
                 h.Open(Tag.P); h.Class("muted"u8); h.Class("pre"u8);
-                if (r.ErrorCode is null || !h.TryT("err." + r.ErrorCode)) { if (r.ErrorCode is not null) h.Text(r.ErrorCode); }
-                if (r.ErrorDetail is { Length: > 0 } detail) { h.Text(": "); h.Text(detail); }
+                h.Text(RevisionWords.Failure(h.Texts, r));
                 h.Close(Tag.P);
             }
             h.Close(Tag.Div);

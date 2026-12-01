@@ -153,8 +153,8 @@ internal sealed class DataTiles(OverviewData data) : IComponent
         OverviewTile.Begin(ref h, "prot", "/protection", "ov.prot.title", Ic.Shield);
         h.Open(Tag.Div); h.Class("ov-figure"u8);
         h.Open(Tag.Div); h.Class("ov-figure-text"u8);
-        h.Open(Tag.Strong); h.Class("ov-n"u8); h.Number(data.ActiveBlocks); h.Close(Tag.Strong);
-        h.Open(Tag.Span); h.Class("ov-sub"u8); h.T("ov.prot.limited", "n", data.TurnedAway.ToString(CultureInfo.InvariantCulture)); h.Close(Tag.Span);
+        h.Open(Tag.Strong); h.Class("ov-n"u8); h.Number(data.TurnedAway); h.Close(Tag.Strong);
+        h.Open(Tag.Span); h.Class("ov-sub"u8); h.T("ov.prot.limited"); h.Text(" · "); h.Plural("ov.prot.active", data.ActiveBlocks); h.Close(Tag.Span);
         h.Close(Tag.Div);
         new Spark(HoursSoFar(data.TurnedAwayHours, h.Context.Now)) { Min = 0, Tone = "danger" }.Write(ref h);
         h.Close(Tag.Div);

@@ -101,10 +101,13 @@ internal static class ApplyStepsView
         var shown = new System.Collections.Generic.List<Shown>(4);
         if (revision.State == "applying" && steps.Count == 0)
             return [new("check", "ok"), new("apply", "run"), new("verify", "queued")];
+        if (steps.Count == 0 && revision.State != "applied") return [];     // nothing was recorded (a start that was interrupted): no step is claimed
+        var finished = revision.State != "applying";
         foreach (var (key, names) in Groups)
         {
             var mine = steps.Where(s => names.Contains(s.Name)).ToList();
-            shown.Add(new(key, mine.Any(s => s.State == "failed") ? "failed" : mine.Count > 0 && mine.All(s => s.State == "ok") ? "ok" : mine.Count > 0 ? "ok" : "queued"));
+            // a step that failed says so; one after it was not reached (a finished apply) or waits (one that runs); an applied revision passed them all
+            shown.Add(new(key, mine.Any(s => s.State == "failed") ? "failed" : mine.Count > 0 || revision.State == "applied" ? "ok" : finished ? "skipped" : "queued"));
         }
         if (steps.FirstOrDefault(s => s.Name == "rollback") is { } rollback) shown.Add(new("rollback", rollback.State == "ok" ? "ok" : "failed"));
         return shown;
@@ -120,10 +123,11 @@ internal static class ApplyStepsView
             {
                 h.Open(Tag.Li); h.Class("ap-step"u8); h.Class(s.State);
                 h.Open(Tag.Span); h.Class("ap-mark"u8);
-                Icon.Write(ref h, s.State switch { "ok" => Ic.CheckCircle, "failed" => Ic.XCircle, "run" => Ic.Refresh, _ => "circle" });
+                Icon.Write(ref h, s.State switch { "ok" => Ic.CheckCircle, "failed" => Ic.XCircle, "run" => Ic.Refresh, "skipped" => "minus", _ => "circle" });
                 h.Close(Tag.Span);
                 h.Open(Tag.Span); h.T("apply.step." + s.Key); h.Close(Tag.Span);
-                h.Open(Tag.Span); h.Class("sr-only"u8); h.T("apply.state." + s.State); h.Close(Tag.Span);
+                // what went wrong or was left out is said in words; the rest has its mark (a screen reader gets all of them)
+                h.Open(Tag.Span); if (s.State is "ok" or "queued" or "run") h.Class("sr-only"u8); else h.Class("ap-step-note"u8); h.T("apply.state." + s.State); h.Close(Tag.Span);
                 h.Close(Tag.Li);
             }
             h.Close(Tag.Ol);
