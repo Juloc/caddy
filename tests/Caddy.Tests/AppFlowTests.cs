@@ -378,7 +378,8 @@ public sealed class AppFlowTests : IClassFixture<TestDb>
         var live = await _revisions.LiveAsync(default);
         Assert.NotEqual(liveBefore, live.RevisionId);
         var revision = (await _revisions.FindAsync(live.RevisionId!.Value, default))!;
-        Assert.Equal(("app", "Pages (App)", "asked for by pages: site-a.example.com (public)", "applied"), (revision.Kind, revision.ActorName, revision.Reason, revision.State));
+        Assert.Equal(("app", "Pages (App)", "applied"), (revision.Kind, revision.ActorName, revision.State));
+        Assert.Equal([new ReasonItem("added", "pages", "site-a.example.com", false)], RevisionReason.Parse(revision.Reason)!.Items);                  // data, said in the reader's language by the page (I18N-01)
         Assert.Equal(["route.added"], revision.Changes!.Select(c => c.Code));                                                                    // only what the app did
         Assert.Equal(Settings1, await _revisions.SettingsAsync(live.RevisionId.Value, default));                                                 // yesterday's settings, not today's
         var data = (await _revisions.DataAsync(live.RevisionId.Value, default))!;

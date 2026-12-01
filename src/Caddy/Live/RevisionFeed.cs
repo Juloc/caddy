@@ -14,7 +14,7 @@ public static class RevisionFeed
     {
         var tone = r.State switch { "applied" => FeedTone.Ok, "rolled_back" => FeedTone.Warn, "applying" => FeedTone.Info, _ => FeedTone.Danger };
         var state = texts.TryGet("rev.state." + r.State, out var s) ? Encoding.UTF8.GetString(s) : r.State;
-        return new FeedItem(Title(texts, r), tone, r.ActorName + " · " + state, Time(texts, r.CreatedAt));
+        return new FeedItem(Title(texts, r), tone, Pages.RevisionWords.Actor(texts, r.ActorName) + " · " + state, Time(texts, r.CreatedAt));
     }
 
     public static string Time(TextSet texts, DateTimeOffset at)
@@ -25,7 +25,7 @@ public static class RevisionFeed
 
     private static string Title(TextSet texts, Revision r)
     {
-        if (r.Reason.Length > 0) return r.Reason;
+        if (r.Reason.Length > 0 && Pages.RevisionWords.Reason(texts, r.Reason) is { Length: > 0 } reason) return reason;
         if (r.Changes is { Count: 1 } one) return one[0].Subject;
         if (r.Changes is { Count: > 1 } many) return Encoding.UTF8.GetString(texts.GetPlural("rt.changes_n", many.Count)).Replace("{n}", many.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
         return texts.TryGet("rev.kind." + r.Kind, out var k) ? Encoding.UTF8.GetString(k) : r.Kind;

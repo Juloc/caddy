@@ -390,7 +390,7 @@ public sealed class ShieldDbTests : IClassFixture<TestDb>, IDisposable
         Assert.Equal(ShieldRound.Applied, await r.Applier.RunRoundAsync(default));
         Assert.Contains("192.0.2.0/24", r.Gateway.Running!);
         Assert.DoesNotContain("draft.example.com", r.Gateway.Running!);                                 // the draft did not go along
-        Assert.Equal("shield", r.Revisions.Items.Last().Rev.Kind); Assert.Equal("Block lists (automatic)", r.Revisions.Items.Last().Rev.ActorName);
+        Assert.Equal("shield", r.Revisions.Items.Last().Rev.Kind); Assert.Equal(RevisionReason.Code("shield"), r.Revisions.Items.Last().Rev.ActorName); Assert.Equal(RevisionReason.Code("shield"), r.Revisions.Items.Last().Rev.Reason);
         Assert.Equal(2, r.Revisions.Items.Last().Data.Routes.Count + 1);                                // the data are the live revision's: one route
         Assert.Equal(ShieldRound.Nothing, await r.Applier.RunRoundAsync(default));
         Assert.False(r.Applier.Blocked);
