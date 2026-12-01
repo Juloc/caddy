@@ -28,3 +28,4 @@
 .rt-host { display: inline-flex; align-items: center; gap: var(--s2); min-width: 0; }
 .rt-icon { display: inline-flex; flex: none; align-items: center; color: var(--text-2); }
 .rt-icon .icon { width: 18px; height: 18px; }
+.pr-act-gap { visibility: hidden; }
