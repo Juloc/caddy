@@ -27,7 +27,7 @@ public static class RevisionFeed
     {
         if (r.Reason.Length > 0 && Pages.RevisionWords.Reason(texts, r.Reason) is { Length: > 0 } reason) return reason;
         if (r.Changes is { Count: 1 } one) return one[0].Subject;
-        if (r.Changes is { Count: > 1 } many) return Encoding.UTF8.GetString(texts.GetPlural("rt.changes_n", many.Count)).Replace("{n}", many.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        if (r.Changes is { Count: > 1 } many) return Pages.RevisionWords.Plural(texts, "rt.changes_n", many.Count);
         return texts.TryGet("rev.kind." + r.Kind, out var k) ? Encoding.UTF8.GetString(k) : r.Kind;
     }
 }
