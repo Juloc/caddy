@@ -7,3 +7,6 @@
 /* the tabs: the bar above a tab's table with its main step at the right */
 /* the state of a DDNS job: the badge, then why it is not fine */
 .dp-state { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--s1) var(--s2); }
+.dm-state { display: inline-flex; align-items: center; gap: var(--s2); white-space: nowrap; }
+.dm-lock { display: inline-flex; color: var(--text-2); }
+.dm-lock .icon { width: 15px; height: 15px; }

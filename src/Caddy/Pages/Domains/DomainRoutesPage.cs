@@ -43,8 +43,10 @@ public sealed class DomainRoutesPage(ReadDomainRoutes read) : Page
 
     private static void State(ref Html h, RouteData r)
     {
+        h.Open(Tag.Span); h.Class("dm-state"u8);     // the badge and the lock stay on one line
         Badge.Write(ref h, r.Enabled ? "rt.active" : "route.filter.off", r.Enabled ? "ok" : "");
-        if (r.Protected) { h.Text(" "); Icon.Write(ref h, Ic.Lock); }
+        if (r.Protected) { h.Open(Tag.Span); h.Class("dm-lock"u8); h.AttrT(Attr.Title, "rt.mark.login"); h.AttrT(Attr.AriaLabel, "rt.mark.login"); h.Set(Attr.Role, "img"); Icon.Write(ref h, Ic.Lock); h.Close(Tag.Span); }
+        h.Close(Tag.Span);
     }
 
     public override async ValueTask Load(PageContext c)
