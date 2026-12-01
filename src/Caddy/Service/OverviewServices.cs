@@ -49,8 +49,10 @@ public sealed class ReadOverview(TimeProvider clock, Caddy.Live.MenuCounts menu)
         var blocks = batch.Add(BlockCountsSql, r => ((int)r.GetInt64(0), (int)r.GetInt64(1)), now, now.AddHours(-24));
         var last = batch.Add($"select id, address::text, reason, expires_at from blocks where released_at is null and expires_at > $1 order by created_at desc limit {BlocksListed}",
             r => new OverviewBlock(r.GetGuid(0), Host(r.GetString(1)), r.GetString(2), r.Time(3)), now);
-        var away = batch.Add("select extract(hour from at)::int, count(*)::int, count(*) filter (where kind = 'rate_limit')::int from security_events where at >= $1 and kind in ('rate_limit', 'blocked') group by 1",
-            r => (Hour: r.GetInt32(0), All: r.GetInt32(1), Rate: r.GetInt32(2)), day);
+        // "turned away today" is what Protection counts as "Refused: blocked" plus the rate limit: the guard's events (rate, block, block file) and what the block lists and countries refused (refused_counts)
+        var away = batch.Add("select extract(hour from at)::int, count(*)::int from security_events where at >= $1 and kind in ('rate_limit', 'blocked', 'list_block') group by 1",
+            r => (Hour: r.GetInt32(0), All: r.GetInt32(1)), day);
+        var awayCounted = batch.Add("select extract(hour from hour)::int, sum(requests)::int from refused_counts where hour >= $1 group by 1", r => (Hour: r.GetInt32(0), All: r.GetInt32(1)), day);
         await batch.RunAsync(c.Ct);
 
         var (warn, critical) = DomainQueries.Days(settings.Items);
@@ -59,10 +61,10 @@ public sealed class ReadOverview(TimeProvider clock, Caddy.Live.MenuCounts menu)
         var next = soon.Concat(rows.Where(r => r.State == CertificateRules.Ok)).Where(r => r.NotAfter is not null).OrderBy(r => r.NotAfter).ThenBy(r => r.Subject, StringComparer.Ordinal).Take(CertsListed)
             .Select(r => new OverviewCert(r.Subject, r.State, r.NotAfter)).ToList();
         var hours = new int[24];
-        foreach (var a in away.Items) hours[a.Hour] = a.All;
+        foreach (var a in away.Items.Concat(awayCounted.Items)) if (a.Hour is >= 0 and < 24) hours[a.Hour] += a.All;
         var data = new OverviewData([.. recent.Items], rows.Count(r => r.State != CertificateRules.Missing), soon.Count, rows.Count(r => r.State is CertificateRules.Critical or CertificateRules.Expired), rows.Count(r => r.State == CertificateRules.Missing), next,
             [.. jobs.Items.Select(j => new OverviewJob(Caddy.Dns.DnsRules.FullName(j.Domain, j.Name), j.State, j.Last, j.At))], jobCounts.Items[0].Item2, jobCounts.Items[0].Item1,
-            blocks.Items[0].Item1, blocks.Items[0].Item2, away.Items.Sum(a => a.Rate), hours, last.Items);
+            blocks.Items[0].Item1, blocks.Items[0].Item2, hours.Sum(), hours, last.Items);
         menu.Update(data);      // the menu's badges keep what this read found (memory only)
         return data;
     }

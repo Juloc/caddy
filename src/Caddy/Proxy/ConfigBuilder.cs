@@ -144,6 +144,7 @@ public static class ConfigBuilder
         foreach (var host in ordered.Where(x => x.Route.Protected).Select(x => x.Host).Distinct(StringComparer.Ordinal)) foreach (var gateRoute in GateRoutes(host, settings)) list.Add(gateRoute);
         foreach (var (r, _, host) in ordered) list.Add(RouteJson(r, host, settings, protectedHosts));
         list.Add(new JsonObject { ["handle"] = new JsonArray(Static(404, "Not found")) });   // a host nobody owns
+        StripMarker(list);
 
         return new JsonObject
         {
@@ -336,6 +337,28 @@ public static class ConfigBuilder
         if (r.PreserveHost)
             h["headers"] = new JsonObject { ["request"] = new JsonObject { ["set"] = new JsonObject { ["Host"] = new JsonArray("{http.request.host}") } } };
         return h;
+    }
+
+    /// <summary>
+    /// Only the proxy's own refusals carry the marker <c>X-Caddy-Refused</c>: every reverse_proxy in the document (the routes, the gate's call to this app and the handlers of custom routes at any depth)
+    /// deletes it from what its upstream answers, so an upstream cannot make a request look refused.
+    /// </summary>
+    internal static void StripMarker(JsonNode? node)
+    {
+        switch (node)
+        {
+            case JsonArray a: foreach (var x in a) StripMarker(x); break;
+            case JsonObject o:
+                if (o["handler"] is JsonValue hv && hv.TryGetValue<string>(out var name) && name == "reverse_proxy")
+                {
+                    var headers = o["headers"] as JsonObject ?? (JsonObject)(o["headers"] = new JsonObject());
+                    var response = headers["response"] as JsonObject ?? (JsonObject)(headers["response"] = new JsonObject());
+                    var del = response["delete"] as JsonArray ?? (JsonArray)(response["delete"] = new JsonArray());
+                    if (!del.Any(x => x?.GetValue<string>() == Caddy.Statistics.Refusal.Header)) del.Add(Caddy.Statistics.Refusal.Header);
+                }
+                foreach (var kv in o.ToList()) StripMarker(kv.Value);
+                break;
+        }
     }
 
     private static JsonObject Redirect(RouteData r)
