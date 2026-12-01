@@ -52,6 +52,24 @@ public static class GateRules
     public static string Pack(string host, string returnPath, string nonce) =>
         System.Buffers.Text.Base64Url.EncodeToString(Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(new { host, ret = returnPath, n = nonce })));
 
+    /// <summary>What the sign-in page reads from the one segment of its address (the inverse of <see cref="Pack"/>): the host with its port, the path to come back to and the nonce. Nothing in it is trusted yet: the host is checked by the service that asks for the ticket, the return path by <see cref="SafeReturn"/>.</summary>
+    public sealed record Packed(string Host, string ReturnPath, string Nonce);
+
+    /// <summary>The packed segment as its three parts, or null when it is not one (too long, not base64url, not the object <see cref="Pack"/> writes, a part of the wrong kind or size). Never throws.</summary>
+    public static Packed? Unpack(string? segment)
+    {
+        if (string.IsNullOrEmpty(segment) || segment.Length > 4096) return null;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(System.Buffers.Text.Base64Url.DecodeFromChars(segment));
+            var root = doc.RootElement;
+            if (root.ValueKind != System.Text.Json.JsonValueKind.Object) return null;
+            string? Part(string name) => root.TryGetProperty(name, out var e) && e.ValueKind == System.Text.Json.JsonValueKind.String ? e.GetString() : null;
+            return Part("host") is { Length: > 0 and <= 260 } host && Part("n") is { Length: > 0 and <= 100 } nonce ? new Packed(host, Part("ret") is { Length: <= 2000 } ret ? ret : "/", nonce) : null;
+        }
+        catch (Exception e) when (e is FormatException or System.Text.Json.JsonException or ArgumentException or InvalidOperationException) { return null; }
+    }
+
     /// <summary>The value of a cookie by its exact name (case counts: the proxy's removal of the cookies is case-insensitive, so a differently written name must not count here).</summary>
     public static string? CookieValue(IEnumerable<string> cookieHeaders, string name)
     {

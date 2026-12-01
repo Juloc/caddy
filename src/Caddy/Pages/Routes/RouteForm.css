@@ -1,0 +1,13 @@
+/* The form of a route (a dialog page in two columns). What belongs to a type shows only for that type: :has() on the chosen type; a browser without it shows every group. Tokens only (COLOR-01). */
+.rt-form .rt-k { margin-top: var(--s3); }
+.rt-form:has(input[name="kind"][value="proxy"]:checked) .rt-k:not(.rt-k-proxy),
+.rt-form:has(input[name="kind"][value="redirect"]:checked) .rt-k:not(.rt-k-redirect),
+.rt-form:has(input[name="kind"][value="answer"]:checked) .rt-k:not(.rt-k-answer),
+.rt-form:has(input[name="kind"][value="custom"]:checked) .rt-k:not(.rt-k-custom) { display: none; }
+/* the subdomain is only for the choice "Subdomain" */
+.rt-form:has(input[name="hostMode"][value="apex"]:checked) .rt-sub,
+.rt-form:has(input[name="hostMode"][value="all"]:checked) .rt-sub { display: none; }
+.rt-target-row { display: grid; grid-template-columns: minmax(0, 1fr) 110px; gap: var(--s3); }
+/* who gets in: apart from the address and the target */
+.rt-access { margin-top: var(--s5); padding-top: var(--s5); border-top: 1px solid var(--line); }
+.rt-form textarea.mono { min-height: 12em; }

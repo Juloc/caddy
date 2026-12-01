@@ -18,9 +18,40 @@ public sealed record DnsChangeView(Guid Id, DateTimeOffset At, string ActorName,
 /// Record changes (ARCHITECTURE.md, section 9): list, preview, apply with a digest and a read-back, history, undo. A wrong record takes a site off the net,
 /// so nothing is sent without a preview of the live zone, and what was sent is read back and compared.
 /// </summary>
-public sealed class DnsService(NpgsqlDataSource db, ProxyStore store, IDnsClient client)
+public sealed class DnsService(NpgsqlDataSource db, ProxyStore store, IDnsClient client, TimeProvider? timeProvider = null)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
+
+    // The list of records the pages show: read from the provider (slow, a login), so a page of 1.0 never reads it itself (it is a part) and the part reads it at most once a minute (0.x kept the same minute in the browser). The pages that edit
+    // one record take it from here too (a GET never calls the provider); an entry older than five minutes is not used for that. A change or undo of the domain drops its entry; a preview and an apply always read the live zone, never this list.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, (DateTimeOffset At, RecordsResult Result)> _listed = new();
+    public static readonly TimeSpan ListFresh = TimeSpan.FromMinutes(1), ListKept = TimeSpan.FromMinutes(5);
+    private const int ListedDomains = 20;
+
+    /// <summary>The records of a domain, from the last read when it is under a minute old (and <paramref name="refresh"/> is not set), else read live now and kept.</summary>
+    public async Task<Result<(RecordsResult Result, DateTimeOffset At)>> RecordsCachedAsync(Guid domainId, bool refresh, CancellationToken ct)
+    {
+        if (!refresh && _listed.TryGetValue(domainId, out var held) && _clock.GetUtcNow() - held.At < ListFresh) return (held.Result, held.At);
+        var live = await RecordsAsync(domainId, ct);
+        if (!live.Ok) { _listed.TryRemove(domainId, out _); return live.Error!; }
+        var now = _clock.GetUtcNow();
+        _listed[domainId] = (now, live.Value);
+        if (_listed.Count > ListedDomains) foreach (var old in _listed.OrderBy(x => x.Value.At).Take(_listed.Count - ListedDomains)) _listed.TryRemove(old.Key, out _);
+        return (live.Value, now);
+    }
+
+    /// <summary>One record of the last list (at most five minutes old), or null: the page that edits or deletes a record starts from it, so its GET never calls the provider; the preview checks it against the live zone.</summary>
+    public RecordView? ListedRecord(Guid domainId, string recordId) => Listed(domainId)?.FirstOrDefault(r => r.Id == recordId);
+
+    /// <summary>The records of the last list (at most five minutes old), or null when there is none: a change of the zone since then is found by the preview, which reads the live zone.</summary>
+    public IReadOnlyList<RecordView>? Listed(Guid domainId) =>
+        _listed.TryGetValue(domainId, out var held) && _clock.GetUtcNow() - held.At < ListKept ? held.Result.Records : null;
+
+    /// <summary>The zone's time to live of the last list in seconds (for "visible everywhere after about"), 300 when it is not known.</summary>
+    public int ListedTtl(Guid domainId) => _listed.TryGetValue(domainId, out var held) && held.Result.Ttl is { } ttl ? ttl : 300;
+
+    public void ForgetListed(Guid domainId) => _listed.TryRemove(domainId, out _);
 
     /// <summary>Plain http to a provider is only for the development setup (the host environment, not a setting).</summary>
     private static Task<bool> DevSetupAsync(CancellationToken ct) => Task.FromResult(DevSetup.IsOn);
@@ -120,7 +151,8 @@ public sealed class DnsService(NpgsqlDataSource db, ProxyStore store, IDnsClient
         if (!acct.Ok) return acct.Error!;
         var (account, domain) = acct.Value;
         // the whole of read, compare, write and read back is one hold of the account's lock with one login: two applies with the same digest cannot both send
-        return await client.ExclusiveAsync(account, c => ApplyLocked(c, account, domain, ops, expect, confirm, kind, undoes, actorId, actorName, ct), ct);
+        try { return await client.ExclusiveAsync(account, c => ApplyLocked(c, account, domain, ops, expect, confirm, kind, undoes, actorId, actorName, ct), ct); }
+        finally { ForgetListed(domainId); }   // the list the pages hold is not the zone any more
     }
 
     private async Task<Result<DnsApplied>> ApplyLocked(IDnsClient c, DnsAccount account, DomainData domain, IReadOnlyList<RecordOp> ops, string? expect, IReadOnlyList<string>? confirm, string kind, Guid? undoes, Guid? actorId, string actorName, CancellationToken ct)
@@ -207,4 +239,3 @@ public sealed class DnsService(NpgsqlDataSource db, ProxyStore store, IDnsClient
     }
 }
 
-public sealed record DnsOpsBody(List<RecordOp>? Ops, string? Expect, List<string>? Confirm);

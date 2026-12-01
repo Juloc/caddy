@@ -102,7 +102,7 @@ public sealed class GateFlowTests : IClassFixture<TestDb>
     {
         var user = Ids.New(); var session = Ids.New();
         await _t.Db.ExecAsync("insert into users (id, name, password_hash, totp_secret, totp_confirmed, roles, state) values ($1, $2, 'x', 'x', true, $3, $4)", default, user, name, new[] { role }, state);
-        await _t.Db.ExecAsync("insert into sessions (id, hash, user_id, created_at, last_seen, rotated_at) values ($1, $2, $3, now(), now(), now())", default, session, Ids.Token(8), user);
+        await _t.Db.ExecAsync("insert into sessions (id, hash, user_id, created_at, last_seen, rotated_at, form_token) values ($1, $2, $3, now(), now(), now(), $4)", default, session, Ids.Token(8), user, Ids.Token(32));
         return (user, session);
     }
 
@@ -145,12 +145,12 @@ public sealed class GateFlowTests : IClassFixture<TestDb>
         await Setup();
         var d = await _gate.CheckAsync(_route.ToString(), Host, "//evil.example/x", null, default);
         var si = Assert.IsType<GateDecision.SignIn>(d);
-        Assert.StartsWith(Origin + "/#/gate/", si.Location);
-        var packed = System.Text.Json.JsonDocument.Parse(System.Buffers.Text.Base64Url.DecodeFromChars(si.Location.AsSpan((Origin + "/#/gate/").Length))).RootElement;
+        Assert.StartsWith(Origin + "/gate/", si.Location);
+        var packed = System.Text.Json.JsonDocument.Parse(System.Buffers.Text.Base64Url.DecodeFromChars(si.Location.AsSpan((Origin + "/gate/").Length))).RootElement;
         Assert.Equal((Host, "/", si.Nonce), (packed.GetProperty("host").GetString(), packed.GetProperty("ret").GetString(), packed.GetProperty("n").GetString()));   // '//evil' became '/'
         Assert.True(si.Nonce.Length >= 40);
         var ok = Assert.IsType<GateDecision.SignIn>(await _gate.CheckAsync(_route.ToString(), Host, "/a/b?c=1", "not-a-session", default));
-        var packed2 = System.Text.Json.JsonDocument.Parse(System.Buffers.Text.Base64Url.DecodeFromChars(ok.Location.AsSpan((Origin + "/#/gate/").Length))).RootElement;
+        var packed2 = System.Text.Json.JsonDocument.Parse(System.Buffers.Text.Base64Url.DecodeFromChars(ok.Location.AsSpan((Origin + "/gate/").Length))).RootElement;
         Assert.Equal("/a/b?c=1", packed2.GetProperty("ret").GetString());
     }
 

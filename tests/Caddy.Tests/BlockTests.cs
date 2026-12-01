@@ -25,7 +25,7 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
     {
         _t.SkipIfMissing();
         Directory.CreateDirectory(_dir);
-        await _t.Db.ExecAsync("truncate blocks, block_trusted, security_events, log_checkpoints, instance_settings", default);
+        await _t.Db.ExecAsync("truncate blocks, block_trusted, security_events, log_checkpoints, instance_settings, ddns_jobs, owner_addresses", default);
         _settings = new SettingsStore(_t.Db);
         _blocks = new BlockService(_t.Db, _settings, _clock, NullLogger<BlockService>.Instance) { FilePath = BlockFile };
         _protection = new ProtectionService(_t.Db, _blocks, _clock, NullLogger<ProtectionService>.Instance) { EventFile = Path.Combine(_dir, "events.json") };

@@ -1,0 +1,4 @@
+/* The list of domains: the ring before the name, the badges of the plan and the proof. Tokens only (COLOR-01). */
+.dm-namerow { display: inline-flex; align-items: center; gap: var(--s3); min-width: 0; }
+.dm-namerow strong { overflow-wrap: anywhere; }
+.dm-chips { display: inline-flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }

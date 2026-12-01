@@ -128,8 +128,10 @@ public sealed class GateService(NpgsqlDataSource db, SecretBox box, IProxySettin
             }
         }
         var nonce = Ids.Token(32);
+        // the host the server checked, kept for the sign-in card's line (the address is never the source of what the card says)
+        GateVisits.Remember(nonce, authority.Host + (authority.Port is { } port ? ":" + port : ""));
         // the page of the app reads this from the address; one path segment, so the app's router needs no query
-        var location = $"{s.AppUrl}/#/gate/{GateRules.Pack(hostport!.Trim(), GateRules.SafeReturn(uri), nonce)}";
+        var location = $"{s.AppUrl}/gate/{GateRules.Pack(hostport!.Trim(), GateRules.SafeReturn(uri), nonce)}";
         return new GateDecision.SignIn(location, nonce);
     }
 

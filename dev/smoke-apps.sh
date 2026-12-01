@@ -3,11 +3,13 @@
 #   docker compose -f docker-compose.yml -f dev/test-caddy.yml up -d --build        then   dev/smoke-apps.sh
 # The owner (a throw-away account from dev/login.sh) makes a grant; "the app" is curl with the key. The door is http://localhost:8080/api/apps/v1 (the internal address in production).
 # An apply of an app waits three seconds and runs at most once a minute, so this takes about two minutes.
+# Base 1.0: the owner's side is the forms of the pages (dev/forms.sh: the grant, its key, its switch, the routes); the apps' door, the status, the revisions and the apply are the JSON addresses that stay.
 set -u
 cd "$(dirname "$0")/.."
 BASE=http://localhost:8080
 DOOR=$BASE/api/apps/v1
 JAR=$(dev/login.sh)
+. dev/forms.sh
 fails=0
 pass() { echo "PASS  $*"; }
 fail() { echo "FAIL  $*"; fails=$((fails+1)); }
@@ -21,29 +23,28 @@ proxy() { local host=$1 path=$2; shift 2; curl -sk -m 10 --resolve "$host:18443:
 HOST=site-x.example.com
 
 echo "== set up: acme internal, the domain, a route of the owner's, an apply that keeps a settings snapshot"
-api PUT /api/instance-settings/acme.issuer '{"value":"internal"}' >/dev/null
-api PUT /api/instance-settings/gate.publicPort '{"value":18443}' >/dev/null
-D=$(api GET /api/domains | field 'next((x["id"] for x in d["items"] if x["name"]=="example.com"), "")')
-[ -z "$D" ] && D=$(api POST /api/domains '{"name":"example.com","certPlan":"single","challenge":"http"}' | field 'd["id"]')
+setting acme.issuer internal
+setting gate.publicPort 18443
+D=$(domain_make example.com single http)
 # whatever an earlier run left behind
-for g in $(api GET /api/app-grants | field '" ".join(x["id"] for x in d["items"] if x["name"]=="smoke-pages")'); do
-  for r in $(api GET /api/routes | field '" ".join(x["id"] for x in d["items"] if x.get("madeBy")=="'$g'")'); do api DELETE /api/routes/$r >/dev/null; done
-  api DELETE /api/app-grants/$g >/dev/null
-done
-for r in $(api GET /api/routes | field '" ".join(x["id"] for x in d["items"] if x["label"] in ("owner",))'); do api DELETE /api/routes/$r >/dev/null; done
-api POST /api/routes "{\"domainId\":\"$D\",\"label\":\"owner\",\"kind\":\"proxy\",\"upstreamHost\":\"upstream-a\",\"upstreamPort\":9000}" >/dev/null
+G0=$(row_id /apps "Smoke pages" /apps/)
+if [ -n "$G0" ]; then
+  for h in $(curl -s -b "$JAR" -H 'Accept-Language: en' "$BASE/apps/$G0" | grep -o '[a-z0-9-]*\.example\.com' | sort -u); do r=$(route_id "$h"); [ -n "$r" ] && form "/routes/$r/delete" >/dev/null; done
+  grant_delete "$G0"
+fi
+route_delete owner.example.com
+route_make "$D" owner proxy --data-urlencode upstreamHost=upstream-a --data-urlencode upstreamPort=9000 >/dev/null
 # a host that leads to this app itself (gate.appUpstream, caddy-app:8080): there the door of the apps is closed from outside
-for r in $(api GET /api/routes | field '" ".join(x["id"] for x in d["items"] if x["label"]=="self")'); do api DELETE /api/routes/$r >/dev/null; done
-api POST /api/routes "{\"domainId\":\"$D\",\"label\":\"self\",\"kind\":\"proxy\",\"upstreamHost\":\"caddy-app\",\"upstreamPort\":8080}" >/dev/null
+route_delete self.example.com
+route_make "$D" self proxy --data-urlencode upstreamHost=caddy-app --data-urlencode upstreamPort=8080 >/dev/null
 ap=$(api POST /api/proxy/apply '{"acceptDrift":true}')
 case "$(echo "$ap" | field 'd["state"]')" in applied) pass "the owner applied (this revision keeps the settings it was built with)";; noChanges) pass "the owner's state was live already";; *) fail "owner apply: $ap";; esac
 PEND0=$(api GET /api/proxy/status | field 'd["pendingChanges"]')
 
 echo "== the owner makes a grant: upstream-a:9000 on example.com, any free name, public"
-mk=$(api POST /api/app-grants "{\"name\":\"smoke-pages\",\"label\":\"Smoke pages\",\"upstreamHost\":\"upstream-a\",\"upstreamPort\":9000,\"mode\":\"public\",\"domainIds\":[\"$D\"],\"anyName\":true,\"maxRoutes\":5,\"newNamesPerDay\":20}")
-KEY=$(echo "$mk" | field 'd["key"]'); G=$(echo "$mk" | field 'd["grant"]["id"]')
-case "$KEY" in cdy_*_*) pass "a grant and its key (shown once): ${KEY:0:15}…";; *) fail "grant: $mk"; exit 1;; esac
-[ "$(api GET /api/app-grants | grep -c "$KEY")" = "0" ] && pass "the key is not in the list of grants" || fail "the key was listed"
+grant_make smoke-pages "Smoke pages" upstream-a 9000 "$D"; G=$GRANT
+case "$KEY" in cdy_*_*) pass "a grant and its key (shown once): ${KEY:0:15}…";; *) fail "grant: $(head -c 300 "$PAGE")"; exit 1;; esac
+[ "$(curl -s -b "$JAR" "$BASE/apps" "$BASE/apps/$G" | grep -c "$KEY")" = "0" ] && pass "the key is not in the list of apps or on the app's page" || fail "the key was listed"
 
 echo "== the door: grant, wrong key, no key"
 r=$(app GET /grant); [ "$(code "$r")" = 200 ] && echo "$(body "$r")" | grep -q '"max":5' && pass "GET /grant: $(body "$r" | cut -c1-110)" || fail "GET /grant: $r"
@@ -61,8 +62,8 @@ echo "$out" | grep -q "^stub host=$HOST " && pass "through the test Caddy the up
 rev=$(api GET '/api/revisions?limit=1' | field 'd["items"][0]["kind"] + "|" + d["items"][0]["actorName"] + "|" + d["items"][0]["reason"]')
 [ "$rev" = "app|Smoke pages (App)|asked for by smoke-pages: $HOST (public)" ] && pass "the history names the app: $rev" || fail "revision: $rev"
 st=$(api GET /api/proxy/status | field 'd["pendingChanges"]'); [ "$st" = "$PEND0" ] && pass "the app's route is not a pending change of the owner's ($st before and after)" || fail "pending changes: $st (was $PEND0)"
-[ "$(api GET /api/routes | field 'next(x["madeByLabel"] for x in d["items"] if x["label"]=="site-x")')" = "Smoke pages" ] && pass "the route list says who made it" || fail "madeByLabel"
-c=$(api PUT /api/routes/$(api GET /api/routes | field 'next(x["id"] for x in d["items"] if x["label"]=="site-x")') '{"label":"other"}'); echo "$c" | grep -q 'route.made_by_app' && pass "the owner cannot change an app's route" || fail "owner edit: $c"
+curl -s -b "$JAR" -H 'Accept-Language: en' "$BASE/routes" | grep -q 'Smoke pages' && pass "the route list says who made it" || fail "made by"
+SX=$(route_id $HOST); c=$(form "/routes/$SX" --data-urlencode label=other --data-urlencode hostMode=sub --data-urlencode kind=proxy --data-urlencode upstreamHost=x --data-urlencode upstreamPort=1 --data-urlencode then=save); [ "$c" = 403 ] || [ "$c" = 409 ] || [ "$c" = 422 ] && pass "the owner cannot change an app's route (the answer is $c)" || fail "owner edit: $c"
 
 echo "== the door of the apps is closed on the hosts that lead to this app, and passed through everywhere else"
 [ "$(proxy self.example.com /api/apps/v1/grant -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $KEY")" = 404 ] && [ "$(proxy self.example.com /API/APPS -o /dev/null -w '%{http_code}')" = 404 ] && pass "on a host whose route leads to this app (caddy-app:8080) /api/apps and /api/apps/* answer 404 from the proxy" || fail "door reachable through the app's own host"
@@ -83,20 +84,25 @@ big=$(python3 -c 'print("{\"protected\":false,\"x\":\"" + "a"*2000 + "\"}")'); [
 r=$(app GET /routes); echo "$(body "$r")" | grep -q "$HOST" && pass "GET /routes lists what the app holds" || fail "list: $r"
 
 echo "== rotate the key: both work, a wrong one does not"
-NEW=$(api POST /api/app-grants/$G/rotate-key | field 'd["key"]')
+OLD=$KEY   # grant_rotate puts the new key into KEY, so the old one is kept here: a claim about "$KEY" after it would test the new key
+grant_rotate $G; NEW=$KEY
+[ "$NEW" != "$OLD" ] || fail "the rotation gave the same key"
 [ "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $NEW" "$DOOR/grant")" = 200 ] && pass "the new key works at once" || fail "new key"
-[ "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $KEY" "$DOOR/grant")" = 200 ] && pass "the old key still works (ten minutes of overlap)" || fail "old key"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $OLD" "$DOOR/grant")" = 200 ] && pass "the old key still works (ten minutes of overlap)" || fail "old key"
 [ "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${NEW:0:-3}abc" "$DOOR/grant")" = 401 ] && pass "a wrong key: 401" || fail "wrong key after rotation"
-KEY=$NEW
-THIRD=$(api POST /api/app-grants/$G/rotate-key '{"overlap":false}' | field 'd["key"]')
-[ "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $KEY" "$DOOR/grant")" = 401 ] && [ "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $THIRD" "$DOOR/grant")" = 200 ] && pass "rotating without overlap ends the old key at once" || fail "no-overlap rotation"
+grant_rotate $G no; THIRD=$KEY
+[ "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $NEW" "$DOOR/grant")" = 401 ] && [ "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $THIRD" "$DOOR/grant")" = 200 ] && pass "rotating without overlap ends the previous key at once" || fail "no-overlap rotation"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $OLD" "$DOOR/grant")" = 401 ] && pass "the key before that is gone too (one overlap key at most)" || fail "the first key still works"
 KEY=$THIRD
 
 echo "== delete the host and wait for it to go"
 r=$(app DELETE /routes/$HOST); [ "$(code "$r")" = 202 ] && echo "$(body "$r")" | grep -q '"state":"removing"' && pass "DELETE: 202 removing" || fail "DELETE: $r"
 for i in $(seq 1 60); do r=$(app GET /routes/$HOST); [ "$(code "$r")" = 404 ] && break; sleep 3; done
 [ "$(code "$r")" = 404 ] && pass "after the removal is live the host is 404" || fail "still there: $r"
-out=$(proxy $HOST /hello -o /dev/null -w '%{http_code}'); [ "$out" = 404 ] && pass "the proxy answers 404 for it" || fail "proxy still serves: $out"
+# What "no longer served" looks like depends on the proxy: Caddy 2.11 has no certificate for a name that has no route and refuses the handshake (curl: 000); a proxy that offers a fallback certificate answers 404. The 0.x code gives 000 here
+# too (the same claim failed on a 0.x stack with the same test proxy: the claim expected a 404 that this proxy never sends). Either is "not served"; a 200 (or any answer from the upstream) is the fault, and a host of the owner's must still answer, so a dead proxy is not mistaken for a removed route.
+out=$(proxy $HOST /hello -o /dev/null -w '%{http_code}'); ctl=$(proxy owner.example.com /hello -o /dev/null -w '%{http_code}')
+{ [ "$out" = 404 ] || [ "$out" = 000 ]; } && [ "$ctl" = 200 ] && pass "the proxy no longer serves it ($out), and the owner's own host still answers ($ctl)" || fail "proxy still serves: $out (the owner's host: $ctl)"
 [ "$(code "$(app DELETE /routes/$HOST)")" = 204 ] && pass "deleting a host that is gone: 204" || fail "second delete"
 
 echo "== an ask between the owner's preview and his apply does not make the apply fail"
@@ -109,14 +115,14 @@ for i in $(seq 1 60); do r=$(app GET /routes/late-x.example.com); [ "$(code "$r"
 [ "$(code "$r")" = 404 ] && pass "late-x is gone again" || fail "late-x still there: $r"
 
 echo "== the owner's side: the audit, switching off, deleting the grant"
-d=$(api GET /api/app-grants/$G)
-n=$(echo "$d" | field 'len(d["audit"])'); [ "$n" -ge 10 ] && pass "the last calls are in the audit ($n rows, newest first)" || fail "audit rows: $n"
-res=$(echo "$d" | field '" ".join(sorted(set(a["result"] for a in d["audit"])))'); echo "$res" | grep -q 'not_found' && echo "$res" | grep -q 'ok' && pass "results in the audit: $res" || fail "audit results: $res"
-echo "$d" | grep -q "$KEY" && fail "the key is in the owner's detail" || pass "no key anywhere in the owner's view"
-api POST /api/app-grants/$G/enabled '{"enabled":false}' >/dev/null
+d=$(curl -s -b "$JAR" -H 'Accept-Language: en' "$BASE/apps/$G")
+n=$(echo "$d" | grep -o '<tr' | wc -l)   # the page shows the last twenty calls of the door and the app's routes as table rows
+[ "$n" -ge 10 ] && pass "the last calls are on the app's page ($n table rows)" || fail "rows on the app's page: $n"
+echo "$d" | grep -q "$KEY" && fail "the key is on the owner's page" || pass "no key anywhere in the owner's view"
+grant_off $G
 r=$(app PUT /routes/after.example.com '{"protected":false}'); echo "$(body "$r")" | grep -q '"reason":"grant_disabled"' && pass "a switched-off grant still authenticates and says grant_disabled" || fail "disabled: $r"
-c=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -H 'X-Base: 1' -H "Origin: $BASE" -X DELETE "$BASE/api/app-grants/$G"); [ "$c" = 204 ] && pass "the grant is deleted (it holds no routes)" || fail "delete grant: $c"
-api DELETE /api/routes/$(api GET /api/routes | field 'next((x["id"] for x in d["items"] if x["label"]=="owner"), "")') >/dev/null
+grant_delete $G; curl -s -b "$JAR" "$BASE/apps" | grep -q "Smoke pages" && fail "the grant is still listed" || pass "the grant is deleted (it holds no routes)"
+route_delete owner.example.com
 
 echo
 if [ $fails = 0 ]; then echo "ALL OK"; else echo "$fails FAILED"; fi

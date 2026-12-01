@@ -1,0 +1,365 @@
+using System.Text.Json;
+using Base.Core;
+using Base.Data;
+using Base.Service;
+using Caddy.Proxy;
+using Npgsql;
+using RouteData = Caddy.Proxy.RouteData;
+
+namespace Caddy.Services;
+
+// The routes and the history of applies written the way 1.0 wants it (the services of the routes' pages): a read is a read service on the request's one read connection, a change a write service in a transaction of its own. What 0.x did
+// with its own connections in ProxyStore stays there for the background services and the apply; the statements below are the same ones. The one call outside (Caddy's adapter for a custom route) is its own Execute service, so no
+// transaction is open while it waits.
+
+/// <summary>The statements behind the list of routes: ONE statement for a page (the rows with their domain, the count of the domain, the app that made the route, the certificate that serves it and the twin in the live revision) and a second for what the bar above needs.</summary>
+internal static class RouteRows
+{
+    public const int PerPage = 25;   // about 2.5 kB a row (a switch form with its token, the buttons, the marks): twenty-five rows and the shell stay well under the 100 kB of the budget
+
+    /// <summary>The columns of a route with the alias <c>r</c>, in the order <see cref="ProxyStore.ReadRoute"/> reads them.</summary>
+    private static readonly string Cols = string.Join(", ", ProxyStore.RouteColumns.Split(", ").Select(c => "r." + c));
+
+    private const string Host = "(case when r.label = '' then d.name else r.label || '.' || d.name end)";
+
+    /// <summary>
+    /// The tree order of a domain: the domain's own host first (with its paths), then its subdomains by name ("*" last), each host followed by its paths. A domain without a route is one row of its own (the list without a search or a filter shows it).
+    /// The key of the order (<c>d_name, lk, s_label, pk, s_path, s_id</c>) is also the cursor. $1 search, $2 filter, $3 the ids that wait (for the filter), $4 to $9 the cursor, $10 the limit.
+    /// </summary>
+    public static readonly string Window = $"""
+        with cnt as (select domain_id, count(*)::int as n from routes group by domain_id),
+             live as materialized (select e.elem ->> 'id' as id, e.elem from proxy_state ps join revisions rv on rv.id = ps.live_revision_id and rv.kind <> 'adopt',
+                                   jsonb_array_elements(rv.data -> 'routes') as e(elem) where ps.id = 1),
+             k as (
+               -- the page first, by the keys alone: what the rows need besides is looked up for these rows only
+               select r.id as rid, d.id as did, d.name as d_name,
+                      case when r.id is null then 0 when r.label = '' then 1 when r.label = '*' then 3 else 2 end as lk,
+                      coalesce(r.label, '') as s_label, case when r.path_prefix = '/' then 0 else 1 end as pk, coalesce(r.path_prefix, '') as s_path, coalesce(r.id::text, '') as s_id
+               from domains d
+               left join routes r on r.domain_id = d.id
+               where (r.id is not null or ($1::text is null and $2::text is null))
+                 and ($1::text is null or strpos(lower({Host} || r.path_prefix), lower($1)) > 0)
+                 and ($2::text is null or ($2 = 'login' and r.protected) or ($2 = 'apps' and r.made_by is not null) or ($2 = 'off' and (not r.enabled or not d.enabled)) or ($2 = 'wait' and r.id = any($3::uuid[]))))
+        select {Cols}, d.id as d_id, d.name as d_name, d.enabled as d_on, coalesce(cnt.n, 0) as d_n, g.label as made_label,
+               (r.id is not null and not r.removal_asked and (r.made_by is null or coalesce(g.enabled, false))) as eligible,
+               case when r.path_prefix = '/' then
+                 (select floor(extract(epoch from c.not_after - now()) / 86400)::int from certificate_checks c
+                  where c.error is null and c.not_after is not null and c.subject = any(c.names)
+                    and c.subject in ({Host}, '*.' || regexp_replace({Host}, '^[^.]*\.', ''))
+                  order by (c.subject = {Host}) desc limit 1) end as cert_days,
+               w.lk, w.s_label, w.pk, w.s_path, w.s_id, live.elem::text as live_json
+        from (select * from k
+              where $4::text is null or (d_name, lk, s_label, pk, s_path, s_id) > ($4, $5::int, $6, $7::int, $8, $9)
+              order by d_name, lk, s_label, pk, s_path, s_id
+              limit $10) w
+        join domains d on d.id = w.did
+        left join routes r on r.id = w.rid
+        left join cnt on cnt.domain_id = d.id
+        left join app_grants g on g.id = r.made_by
+        left join live on live.id = w.s_id
+        order by w.d_name, w.lk, w.s_label, w.pk, w.s_path, w.s_id
+        """;
+
+    // the ordinals of what follows the 23 columns of the route
+    public const int DId = 23, DName = 24, DOn = 25, DCount = 26, MadeLabel = 27, EligibleCol = 28, CertDays = 29, Lk = 30, SLabel = 31, Pk = 32, SPath = 33, SId = 34, LiveJson = 35;
+
+    public const string Meta = "select (select count(*) from routes where made_by is not null)::int, exists (select 1 from routes), exists (select 1 from domains), (select value::text from instance_settings where key = 'cert.warnDays')";
+
+    /// <summary>The routes an apply would take (not those an app asked to delete, not those of an app that is switched off): what "waiting" is measured on.</summary>
+    public static readonly string EligibleRoutes = $"select {ProxyStore.RouteColumns} from routes where not removal_asked and (made_by is null or exists (select 1 from app_grants g where g.id = routes.made_by and g.enabled))";
+
+    public const string LiveRoutes = "select e.elem::text from proxy_state ps join revisions rv on rv.id = ps.live_revision_id and rv.kind <> 'adopt', jsonb_array_elements(rv.data -> 'routes') as e(elem) where ps.id = 1";
+
+    /// <summary>What one row of the window holds, read while the reader is on it.</summary>
+    public sealed record Row(RouteData? Route, RouteDomain Domain, string? MadeLabel, bool Eligible, int? CertDays, string[] Cursor, string? LiveJson);
+
+    public static Row ReadRow(Npgsql.NpgsqlDataReader r)
+    {
+        var route = r.IsDBNull(0) ? null : ProxyStore.ReadRoute(r);
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        return new Row(route, new RouteDomain(r.GetGuid(DId), r.GetString(DName), r.GetBoolean(DOn), r.GetInt32(DCount)), r.TextOrNull(MadeLabel), route is not null && r.GetBoolean(EligibleCol),
+            r.IsDBNull(CertDays) ? null : r.GetInt32(CertDays), [r.GetString(DName), r.GetInt32(Lk).ToString(inv), r.GetString(SLabel), r.GetInt32(Pk).ToString(inv), r.GetString(SPath), r.GetString(SId)], r.TextOrNull(LiveJson));
+    }
+}
+
+/// <summary>
+/// One page of the list of routes: twenty-five rows in the tree order of their domain, by cursor. The count of a domain, the app that made a route, the certificate that serves a host and the twin of a route in the live revision (what "waiting for an apply" is
+/// measured on) are in the same statement, so the page costs ONE trip however many routes there are. A route made by an app carries the shown name of the app.
+/// </summary>
+public sealed class ReadRoutes : Service<RouteListQuery, RouteList>
+{
+    public override ServiceInfo Info => new(Op.Read, "proxy.read");
+
+    protected override async ValueTask<Result<RouteList>> Run(Call<RouteListQuery> c)
+    {
+        var q = (c.In.Q ?? "").Trim();
+        if (q.Length > 100) q = q[..100];
+        var filter = c.In.Filter is "wait" or "login" or "apps" or "off" ? c.In.Filter : null;
+        var waiting = new HashSet<Guid>();
+        if (filter == "wait")
+        {
+            // what waits is a comparison of the saved routes with the live revision's: all of them are read for it (a second trip, only for this filter)
+            var pre = c.Sql.Batch();
+            var current = pre.Add(RouteRows.EligibleRoutes, ProxyStore.ReadRoute);
+            var live = pre.Add(RouteRows.LiveRoutes, r => r.GetString(0));
+            var names = pre.Add("select id, name from domains", r => (r.GetGuid(0), r.GetString(1)));
+            await pre.RunAsync(c.Ct);
+            waiting = RoutePending.Ids(current.Items, [.. live.Items.Select(RoutePending.FromJson).OfType<RouteData>()], names.Items);
+        }
+        string?[] cursor = Cursor.TryDecode(c.In.After, 6, out var parts) ? parts : new string?[6];
+        var batch = c.Sql.Batch();
+        var window = batch.Add(RouteRows.Window, RouteRows.ReadRow, q.Length == 0 ? null : q, filter, (object)waiting.ToArray(),
+            cursor[0], cursor[1] is null ? null : int.Parse(cursor[1]!, System.Globalization.CultureInfo.InvariantCulture), cursor[2], cursor[3] is null ? null : int.Parse(cursor[3]!, System.Globalization.CultureInfo.InvariantCulture), cursor[4], cursor[5], RouteRows.PerPage + 1);
+        var meta = batch.Add(RouteRows.Meta, r => (FromApps: r.GetInt32(0), AnyRoute: r.GetBoolean(1), AnyDomain: r.GetBoolean(2), Warn: r.TextOrNull(3)));
+        await batch.RunAsync(c.Ct);
+
+        var more = window.Items.Count > RouteRows.PerPage;
+        var kept = more ? window.Items.Take(RouteRows.PerPage).ToList() : window.Items;
+        var next = more ? Cursor.Encode(kept[^1].Cursor) : null;
+        var domains = new Dictionary<Guid, RouteDomain>();
+        var onPage = new List<RouteData>(); var twins = new List<RouteData>();
+        foreach (var x in kept)
+        {
+            if (!domains.ContainsKey(x.Domain.Id)) domains[x.Domain.Id] = x.Domain;
+            if (x.Eligible && x.Route is not null) { onPage.Add(x.Route); if (RoutePending.FromJson(x.LiveJson) is { } twin) twins.Add(twin); }
+        }
+        // what waits for an apply, among these rows: against the twin each route has in the live revision (it came with the rows), or, for the filter, the set that was read before
+        var pending = filter == "wait" ? waiting : RoutePending.Ids(onPage, twins, domains.Values.Select(d => (d.Id, d.Name)));
+        var m = meta.Items[0];
+        var warn = int.TryParse(m.Warn, out var days) ? days : ProxySettingRules.DefaultWarnDays;
+        return new RouteList([.. kept.Select(x => new RouteListRow(x.Domain, x.Route, x.MadeLabel, x.Route is not null && pending.Contains(x.Route.Id), x.CertDays))], next, m.FromApps, m.AnyRoute, m.AnyDomain, warn);
+    }
+}
+
+public sealed class ReadRoute : Service<ById, RouteWithApp>
+{
+    public override ServiceInfo Info => new(Op.Read, "proxy.read");
+
+    protected override async ValueTask<Result<RouteWithApp>> Run(Call<ById> c)
+    {
+        var rows = await c.Sql.QueryAsync($"select {ProxyStore.RouteColumns}, (select label from app_grants where id = routes.made_by) from routes where id = $1", r => new RouteWithApp(ProxyStore.ReadRoute(r), r.TextOrNull(23)), c.Ct, c.In.Id);
+        return rows.Count == 1 ? rows[0] : Error.NotFound();
+    }
+}
+
+/// <summary>The route a form edits (or none, for a new one) and the domains to choose from: one trip. At most two hundred domains are offered (a list longer than that is not a choice a person makes in a list).</summary>
+public sealed class ReadRouteForm : Service<RouteFormQuery, RouteForm>
+{
+    public override ServiceInfo Info => new(Op.Read, "proxy.write", Area.Admin);
+
+    protected override async ValueTask<Result<RouteForm>> Run(Call<RouteFormQuery> c)
+    {
+        var batch = c.Sql.Batch();
+        var route = batch.Add($"select {ProxyStore.RouteColumns}, (select label from app_grants where id = routes.made_by) from routes where id = $1", r => new RouteWithApp(ProxyStore.ReadRoute(r), r.TextOrNull(23)), c.In.Id);
+        var domains = batch.Add("select id, name from domains order by name limit 200", r => new RouteDomainChoice(r.GetGuid(0), r.GetString(1)));
+        await batch.RunAsync(c.Ct);
+        if (c.In.Id is not null && route.Items.Count == 0) return Error.NotFound();
+        return new RouteForm(route.Items.Count == 1 ? route.Items[0] : null, domains.Items);
+    }
+}
+
+/// <summary>Calls Caddy's own adapter for the text of a custom route (outside, and slow by nature, so no transaction and no connection are held: Execute, design 9) and returns what the adapter made of it, or why it refused.</summary>
+public sealed class CheckCustomRoute(CustomRouteChecker checker) : Service<CustomText, CustomChecked>
+{
+    public override ServiceInfo Info => new(Op.Execute, "proxy.write", Area.Admin);
+
+    protected override async ValueTask<Result<CustomChecked>> Run(Call<CustomText> c)
+    {
+        var checkedText = await checker.CheckAsync(c.In.Text, c.Ct);
+        return checkedText.Ok ? new CustomChecked(checkedText.Value) : checkedText.Error!;
+    }
+}
+
+/// <summary>A new route. A custom route comes with what the adapter made of its text (see <see cref="CheckCustomRoute"/>); every rule of the route is checked here, whatever the page did before.</summary>
+public sealed class CreateRoute : Service<RouteSave, RouteData>
+{
+    public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
+
+    protected override async ValueTask<Result<RouteData>> Run(Call<RouteSave> c)
+    {
+        var domain = c.In.Route.DomainId is { } id ? (await c.Tx.QueryAsync($"select {RouteInput.DomainColumns} from domains where id = $1", RouteInput.ReadDomain, c.Ct, id)).FirstOrDefault() : null;
+        var (route, error) = RouteInput.Build(Guid.Empty, c.In.Route, domain, c.In.Adapted);
+        if (error is not null) return error;
+        var r = route!;
+        try
+        {
+            var rows = await c.Tx.QueryAsync(
+                $"""
+                 insert into routes (id, domain_id, label, path_prefix, kind, position, enabled, cert_source, upstream_host, upstream_port, upstream_tls, upstream_tls_skip_verify,
+                                     preserve_host, redirect_target, redirect_permanent, custom_text, custom_adapted, answer_status, answer_body, note, protected, access_group_id)
+                 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::text::jsonb, $18, $19, $20, $21, $22)
+                 returning {ProxyStore.RouteColumns}
+                 """, ProxyStore.ReadRoute, c.Ct, Ids.New(), r.DomainId, r.Label, r.PathPrefix, r.Kind, r.Position, r.Enabled, r.CertSource, r.UpstreamHost, r.UpstreamPort, r.UpstreamTls,
+                r.UpstreamTlsSkipVerify, r.PreserveHost, r.RedirectTarget, r.RedirectPermanent, r.CustomText, r.CustomAdapted?.ToJsonString(), r.AnswerStatus, r.AnswerBody, r.Note, r.Protected, r.AccessGroupId);
+            return rows[0];
+        }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("route.duplicate", "A route for this host and prefix exists."); }
+    }
+}
+
+public sealed class UpdateRoute : Service<RouteSave, RouteWithApp>
+{
+    public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
+
+    protected override Error? Validate(RouteSave input) => input.Route.Id is null ? Error.Invalid("invalid", "The id is missing.") : null;
+
+    protected override async ValueTask<Result<RouteWithApp>> Run(Call<RouteSave> c)
+    {
+        var id = c.In.Route.Id!.Value;
+        var held = (await c.Tx.QueryAsync($"select {ProxyStore.RouteColumns} from routes where id = $1 for update", ProxyStore.ReadRoute, c.Ct, id)).FirstOrDefault();
+        if (held is null) return Error.NotFound();
+        // a route an app made belongs to the app: the owner may switch it off and delete it, nothing else (ARCHITECTURE.md, section 11)
+        if (held.MadeBy is not null)
+        {
+            if (ProxyInput.ChangesMoreThanEnabled(c.In.Route, held)) return Error.Conflict("route.made_by_app", "A route made by an app can only be switched off or deleted.");
+            return await Switch(c.Tx, id, c.In.Route.Enabled ?? held.Enabled, c.Ct);
+        }
+        var domain = c.In.Route.DomainId is { } did ? (await c.Tx.QueryAsync($"select {RouteInput.DomainColumns} from domains where id = $1", RouteInput.ReadDomain, c.Ct, did)).FirstOrDefault() : null;
+        var (route, error) = RouteInput.Build(id, c.In.Route, domain, c.In.Adapted);
+        if (error is not null) return error;
+        var r = route!;
+        try
+        {
+            var rows = await c.Tx.QueryAsync(
+                $"""
+                 update routes set domain_id = $2, label = $3, path_prefix = $4, kind = $5, position = $6, enabled = $7, cert_source = $8, upstream_host = $9, upstream_port = $10,
+                        upstream_tls = $11, upstream_tls_skip_verify = $12, preserve_host = $13, redirect_target = $14, redirect_permanent = $15, custom_text = $16,
+                        custom_adapted = $17::text::jsonb, answer_status = $18, answer_body = $19, note = $20, protected = $21, access_group_id = $22, updated_at = now()
+                 where id = $1 returning {ProxyStore.RouteColumns}
+                 """, ProxyStore.ReadRoute, c.Ct, r.Id, r.DomainId, r.Label, r.PathPrefix, r.Kind, r.Position, r.Enabled, r.CertSource, r.UpstreamHost, r.UpstreamPort, r.UpstreamTls,
+                r.UpstreamTlsSkipVerify, r.PreserveHost, r.RedirectTarget, r.RedirectPermanent, r.CustomText, r.CustomAdapted?.ToJsonString(), r.AnswerStatus, r.AnswerBody, r.Note, r.Protected, r.AccessGroupId);
+            return new RouteWithApp(rows[0], null);
+        }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("route.duplicate", "A route for this host and prefix exists."); }
+    }
+
+    internal static async Task<Result<RouteWithApp>> Switch(SqlTx tx, Guid id, bool enabled, CancellationToken ct)
+    {
+        try
+        {
+            var rows = await tx.QueryAsync($"update routes set enabled = $2, updated_at = now() where id = $1 returning {ProxyStore.RouteColumns}, (select label from app_grants where id = routes.made_by)", r => new RouteWithApp(ProxyStore.ReadRoute(r), r.TextOrNull(23)), ct, id, enabled);
+            return rows.Count == 1 ? rows[0] : Error.NotFound();
+        }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("route.duplicate", "A route for this host and prefix exists."); }
+    }
+}
+
+/// <summary>The switch of a route (the list's switch, the button of the edit page): on or off and nothing else, so it works for a route an app made too.</summary>
+public sealed class SetRouteActive : Service<ActiveChange, None>
+{
+    public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
+
+    protected override async ValueTask<Result<None>> Run(Call<ActiveChange> c)
+    {
+        var result = await UpdateRoute.Switch(c.Tx, c.In.Id, c.In.Enabled, c.Ct);
+        return result.Ok ? default(None) : result.Error!;
+    }
+}
+
+/// <summary>The chosen routes of the list switched on or off together, in one transaction: all or none (0.x sent one request for each and stopped at the first that failed, with the rest half done).</summary>
+public sealed class SetRoutesActive : Service<RoutesActive, Changed>
+{
+    public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
+
+    protected override Error? Validate(RoutesActive input) => input.Ids.Count is 0 or > 500 ? Error.Invalid("invalid", "Between 1 and 500 routes.") : null;
+
+    protected override async ValueTask<Result<Changed>> Run(Call<RoutesActive> c)
+    {
+        try
+        {
+            var n = await c.Tx.ExecAsync("update routes set enabled = $2, updated_at = now() where id = any($1) and enabled <> $2", c.Ct, (object)c.In.Ids.ToArray(), c.In.Enabled);
+            return new Changed(n);
+        }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("route.duplicate", "A route for this host and prefix exists."); }
+    }
+}
+
+[ServiceEndpoint("DELETE", "/api/routes/{id}")]
+public sealed class DeleteRoute : Service<ById, None>
+{
+    public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
+
+    protected override async ValueTask<Result<None>> Run(Call<ById> c) =>
+        (await c.Tx.QueryAsync(RouteInput.DeleteSql, r => r.GetInt64(0), c.Ct, (object)new[] { c.In.Id }))[0] == 1 ? default(None) : Error.NotFound();
+}
+
+/// <summary>The chosen routes deleted together, in one transaction (a route an app made leaves its trace for the app, as when one is deleted alone).</summary>
+public sealed class DeleteRoutes : Service<RouteIds, Changed>
+{
+    public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
+
+    protected override Error? Validate(RouteIds input) => input.Ids.Count is 0 or > 500 ? Error.Invalid("invalid", "Between 1 and 500 routes.") : null;
+
+    protected override async ValueTask<Result<Changed>> Run(Call<RouteIds> c) =>
+        new Changed((int)(await c.Tx.QueryAsync(RouteInput.DeleteSql, r => r.GetInt64(0), c.Ct, (object)c.In.Ids.ToArray()))[0]);
+}
+
+/// <summary>The switch of a domain's head in the list of routes: its routes go with it, as they did when the domain was edited with "active" off.</summary>
+public sealed class SetDomainActive : Service<ActiveChange, None>
+{
+    public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
+
+    protected override async ValueTask<Result<None>> Run(Call<ActiveChange> c) =>
+        await c.Tx.ExecAsync("update domains set enabled = $2 where id = $1", c.Ct, c.In.Id, c.In.Enabled) == 1 ? default(None) : Error.NotFound();
+}
+
+// ---------- the history of applies
+
+/// <summary>The statements behind a revision as the history shows it (the columns and the mapping of <see cref="RevisionStore"/>, on the request's connection).</summary>
+internal static class RevisionRows
+{
+    public const string Columns = "id, created_at, actor_id, actor_name, reason, kind, restored_from, state, error_code, error_detail, digest, applied_at, changes::text";
+
+    public static Revision Read(NpgsqlDataReader r) => new(r.GetGuid(0), r.Time(1), r.IsDBNull(2) ? null : r.GetGuid(2), r.GetString(3), r.GetString(4), r.GetString(5),
+        r.IsDBNull(6) ? null : r.GetGuid(6), r.GetString(7), r.TextOrNull(8), r.TextOrNull(9), r.GetString(10), r.IsDBNull(11) ? null : r.Time(11),
+        r.IsDBNull(12) ? [] : JsonSerializer.Deserialize<List<Change>>(r.GetString(12), Changes.Json) ?? []);
+
+    public const string Live = "select live_revision_id from proxy_state where id = 1";
+}
+
+/// <summary>A page of the history, newest first by cursor (twenty to a page), and which revision is the one that runs: one trip.</summary>
+public sealed class ReadHistory : Service<PageIn, HistoryList>
+{
+    public const int PerPage = 20;
+    public override ServiceInfo Info => new(Op.Read, "proxy.read", Area.Admin);
+
+    protected override async ValueTask<Result<HistoryList>> Run(Call<PageIn> c)
+    {
+        var limit = c.In.Limit is { } l ? Math.Clamp(l, 1, 100) : PerPage;
+        Guid? after = Cursor.TryDecode(c.In.Cursor, out var id) ? id : null;
+        var batch = c.Sql.Batch();
+        var rows = batch.Add($"select {RevisionRows.Columns} from revisions where $1::uuid is null or id < $1 order by id desc limit $2", RevisionRows.Read, after, limit + 1);
+        var live = batch.Add(RevisionRows.Live, r => r.IsDBNull(0) ? (Guid?)null : r.GetGuid(0));
+        await batch.RunAsync(c.Ct);
+        return new HistoryList(Page<Revision>.From(rows.Items, limit, r => Cursor.Encode(r.Id)), live.Items.FirstOrDefault());
+    }
+}
+
+/// <summary>One revision with its steps, whether it is the one that runs, and the applied revision before it: one trip.</summary>
+public sealed class ReadRevisionPage : Service<ById, RevisionPage>
+{
+    public override ServiceInfo Info => new(Op.Read, "proxy.read", Area.Admin);
+
+    protected override async ValueTask<Result<RevisionPage>> Run(Call<ById> c)
+    {
+        var batch = c.Sql.Batch();
+        var revision = batch.Add($"select {RevisionRows.Columns} from revisions where id = $1", RevisionRows.Read, c.In.Id);
+        var steps = batch.Add("select seq, name, state, detail::text, at from revision_steps where revision_id = $1 order by seq",
+            r => new RevisionStep(r.GetInt32(0), r.GetString(1), r.GetString(2), System.Text.Json.Nodes.JsonNode.Parse(r.GetString(3)), r.Time(4)), c.In.Id);
+        var live = batch.Add(RevisionRows.Live, r => r.IsDBNull(0) ? (Guid?)null : r.GetGuid(0));
+        var previous = batch.Add("select id from revisions where state = 'applied' and kind <> 'adopt' and id < $1 order by id desc limit 1", r => r.GetGuid(0), c.In.Id);
+        await batch.RunAsync(c.Ct);
+        if (revision.Items.Count == 0) return Error.NotFound();
+        return new RevisionPage(revision.Items[0], steps.Items, live.Items.FirstOrDefault() == c.In.Id, previous.Items.Count == 1 ? previous.Items[0] : null);
+    }
+}
+
+/// <summary>How many changes wait for an apply (the bar above the list of routes): the saved state against the live revision's, as the apply's preview counts them. A part of the page asks it after the page, so reading every route costs the page nothing.</summary>
+public sealed class CountPending(ProxyStore store, RevisionStore revisions) : Service<None, PendingCount>
+{
+    // stopgap: belongs in base (CODE-07) / Logic over a Tx: the snapshot is read by the store's own connections (the apply uses the same), so this is Execute.
+    public override ServiceInfo Info => new(Op.Execute, "proxy.read", Area.Admin);
+
+    protected override async ValueTask<Result<PendingCount>> Run(Call<None> c) =>
+        new PendingCount(Changes.Compute(await revisions.LiveDataAsync(c.Ct), await store.SnapshotAsync(c.Ct)).Count);
+}

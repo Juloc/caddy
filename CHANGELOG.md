@@ -2,7 +2,19 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
-## Unreleased
+## Unreleased: the move to base 1.0 (not released; the branch `migrate-1.0`, nothing deployed)
+
+Caddy moves from base 0.x (pages painted in the browser by a script from JSON addresses) to **base 1.0.0-dev.4** (pages written by the server from C# components, services in three layers, no script that a page needs). A pre-release of the base: this is not a release of Caddy.
+
+- **Every page is a server page** and works without script: the overview (head, tiles, changes, live regions that follow a stream), routes (grouped list, route form, bulk, history, apply preview and result), domains (list, form, the DNS tab with staged changes, certificates, DDNS, routes), providers, apps and the gate's pages (`/gate/<packed>`, `/gate-denied/<code>`), protection (seven tabs, block lists and countries), statistics (filters in the address, the part with the numbers, the live log), the person's settings and the proxy's own settings in cards. The 0.x pages, scripts, texts and styles are removed.
+- **Breaking, addresses:** the JSON addresses of 0.x that only Caddy's own pages called are gone; those that scripts or other apps call stay (`/api/proxy/*`, `/api/revisions*`, `/api/dns/{id}/*`, `/api/routes/{id}`, `/api/blocks`, `/api/shield*`, `/api/stats/*`, `/api/ddns-jobs`, the gate's and the apps' doors). The sign-in is the base's pages (`/sign-in`, `/setup`); the gate's page for a protected host is `/gate/<packed>`.
+- **Changed, settings:** every setting has one place; the limiter, the rules and the block lists are set on the Protection pages, not on the proxy's settings page.
+- **Changed, the last round:** the gate's pages use the base's door card, and the sign-in card of a gate visit says "Afterwards you go on to {host}" (the host is the one the server checked); the statistics choose their span with the base's chooser (`?span=24h|7d|30d|90d|1y|all` replaces `?period=`, `365d` is `1y`) and show the change against the period before in the base's number boxes; the menu's badges (certificates, DDNS, blocks) show on every page; on a phone the main action of a row stays (release a block, pause or resume a job, remove an exception) and a DNS record that can be changed leads to its edit page; a proxy setting that is a list takes one value to a line (a comma or a space no longer separates); the country rule's boxes are checked against what the form offered; the protection rules' switches are posted to `/protection/rules/<name>/active`; a custom route's refused setting (`custom.key`) now says so in words.
+- **Removed:** the import of the old app's database (it ran once, on the day of the switch; its migration stays).
+- **Fixed:** the overview's DDNS tile no longer says "Up to date" on a red tile (its headline is the state of the first job in trouble).
+- **Not yet:** the README pictures are of the 0.x look and are renewed with the release; the move was not tried against a copy of the live database, a real proxy, provider or certificate (see `docs/migration-1.0.md`, "Not checked").
+
+## Unreleased (before the move, 0.x)
 
 - Routes: the dialog has a separate "Zugang" section (everyone or sign-in required) and one save button that saves and applies, with "Nur speichern" next to it; disable and delete carry icons; a route opens in a new tab ("Öffnen"), host and target are links.
 - Overview: says when the proxy runs empty although a state is live (e.g. a new proxy container without its saved state) and offers to load that state again.

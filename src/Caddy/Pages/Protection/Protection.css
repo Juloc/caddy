@@ -1,0 +1,30 @@
+/* The pages of protection (tabs, blocks, suggestions, events, rules, exceptions) and what the block-list pages share with them. Tokens only (COLOR-01); no width that a phone cannot hold. */
+.pr-addr { overflow-wrap: anywhere; }
+.pr-addr-cell { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.sh-flag { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 9px; background: var(--surface-2); color: var(--text-2); font: 600 var(--text-xs)/1.5 var(--font); white-space: nowrap; }
+.sh-flag-icon { font-size: 1.15em; line-height: 1; }
+.pr-from { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: var(--text-s); }
+.pr-from .icon { width: 15px; height: 15px; }
+.pr-ends { display: inline-flex; flex-direction: column; gap: 4px; min-width: 90px; font-size: var(--text-s); }
+.pr-time { font-variant-numeric: tabular-nums; color: var(--text-2); }
+.pr-note { margin: 0; padding: var(--s3) var(--s4); border-radius: var(--r-m); background: var(--surface-1); color: var(--text-2); font-size: var(--text-s); }
+.pr-sentence { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: var(--text-s); line-height: 1.5; }
+.table.rich td .pr-sentence { white-space: normal; }
+/* the proxy's guard, a bar of a fixed height under the tabs (the part /protection/guard) */
+.pr-guard { display: flex; align-items: center; gap: var(--s3); min-height: 40px; padding: var(--s2) var(--s3); border-radius: var(--r-m); background: var(--surface-1); color: var(--text-2); font-size: var(--text-s); }
+.pr-guard .icon { flex: none; width: 18px; height: 18px; }
+.pr-guard.bad { background: color-mix(in oklab, var(--danger) 14%, var(--surface)); color: var(--danger); font-weight: 600; }
+/* the addresses the limiter refuses on its own */
+.pr-limiter { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s4); }
+.pr-limiter-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--s3); }
+.pr-limiter-head .section-title { margin: 0; }
+.pr-limiter-list, .pr-hit-list { display: flex; flex-direction: column; gap: var(--s2); margin: 0; padding: 0; list-style: none; }
+.pr-limiter-list li, .pr-hit-list li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--s2) var(--s3); padding: var(--s2) var(--s3); border-radius: var(--r-m); background: var(--surface-1); font-size: var(--text-s); }
+.pr-hits { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s4); }
+.pr-hits .section-title { margin: 0; }
+/* the form of a row that is a single small button (a remove of an exception) */
+.table form { display: inline; }
+/* the name of a rule: its icon and its name side by side (the same markup as the host of a route) */
+.rt-host { display: inline-flex; align-items: center; gap: var(--s2); min-width: 0; }
+.rt-icon { display: inline-flex; flex: none; align-items: center; color: var(--text-2); }
+.rt-icon .icon { width: 18px; height: 18px; }

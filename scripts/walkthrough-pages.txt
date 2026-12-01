@@ -1,0 +1,107 @@
+# More pages for the walkthrough, one path per line (base/tools/walkthrough.sh). The places of the menu, the door and an unknown address are walked by themselves.
+# "{{select ...}}" is replaced by the first value of that query against the throwaway database, so a page of one entry needs no id written here.
+# The address "/" leads to the start page of the app, the overview (the base's walkthrough lands there).
+@start /overview
+# The pages of the pilot (phase 1): the providers.
+/providers/new
+/providers/00000000-0000-7000-8000-0000000000b1/edit
+/providers/00000000-0000-7000-8000-0000000000b1/delete
+/providers/00000000-0000-7000-8000-0000000000b1/test
+# the base's own pages, as the start app walks them
+/account
+/people
+/settings/appearance
+/settings/installation
+/settings/connections
+/base/catalog
+# The pages of the pilot (group A): the domains and the DNS tab. The records of a zone are a part (/domains/<id>/dns/records) and walked with the tab; the pages that start from the list of records lead back to the tab without it.
+/domains
+/domains/new
+/domains/00000000-0000-7000-8000-0000000000c1/edit
+/domains/00000000-0000-7000-8000-0000000000c1/delete
+/domains/00000000-0000-7000-8000-0000000000c1/dns
+/domains/00000000-0000-7000-8000-0000000000c1/dns/new
+/domains/00000000-0000-7000-8000-0000000000c1/dns/history
+/domains/00000000-0000-7000-8000-0000000000c1/dns/undo/00000000-0000-7000-8000-0000000000e1
+/domains/00000000-0000-7000-8000-0000000000c1/dns/clear/00000000-0000-7000-8000-0000000000e3
+/domains/00000000-0000-7000-8000-0000000000c1/certs
+/domains/00000000-0000-7000-8000-0000000000c1/ddns
+/domains/00000000-0000-7000-8000-0000000000c1/ddns/new
+/domains/00000000-0000-7000-8000-0000000000c1/routes
+/domains/00000000-0000-7000-8000-0000000000c2/dns
+/domains/00000000-0000-7000-8000-0000000000c2/certs
+/domains/00000000-0000-7000-8000-0000000000c3/dns
+/domains/00000000-0000-7000-8000-0000000000c3/ddns
+/domains/00000000-0000-7000-8000-0000000000c4/routes
+/ddns/00000000-0000-7000-8000-0000000000d1
+/ddns/00000000-0000-7000-8000-0000000000d2
+/ddns/00000000-0000-7000-8000-0000000000d1/delete
+# the routes and the apply (group B of the pilot)
+/routes?f=wait
+/routes?q=app
+/routes/new
+/routes/new?domain=00000000-0000-7000-8000-0000000000c1&label=tools
+/routes/00000000-0000-7000-8000-000000001e01
+/routes/00000000-0000-7000-8000-000000001e03
+/routes/00000000-0000-7000-8000-000000001e0b
+/routes/00000000-0000-7000-8000-000000001e01/delete
+/routes/history
+/apply
+/apply/00000000-0000-7000-8000-000000001f02
+/apply/00000000-0000-7000-8000-000000001f03
+/apply/00000000-0000-7000-8000-000000001f04
+/apply/back/00000000-0000-7000-8000-000000001f01
+# the overview and the statistics (group C of the pilot): the parts are walked with their pages; the statistics file of the throwaway instance is empty, so its page shows the empty state (the numbers are measured by the page budget test)
+/overview
+/overview/head
+/overview/requests
+/overview/tiles
+/statistics
+/statistics?span=7d&own=1
+/statistics?span=all&host=app.example.com
+/statistics/view
+/statistics/view?span=30d
+/statistics/block?address=198.51.100.23
+# Apps, the gate, the proxy's settings (group D of the pilot). The apps: the list with its rows in every state, one app's page, the forms and the questions (the key page asks first: a visit makes nothing).
+/apps
+/apps/new
+/apps/00000000-0000-7000-8000-0000000d0001
+/apps/00000000-0000-7000-8000-0000000d0002
+/apps/00000000-0000-7000-8000-0000000d0003
+/apps/00000000-0000-7000-8000-0000000d0001/edit
+/apps/00000000-0000-7000-8000-0000000d0002/edit
+/apps/00000000-0000-7000-8000-0000000d0001/key
+/apps/00000000-0000-7000-8000-0000000d0001/delete
+/apps/00000000-0000-7000-8000-0000000d0001/off
+# the gate's refusal pages answer 403, 400 or 429 by design (a refusal): marked with the status they answer (the base's "403 /path" lines); the page of a signed-in person with a ticket is walked by the tests (GatePageTests) because it needs a protected route the proxy runs
+403 /gate-denied/gate.not_allowed
+403 /gate-denied/gate.host_unknown
+403 /gate-denied/gate.ticket_invalid
+403 /gate-denied/gate.ticket_foreign
+400 /gate-denied/gate.bad_request
+429 /gate-denied/gate.too_many
+403 /gate-denied/anything-else
+# the settings: the page of the person and of the proxy
+/settings
+/settings/proxy
+# Protection and the block lists (group E of the pilot): the seven tabs, the head's spans, the forms and the questions.
+/protection
+/protection?span=7d
+/protection?span=30d
+/protection/suggestions
+/protection/events
+/protection/rules
+/protection/rules/limiter
+/protection/rules/rate
+/protection/rules/scanner
+/protection/rules/agent
+/protection/lists
+/protection/countries
+/protection/exceptions
+/protection/exceptions/new
+/protection/exceptions/own
+/protection/proxies
+/protection/blocks/new
+/protection/blocks/new?address=198.51.100.24&reason=scanner%3A+7&minutes=60
+/protection/reload
+/protection/blocks/00000000-0000-7000-8000-000000000e02/never

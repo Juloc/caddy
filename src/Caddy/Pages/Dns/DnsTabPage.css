@@ -1,0 +1,24 @@
+/* The DNS tab of a domain: the bar above the records, the changes that wait, the table and the choices of "Resolve". Tokens only (COLOR-01). */
+.dns-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
+.dns-toolbar > form { flex: 1 1 16rem; min-width: 0; }
+.dns-toolbar .grow { flex: 1 1 auto; }
+
+.dns-pending .card-title { display: flex; align-items: center; gap: var(--s2); }
+.dns-pending-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
+.dns-pending-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); flex-wrap: wrap; padding-block: var(--s1); border-top: 1px solid var(--hair); }
+.dns-pending-list li:first-child { border-top: 0; }
+.dns-pending-list li > span { min-width: 0; overflow-wrap: anywhere; }
+
+.dns-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s3); margin-bottom: var(--s2); }
+.dns-namecell { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--s1) var(--s2); min-width: 0; overflow-wrap: anywhere; }
+.dns-owns { display: inline-flex; align-items: center; gap: var(--s2); color: var(--text-2); font-size: var(--text-s); }
+.dns-owns .icon { width: 16px; height: 16px; flex: none; }
+.dns-del { text-decoration: line-through; color: var(--text-2); }
+
+/* "Resolve": each way on is a button with its sentence under it */
+.dns-choice { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: var(--s3) var(--s4); border: 2px solid var(--edge); border-radius: var(--r-btn); background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.dns-choice span { font-size: var(--text-xs); line-height: 1.4; color: var(--text-2); }
+.dns-choice:hover { border-color: color-mix(in oklab, var(--accent-ink) 40%, var(--edge)); }
+.dns-choice.main { border-color: var(--accent-ink); background: var(--accent-soft); color: var(--on-accent-soft); }
+.dns-choice.main span { color: inherit; }
+.dns-choice:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }

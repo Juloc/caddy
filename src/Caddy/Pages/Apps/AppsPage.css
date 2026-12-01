@@ -1,0 +1,18 @@
+/* The apps page and the pages of an app: the name with its mark, the pills of what an app may do, the use bar, the folded-open facts and the check list of the domains. Tokens only (COLOR-01). */
+.ap-app { display: inline-flex; align-items: center; gap: var(--s3); min-width: 0; }
+.ap-mark { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 11px; background: var(--accent-soft); color: var(--on-accent-soft); font: 800 var(--text-m)/1 var(--font); }
+.ap-app-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.ap-app-text > span { font-size: var(--text-xs); }
+/* a long shown name or target wraps (the cell of a table keeps its text on one line otherwise) */
+.ap-app, .ap-app-text, .ap-app-text > * { white-space: normal; overflow-wrap: anywhere; }
+.ap-rules { display: inline-flex; flex-wrap: wrap; gap: var(--s1); }
+.ap-pill { padding: 3px 10px; border-radius: 999px; background: var(--surface-2); font: 600 var(--text-xs)/1.3 var(--font); overflow-wrap: anywhere; }
+.ap-use { display: inline-flex; flex-direction: column; gap: 6px; min-width: 120px; font-size: var(--text-s); }
+.ap-ok { color: var(--ok); font-weight: 600; }
+.ap-detail { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s3); padding-block: var(--s2); min-width: 0; }
+.ap-detail > .facts { align-self: stretch; }
+
+/* the domains of the form: a list of check boxes, two columns where there is room */
+.ap-checks [role=group] { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s1) var(--s4); max-height: 16rem; overflow-y: auto; padding: var(--s1) 0; }
+@media (min-width: 640px) { .ap-checks [role=group] { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ap-checks .check > span { overflow-wrap: anywhere; }

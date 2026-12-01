@@ -1,0 +1,22 @@
+/* The apply pages: the changes in words, the steps with their states, the technical change folded. Tokens only (COLOR-01). */
+.changes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
+.changes li { display: flex; align-items: flex-start; gap: var(--s2); }
+.changes li > span { min-width: 0; overflow-wrap: anywhere; }
+.changes .icon { flex: none; width: 18px; height: 18px; margin-top: 2px; color: var(--warn); }
+.changes .ba { color: var(--text-2); overflow-wrap: anywhere; font-size: var(--text-s); }
+.ap-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
+.ap-step { display: flex; align-items: center; gap: var(--s2); }
+.ap-mark { display: inline-flex; flex: none; }
+.ap-mark .icon { width: 20px; height: 20px; }
+.ap-step.ok .icon { color: var(--ok); }
+.ap-step.failed .icon { color: var(--danger); }
+.ap-step.queued { color: var(--text-2); }
+.ap-step.run .icon { color: var(--accent-ink); animation: ap-spin 1s linear infinite; }
+@keyframes ap-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ap-step.run .icon { animation: none; } }
+.ap-live { font: 700 var(--text-xs)/1 var(--font); color: var(--on-ok-soft); background: var(--ok-soft); padding: 4px 8px; border-radius: 8px; }
+.fold-json > summary { cursor: pointer; font-weight: 700; padding: var(--s2) 0; }
+.diff { margin: var(--s2) 0 0; max-height: 50vh; overflow: auto; font: var(--text-s)/1.5 var(--font-mono); white-space: pre; border-radius: var(--r-m); background: var(--surface-1); padding: var(--s3); }
+.diff-line { display: block; }
+.diff-line.added { background: var(--ok-soft); color: var(--on-ok-soft); }
+.diff-line.removed { background: var(--danger-soft); color: var(--on-danger-soft); }

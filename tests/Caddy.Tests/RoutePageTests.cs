@@ -1,0 +1,356 @@
+using System.Net;
+using Base.Data;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Caddy.Tests;
+
+/// <summary>
+/// The pages of the routes on 1.0 (the 0.x tests read the endpoints and the stores; these go through the pages with the browser's own forms and no script): permission on every page and every post, the list with its groups, tree, marks, search, filters and
+/// cursor, the switches, the bulk actions, the form of a route with every wrong field at once, and the history.
+/// </summary>
+public class RoutePageTests
+{
+    private static readonly string[] Pages = ["/routes", "/routes/new", "/routes/history", "/apply", "/routes/00000000-0000-7000-8000-000000000001", "/routes/00000000-0000-7000-8000-000000000001/delete", "/apply/00000000-0000-7000-8000-000000000001", "/apply/back/00000000-0000-7000-8000-000000000001"];
+    private static readonly string[] Posts = ["/routes/00000000-0000-7000-8000-000000000001/active", "/routes/domains/00000000-0000-7000-8000-000000000001/active", "/routes/bulk", "/routes/new", "/routes/00000000-0000-7000-8000-000000000001",
+        "/routes/00000000-0000-7000-8000-000000000001/delete", "/apply", "/apply/back/00000000-0000-7000-8000-000000000001"];
+
+    [Fact]
+    public async Task Every_page_and_every_post_of_the_routes_and_the_apply_demands_the_permission_and_a_session()
+    {
+        await using var kit = await AppKit.StartAsync();
+        var admin = await kit.AdminAsync();
+        var other = await kit.OtherAsync();
+        foreach (var url in Pages)
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, (await kit.VisitAsync(url, other)).Response.StatusCode);                  // another role: nothing is shown
+            var anon = (await kit.VisitAsync(url, null)).Response.StatusCode;
+            Assert.True(anon is HttpStatusCode.SeeOther or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden, $"{url} without a session answered {anon}");
+            Assert.NotEqual(HttpStatusCode.Forbidden, (await kit.VisitAsync(url, admin)).Response.StatusCode);
+        }
+        foreach (var url in Posts)
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, (await kit.PostAsync(url, other, ("active", "1"))).Response.StatusCode);   // another role: refused before anything is read or changed
+            Assert.NotEqual(HttpStatusCode.Forbidden, (await kit.PostAsync(url, admin, ("active", "1"))).Response.StatusCode);
+            var anon = (await kit.PostAsync(url, null, ("active", "1"))).Response.StatusCode;                                   // no session: refused before anything is read
+            Assert.True(anon is HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized or HttpStatusCode.SeeOther, $"{url} without a session answered {anon}");
+        }
+    }
+
+    [Fact]
+    public async Task The_list_draws_a_block_for_every_domain_with_its_tree_its_marks_and_a_switch_for_every_route_and_works_without_script()
+    {
+        await using var kit = await AppKit.StartAsync();
+        var admin = await kit.AdminAsync();
+        var a = await kit.DomainAsync("example.com");
+        var off = await kit.DomainAsync("example.org", enabled: false);
+        await kit.DomainAsync("example.net");                                                           // a domain without a route
+        var apex = await kit.RouteAsync(a, "", host: "site");
+        var api = await kit.RouteAsync(a, "", "/api", host: "api");
+        var www = await kit.RouteAsync(a, "www", host: "web");
+        var wwwPath = await kit.RouteAsync(a, "www", "/docs", host: "docs");
+        var onlyPaths = await kit.RouteAsync(a, "tools", "/x", host: "x");                              // a host that has paths and no route of its own
+        var locked = await kit.RouteAsync(a, "admin", host: "adm", protect: true);
+        var inOff = await kit.RouteAsync(a, "old", host: "old", enabled: false);
+        var other = await kit.RouteAsync(off, "x", host: "xx");
+        // a certificate that runs out is marked on the row of its host (the days of the warning are the setting's, 21 by default); one that holds long is not
+        await kit.Data.ExecAsync("insert into certificate_checks (subject, probed_host, issuer, not_before, not_after, names, error, checked_at) values ('admin.example.com', 'admin.example.com', 'Test CA', now() - interval '80 days', now() + interval '10 days 12 hours', '{admin.example.com}', null, now()), ('www.example.com', 'www.example.com', 'Test CA', now(), now() + interval '60 days', '{www.example.com}', null, now())", default);
+
+        var (response, html) = await kit.VisitAsync("/routes", admin);
+        PageKit.Dump("routes", html);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("<h1 class=\"page-title\">Routes</h1>", html);
+        // a block for every domain, with its number of routes, its switch (a small form that posts the opposite) and its add button; a domain that is off is grey
+        Assert.Contains("<span class=\"t-gname\">example.com</span><span class=\"t-gcount\">7</span>", html);
+        Assert.Contains("<span class=\"t-gname\">example.net</span><span class=\"t-gcount\">0</span>", html);
+        Assert.Matches("<tr class=\"t-group[^\"]*off", html);
+        Assert.Contains($"action=\"/routes/domains/{a}/active\"", html);
+        Assert.Contains($"href=\"/routes/new?domain={a}\"", html);
+        // the tree: the domain itself, its paths, its subdomains and theirs; every route links to its own page and has its own switch
+        foreach (var id in new[] { apex, api, www, wwwPath, onlyPaths, locked, inOff, other }) Assert.Contains($"href=\"/routes/{id}\"", html);
+        foreach (var id in new[] { apex, api, www, wwwPath, locked, inOff, other }) Assert.Contains($"action=\"/routes/{id}/active\"", html);
+        Assert.Contains("site:9000", html);                                                             // what a route does is in its row
+        Assert.Contains("<span class=\"rt-quiet\">no route of its own</span>", html);                    // the domain without a route says so and offers the first step
+        Assert.Contains($"href=\"/routes/new?domain=", html);
+        Assert.Contains("aria-label=\"Sign-in required\"", html);                                        // the mark of a protected route is a symbol with words
+        Assert.Contains("<span>10 d</span>", html);                                                      // the certificate of admin.example.com runs out in ten days
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "rt-mark clock"));
+        Assert.Contains("<tr class=\"t-row off", html);                                                  // a route that is off is grey
+        // the bulk form stands beside the table; the check boxes belong to it; without script the buttons are under the table
+        Assert.Contains("action=\"/routes/bulk\"", html);
+        Assert.Contains("name=\"do\" value=\"disable\"", html);
+        Assert.Contains("name=\"do\" value=\"delete\"", html);
+        // the search is a form that asks and the filters are links: the choice lives in the address
+        Assert.Contains("method=\"get\" action=\"/routes\"", html);
+        Assert.Contains("href=\"/routes?f=login\"", html);
+        Assert.DoesNotContain("<script", html.Replace("<script type=\"module\"", ""), StringComparison.Ordinal);
+        Assert.Contains("<b-deferred", html);                                                           // what waits for an apply arrives after the page
+    }
+
+    [Fact]
+    public async Task The_search_and_the_filters_keep_only_what_matches_and_a_search_that_finds_nothing_says_so()
+    {
+        await using var kit = await AppKit.StartAsync();
+        var admin = await kit.AdminAsync();
+        var d = await kit.DomainAsync("example.com");
+        var wanted = await kit.RouteAsync(d, "wiki");
+        var locked = await kit.RouteAsync(d, "vault", protect: true);
+        var off = await kit.RouteAsync(d, "dusty", enabled: false);
+
+        var search = PageKit.Dump("routes-search", (await kit.VisitAsync("/routes?q=WIKI", admin)).Html);
+        Assert.Contains($"href=\"/routes/{wanted}\"", search);
+        Assert.DoesNotContain($"href=\"/routes/{locked}\"", search);
+        Assert.Contains("value=\"WIKI\"", search);                                                      // the search stays in its field
+        Assert.DoesNotContain("example.net", search);
+        var login = (await kit.VisitAsync("/routes?f=login", admin)).Html;
+        Assert.Contains($"href=\"/routes/{locked}\"", login);
+        Assert.DoesNotContain($"href=\"/routes/{wanted}\"", login);
+        Assert.Contains("aria-current=\"true\"", login);                                                 // the chosen chip is marked
+        var offList = (await kit.VisitAsync("/routes?f=off", admin)).Html;
+        Assert.Contains($"href=\"/routes/{off}\"", offList);
+        Assert.DoesNotContain($"href=\"/routes/{locked}\"", offList);
+        var none = (await kit.VisitAsync("/routes?q=nothing-like-this", admin)).Html;
+        Assert.Contains("No route matches this filter.", none);
+        Assert.DoesNotContain("<table", none);
+        // a wildcard of the search is a letter, not a pattern
+        Assert.DoesNotContain($"href=\"/routes/{wanted}\"", (await kit.VisitAsync("/routes?q=%25", admin)).Html);
+        Assert.Contains("href=\"/routes?q=WIKI&amp;f=wait\"", search);                                     // the chips keep the search
+    }
+
+    [Fact]
+    public async Task A_long_list_continues_after_a_cursor_with_the_head_of_its_domain_again_and_ends_without_a_link()
+    {
+        await using var kit = await AppKit.StartAsync();
+        var admin = await kit.AdminAsync();
+        var d = await kit.DomainAsync("example.com");
+        for (var i = 1; i <= 95; i++) await kit.RouteAsync(d, "s" + i.ToString("000"), port: 9000 + i);
+        var first = (await kit.VisitAsync("/routes", admin)).Html;
+        Assert.Contains("<span class=\"t-gcount\">95</span>", first);                                    // the count is the domain's, not the page's
+        var rows = System.Text.RegularExpressions.Regex.Matches(first, "<tr class=\"t-row[^\"]*\"").Count;
+        Assert.InRange(rows, 25, 26);                                                                   // the domain's own line (no route of its own) and twenty-five routes
+        var next = System.Text.RegularExpressions.Regex.Match(first, "href=\"(/routes\\?after=[^\"]+)\"").Groups[1].Value.Replace("&amp;", "&");
+        Assert.NotEmpty(next);
+        var second = (await kit.VisitAsync(next, admin)).Html;
+        Assert.Contains("<span class=\"t-gname\">example.com</span>", second);                           // the head again
+        Assert.DoesNotContain("no route of its own", second);                                            // a page that continues a domain has no line for the domain itself
+        Assert.Contains("s026", second);
+        Assert.DoesNotContain("s025", second);
+        var third = System.Text.RegularExpressions.Regex.Match(second, "href=\"(/routes\\?after=[^\"]+)\"").Groups[1].Value.Replace("&amp;", "&");
+        var fourth = System.Text.RegularExpressions.Regex.Match((await kit.VisitAsync(third, admin)).Html, "href=\"(/routes\\?after=[^\"]+)\"").Groups[1].Value.Replace("&amp;", "&");
+        var last = (await kit.VisitAsync(fourth, admin)).Html;
+        Assert.Contains("s095", last);
+        Assert.DoesNotContain("rel=\"next\"", last);                                                     // the last page has no link to a next
+    }
+
+    [Fact]
+    public async Task The_switch_of_a_row_posts_the_opposite_and_leads_back_to_the_page_it_came_from_and_a_route_an_app_made_can_be_switched_too()
+    {
+        await using var kit = await AppKit.StartAsync();
+        var admin = await kit.AdminAsync();
+        var d = await kit.DomainAsync("example.com");
+        var r = await kit.RouteAsync(d, "wiki");
+        var off = await kit.DomainAsync("example.org");
+
+        var (off1, _) = await kit.PostAsync($"/routes/{r}/active", admin, ("active", "0"), ("next", "/routes?f=off"));
+        Assert.Equal(HttpStatusCode.SeeOther, off1.StatusCode);
+        Assert.Equal("/routes?f=off", PageKit.Location(off1));
+        Assert.False(await kit.EnabledAsync(r));
+        await kit.PostAsync($"/routes/{r}/active", admin, ("active", "1"), ("next", "https://evil.example/"));
+        Assert.True(await kit.EnabledAsync(r));
+        Assert.Equal("/routes", PageKit.Location((await kit.PostAsync($"/routes/{r}/active", admin, ("active", "1"), ("next", "https://evil.example/"))).Response));   // only a path of this server
+        // the same host and path switched on while another route that is on has them: refused, and the route stays off
+        var dup = await kit.RouteAsync(d, "wiki", enabled: false);
+        var (clash, _) = await kit.PostAsync($"/routes/{dup}/active", admin, ("active", "1"), ("next", "/routes"));
+        Assert.Equal(HttpStatusCode.SeeOther, clash.StatusCode);
+        Assert.Equal($"/routes/{dup}", PageKit.Location(clash));
+        Assert.False(await kit.EnabledAsync(dup));
+        // the switch of a domain's head
+        var (dom, _) = await kit.PostAsync($"/routes/domains/{off}/active", admin, ("active", "0"), ("next", "/routes"));
+        Assert.Equal(HttpStatusCode.SeeOther, dom.StatusCode);
+        Assert.False(await kit.Data.ScalarAsync<bool>("select enabled from domains where id = $1", default, off));
+        // an unknown route is not found, and a get at a post-only address is refused
+        Assert.Equal(HttpStatusCode.NotFound, (await kit.PostAsync($"/routes/{Guid.NewGuid()}/active", admin, ("active", "1"))).Response.StatusCode);
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, (await kit.VisitAsync($"/routes/{r}/active", admin)).Response.StatusCode);
+        // a route an app made: the owner may switch it
+        var grant = Guid.CreateVersion7();
+        await kit.Data.ExecAsync("insert into app_grants (id, name, label, upstream_host, upstream_port, mode, key_id, key_hash, enabled) values ($1, 'notes', 'Notes', 'notes-app', 8080, 'public', 'k1', 'x', true)", default, grant);
+        var made = await kit.RouteAsync(d, "notes", madeBy: grant);
+        Assert.Equal(HttpStatusCode.SeeOther, (await kit.PostAsync($"/routes/{made}/active", admin, ("active", "0"))).Response.StatusCode);
+        Assert.False(await kit.EnabledAsync(made));
+    }
+
+    [Fact]
+    public async Task The_bulk_actions_switch_all_or_none_delete_after_a_question_and_drop_what_is_not_an_id()
+    {
+        await using var kit = await AppKit.StartAsync();
+        var admin = await kit.AdminAsync();
+        var d = await kit.DomainAsync("example.com");
+        var a = await kit.RouteAsync(d, "a"); var b = await kit.RouteAsync(d, "b"); var c = await kit.RouteAsync(d, "c");
+        var held = await kit.RouteAsync(d, "taken", enabled: false); await kit.RouteAsync(d, "taken2");
+        var both = new (string, string)[] { ("id", a.ToString()), ("id", b.ToString()), ("id", "not-an-id"), ("id", Guid.Empty.ToString()) };
+
+        var (disable, _) = await kit.PostAsync("/routes/bulk", admin, [.. both, ("do", "disable")]);
+        Assert.Equal(HttpStatusCode.SeeOther, disable.StatusCode);
+        Assert.Equal("/routes", PageKit.Location(disable));
+        Assert.False(await kit.EnabledAsync(a)); Assert.False(await kit.EnabledAsync(b)); Assert.True(await kit.EnabledAsync(c));
+        await kit.PostAsync("/routes/bulk", admin, [("id", a.ToString()), ("do", "enable")]);
+        Assert.True(await kit.EnabledAsync(a));
+        // all or none: switching on one that clashes with a route that is on changes nothing of the others
+        var clash = await kit.RouteAsync(d, "b", enabled: false);                                       // same host and path as b (which is off now): fine; make b on again so it clashes
+        await kit.PostAsync("/routes/bulk", admin, [("id", b.ToString()), ("do", "enable")]);
+        var (fail, _) = await kit.PostAsync("/routes/bulk", admin, ("id", clash.ToString()), ("id", held.ToString()), ("do", "enable"));
+        Assert.NotEqual(HttpStatusCode.SeeOther, fail.StatusCode);
+        Assert.False(await kit.EnabledAsync(clash)); Assert.False(await kit.EnabledAsync(held));
+        // delete: the question first (nothing is deleted by it), then the same ids with confirm=1
+        var (ask, askHtml) = await kit.PostAsync("/routes/bulk", admin, ("id", a.ToString()), ("id", c.ToString()), ("do", "delete"));
+        Assert.Equal(HttpStatusCode.OK, ask.StatusCode);
+        Assert.Contains("2 routes are deleted.", askHtml);
+        Assert.Contains($"name=\"id\" value=\"{a}\"", askHtml); Assert.Contains("name=\"confirm\" value=\"1\"", askHtml);
+        Assert.Equal(6L, await kit.CountAsync("routes"));
+        var (done, _) = await kit.PostAsync("/routes/bulk", admin, ("id", a.ToString()), ("id", c.ToString()), ("do", "delete"), ("confirm", "1"));
+        Assert.Equal(HttpStatusCode.SeeOther, done.StatusCode);
+        Assert.Equal(4L, await kit.CountAsync("routes"));
+        // nothing chosen, or an action that is none: back to the list, nothing done
+        Assert.Equal("/routes", PageKit.Location((await kit.PostAsync("/routes/bulk", admin, ("do", "delete"))).Response));
+        Assert.Equal("/routes", PageKit.Location((await kit.PostAsync("/routes/bulk", admin, ("id", b.ToString()), ("do", "explode"))).Response));
+        Assert.Equal(4L, await kit.CountAsync("routes"));
+    }
+
+    [Fact]
+    public async Task A_route_is_made_changed_and_deleted_through_the_forms_alone_and_every_wrong_field_is_named_at_once()
+    {
+        await using var kit = await AppKit.StartAsync();
+        var admin = await kit.AdminAsync();
+        var d = await kit.DomainAsync("example.com");
+        // the page of the new route is a dialog page with the two columns, the split button and the domains to choose from
+        var (form, html) = await kit.VisitAsync($"/routes/new?domain={d}&label=wiki", admin);
+        PageKit.Dump("route-new", html);
+        Assert.Equal(HttpStatusCode.OK, form.StatusCode);
+        Assert.Contains("<dialog class=\"dialog as-page size-l\"", html);
+        Assert.Contains("<div class=\"dialog-cols\">", html);
+        Assert.Contains("action=\"/routes/new\"", html);
+        Assert.Contains("name=\"then\" value=\"apply\"", html); Assert.Contains("name=\"then\" value=\"save\"", html);
+        Assert.Contains("value=\"wiki\"", html);
+        Assert.Contains($"<option value=\"{d}\" selected>example.com</option>", html);
+        // several wrong fields at once: the status is 422, each is named at its field, what was typed stays
+        var (bad, badHtml) = await kit.PostAsync("/routes/new", admin, ("hostMode", "sub"), ("label", "Bad Label"), ("domainId", d.ToString()), ("pathPrefix", "no//path"), ("kind", "proxy"), ("upstreamHost", "bad host!"), ("upstreamPort", ""), ("certSource", "inherit"), ("access", "open"), ("then", "save"));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, bad.StatusCode);
+        Assert.Contains("id=\"f-label-error\"", badHtml); Assert.Contains("id=\"f-pathPrefix-error\"", badHtml); Assert.Contains("id=\"f-upstreamHost-error\"", badHtml); Assert.Contains("id=\"f-upstreamPort-error\"", badHtml);
+        Assert.Contains("value=\"Bad Label\"", badHtml);
+        Assert.Equal(0L, await kit.CountAsync("routes"));
+        // a good one: saved and applied leads on to the preview, saved only to the list; the host is made lower case, the path absolute
+        var (made, _) = await kit.PostAsync("/routes/new", admin, ("hostMode", "sub"), ("label", " Wiki "), ("domainId", d.ToString()), ("pathPrefix", "docs"), ("kind", "proxy"), ("upstreamHost", "Wiki-Server"), ("upstreamPort", "8080"), ("upstreamTls", "1"), ("certSource", "inherit"), ("access", "login"), ("then", "apply"));
+        Assert.Equal(HttpStatusCode.SeeOther, made.StatusCode);
+        Assert.Equal("/apply", PageKit.Location(made));
+        var id = await kit.Data.ScalarAsync<Guid>("select id from routes", default);
+        Assert.Equal(("wiki", "/docs", "wiki-server", 8080, true, true), (await kit.Data.QueryAsync("select label, path_prefix, upstream_host, upstream_port, upstream_tls, protected from routes", r => (r.GetString(0), r.GetString(1), r.GetString(2), r.GetInt32(3), r.GetBoolean(4), r.GetBoolean(5)), default))[0]);
+        // the same host and path again: named at the label, with what was typed
+        var (dup, dupHtml) = await kit.PostAsync("/routes/new", admin, ("hostMode", "sub"), ("label", "wiki"), ("domainId", d.ToString()), ("pathPrefix", "/docs"), ("kind", "proxy"), ("upstreamHost", "x"), ("upstreamPort", "1"), ("certSource", "inherit"), ("access", "open"), ("then", "save"));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, dup.StatusCode);
+        Assert.Contains("A route for this name and path exists already.", dupHtml);
+        // edit: the form shows what is stored, the switch and delete stand bottom left, a save keeps what the form does not show
+        await kit.Data.ExecAsync("update routes set position = 7, note = 'kept' where id = $1", default, id);
+        var edit = (await kit.VisitAsync($"/routes/{id}", admin)).Html;
+        Assert.Contains("value=\"wiki-server\"", edit); Assert.Contains($"action=\"/routes/{id}/active\"", edit); Assert.Contains($"href=\"/routes/{id}/delete\"", edit);
+        Assert.Contains("name=\"position\" value=\"7\"", edit); Assert.Contains("name=\"note\" value=\"kept\"", edit);
+        var (saved, savedHtml) = await kit.PostAsync($"/routes/{id}", admin, ("hostMode", "sub"), ("label", "wiki"), ("domainId", d.ToString()), ("pathPrefix", ""), ("kind", "redirect"), ("redirectTarget", "https://elsewhere.example.net/{uri}"), ("redirectPermanent", "1"), ("certSource", "inherit"),
+            ("access", "open"), ("position", "7"), ("note", "kept"), ("enabled", "1"), ("then", "save"));
+        Assert.True(saved.StatusCode == HttpStatusCode.SeeOther, PageKit.Plain(savedHtml));
+        Assert.Equal("/routes", PageKit.Location(saved));
+        Assert.Equal(("wiki", "redirect", 301, 7, "kept"), (await kit.Data.QueryAsync("select label, kind, 301, position, note from routes where id = $1", r => (r.GetString(0), r.GetString(1), r.GetInt32(2), r.GetInt32(3), r.GetString(4)), default, id))[0]);
+        // delete: the question, then the post
+        var ask = (await kit.VisitAsync($"/routes/{id}/delete", admin)).Html;
+        Assert.Contains("Delete this route?", ask);
+        Assert.Equal(1L, await kit.CountAsync("routes"));
+        Assert.Equal("/routes", PageKit.Location((await kit.PostAsync($"/routes/{id}/delete", admin)).Response));
+        Assert.Equal(0L, await kit.CountAsync("routes"));
+        Assert.Equal(HttpStatusCode.NotFound, (await kit.PostAsync($"/routes/{id}/delete", admin)).Response.StatusCode);
+        // without a domain the form says what is missing instead of a form that cannot be sent
+        await kit.Data.ExecAsync("delete from domains", default);
+        Assert.Contains("Add a domain first", (await kit.VisitAsync("/routes/new", admin)).Html);
+    }
+
+    [Fact]
+    public async Task A_route_an_app_made_is_shown_not_edited_and_deleting_it_leaves_its_trace_for_the_app()
+    {
+        await using var kit = await AppKit.StartAsync();
+        var admin = await kit.AdminAsync();
+        var d = await kit.DomainAsync("example.com");
+        var grant = Guid.CreateVersion7();
+        await kit.Data.ExecAsync("insert into app_grants (id, name, label, upstream_host, upstream_port, mode, key_id, key_hash, enabled) values ($1, 'notes', 'Notes', 'notes-app', 8080, 'public', 'k1', 'x', true)", default, grant);
+        var made = await kit.RouteAsync(d, "notes", madeBy: grant);
+        var list = (await kit.VisitAsync("/routes?f=apps", admin)).Html;
+        Assert.Contains("from Notes", list);
+        Assert.Contains("href=\"/routes?f=apps\"", (await kit.VisitAsync("/routes", admin)).Html);   // the filter shows up as soon as an app made a route
+        var page = (await kit.VisitAsync($"/routes/{made}", admin)).Html;
+        Assert.Contains("Notes made this route.", page);
+        Assert.DoesNotContain("name=\"upstreamHost\"", page);                                         // its fields are not a form
+        Assert.Equal(HttpStatusCode.Conflict, (await kit.PostAsync($"/routes/{made}", admin, ("hostMode", "sub"), ("label", "other"), ("domainId", d.ToString()), ("pathPrefix", ""), ("kind", "proxy"), ("upstreamHost", "x"), ("upstreamPort", "1"), ("certSource", "inherit"))).Response.StatusCode);
+        Assert.Contains("Notes can ask for it again.", (await kit.VisitAsync($"/routes/{made}/delete", admin)).Html);
+        await kit.PostAsync($"/routes/{made}/delete", admin);
+        Assert.Equal(1L, await kit.Data.ScalarAsync<long>("select count(*) from app_removed where grant_id = $1 and reason = 'removed_by_owner'", default, grant));
+    }
+
+    [Fact]
+    public async Task What_waits_for_an_apply_is_marked_on_its_row_and_the_filter_finds_it()
+    {
+        await using var kit = await AppKit.StartAsync();
+        var admin = await kit.AdminAsync();
+        var d = await kit.DomainAsync("example.com");
+        var same = await kit.RouteAsync(d, "same");
+        var moved = await kit.RouteAsync(d, "moved");
+        var fresh = await kit.RouteAsync(d, "fresh");
+        // the live revision holds "same" and "moved" (on another port)
+        string Route(Guid id, string label, int port) => $$"""{"id":"{{id}}","domainId":"{{d}}","label":"{{label}}","pathPrefix":"/","kind":"proxy","position":0,"enabled":true,"certSource":"inherit","upstreamHost":"up","upstreamPort":{{port}},"upstreamTls":false,"upstreamTlsSkipVerify":false,"preserveHost":false,"redirectPermanent":false,"note":"","protected":false}""";
+        var rev = Guid.CreateVersion7();
+        await kit.Data.ExecAsync("insert into revisions (id, actor_name, kind, data, digest, state, applied_at) values ($1, 'x', 'apply', $2::text::jsonb, 'live', 'applied', now())", default, rev,
+            $$"""{"providers":[],"domains":[],"routes":[{{Route(same, "same", 9000)}},{{Route(moved, "moved", 9001)}}]}""");
+        await kit.Data.ExecAsync("update proxy_state set live_revision_id = $1, live_digest = 'live' where id = 1", default, rev);
+
+        var list = (await kit.VisitAsync("/routes", admin)).Html;
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(list, "aria-label=\"Not applied yet\"").Count);           // moved and fresh
+        var waiting = (await kit.VisitAsync("/routes?f=wait", admin)).Html;
+        Assert.Contains($"href=\"/routes/{moved}\"", waiting); Assert.Contains($"href=\"/routes/{fresh}\"", waiting);
+        Assert.DoesNotContain($"href=\"/routes/{same}\"", waiting);
+        // the part above the list counts every change that waits, for the domain and the providers too
+        var words = PageKit.Plain((await kit.PartAsync("/routes/pending", admin)).Html);
+        Assert.Contains("changes", words); Assert.Contains("Review", words);
+    }
+
+    [Fact]
+    public async Task The_history_is_a_timeline_by_cursor_with_the_revision_that_runs_marked_and_the_page_of_a_revision_shows_its_steps()
+    {
+        await using var kit = await AppKit.StartAsync();
+        var admin = await kit.AdminAsync();
+        Assert.Contains("Nothing was applied yet.", (await kit.VisitAsync("/routes/history", admin)).Html);
+        var ids = new List<Guid>();
+        for (var i = 1; i <= 25; i++)
+        {
+            var id = Guid.CreateVersion7(); ids.Add(id);
+            await kit.Data.ExecAsync("insert into revisions (id, created_at, actor_name, reason, kind, data, digest, state, applied_at, error_code, changes) values ($1, now() - $2 * interval '1 minute', 'Test Admin', $3, 'apply', '{\"providers\":[],\"domains\":[],\"routes\":[]}', 'd', $4, now(), $5, $6::text::jsonb)",
+                default, id, 30 - i, i == 5 ? "Change five" : "", i == 7 ? "rolled_back" : "applied", i == 7 ? "verify.config_differs" : null,
+                """[{"code":"route.changed","subject":"a.example.com","fields":["upstreamPort"],"before":"up:1","after":"up:2"}]""");
+        }
+        await kit.Data.ExecAsync("update proxy_state set live_revision_id = $1 where id = 1", default, ids[24]);
+        await kit.Data.ExecAsync("insert into revision_steps (revision_id, seq, name, state) values ($1, 1, 'lock', 'ok'), ($1, 2, 'build', 'ok'), ($1, 3, 'record', 'ok'), ($1, 4, 'load', 'ok'), ($1, 5, 'verify', 'failed'), ($1, 6, 'rollback', 'ok')", default, ids[6]);
+
+        var (response, html) = await kit.VisitAsync("/routes/history", admin);
+        PageKit.Dump("history", html);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("<div class=\"timeline\"", html);
+        Assert.Contains("Route a.example.com changed: port", html);                                      // the change in words, the field by its name
+        Assert.Contains("up:1 → up:2", html);
+        Assert.Contains("Running now", html);                                                            // the newest is the live one
+        Assert.Equal(20, System.Text.RegularExpressions.Regex.Matches(html, "<li class=\"timeline-item").Count);
+        var next = System.Text.RegularExpressions.Regex.Match(html, "href=\"(/routes/history\\?after=[^\"]+)\"").Groups[1].Value.Replace("&amp;", "&");
+        var more = (await kit.VisitAsync(next, admin)).Html;
+        Assert.Equal(5, System.Text.RegularExpressions.Regex.Matches(more, "<li class=\"timeline-item").Count);
+        Assert.DoesNotContain("rel=\"next\"", more);
+        Assert.Contains($"href=\"/apply/back/{ids[10]}\"", html);                                         // back to an earlier applied state
+        Assert.DoesNotContain($"href=\"/apply/back/{ids[24]}\"", html);                                  // not to the one that runs
+        // the page of a revision: how it ended, its three steps and the rollback
+        var page = (await kit.VisitAsync($"/apply/{ids[6]}", admin)).Html;
+        Assert.Contains("Rolled back: the check failed", page);
+        Assert.Contains("class=\"ap-step ok\"", page); Assert.Contains("class=\"ap-step failed\"", page); Assert.Contains("Roll back", page);
+        Assert.Contains("href=\"/apply\"", page);                                                        // review again
+    }
+}

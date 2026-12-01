@@ -1,0 +1,9 @@
+/* The head of a domain's pages: the line under the name and its facts as badges. Tokens only (COLOR-01). */
+.dm-head { display: flex; flex-direction: column; gap: var(--s2); }
+.dm-line { margin: 0; }
+.dm-facts { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
+.dm-until { font-size: var(--text-s); }
+
+/* the tabs: the bar above a tab's table with its main step at the right */
+/* the state of a DDNS job: the badge, then why it is not fine */
+.dp-state { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--s1) var(--s2); }

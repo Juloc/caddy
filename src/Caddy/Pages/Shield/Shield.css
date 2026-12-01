@@ -1,0 +1,17 @@
+/* The block lists and the countries. Tokens only (COLOR-01). */
+.sh-card { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s4); }
+.sh-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); flex-wrap: wrap; }
+.sh-head .section-title, .sh-card > .section-title { margin: 0; }
+.sh-row { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: var(--s3); padding: var(--s3); border-radius: var(--r-m); background: var(--surface-1); }
+.sh-row-main { display: flex; flex: 1 1 240px; flex-direction: column; gap: 4px; min-width: 0; }
+.sh-row-end { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); }
+.sh-facts, .sh-note, .sh-small, .sh-credit { margin: 0; color: var(--text-2); font-size: var(--text-s); }
+.sh-note, .sh-credit { font-size: var(--text-xs); }
+.sh-err { display: inline-flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--warn); font-size: var(--text-s); }
+.sh-err .icon { flex: none; width: 15px; height: 15px; }
+.sh-range { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.sh-range.over { color: var(--danger); }
+.sh-card > .badge { align-self: flex-start; }
+/* the boxes of the continents and of the chosen countries wrap in rows */
+.sh-checks [role=group] { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); }
+

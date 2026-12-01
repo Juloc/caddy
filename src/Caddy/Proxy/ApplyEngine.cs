@@ -275,7 +275,7 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
             if (r.Protected)
             {
                 // without a gate session a protected route sends the browser to sign in at the app, whatever it is behind
-                if (probe.Status != 302 || probe.Location is not { } to || settings.AppUrl is null || !to.StartsWith(settings.AppUrl + "/#/gate", StringComparison.Ordinal))
+                if (probe.Status != 302 || probe.Location is not { } to || settings.AppUrl is null || !to.StartsWith(settings.AppUrl + "/gate", StringComparison.Ordinal))
                     return new(("verify.route", $"{host}: protected, but {probe.Status} {probe.Location}"), pending);
             }
             else if (r.Kind == RouteKinds.Answer)

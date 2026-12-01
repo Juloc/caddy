@@ -1,0 +1,17 @@
+/* The providers page: the line under an account's name, and the folded-open detail (facts and the last calls). Tokens only (COLOR-01). */
+.pv-line { display: block; font-size: var(--text-s); font-weight: 400; }
+.pv-detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); padding-block: var(--s2); }
+@media (min-width: 800px) { .pv-detail { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); } }
+.pv-card { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+.pv-calls { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.pv-calls li { display: flex; align-items: center; gap: var(--s2); min-height: 30px; font-size: var(--text-s); border-top: 1px solid var(--hair); }
+.pv-calls li > span:nth-child(2) { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.pv-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+.pv-dot.bad { background: var(--danger); }
+
+/* the state of a read or a write: its name shows only where the column head is not there, in the second line of a phone row, which then is one line per state (Column.OwnLine) */
+.pv-state { display: inline-flex; align-items: center; gap: var(--s2); }
+.pv-k { display: none; min-width: 4.5em; color: var(--text-2); font-size: var(--text-xs); }
+@media (max-width: 799px) {
+  .pv-k { display: inline; }
+}

@@ -23,8 +23,9 @@ public partial class CaddyRuleTests
         var codes = Sources().SelectMany(f => ErrorCode().Matches(File.ReadAllText(f)).Select(m => m.Groups[1].Value)).ToHashSet();
         foreach (var lang in new[] { "de", "en" })
         {
-            var texts = File.ReadAllText(Path.Combine(Root(), "src", "Caddy", "wwwroot", "i18n", lang + ".js"));
-            var missing = codes.Where(c => !texts.Contains($"\"err.{c}\"") && !texts.Contains($"\"gate.denied.{c}\"")).Order().ToList();
+            var keys = File.ReadLines(Path.Combine(Root(), "src", "Caddy", "Texts", lang + ".txt")).Where(l => l.Contains(" = ")).Select(l => l[..l.IndexOf(" = ", StringComparison.Ordinal)].Trim()).ToList();
+            // err.<code>, or a key of the app ending in .<code> (the text of a field's error, form.error.<code>; the gate's denied codes)
+            var missing = codes.Where(c => !keys.Contains("err." + c) && !keys.Any(k => k.EndsWith("." + c, StringComparison.Ordinal))).Order().ToList();
             Assert.True(missing.Count == 0, $"{lang}: no text for {string.Join(", ", missing)}");
         }
     }
@@ -32,15 +33,15 @@ public partial class CaddyRuleTests
     [Fact]
     public void Saving_the_keys_of_a_DNS_provider_needs_a_confirmation_of_the_person()   // AUTH-15 (the base's own tests cover how the confirmation works)
     {
-        var code = File.ReadAllText(Path.Combine(Root(), "src", "Caddy", "Proxy", "ProxyEndpoints.cs"));
-        foreach (var start in new[] { "app.MapPost(\"/api/dns-providers\",", "app.MapPut(\"/api/dns-providers/{id:guid}\"," })
-        {
-            var at = code.IndexOf(start, StringComparison.Ordinal); Assert.True(at >= 0, start);
-            var handler = code[at..code.IndexOf(".RequireRole(", at, StringComparison.Ordinal)];
-            Assert.Contains("RequireAsync(ctx, StepUpPurpose)", handler);
-        }
-        var page = File.ReadAllText(Path.Combine(Root(), "src", "Caddy", "wwwroot", "pages", "providers.js"));
-        Assert.Contains("withStepUp(", page);   // the page asks and tries again instead of showing "stepup.needed"
+        // 0.x read the source of the endpoints for RequireAsync(ctx, StepUpPurpose); on 1.0 the service declares its step-up and the framework refuses the call before anything is read or written
+        Assert.Equal("dns.provider", new Caddy.Services.CreateProvider(null!).Info.StepUp);
+        Assert.Equal("dns.provider", new Caddy.Services.ReplaceProviderKeys(null!).Info.StepUp);
+        // the change that carries no keys needs none, and is refused when it changes where the stored keys would be sent
+        Assert.Null(new Caddy.Services.UpdateProvider().Info.StepUp);
+        // the pages that save keys go through these two services only, and the page leads to the confirm page and back by itself (PageHost: a service that answers stepup.needed)
+        var pages = Directory.EnumerateFiles(Path.Combine(Root(), "src", "Caddy", "Pages", "Providers"), "*.cs").Select(File.ReadAllText).ToList();
+        Assert.Contains(pages, p => p.Contains("ReplaceProviderKeys") && p.Contains("ProviderKeysChange"));
+        Assert.Contains(pages, p => p.Contains("CreateProvider") && p.Contains("NewProvider"));
     }
 
     [GeneratedRegex(@"\bDateTime(Offset)?\.(Utc)?Now\b")]

@@ -111,6 +111,15 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
         return n == 1;
     }
 
+    /// <summary>Releases several blocks (the chosen rows of the list): one statement and one rewrite of the file. Returns how many were still active.</summary>
+    public async Task<int> ReleaseManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct)
+    {
+        if (ids.Count == 0) return 0;
+        var n = await db.ExecAsync("update blocks set released_at = $2 where id = any($1) and released_at is null", ct, ids.ToArray(), clock.GetUtcNow());
+        if (n > 0) { _dirty = true; await SyncFileAsync(ct); }
+        return n;
+    }
+
     /// <summary>Release, and never block this address again: no block is written for it, the rating skips it, and the file names it "always", so the limiter lets it through too.</summary>
     public async Task<bool> TrustAsync(Guid id, string note, CancellationToken ct)
     {

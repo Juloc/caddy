@@ -1,0 +1,113 @@
+using Base.Core;
+using Base.Data;
+using Base.Service;
+using Caddy.Proxy;
+using Caddy.Statistics;
+
+namespace Caddy.Services;
+
+// The services behind the overview (1.0 pilot, group C). What lives in PostgreSQL is ONE read on the request's connection (a batch: one trip). What lives in memory (today's numbers of the access log, the proxy's cached status) is an Execute service:
+// it opens no connection, and the page budget does not see it. The head asks the proxy (outside), so it is a part of the page, never part of its request.
+
+public sealed record OverviewCert(string Subject, string State, DateTimeOffset? NotAfter);
+public sealed record OverviewJob(string FullName, string State, string? LastValue, DateTimeOffset? LastRunAt);
+public sealed record OverviewBlock(Guid Id, string Address, string Reason, DateTimeOffset ExpiresAt);
+
+/// <summary>What the tiles below the head and the feed of changes show, with the numbers the menu's badges are made of.</summary>
+public sealed record OverviewData(
+    IReadOnlyList<Revision> Recent,
+    int CertsDelivered, int CertsExpiring, int CertsCritical, int CertsMissing, IReadOnlyList<OverviewCert> CertsNext,
+    IReadOnlyList<OverviewJob> Jobs, int JobsTrouble, int JobsTotal,
+    int ActiveBlocks, int NewBlocks, int TurnedAway, IReadOnlyList<int> TurnedAwayHours, IReadOnlyList<OverviewBlock> LastBlocks)
+{
+    /// <summary>A job that needs a look (what the proxy status counts as DDNS trouble).</summary>
+    public static bool InTrouble(string state) => state is "uncertain" or "flapping" or "stopped" or "changed_elsewhere" or "error";
+}
+
+/// <summary>The recent changes, the certificates, the DDNS jobs and the protection numbers of the overview: one trip for all of it, nothing per row.</summary>
+public sealed class ReadOverview(TimeProvider clock, Caddy.Live.MenuCounts menu) : Service<None, OverviewData>
+{
+    public const int RecentCount = 3, CertsListed = 2, JobsListed = 3, BlocksListed = 3, CertRows = 2000;
+
+    /// <summary>The statements behind the menu's badges (<see cref="Caddy.Live.MenuCounts"/> asks the same).</summary>
+    internal const string JobCountsSql = "select count(*), count(*) filter (where state in ('uncertain', 'flapping', 'stopped', 'changed_elsewhere', 'error')) from ddns_jobs",
+        BlockCountsSql = "select count(*), count(*) filter (where created_at > $2) from blocks where released_at is null and expires_at > $1";
+
+    public override ServiceInfo Info => new(Op.Read, "proxy.read", Area.Admin);   // the last blocks hold addresses
+
+    protected override async ValueTask<Result<OverviewData>> Run(Call<None> c)
+    {
+        var now = clock.GetUtcNow();
+        var day = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero);
+        var batch = c.Sql.Batch();
+        var recent = batch.Add($"select {RevisionRows.Columns} from revisions order by id desc limit {RecentCount}", RevisionRows.Read);
+        var certs = batch.Add($"select {DomainQueries.CertColumns} from certificate_checks c order by c.subject limit {CertRows}", DomainQueries.Cert);
+        var settings = batch.Add(DomainQueries.SettingsSql, DomainQueries.Setting);
+        var jobs = batch.Add($"select d.name, j.name, j.state, j.last_value, j.last_run_at from ddns_jobs j join domains d on d.id = j.domain_id order by (j.state in ('uncertain', 'flapping', 'stopped', 'changed_elsewhere', 'error')) desc, d.name, j.name, j.record_type limit {JobsListed}",
+            r => (Domain: r.GetString(0), Name: r.GetString(1), State: r.GetString(2), Last: r.TextOrNull(3), At: r.IsDBNull(4) ? (DateTimeOffset?)null : r.Time(4)));
+        var jobCounts = batch.Add(JobCountsSql, r => ((int)r.GetInt64(0), (int)r.GetInt64(1)));
+        var blocks = batch.Add(BlockCountsSql, r => ((int)r.GetInt64(0), (int)r.GetInt64(1)), now, now.AddHours(-24));
+        var last = batch.Add($"select id, address::text, reason, expires_at from blocks where released_at is null and expires_at > $1 order by created_at desc limit {BlocksListed}",
+            r => new OverviewBlock(r.GetGuid(0), Host(r.GetString(1)), r.GetString(2), r.Time(3)), now);
+        var away = batch.Add("select extract(hour from at)::int, count(*)::int, count(*) filter (where kind = 'rate_limit')::int from security_events where at >= $1 and kind in ('rate_limit', 'blocked') group by 1",
+            r => (Hour: r.GetInt32(0), All: r.GetInt32(1), Rate: r.GetInt32(2)), day);
+        await batch.RunAsync(c.Ct);
+
+        var (warn, critical) = DomainQueries.Days(settings.Items);
+        var rows = certs.Items.Select(x => DomainQueries.Row(x, now, warn, critical)).ToList();
+        var soon = rows.Where(r => r.State is CertificateRules.Warning or CertificateRules.Critical or CertificateRules.Expired).ToList();
+        var next = soon.Concat(rows.Where(r => r.State == CertificateRules.Ok)).Where(r => r.NotAfter is not null).OrderBy(r => r.NotAfter).ThenBy(r => r.Subject, StringComparer.Ordinal).Take(CertsListed)
+            .Select(r => new OverviewCert(r.Subject, r.State, r.NotAfter)).ToList();
+        var hours = new int[24];
+        foreach (var a in away.Items) hours[a.Hour] = a.All;
+        var data = new OverviewData([.. recent.Items], rows.Count(r => r.State != CertificateRules.Missing), soon.Count, rows.Count(r => r.State is CertificateRules.Critical or CertificateRules.Expired), rows.Count(r => r.State == CertificateRules.Missing), next,
+            [.. jobs.Items.Select(j => new OverviewJob(Caddy.Dns.DnsRules.FullName(j.Domain, j.Name), j.State, j.Last, j.At))], jobCounts.Items[0].Item2, jobCounts.Items[0].Item1,
+            blocks.Items[0].Item1, blocks.Items[0].Item2, away.Items.Sum(a => a.Rate), hours, last.Items);
+        menu.Update(data);      // the menu's badges keep what this read found (memory only)
+        return data;
+    }
+
+    private static string Host(string inet) => inet.Contains('/') ? inet[..inet.IndexOf('/')] : inet;
+}
+
+/// <summary>Today's numbers of the access log, from memory: the requests, the share of errors, the hours so far and the three busiest hosts. The first call of a day loads them from the statistics file once; no PostgreSQL.</summary>
+public sealed record TodayNumbers(long Requests, double ErrorRate, IReadOnlyList<long> Hours, IReadOnlyList<TodayCounters.HostCount> Hosts);
+
+public sealed class ReadTodayNumbers(AccessLogReader reader) : Service<None, TodayNumbers>
+{
+    public override ServiceInfo Info => new(Op.Execute, "proxy.read", Area.Admin);   // host names
+
+    protected override async ValueTask<Result<TodayNumbers>> Run(Call<None> c)
+    {
+        await reader.EnsureTodayAsync(c.Ct);
+        var today = reader.Today.Snapshot();
+        return new TodayNumbers(today.Requests, today.ErrorRate, today.Hours, reader.Today.TopHosts(3));
+    }
+}
+
+/// <param name="CachedOnly">Only what is in memory and still good: the answer has no view when a look would have to ask the proxy.</param>
+public sealed record HeadIn(bool CachedOnly = false);
+
+public sealed record HeadAnswer(ProxyLiveView? View);
+
+/// <summary>The head of the overview: what the proxy says now (the live view, kept in memory and rebuilt only when something changed, once in five minutes at the least: one look at the proxy and a few statements when it is rebuilt).</summary>
+public sealed class ReadHead(ProxyLive live) : Service<HeadIn, HeadAnswer>
+{
+    // stopgap: belongs in base (CODE-07) (finding 20): a read that may call something outside; the stores behind the live view open their own connections, so this is Execute.
+    public override ServiceInfo Info => new(Op.Execute, "proxy.read", Area.Admin);
+
+    protected override async ValueTask<Result<HeadAnswer>> Run(Call<HeadIn> c) =>
+        new HeadAnswer(c.In.CachedOnly ? live.Peek() : await live.CurrentAsync(c.Ct));
+}
+
+/// <summary>"Check again": the live view of the proxy is thrown away, so the next look asks the proxy.</summary>
+public sealed class RecheckProxy(ProxyLive live) : Service<None, None>
+{
+    public override ServiceInfo Info => new(Op.Execute, "proxy.read", Area.Admin);
+
+    protected override ValueTask<Result<None>> Run(Call<None> c)
+    {
+        live.Touch();
+        return ValueTask.FromResult<Result<None>>(default(None));
+    }
+}

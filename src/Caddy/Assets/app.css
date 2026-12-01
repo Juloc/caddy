@@ -1,0 +1,19 @@
+/* The app's own styles. The look comes from the base; here stands only what is special to this app.
+ * The colour of the app is ONE variable (COLOR-01): --accent-hue (an angle on the colour wheel, 0 to 360) or --accent-color (any colour, e.g. #00e5ff). */
+:root { --accent-color: #23a6a4; }
+
+/* faults are raspberry, not the base's red (the same colour as in 0.x; the one more variable COLOR-01 allows) */
+:root { --danger-hue: 5; }
+
+/* The page background in the style of Caddy's icon: only the accent (no second hue), light at the top, and one soft wave across the lower right.
+   Tokens only (COLOR-01); the wave is a shape (mask), its colour is the accent. */
+:root {
+  --page-bg:
+    radial-gradient(110% 60% at 10% -10%, light-dark(var(--accent-soft), color-mix(in oklab, var(--accent-soft) 55%, transparent)), transparent 72%),
+    linear-gradient(180deg, transparent 55%, light-dark(color-mix(in oklab, var(--accent-soft) 45%, transparent), color-mix(in oklab, var(--accent-soft) 22%, transparent))),
+    var(--bg);
+}
+body::after { content: ""; position: fixed; inset: auto 0 0 0; height: 46vh; z-index: -1; pointer-events: none;
+  background: light-dark(color-mix(in oklab, var(--accent) 16%, transparent), color-mix(in oklab, var(--accent) 9%, transparent));
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 400' preserveAspectRatio='none'%3E%3Cpath d='M0 400V330C180 250 330 215 500 205S800 140 1000 20V400Z'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 400' preserveAspectRatio='none'%3E%3Cpath d='M0 400V330C180 250 330 215 500 205S800 140 1000 20V400Z'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }

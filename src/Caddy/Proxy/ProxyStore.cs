@@ -139,20 +139,6 @@ public sealed class ProxyStore(NpgsqlDataSource db, SecretBox box)
     public Task<RouteData?> FindRouteAsync(Guid id, CancellationToken ct = default) =>
         db.FirstAsync($"select {RouteColumns} from routes where id = $1", ReadRoute, ct, id);
 
-    /// <summary>One page of routes, ordered by domain, label and prefix (LIST-01; the cursor is the key of the last row).</summary>
-    public async Task<Page<RouteData>> RoutesPageAsync(Guid? domainId, PageRequest page, CancellationToken ct = default)
-    {
-        string[]? after = Cursor.TryDecode(page.Cursor, 3, out var parts) ? parts : null;
-        var rows = await db.QueryAsync(
-            $"""
-             select {RouteColumns} from routes
-             where ($1::uuid is null or domain_id = $1)
-               and ($2::text is null or (label, path_prefix, id::text) > ($2, $3, $4))
-             order by label, path_prefix, id limit $5
-             """, ReadRoute, ct, domainId, after?[0], after?[1], after?[2], page.Limit + 1);
-        return Page<RouteData>.From(rows, page.Limit, r => Cursor.Encode(r.Label, r.PathPrefix, r.Id.ToString()));
-    }
-
     public async Task<Result<RouteData>> CreateRouteAsync(RouteData r, CancellationToken ct = default)
     {
         try

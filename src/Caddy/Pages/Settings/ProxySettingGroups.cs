@@ -1,0 +1,60 @@
+using Base.Ui;
+using Base.Web.Settings;
+using Caddy.Protection;
+using Caddy.Proxy;
+using Caddy.Shield;
+using Caddy.Statistics;
+
+namespace Caddy.Pages;
+
+/// <summary>One card of the proxy's settings: the settings that go together, drawn by the base's <c>SettingsGroup</c> (plain settings and lists, one to a line), each card one form that posts to <c>/settings/proxy?g=&lt;id&gt;</c>.</summary>
+internal sealed record SettingCard(string Id, string TitleKey, IReadOnlyList<SettingField> Fields)
+{
+    public static SettingCard Of(string id, string titleKey, params SettingField[] fields) => new(id, titleKey, fields);
+}
+
+/// <summary>
+/// The settings of the installation that are Caddy's own, in the cards of the proxy's settings page (OPS-03): every one of them is declared as a <c>SettingRule</c> (the rule decides what is stored; this only says how a field looks), and the test of the page reads the rules
+/// and the cards against each other, so a setting that is declared and not shown is named there with its reason (<see cref="Elsewhere"/>), and one that is shown and not declared cannot be.
+/// </summary>
+internal static class ProxySettingGroups
+{
+    /// <summary>The settings that are not on this page, with where they are changed: all the protection's (the limiter, the four rules with their action and length, the scanner's paths, the block lists, the countries) are on the pages of the protection (<c>/protection/rules</c>, <c>/protection/lists</c>, <c>/protection/countries</c>), so each setting has one place; the lists of addresses that belong to the pages of the protection (the own addresses are added on the exceptions page, `/protection/exceptions/own`, and removed there one by one; the front proxies the guard believes are on `/protection/proxies`, shown on the rules page beside the guard's state), and the country rule (a choice from a catalogue).</summary>
+    public static readonly string[] Elsewhere =
+        [ProtectionSettings.Allow, ProtectionSettings.GuardTrusted, ShieldService.CountryMode, ShieldService.CountryCodes, ShieldService.CountryContinents,
+         ShieldService.DropKey, ShieldService.FireholKey, ProtectionSettings.GuardOn, ProtectionSettings.GuardRequests, ProtectionSettings.GuardWindow, ProtectionSettings.GuardBurst, ProtectionSettings.GuardBlock,
+         ProtectionSettings.RateOn, ProtectionSettings.RatePerMinute, ProtectionSettings.RateMinutes, ProtectionSettings.ErrorsOn, ProtectionSettings.ErrorsMin, ProtectionSettings.ErrorsPercent,
+         ProtectionSettings.ScannerOn, ProtectionSettings.ScannerHits, ProtectionSettings.ScannerExtra, ProtectionSettings.AgentOn, ProtectionSettings.AgentMin,
+         .. ProtectionSettings.RuleNames.SelectMany(r => new[] { ProtectionSettings.MinutesKey(r), ProtectionSettings.ActionKey(r) })];
+
+    public static readonly IReadOnlyList<SettingCard> Cards =
+    [
+        SettingCard.Of("certs", "ps.g.certs",
+            SettingField.OneOf(ProxySettingRules.AcmeIssuer, "ps.acme_issuer", [new("acme", "ps.acme_issuer.acme"), new("internal", "ps.acme_issuer.internal")], "acme", "ps.acme_issuer_hint"),
+            SettingField.Text(ProxySettingRules.AcmeEmail, "ps.acme_email", 200, "", "ps.acme_email_hint"),
+            SettingField.Switch(ProxySettingRules.AcmeStaging, "ps.acme_staging", false, "ps.acme_staging_hint"),
+            SettingField.Text(ProxySettingRules.AcmeDirectory, "ps.acme_directory", 200, "", "ps.acme_directory_hint"),
+            SettingField.Number(ProxySettingRules.CertWarnDays, "ps.cert_warn", 2, 90, ProxySettingRules.DefaultWarnDays),
+            SettingField.Number(ProxySettingRules.CertCriticalDays, "ps.cert_critical", 1, 60, ProxySettingRules.DefaultCriticalDays)),
+        SettingCard.Of("gate", "ps.g.gate",
+            SettingField.Text(ProxySettingRules.GateAppUrl, "ps.gate_url", 200, "", "ps.gate_url_hint"),
+            SettingField.Text(ProxySettingRules.GateAppUpstream, "ps.gate_upstream", 200, "", "ps.gate_upstream_hint"),
+            SettingField.Number(ProxySettingRules.GatePublicPort, "ps.gate_port", 1, 65535, 443, "ps.gate_port_hint")),
+        SettingCard.Of("proxy", "ps.g.proxy",
+            SettingField.Text(ProxySettingRules.ProbeAddress, "ps.probe", 200, "", "ps.probe_hint"),
+            SettingField.Text(ProxySettingRules.AdminSocket, "ps.admin_socket", 200, "", "ps.admin_socket_hint"),
+            SettingField.Text(ProxySettingRules.SecretDirectory, "ps.secret_dir", 200, "", "ps.secret_dir_hint"),
+            SettingField.Text(ProxySettingRules.CanaryHost, "ps.canary_host", 253, "", "ps.canary_host_hint"),
+            SettingField.Number(ProxySettingRules.CanaryPort, "ps.canary_port", 1024, 65535, ProxySettingRules.DefaultCanaryPort)),
+        SettingCard.Of("ddns", "ps.g.ddns",
+            SettingField.List(ProxySettingRules.DdnsServicesV4, "ps.ddns_v4", 4, 200, "ps.ddns_hint"), SettingField.List(ProxySettingRules.DdnsServicesV6, "ps.ddns_v6", 4, 200, "ps.ddns_hint")),
+        SettingCard.Of("custom", "ps.g.custom", SettingField.List(ProxySettingRules.CustomHandlers, "ps.custom_handlers", 50, 60, "ps.custom_handlers_hint")),
+        SettingCard.Of("stats", "ps.g.stats",
+            SettingField.Switch(StatsSettings.EnabledKey, "ps.stats_enabled", true, "ps.stats_enabled_hint"),
+            SettingField.Number(StatsSettings.MaxKey, "ps.stats_max", StatsSettings.MinMegabytes, StatsSettings.MaxMegabytes, StatsSettings.DefaultMegabytes, "ps.stats_max_hint")),
+        SettingCard.Of("apps", "ps.g.apps", SettingField.List(Caddy.Apps.AppStore.ReservedKey, "ps.reserved", 50, 63, "ps.reserved_hint")),
+    ];
+
+    /// <summary>Every key a card shows.</summary>
+    public static IEnumerable<string> Keys => Cards.SelectMany(c => c.Fields.Select(f => f.Key));
+}

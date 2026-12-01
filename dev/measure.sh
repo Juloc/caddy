@@ -12,6 +12,7 @@ set -u
 cd "$(dirname "$0")/.."
 BASE=${BASE_URL:-http://localhost:8080}
 JAR=$(dev/login.sh)
+. dev/forms.sh
 IDLE=${IDLE:-300}; LIVE=${LIVE:-120}; RPS=${RPS:-100}; LOAD=${LOAD:-120}; BACKLOG=${BACKLOG:-1000000}
 DC="docker compose -f docker-compose.yml -f dev/test-caddy.yml"
 FAILS=0
@@ -58,12 +59,7 @@ measure() {
 }
 
 echo "== set-up: a route on app.example.com"
-api PUT /api/instance-settings/acme.issuer '{"value":"internal"}' >/dev/null
-if [ "$(api GET /api/routes | grep -c '"label":"app"')" = "0" ]; then
-  P=$(api POST /api/dns-providers '{"label":"fake","customerNumber":"1","endpoint":"http://fake-dns:8053/","apiKey":"smoke-key","apiPassword":"smoke-pass"}' | field 'd["id"]')
-  D=$(api POST /api/domains "{\"name\":\"example.com\",\"certPlan\":\"wildcard\",\"challenge\":\"dns\",\"dnsProviderId\":\"$P\"}" | field 'd["id"]')
-  api POST /api/routes "{\"domainId\":\"$D\",\"label\":\"app\",\"kind\":\"proxy\",\"upstreamHost\":\"upstream-a\",\"upstreamPort\":9000}" >/dev/null
-fi
+seed_basic
 dg=$(api POST /api/proxy/preview | field 'd["digest"]'); echo "apply: $(api POST /api/proxy/apply "{\"expect\":\"$dg\",\"acceptDrift\":true}" | field 'd["state"]')"
 sleep 90   # DuckDB is closed after 45 s without work; the set-up above must not be in the idle numbers
 echo "baseline: $(reader | cut -c1-200)"

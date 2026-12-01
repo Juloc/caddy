@@ -1,0 +1,75 @@
+using System.Globalization;
+using Base.Core;
+using Base.Service;
+using Base.Ui;
+using Caddy.Services;
+
+namespace Caddy.Pages;
+
+/// <summary>
+/// The chart of the head: the requests the guard refused, per hour of today or per day of the span (blocked, and over the rate limit). It counts many events, so it is not the page's own request: it arrives after the page in a box of a fixed height (SHELL-02) and has its own
+/// budget. The span is in the address (<c>p</c>), like the page's.
+/// </summary>
+[Part("/protection/chart", "protection.read")]
+public sealed class ProtectionChartPart(ReadProtectionChart read) : Part
+{
+    private ChartData _data = null!;
+
+    public override async ValueTask Load(PageContext c)
+    {
+        var result = await c.Run(read, new PeriodIn(c.Query(BackSpans.Param)));
+        if (!result.Ok) { c.Fail(result.Error!); return; }
+        _data = result.Value;
+    }
+
+    public override string TitleKey => "pr.chart";
+
+    public override IComponent Define()
+    {
+        var today = _data.Span == "today";
+        var points = new ChartPoint[_data.Blocked.Length];
+        for (var i = 0; i < points.Length; i++)
+        {
+            if (today)
+            {
+                // the tip of an hour names its span in the 24-hour clock, the same in both languages (a point's title is words of the data, not a text key)
+                var from = i.ToString("00", CultureInfo.InvariantCulture);
+                points[i] = new ChartPoint(from, [_data.Blocked[i], _data.Limited[i]], from + ":00–" + ((i + 1) % 24).ToString("00", CultureInfo.InvariantCulture) + ":00");
+            }
+            else
+            {
+                var day = _data.First.AddDays(i);
+                points[i] = new ChartPoint(day.Day.ToString(CultureInfo.InvariantCulture) + "." + day.Month.ToString(CultureInfo.InvariantCulture) + ".", [_data.Blocked[i], _data.Limited[i]], day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            }
+        }
+        return new Chart("pr-refused", [ChartSeries.Keyed("pr.legend.blocked", tone: "danger"), ChartSeries.Keyed("pr.legend.rate", tone: "warn")], points) { TitleKey = today ? "pr.chart" : "pr.chart.days", Height = 150 };
+    }
+}
+
+/// <summary>Whether the configuration that runs in the proxy has the guard at all: if an old apply or a hand edit removed it, no block holds and no limit counts, and the page says so. It asks the proxy, so it is a part.</summary>
+[Part("/protection/guard", "protection.read")]
+public sealed class GuardStatePart(ReadGuardState read) : Part
+{
+    private GuardState _state = new(null);
+
+    public override async ValueTask Load(PageContext c)
+    {
+        var result = await c.Run(read, default(None));
+        if (!result.Ok) { c.Fail(result.Error!); return; }
+        _state = result.Value;
+    }
+
+    public override IComponent Define() => new Line(_state.Live);
+
+    private sealed class Line(bool? live) : IComponent
+    {
+        public void Write(ref Html h)
+        {
+            h.Use("p/Protection.css");
+            h.Open(Tag.Div); h.Class("pr-guard"u8); if (live == false) h.Class("bad"u8);
+            Icon.Write(ref h, live == false ? Ic.Alert : live == true ? Ic.CheckCircle : Ic.Info);
+            h.Open(Tag.Span); h.T(live == false ? "prot.no_guard" : live == true ? "pr.guard_on" : "pr.guard_unknown"); h.Close(Tag.Span);
+            h.Close(Tag.Div);
+        }
+    }
+}
