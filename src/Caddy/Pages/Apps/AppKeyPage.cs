@@ -39,9 +39,10 @@ public sealed class AppKeyPage(ReadAppForm read, RotateGrantKey rotate) : Page
         const string id = "key-form";
         page.Title("ap.rotate.heading").AddDialog(new DialogCard("ap.rotate.heading", $"/apps/{g.Id}",
             [
-                new El(Tag.P, new Say("ap.rotate.for", ("name", g.Label))).Class("muted"),
-                new El(Tag.P, new T("ap.rotate.text")).Class("muted"),
-                new Form($"/apps/{g.Id}/key", new ChoiceTiles("overlap", "ap.rotate.old", Form, [new Tile("yes", "ap.rotate.overlap", "ap.rotate.overlap.line"), new Tile("no", "ap.rotate.now", "ap.rotate.now.line")], "yes")) { Id = id },
+                new El(Tag.Div,     // one stack: the sentences and the choice have room between them
+                    new El(Tag.P, new Say("ap.rotate.for", ("name", g.Label))).Class("muted"),
+                    new El(Tag.P, new T("ap.rotate.text")).Class("muted"),
+                    new Form($"/apps/{g.Id}/key", new ChoiceTiles("overlap", "ap.rotate.old", Form, [new Tile("yes", "ap.rotate.overlap", "ap.rotate.overlap.line"), new Tile("no", "ap.rotate.now", "ap.rotate.now.line")], "yes")) { Id = id }).Class("stack"),
             ], [], [new LinkButton($"/apps/{g.Id}", "common.cancel", ButtonKind.Quiet), new Button("ap.new_key", ButtonKind.Primary) { FormId = id, IconName = Ic.Key }], 's'));
     }
 }

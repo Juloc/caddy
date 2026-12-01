@@ -22,3 +22,6 @@ body::after { content: ""; position: fixed; inset: auto 0 0 0; height: 46vh; z-i
 .t-ghead { min-width: 0; }
 .t-ghead > :not(.t-gname) { flex: none; }
 .t-gname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* a notice that holds a button: the button has room above it (the notice's text and its step were one block) */
+.notice .cluster { margin-top: var(--s3); }
