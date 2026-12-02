@@ -18,7 +18,7 @@ Caddy moves from base 0.x (pages painted in the browser by a script from JSON ad
 - **Fixed:** the overview's DDNS tile no longer says "Up to date" on a red tile (its headline is the state of the first job in trouble).
 - **Not yet:** the README pictures are of the 0.x look and are renewed with the release; the move was not tried against a copy of the live database, a real proxy, provider or certificate (see `docs/migration-1.0.md`, "Not checked").
 
-## Unreleased: base 1.1.0 (the new look; on the branch of the move, nothing deployed)
+## Unreleased: base 1.1.1 (the new look of 1.1.0; on the branch of the move, nothing deployed)
 
 - **The look of base 1.1.0 (lavender crisp, the pill)** comes with the sync; Caddy keeps its petrol accent `#23a6a4` and its raspberry for faults. The head of the overview no longer paints its main button as a filled colour (the base's main button is a soft tint now): it takes the ink of the head.
 - **Changed, confirmations:** a question that is not a delete says so with its own icon (switch off an app: cross; reload the proxy: refresh; block an address from the statistics: shield); a delete shows the bin as before (the base's `Confirm` has no icon unless it is named).
