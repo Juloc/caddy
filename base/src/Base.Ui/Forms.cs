@@ -119,7 +119,7 @@ public sealed class FormState
 /// <summary>What a page answers to a post: go to another page, show the form again with its errors, or fail.</summary>
 public sealed class PageResult
 {
-    internal enum Kind { Redirect, ShowAgain, Show, Fail }
+    internal enum Kind { Redirect, ShowAgain, Show, Fail, Resume }
 
     internal Kind Which { get; }
     internal string? To { get; }
@@ -204,6 +204,16 @@ public sealed class PageResult
         HintCookie.Encode(hintKey, values ?? [], action);          // refuses a wrong name, number or link now, in the code that made it
         return new(Kind.Redirect, to, hintKey) { HintValues = values ?? [], HintAction = action };
     }
+
+    /// <summary>The id of the kept post that <see cref="ResumePost"/> runs again.</summary>
+    internal string? ResumeId { get; private init; }
+
+    /// <summary>
+    /// ONLY for the confirm page (AUTH-15; any other page that answers this is refused): the proof succeeded, so the post that was refused for want of it, kept by <paramref name="resumeId"/>, is run again by the server as the same page for the same session, and
+    /// its answer is the answer. When nothing is kept any more (too old, a restart, another session) the person goes to <paramref name="fallback"/> (a path of this server) with a hint that says to press again.
+    /// </summary>
+    public static PageResult ResumePost(string resumeId, string fallback) =>
+        RequestChecks.IsLocalPath(fallback) ? new(Kind.Resume, fallback) { ResumeId = resumeId } : throw new ArgumentException("A redirect goes to a path of this server.", nameof(fallback));
 
     /// <summary>The page is rendered again with what was entered and each error at its field; the status is 422. The error must name its fields.</summary>
     public static PageResult ShowAgain(Error error) =>

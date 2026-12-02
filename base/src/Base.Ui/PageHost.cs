@@ -52,6 +52,8 @@ public static class PageHost
         Assembly[] all = [typeof(Page).Assembly, .. appAssemblies];
         services.AddSingleton(new TextCatalog(Texts.Load(all)));
         services.AddSingleton(new Assets(all, new Dictionary<string, byte[]> { [AccentPresets.SwatchFile] = AccentPresets.SwatchCss() }));
+        // one memory of the posts that wait for a proof (AUTH-15) for every page of the app: the page that is refused and the confirm page are mapped by different calls
+        services.AddSingleton(sp => new ResumeMemory(sp.GetService<TimeProvider>()));
         services.AddSingleton(sp => new ErrorPages(sp.GetRequiredService<TextCatalog>(), sp.GetRequiredService<Assets>(), sp.GetService<ShellInfo>()));
         services.AddResponseCompression(o =>
         {
@@ -82,11 +84,12 @@ public static class PageHost
         var shell = sp.GetService<ShellInfo>();
         var errors = sp.GetRequiredService<ErrorPages>();
         var typed = new StepUpMemory(sp.GetService<TimeProvider>());
+        var resume = sp.GetRequiredService<ResumeMemory>();
         MapAccent(endpoints);
         foreach (var type in assemblies.SelectMany(a => a.GetTypes()).Where(t => !t.IsAbstract && t.IsAssignableTo(typeof(Page)) && include(t)))
         {
             var info = type.GetCustomAttribute<PageAttribute>() ?? throw new InvalidOperationException($"The page {type.Name} has no [Page(route, permission)].");
-            var runner = new PageRunner(ActivatorUtilities.CreateFactory(type, Type.EmptyTypes), OwnFiles(assets, type), info, type.GetCustomAttribute<BudgetAttribute>() ?? new BudgetAttribute { IsDefault = true }, assets, texts, app, log, shell, errors, typed);
+            var runner = new PageRunner(ActivatorUtilities.CreateFactory(type, Type.EmptyTypes), OwnFiles(assets, type), info, type.GetCustomAttribute<BudgetAttribute>() ?? new BudgetAttribute { IsDefault = true }, assets, texts, app, log, shell, errors, typed, resume);
             if (!info.PostOnly) endpoints.MapGet(info.Route, runner.GetAsync).ExcludeFromDescription();
             // a page takes a post only when it overrides Post: any other page answers 405 to it
             if (type.GetMethod(nameof(Page.Post))!.DeclaringType != typeof(Page)) endpoints.MapPost(info.Route, runner.PostAsync).ExcludeFromDescription();
@@ -97,7 +100,7 @@ public static class PageHost
             var part = type.GetCustomAttribute<PartAttribute>() ?? throw new InvalidOperationException($"The part {type.Name} has no [Part(route, permission)].");
             var make = ActivatorUtilities.CreateFactory(type, Type.EmptyTypes);
             var info = new PageAttribute(part.Route, part.Permission);
-            var runner = new PageRunner((sp, _) => new PartPage((Part)make(sp, null)), OwnFiles(assets, type), info, type.GetCustomAttribute<BudgetAttribute>() ?? new BudgetAttribute { IsDefault = true }, assets, texts, app, log, shell, errors, typed, isPart: true);
+            var runner = new PageRunner((sp, _) => new PartPage((Part)make(sp, null)), OwnFiles(assets, type), info, type.GetCustomAttribute<BudgetAttribute>() ?? new BudgetAttribute { IsDefault = true }, assets, texts, app, log, shell, errors, typed, resume, isPart: true);
             endpoints.MapGet(info.Route, runner.GetAsync).ExcludeFromDescription();
         }
         return endpoints;
@@ -134,7 +137,7 @@ public static class PageHost
 /// The steps of one request for one page. Made once per page at start; holds nothing of a request. This is the one place where a page is guarded
 /// (SEC-03): the session, the permission and, for a changing request, the origin and the form token (SEC-04).
 /// </summary>
-internal sealed class PageRunner(ObjectFactory make, string[] ownFiles, PageAttribute info, BudgetAttribute budget, Assets assets, TextCatalog texts, AppId app, ILogger log, ShellInfo? shell, ErrorPages errors, StepUpMemory typed, bool isPart = false)
+internal sealed class PageRunner(ObjectFactory make, string[] ownFiles, PageAttribute info, BudgetAttribute budget, Assets assets, TextCatalog texts, AppId app, ILogger log, ShellInfo? shell, ErrorPages errors, StepUpMemory typed, ResumeMemory resume, bool isPart = false)
 {
     /// <summary>The body of a posted page at most (SEC-04), unless the page declares its own limit: a form is small; a larger body is refused while it is read.</summary>
     private int MaxPostBytes => info.MaxBody;
@@ -205,9 +208,9 @@ internal sealed class PageRunner(ObjectFactory make, string[] ownFiles, PageAttr
         // load: all data, before the first byte is written
         var page = (Page)_make(ctx.RequestServices, null);
         page.Begin(_keep);
-        var pc = new PageContext(scope, caller, ctx.Request, ct);
+        var pc = new PageContext(scope, caller, ctx.Request, ct, memory: resume);
         await page.Load(pc);
-        if (pc.StepUp is { } confirm) { SeeOther(ctx, scope, ConfirmAddress(ctx, confirm), t0, t1); return; }
+        if (pc.StepUp is { } confirm) { SeeOther(ctx, scope, ConfirmAddress(ctx.Request.Path.ToUriComponent() + ctx.Request.QueryString.ToUriComponent(), confirm, null), t0, t1); return; }
         if (pc.Error is { } failed) { await Plain(ctx, failed, caller); return; }
         if (pc.RedirectTo is { } to) { SeeOther(ctx, scope, to, t0, t1); return; }
         var t2 = Stopwatch.GetTimestamp();
@@ -313,18 +316,77 @@ internal sealed class PageRunner(ObjectFactory make, string[] ownFiles, PageAttr
             return;
         }
 
+        await RunPostAsync(ctx, scope, caller, form, null, t0, t1);
+    }
+
+    /// <summary>
+    /// What the page does with a form that has passed the guard, and what the pipeline does with its answer. Also the re-run of a post after a proof (AUTH-15, <paramref name="resumed"/>): the guard of the original post (origin, fetch site, body limit, token) has passed
+    /// then and is checked once more by <see cref="Holds"/>, the request that brings it here is the confirm page's own post (which passed the same guard), and the permission is asked again, here.
+    /// </summary>
+    private async Task RunPostAsync(HttpContext ctx, RequestScope scope, Caller? caller, FormData form, ResumedPost? resumed, long t0, long t1)
+    {
+        var request = ctx.Request;
+        var ct = ctx.RequestAborted;
+        if (resumed is not null && caller is not null && !info.IsPublic && !scope.Allows(info.Permission)) { await Plain(ctx, Error.Forbidden(), caller); return; }
+        // a post that is run again after a proof reads the request it was posted as: the original path, query, route values and form (the confirm page's own request carries none of them); put back when it is over
+        Microsoft.AspNetCore.Http.PathString savedPath = default;
+        Microsoft.AspNetCore.Http.QueryString savedQuery = default;
+        Microsoft.AspNetCore.Http.IFormCollection? savedForm = null;
+        Microsoft.AspNetCore.Routing.RouteValueDictionary? savedRoute = null;
+        if (resumed is not null)
+        {
+            savedPath = request.Path; savedQuery = request.QueryString; savedForm = request.Form; savedRoute = request.RouteValues;
+            request.Path = resumed.Path;
+            request.QueryString = new Microsoft.AspNetCore.Http.QueryString(resumed.Query);
+            request.Form = form.Raw;
+            request.RouteValues = new Microsoft.AspNetCore.Routing.RouteValueDictionary(resumed.Route.ToDictionary(r => r.Key, r => (object?)r.Value));
+        }
+        try { await FinishPostAsync(ctx, scope, caller, form, resumed, t0, t1); }
+        finally
+        {
+            if (resumed is not null)
+            {
+                request.Path = savedPath; request.QueryString = savedQuery; request.Form = savedForm!; request.RouteValues = savedRoute!;
+            }
+        }
+    }
+
+    private async Task FinishPostAsync(HttpContext ctx, RequestScope scope, Caller? caller, FormData form, ResumedPost? resumed, long t0, long t1)
+    {
+        var request = ctx.Request;
+        var ct = ctx.RequestAborted;
         var page = (Page)_make(ctx.RequestServices, null);
         page.Begin(_keep);
-        var pc = new PageContext(scope, caller, request, ct);
+        var pc = new PageContext(scope, caller, request, ct, resumed, resume);
         var result = await page.Post(pc, form);
         if (pc.StepUp is { } confirm)
         {
-            // the person is sent to confirm and back to this page: what they typed (but nothing secret) waits for them in the memory of this server, for this session and this page
-            if (caller is not null) if (_keep is not null) typed.Keep(caller.SessionId, request.Path.Value ?? "/", form.Raw, _keep);
-            SeeOther(ctx, scope, ConfirmAddress(ctx, confirm), t0, t1);
+            // the person is sent to confirm and back to this page: what they typed (but nothing secret) waits for them in the memory of this server, for this session and this page,
+            // and the whole post waits for the proof (a post that is run again after a proof does not wait a second time: the person confirms again and presses again)
+            var path = resumed?.Path ?? request.Path.Value ?? "/";
+            if (caller is not null) if (_keep is not null) typed.Keep(caller.SessionId, path, form.Raw, _keep);
+            var kept = resumed is null && caller is not null ? KeepForProof(ctx, caller, form) : null;
+            SeeOther(ctx, scope, ConfirmAddress(resumed?.PathAndQuery ?? request.Path.ToUriComponent() + request.QueryString.ToUriComponent(), confirm, kept), t0, t1);
             return;
         }
         if (pc.Error is { } failed) { await Plain(ctx, failed, caller); return; }
+
+        if (result.Which == PageResult.Kind.Resume)
+        {
+            // only the confirm page may answer so, and only after its proof succeeded (its Post says so): the person has a proof now, which this request's caller does not know yet
+            if (info.Route != StepUpRule.ConfirmPath || caller is null) { await Plain(ctx, Error.Invalid("invalid", "This page takes no such step."), caller); return; }
+            scope.MarkConfirmed((ctx.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow());
+            caller = scope.Caller!;
+            var post = resume.Take(caller.SessionId, result.ResumeId);
+            if (post is not null && post.Runner.Holds(post, caller))
+            {
+                var data = new FormData(new Microsoft.AspNetCore.Http.FormCollection(post.Fields.ToDictionary(f => f.Key, f => f.Value)));
+                await post.Runner.RunPostAsync(ctx, scope, caller, data, post, t0, t1);
+                return;
+            }
+            // nothing is kept any more (too old, the server started again, another session): never nothing, the person is told to press again
+            result = PageResult.Redirect(result.To!, "stepup.resume_lost");
+        }
 
         switch (result.Which)
         {
@@ -347,7 +409,7 @@ internal sealed class PageRunner(ObjectFactory make, string[] ownFiles, PageAttr
             case PageResult.Kind.ShowAgain:
                 // the page is rendered again: its data is loaded as for a visit, the fields show what was entered and each error stands at its field
                 await page.Load(pc);
-                if (pc.StepUp is { } confirmAgain) { SeeOther(ctx, scope, ConfirmAddress(ctx, confirmAgain), t0, t1); return; }
+                if (pc.StepUp is { } confirmAgain) { SeeOther(ctx, scope, ConfirmAddress(resumed?.PathAndQuery ?? request.Path.ToUriComponent() + request.QueryString.ToUriComponent(), confirmAgain, null), t0, t1); return; }
                 if (pc.Error is { } loadFailed) { await Plain(ctx, loadFailed, caller); return; }
                 if (pc.RedirectTo is { } elsewhere) { SeeOther(ctx, scope, elsewhere, t0, t1); return; }
                 page.SetForm(new FormState(form, result.Error!.Fields, result.Error.Fields is { Count: > 0 } ? null : result.Error));
@@ -360,6 +422,34 @@ internal sealed class PageRunner(ObjectFactory make, string[] ownFiles, PageAttr
                 return;
         }
     }
+
+    /// <summary>
+    /// Keeps the post of this request for the step-up that refused it (AUTH-15) and returns the id for the confirm page's address; null when it is not kept (the page opted out, an upload is part of it, it is the confirm page itself, the memory is full): the person then presses again.
+    /// The token field is not kept (the session's own token is checked at the re-run against what the post carried).
+    /// </summary>
+    private string? KeepForProof(HttpContext ctx, Caller caller, FormData form)
+    {
+        var request = ctx.Request;
+        if (!info.ResumeOnStepUp || info.Route == StepUpRule.ConfirmPath || info.IsPublic || request.Form.Files.Count > 0) return null;
+        var fields = new Dictionary<string, Microsoft.Extensions.Primitives.StringValues>();
+        long size = 0;
+        foreach (var (name, values) in form.Raw)
+        {
+            if (name == RequestChecks.TokenField) continue;
+            size += name.Length + values.Sum(v => (long)(v?.Length ?? 0));
+            if (size > MaxPostBytes) return null;                     // cannot be larger than the body that was let in, but the memory never relies on that
+            fields[name] = values;
+        }
+        var route = request.RouteValues.Where(r => r.Value is not null).ToDictionary(r => r.Key, r => Convert.ToString(r.Value, CultureInfo.InvariantCulture) ?? "");
+        return resume.Keep(new ResumedPost
+        {
+            Session = caller.SessionId, Runner = this, Path = request.Path.Value ?? "/", Query = request.QueryString.ToUriComponent(), Route = route, Fields = fields,
+            Token = request.Headers[RequestChecks.Header] == "1" ? null : form.Get(RequestChecks.TokenField), Until = resume.UntilFromNow(),
+        });
+    }
+
+    /// <summary>The check of the form token once more, at the re-run: the post carried the session's token (or the script header), and the session is still the one that has it.</summary>
+    private bool Holds(ResumedPost post, Caller caller) => post.Token is null || RequestChecks.TokenEquals(post.Token, caller.FormToken);
 
     private static readonly Error Refused = Error.Forbidden("request.refused", "Request refused.");
     private static readonly Error TooLarge = new(ErrorKind.TooLarge, "too_large", "The request is too large.");
@@ -478,13 +568,14 @@ internal sealed class PageRunner(ObjectFactory make, string[] ownFiles, PageAttr
     /// Where a step that needs a fresh proof leads (AUTH-15): the confirm page, with what the proof is for and the page to come back to, which is this request's own address (a page of a step has a get).
     /// Only a path of this server is ever passed on.
     /// </summary>
-    private static string ConfirmAddress(HttpContext ctx, Error needed)
+    private static string ConfirmAddress(string address, Error needed, string? resumeId)
     {
-        var back = RequestChecks.LocalOrNull(ctx.Request.Path.ToUriComponent() + ctx.Request.QueryString.ToUriComponent());
+        var back = RequestChecks.LocalOrNull(address);
         var purpose = needed.Fields is { } f && f.TryGetValue(StepUpRule.PurposeField, out var p) ? p : null;
-        var parts = new List<string>(2);
+        var parts = new List<string>(3);
         if (purpose is not null) parts.Add("purpose=" + Uri.EscapeDataString(purpose));
         if (back is not null) parts.Add("next=" + Uri.EscapeDataString(back));
+        if (resumeId is not null) parts.Add("resume=" + resumeId);              // base64url: nothing to escape
         return parts.Count == 0 ? StepUpRule.ConfirmPath : StepUpRule.ConfirmPath + "?" + string.Join('&', parts);
     }
 

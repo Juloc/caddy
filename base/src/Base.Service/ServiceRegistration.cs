@@ -44,7 +44,9 @@ public static class ServiceRegistration
     /// </summary>
     public static void VerifyServices(this IServiceProvider services)
     {
-        foreach (var s in services.GetServices<IService>())
+        var all = services.GetServices<IService>().ToList();
+        ToolMarks.Verify(all);
+        foreach (var s in all)
         {
             var info = s.Info;
             // a proof that is used up needs a step-up to spend and a transaction of its own to spend it in

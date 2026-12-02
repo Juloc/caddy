@@ -11,6 +11,10 @@
 # skipped and named in the last line; it never turns the check red. BASE_REPO names the base repository for the file rules (default: ../base).
 # Logs of a red run stay in ~/.cache/base-check/<app>/ for reading.
 set -uo pipefail
+
+# a full disk stopped the whole machine once (LESSONS): nothing heavy starts above 85 % on /
+disk_full() { local used; used=$(df -P / | awk 'NR==2 { sub("%", "", $5); print $5 }'); [ -n "$used" ] && [ "$used" -gt 85 ] && { echo "the disk is ${used} % full: free some room first (no build, browser or test above 85 %)" >&2; return 0; }; return 1; }
+if disk_full; then exit 2; fi
 here="$(cd "$(dirname "$0")" && pwd)"
 if [ -f "$here/../MANIFEST" ]; then root="$(cd "$here/../.." && pwd)"; is_app=1; else root="$(cd "$here/.." && pwd)"; is_app=0; fi
 cd "$root" || exit 2
