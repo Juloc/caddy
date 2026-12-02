@@ -100,6 +100,7 @@ internal sealed class HeadQuery
 }
 
 /// <summary>The list of domains by name, twenty-five to a page: each row with the label of its provider, its routes, its jobs and the certificate of it that runs out first. All of it in ONE trip, none per row.</summary>
+[Tool(Main = true)]
 public sealed class ReadDomainList(TimeProvider clock) : Service<PageIn, DomainList>
 {
     public override ServiceInfo Info => new(Op.Read, "proxy.read");
@@ -129,6 +130,7 @@ public sealed class ReadDomainList(TimeProvider clock) : Service<PageIn, DomainL
 }
 
 /// <summary>The head of one domain's page (the edit page and the tabs that need nothing else).</summary>
+[Tool]
 public sealed class ReadDomain(TimeProvider clock) : Service<ById, DomainHead>
 {
     public override ServiceInfo Info => new(Op.Read, "proxy.read");
@@ -148,6 +150,7 @@ public sealed record DomainCerts(DomainHead Head, IReadOnlyList<CertificateRow> 
 /// The certificates of one domain: every name the plan and the routes of the domain need a certificate of its own for (the wildcard, the apex, the extra wildcards, a route's own name), with what the proxy served at the last check. The names are worked
 /// out by the builder's own rule from the domain and its routes (ConfigBuilder.ManagedNames); no proxy is asked, the checks are stored.
 /// </summary>
+[Tool]
 public sealed class ReadDomainCerts(TimeProvider clock) : Service<ById, DomainCerts>
 {
     public override ServiceInfo Info => new(Op.Read, "proxy.read");
@@ -173,6 +176,7 @@ public sealed class ReadDomainCerts(TimeProvider clock) : Service<ById, DomainCe
 public sealed record DomainRoutes(DomainHead Head, Page<RouteData> Routes);
 
 /// <summary>The routes of one domain by label and path, fifty to a page (the tab "Routes" of the domain page; the routes themselves are edited on their own pages).</summary>
+[Tool]
 public sealed class ReadDomainRoutes(TimeProvider clock) : Service<DomainPageIn, DomainRoutes>
 {
     public override ServiceInfo Info => new(Op.Read, "proxy.read");
@@ -201,6 +205,7 @@ internal static class DomainWrites
             r => new ProviderData(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetBoolean(5)), ct, id.Value);
 }
 
+[NoTool("changes the proxy's setup or its data; a person decides")]
 public sealed class CreateDomain : Service<DomainRequest, DomainData>
 {
     public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
@@ -220,6 +225,7 @@ public sealed class CreateDomain : Service<DomainRequest, DomainData>
     }
 }
 
+[NoTool("changes the proxy's setup or its data; a person decides")]
 public sealed class UpdateDomain : Service<DomainRequest, DomainData>
 {
     public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
@@ -243,6 +249,7 @@ public sealed class UpdateDomain : Service<DomainRequest, DomainData>
 public sealed record EnabledChange(Guid Id, bool Enabled);
 
 /// <summary>Switches a domain off or on and changes nothing else (the button of the edit page): its routes then stay out of, or go into, the next apply.</summary>
+[NoTool("changes the proxy's setup or its data; a person decides")]
 public sealed class SetDomainEnabled : Service<EnabledChange, None>
 {
     public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
@@ -251,9 +258,10 @@ public sealed class SetDomainEnabled : Service<EnabledChange, None>
         await c.Tx.ExecAsync("update domains set enabled = $2 where id = $1", c.Ct, c.In.Id, c.In.Enabled) == 1 ? default(None) : Error.NotFound();
 }
 
+[NoTool("deletes; a person decides")]
 public sealed class DeleteDomain : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
+    public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin) { Danger = Danger.Dangerous };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {

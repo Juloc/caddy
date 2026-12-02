@@ -276,6 +276,11 @@ stepup.hub = Melde dich bei {hub} noch einmal an. Danach kommst du hierher zurü
 stepup.code = Code
 stepup.confirm = Bestätigen
 stepup.done = Bestätigt. Du kannst jetzt weitermachen.
+stepup.continue = Weiter
+stepup.resume_ready = Du bist bestätigt. Mit „Weiter“ schließt du ab, was du begonnen hast.
+stepup.resume_gone = Was du begonnen hast, ist nicht mehr gespeichert. Bitte drücke den Knopf noch einmal.
+stepup.resume_lost = Bestätigt. Was du begonnen hast, ist nicht mehr gespeichert: bitte drücke den Knopf noch einmal.
+stepup.for.people.delete = Eine Person zu löschen lässt sich nicht rückgängig machen. Bestätige, dass du es bist, bevor es geschieht.
 
 install.title = Installation
 install.proxies = Vertraute Proxys

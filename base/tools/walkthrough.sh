@@ -19,6 +19,10 @@
 # WALK_PROJECT names the app's project folder when the script cannot tell; WALK_CHROME the browser; WALK_BUILT=1 skips the build.
 # Exit code 0: nothing found. 1: faults (listed). 2: the walkthrough itself failed. 3: it cannot run here (no Chromium or no Docker).
 set -uo pipefail
+
+# a full disk stopped the whole machine once (LESSONS): nothing heavy starts above 85 % on /
+disk_full() { local used; used=$(df -P / | awk 'NR==2 { sub("%", "", $5); print $5 }'); [ -n "$used" ] && [ "$used" -gt 85 ] && { echo "the disk is ${used} % full: free some room first (no build, browser or test above 85 %)" >&2; return 0; }; return 1; }
+if disk_full; then exit 2; fi
 pictures_dir=""; pictures=""
 if [ "${1:-}" = --pictures ]; then
   pictures_dir="${2:-}"; pictures="${3:-}"
@@ -65,6 +69,9 @@ cleanup() {
   rm -rf "$work"
 }
 trap cleanup EXIT
+# the browser profile and Chromium's own temporary folders (org.chromium.Chromium.*) live under $work, so the trap removes them whatever happens;
+# $work is short on purpose: Chromium's socket path inside it must stay under the 108 characters of a Unix socket
+export TMPDIR="$work"
 
 export DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
 if [ "${WALK_BUILT:-}" != 1 ]; then

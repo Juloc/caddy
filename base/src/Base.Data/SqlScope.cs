@@ -19,6 +19,9 @@ public sealed class SqlScope(NpgsqlDataSource read) : IBatchSender, IAsyncDispos
     /// <summary>How many times this request took the read connection (more than once only after <see cref="ReleaseAsync"/>).</summary>
     public int Opened { get; private set; }
     public int Statements { get; private set; }
+
+    /// <summary>True while the request holds its read connection (after a statement, until <see cref="ReleaseAsync"/>): what a stream must not do while it waits.</summary>
+    public bool Holds => _conn is not null;
     public TimeSpan DbTime => Stopwatch.GetElapsedTime(0, _ticks);
 
     /// <summary>Starts a batch: several statements that travel to the server together.</summary>

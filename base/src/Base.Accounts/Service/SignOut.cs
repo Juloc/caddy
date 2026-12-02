@@ -7,6 +7,7 @@ namespace Base.Accounts;
 /// Ends the session of the caller on the server (AUTH-04): the row is deleted, so the cookie is worth nothing even if somebody kept it. Any signed-in person may do it, whatever
 /// the role (<see cref="Permissions.Session"/>). Execute: the logic owns its statements, and the page clears the cookie.
 /// </summary>
+[NoTool("a service of the accounts is never a tool (TOOL-04)")]
 public sealed class SignOut(AccountService accounts) : Service<None, None>
 {
     public override ServiceInfo Info => new(Op.Execute, Permissions.Session);

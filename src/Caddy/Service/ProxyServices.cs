@@ -16,6 +16,7 @@ internal static class ProxyTouch
     public static Result<T> After<T, TIn>(Call<TIn> c, Result<T> result) { if (result.Ok) c.Wrote(); return result; }
 }
 
+[NoTool("a second, plain list of what ReadDomainList already gives")]
 public sealed class ReadDomains(ProxyStore store) : Service<PageIn, Page<DomainData>>
 {
     public override ServiceInfo Info => new(Op.Execute, "proxy.read");
@@ -30,6 +31,7 @@ public sealed class ReadDomains(ProxyStore store) : Service<PageIn, Page<DomainD
 
 /// <summary>The status the dev scripts and the overview read: the live configuration (one call to the proxy), the record, what waits, certificates, DDNS.</summary>
 [ServiceEndpoint("GET", "/api/proxy/status")]
+[Tool(Main = true)]
 public sealed class ReadProxyStatus(ProxyStatusService status) : Service<None, ProxyStatus>
 {
     public override ServiceInfo Info => new(Op.Execute, "proxy.read");
@@ -38,6 +40,7 @@ public sealed class ReadProxyStatus(ProxyStatusService status) : Service<None, P
 
 /// <summary>A preview changes nothing, but it shows the whole live configuration: the administrator.</summary>
 [ServiceEndpoint("POST", "/api/proxy/preview")]
+[NoTool("part of the apply flow that reaches the live proxy")]
 public sealed class PreviewApply(ProxyStore data, RevisionStore revisions, IProxyGateway gateway, IProxySettingsSource settings) : Service<None, PreviewResult>
 {
     public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin);
@@ -46,9 +49,10 @@ public sealed class PreviewApply(ProxyStore data, RevisionStore revisions, IProx
 
 /// <summary>The apply: the steps of section 2 with the rollback; it answers with how it ended (the state is in the answer, not in an error).</summary>
 [ServiceEndpoint("POST", "/api/proxy/apply")]
+[NoTool("applies the setup to the live proxy; a person decides")]
 public sealed class Apply(ApplyEngine engine, CertificateService certificates) : Service<ApplyIn, ApplyOutcome>
 {
-    public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin);
+    public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin) { Danger = Danger.Dangerous };
     protected override Error? Validate(ApplyIn input) => (input.Reason ?? "").Trim().Length > 500 ? new Error(ErrorKind.Invalid, "invalid", "The input is not valid.", new Dictionary<string, string> { ["reason"] = Validator.TooLong }) : null;
     protected override async ValueTask<Result<ApplyOutcome>> Run(Call<ApplyIn> c) =>
         ProxyTouch.After(c, await engine.ApplyAsync(new ApplyRequest(c.UserId, c.Caller.Name, (c.In.Reason ?? "").Trim(), c.In.Expect, c.In.AcceptDrift ?? false, AfterSealed: _ => { certificates.Trigger(); return Task.CompletedTask; }), c.Ct));
@@ -56,6 +60,7 @@ public sealed class Apply(ApplyEngine engine, CertificateService certificates) :
 
 public sealed record CertificateList(IReadOnlyList<CertificateRow> Items);
 
+[Tool(Main = true)]
 public sealed class ReadCertificates(CertificateService certificates) : Service<None, CertificateList>
 {
     public override ServiceInfo Info => new(Op.Execute, "proxy.read");
@@ -63,6 +68,7 @@ public sealed class ReadCertificates(CertificateService certificates) : Service<
 }
 
 /// <summary>TLS handshakes to the proxy (outside), so Execute.</summary>
+[NoTool("makes the proxy check its certificates now; a person decides")]
 public sealed class CheckCertificates(CertificateService certificates) : Service<None, CertificateList>
 {
     public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin);
@@ -74,6 +80,7 @@ public sealed class CheckCertificates(CertificateService certificates) : Service
 }
 
 [ServiceEndpoint("GET", "/api/revisions")]
+[Tool(Main = true)]
 public sealed class ReadRevisions(RevisionStore revisions) : Service<PageIn, Page<Revision>>
 {
     public override ServiceInfo Info => new(Op.Execute, "proxy.read");
@@ -81,6 +88,7 @@ public sealed class ReadRevisions(RevisionStore revisions) : Service<PageIn, Pag
 }
 
 [ServiceEndpoint("GET", "/api/revisions/{id}")]
+[Tool]
 public sealed class ReadRevision(RevisionStore revisions) : Service<ById, RevisionView>
 {
     public override ServiceInfo Info => new(Op.Execute, "proxy.read");
@@ -90,6 +98,7 @@ public sealed class ReadRevision(RevisionStore revisions) : Service<ById, Revisi
 
 /// <summary>"Back to this one": the same preview as for any apply (a route that was open then is open again at once, so it is shown first).</summary>
 [ServiceEndpoint("POST", "/api/revisions/{id}/preview")]
+[NoTool("part of the apply flow that reaches the live proxy")]
 public sealed class PreviewBackTo(ProxyStore store, RevisionStore revisions, IProxyGateway gateway, IProxySettingsSource settings) : Service<ById, PreviewResult>
 {
     public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin);
@@ -101,9 +110,10 @@ public sealed class PreviewBackTo(ProxyStore store, RevisionStore revisions, IPr
 }
 
 [ServiceEndpoint("POST", "/api/revisions/{id}/back-to")]
+[NoTool("applies the setup to the live proxy; a person decides")]
 public sealed class ApplyBackTo(RevisionStore revisions, ProxyStore store, ApplyEngine engine, CertificateService certificates) : Service<BackToIn, ApplyOutcome>
 {
-    public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin);
+    public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin) { Danger = Danger.Dangerous };
     protected override Error? Validate(BackToIn input) => string.IsNullOrEmpty(input.Expect) ? Error.Invalid("apply.preview_required", "Look at the preview first.") : null;
     protected override async ValueTask<Result<ApplyOutcome>> Run(Call<BackToIn> c)
     {

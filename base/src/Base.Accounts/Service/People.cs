@@ -17,6 +17,7 @@ public sealed record PeopleQuery(string? After, int Limit)
 /// The people of the app (administration), one page by cursor on the name (LIST-01): the rows after the last one seen, one more than asked so the page knows whether there is a next one, each with the end of the open invitation, all in ONE statement
 /// on one trip, however many people there are. Whoever holds <see cref="BasePermissions.People"/> (the role admin always) may ask. An account that has not finished its own setup and has no invitation is not a person yet and is not listed (as in 0.x).
 /// </summary>
+[NoTool("a service of the accounts is never a tool (TOOL-04)")]
 public sealed class ListPeople(TimeProvider clock) : Service<PeopleQuery, Page<PersonListed>>
 {
     public override ServiceInfo Info => new(Op.Read, BasePermissions.People, Area.Admin);
@@ -31,6 +32,7 @@ public sealed class ListPeople(TimeProvider clock) : Service<PeopleQuery, Page<P
 }
 
 /// <summary>One person (a page that names a person: "Delete anna?"), as the list shows them; "no such person" when the id is none.</summary>
+[NoTool("a service of the accounts is never a tool (TOOL-04)")]
 public sealed class ReadPerson(TimeProvider clock) : Service<Guid, PersonListed>
 {
     public override ServiceInfo Info => new(Op.Read, BasePermissions.People, Area.Admin);
@@ -43,6 +45,7 @@ public sealed class ReadPerson(TimeProvider clock) : Service<Guid, PersonListed>
 }
 
 /// <summary>The roles of the app, for a form that names one (the same list the people service holds).</summary>
+[NoTool("a service of the accounts is never a tool (TOOL-04)")]
 public sealed class ReadRoles(AppRoles roles) : Service<None, IReadOnlyList<AppRole>>
 {
     public override ServiceInfo Info => new(Op.Read, BasePermissions.People, Area.Admin);
@@ -54,6 +57,7 @@ public sealed class ReadRoles(AppRoles roles) : Service<None, IReadOnlyList<AppR
 public sealed record PersonWithRoles(PersonListed Person, IReadOnlyList<AppRole> Roles);
 
 /// <summary>The page read of "change the role": the person (as the list shows them) and the roles of the app, which are in memory, so it is one call and one statement (design 6, one page read).</summary>
+[NoTool("a service of the accounts is never a tool (TOOL-04)")]
 public sealed class ReadPersonWithRoles(TimeProvider clock, AppRoles roles) : Service<Guid, PersonWithRoles>
 {
     public override ServiceInfo Info => new(Op.Read, BasePermissions.People, Area.Admin);
@@ -72,9 +76,10 @@ public sealed record AddPersonInput(string Name, string Role);
 /// Makes a person by invitation (AUTH-11): the answer holds the person and the invitation, whose token is shown to the administrator ONCE. The logic checks the name (1 to 32 of a-z, 0-9, dot, dash, underscore), that the role exists and that
 /// the name is free, and writes the history with the name of the administrator (AUTH-10). Execute: the logic owns its statements (a person and an invitation, in order) and hashes nothing; it sits here with the other people services.
 /// </summary>
+[NoTool("a service of the accounts is never a tool (TOOL-04)")]
 public sealed class AddPerson(PeopleService people) : Service<AddPersonInput, PersonCreated>
 {
-    public override ServiceInfo Info => new(Op.Execute, BasePermissions.People, Area.Admin);
+    public override ServiceInfo Info => new(Op.Execute, BasePermissions.People, Area.Admin) { Danger = Danger.Dangerous };
 
     protected override Error? Validate(AddPersonInput input)
     {
@@ -89,6 +94,7 @@ public sealed class AddPerson(PeopleService people) : Service<AddPersonInput, Pe
 }
 
 /// <summary>A new invitation link for a person who has not finished the setup: the old link stops working at once (one link per person), and the new token is shown once.</summary>
+[NoTool("a service of the accounts is never a tool (TOOL-04)")]
 public sealed class InvitePersonAgain(PeopleService people) : Service<Guid, Invitation>
 {
     public override ServiceInfo Info => new(Op.Execute, BasePermissions.People, Area.Admin);
@@ -103,9 +109,10 @@ public sealed record SetRoleInput(Guid Person, string Role);
 /// Changes the one role of a person. The last active administrator cannot lose the role (AUTH-12, in the logic and again in the statement), and the role of a person of the hub comes from the hub. The change applies at once: the
 /// guard reads the role from the database, so a session that is open sees it on its next request.
 /// </summary>
+[NoTool("a service of the accounts is never a tool (TOOL-04)")]
 public sealed class SetPersonRole(PeopleService people) : Service<SetRoleInput, None>
 {
-    public override ServiceInfo Info => new(Op.Execute, BasePermissions.People, Area.Admin);
+    public override ServiceInfo Info => new(Op.Execute, BasePermissions.People, Area.Admin) { Danger = Danger.Dangerous };
 
     protected override Error? Validate(SetRoleInput input)
     {
@@ -124,9 +131,10 @@ public sealed class SetPersonRole(PeopleService people) : Service<SetRoleInput, 
 public sealed record BlockInput(Guid Person, bool Blocked);
 
 /// <summary>Blocks or unblocks a person. Blocking ends every session of theirs at once; nobody blocks themselves and the last active administrator cannot be blocked (AUTH-12).</summary>
+[NoTool("a service of the accounts is never a tool (TOOL-04)")]
 public sealed class BlockPerson(PeopleService people) : Service<BlockInput, None>
 {
-    public override ServiceInfo Info => new(Op.Execute, BasePermissions.People, Area.Admin);
+    public override ServiceInfo Info => new(Op.Execute, BasePermissions.People, Area.Admin) { Danger = Danger.Dangerous };
 
     protected override async ValueTask<Result<None>> Run(Call<BlockInput> c)
     {
@@ -136,12 +144,13 @@ public sealed class BlockPerson(PeopleService people) : Service<BlockInput, None
 }
 
 /// <summary>
-/// Deletes a person for good: the person, their devices, their settings and invitations go with the row. Nobody deletes themselves and the last active administrator stays (AUTH-12). It asks for no new proof, as in 0.x (the page asks "Delete anna?"
-/// and says it cannot be undone); the mechanism of AUTH-15 is used where 0.x had it, the secrets of the connections.
+/// Deletes a person for good: the person, their devices, their settings and invitations go with the row. Nobody deletes themselves and the last active administrator stays (AUTH-12). It is a step with a step-up (1.2, AUTH-15, decision 346): the
+/// administrator confirms who they are first (the purpose <c>people.delete</c>), so a session left open cannot be used to remove a person; the page asks "Delete anna?" and the post that meets the missing proof is run again after it (one press).
 /// </summary>
+[NoTool("a service of the accounts is never a tool (TOOL-04)")]
 public sealed class DeletePerson(PeopleService people) : Service<Guid, None>
 {
-    public override ServiceInfo Info => new(Op.Execute, BasePermissions.People, Area.Admin);
+    public override ServiceInfo Info => new(Op.Execute, BasePermissions.People, Area.Admin) { StepUp = "people.delete" };          // a step-up is Critical (SVC-02)
 
     protected override async ValueTask<Result<None>> Run(Call<Guid> c)
     {
@@ -157,6 +166,7 @@ public sealed record PersonWithHistory(PersonListed Person, IReadOnlyList<AuditE
 /// The page read of the security history of one person (the newest 50 entries, AUTH-10) for the administrator: the person (as the list shows them) and their history travel as ONE batch, so the page is one call and two trips; "no such person"
 /// when the id is none. The history is found by the name inside the statement, so it needs no second round to learn it. Never a secret in it (AUTH-10).
 /// </summary>
+[NoTool("a service of the accounts is never a tool (TOOL-04)")]
 public sealed class ReadPersonWithHistory(TimeProvider clock) : Service<Guid, PersonWithHistory>
 {
     public override ServiceInfo Info => new(Op.Read, BasePermissions.People, Area.Admin);

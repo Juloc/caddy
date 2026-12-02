@@ -4,6 +4,7 @@ using Base.Service;
 namespace Base.Accounts;
 
 /// <summary>How the person confirms it is them, and whether a proof of the last five minutes stands (AUTH-15): the way (<c>password</c>, <c>totp</c> or <c>hub</c>) and the end of the proof.</summary>
+[NoTool("a service of the accounts is never a tool (TOOL-04)")]
 public sealed class ReadStepUp(AccountService accounts) : Service<None, StepUpState>
 {
     public override ServiceInfo Info => new(Op.Execute, Permissions.Session);
@@ -20,9 +21,10 @@ public sealed record ConfirmInput(string Proof, string Purpose);
 /// and per address like a sign-in (AUTH-05); both outcomes are written to the history with the purpose, never the proof. The hub's own way (a fresh sign-in there) is not here: it is the hub step of 1.0. Execute: the password is hashed here
 /// (AUTH-01) and the logic owns its statements; the service is exempt from the trip budgets.
 /// </summary>
+[NoTool("a service of the accounts is never a tool (TOOL-04)")]
 public sealed class ConfirmIdentity(AccountService accounts) : Service<ConfirmInput, None>
 {
-    public override ServiceInfo Info => new(Op.Execute, Permissions.Session);
+    public override ServiceInfo Info => new(Op.Execute, Permissions.Session) { Danger = Danger.Dangerous };
 
     protected override Error? Validate(ConfirmInput input)
     {

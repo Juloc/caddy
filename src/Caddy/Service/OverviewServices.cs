@@ -25,6 +25,7 @@ public sealed record OverviewData(
 }
 
 /// <summary>The recent changes, the certificates, the DDNS jobs and the protection numbers of the overview: one trip for all of it, nothing per row.</summary>
+[Tool(Main = true)]
 public sealed class ReadOverview(TimeProvider clock, Caddy.Live.MenuCounts menu) : Service<None, OverviewData>
 {
     public const int RecentCount = 3, CertsListed = 2, JobsListed = 3, BlocksListed = 3, CertRows = 2000;
@@ -75,6 +76,7 @@ public sealed class ReadOverview(TimeProvider clock, Caddy.Live.MenuCounts menu)
 /// <summary>Today's numbers of the access log, from memory: the requests, the share of errors, the hours so far and the three busiest hosts. The first call of a day loads them from the statistics file once; no PostgreSQL.</summary>
 public sealed record TodayNumbers(long Requests, double ErrorRate, IReadOnlyList<long> Hours, IReadOnlyList<TodayCounters.HostCount> Hosts);
 
+[Tool]
 public sealed class ReadTodayNumbers(AccessLogReader reader) : Service<None, TodayNumbers>
 {
     public override ServiceInfo Info => new(Op.Execute, "proxy.read", Area.Admin);   // host names
@@ -93,6 +95,7 @@ public sealed record HeadIn(bool CachedOnly = false);
 public sealed record HeadAnswer(ProxyLiveView? View);
 
 /// <summary>The head of the overview: what the proxy says now (the live view, kept in memory and rebuilt only when something changed, once in five minutes at the least: one look at the proxy and a few statements when it is rebuilt).</summary>
+[NoTool("the live view of the page head; Overview reads cover it")]
 public sealed class ReadHead(ProxyLive live) : Service<HeadIn, HeadAnswer>
 {
     // stopgap: belongs in base (CODE-07) (finding 20): a read that may call something outside; the stores behind the live view open their own connections, so this is Execute.
@@ -103,6 +106,7 @@ public sealed class ReadHead(ProxyLive live) : Service<HeadIn, HeadAnswer>
 }
 
 /// <summary>"Check again": the live view of the proxy is thrown away, so the next look asks the proxy.</summary>
+[NoTool("calls the live proxy; a page's own refresh")]
 public sealed class RecheckProxy(ProxyLive live) : Service<None, None>
 {
     public override ServiceInfo Info => new(Op.Execute, "proxy.read", Area.Admin);
