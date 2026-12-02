@@ -100,7 +100,7 @@ countries_set block countries="CN RU"
 echo "      apply: $(apply)"
 
 say "an app of the family asks for routes (the grant 'pages', two routes made by the app)"
-grant_make pages Pages 192.168.10.40 8090 "$D" --data-urlencode maxRoutes=20 --data-urlencode newNamesPerDay=10
+grant_make pages Pages 192.168.10.40 8090 "$D"   # (extra maxRoutes/newNamesPerDay fields would be a second value of the same field: the form refuses that with a 422)
 for h in garden.example.com trip-2026.example.com; do
   curl -s -o /dev/null -X PUT -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' -d '{"protected":false}' "$BASE/api/apps/v1/routes/$h"
 done

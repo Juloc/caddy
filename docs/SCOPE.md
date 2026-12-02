@@ -56,7 +56,7 @@ One milestone is open at a time. Each ends in something that runs against the te
 Nothing here is built until the owner says go (only two chats build at once). The owner's own notes of the same day are in [IDEAS.md](IDEAS.md).
 
 **From the cleanup of all repos (the owner, passed on by the base chief):**
-- **README (DOC-01 to DOC-05):** the README is the product page in English, in the user's words. "What it does" is still technical (DNS challenge, admin socket …): rewrite it for a person who runs a home server and move the details to `docs/`. Screenshots with made-up data in `docs/screenshots/`, made by a script (`dev/screenshots.mjs`; example: calendar's `dev/screenshots.sh`); work notes stay in `docs/`.
+- **README (DOC-01 to DOC-05):** the README is the product page in English, in the user's words. "What it does" is still technical (DNS challenge, admin socket …): rewrite it for a person who runs a home server and move the details to `docs/`. Screenshots with made-up data in `docs/screenshots/`, made by a script (`dev/screenshots.sh`); work notes stay in `docs/`.
 - **Every release:** read the README again, renew the screenshots when something visible changed, and publish a GitHub Release with notes for users from `CHANGELOG.md`. **1.0 is released that way.**
 - **LICENSE** is missing although the README says MIT: create it like the base ("MIT License, Copyright (c) 2026 The JulOS authors").
 - **Commits only as** `Juloc <25334456+Juloc@users.noreply.github.com>` (the repository's own `user.email` is set to it since 2026-11-29; older commits carry another address).
