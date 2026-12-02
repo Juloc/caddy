@@ -69,6 +69,8 @@ public abstract class ApplyPreviewBase(PlanApply plan, StartApply start) : Page
 }
 
 /// <summary>Apply the saved state.</summary>
+// Budget (PERF-04): the Execute services of the stores open their own connections (docs/migration-1.0.md, Stopgaps), and base 1.0.2 counts every connection of a request: the plan reads the saved state and the settings on its own connections.
+[Budget(Trips = 12)]
 [Page("/apply", "proxy.apply", MaxBody = 4096)]
 public sealed class ApplyPage(PlanApply plan, StartApply start) : ApplyPreviewBase(plan, start)
 {
@@ -79,6 +81,8 @@ public sealed class ApplyPage(PlanApply plan, StartApply start) : ApplyPreviewBa
 }
 
 /// <summary>"Back to this one": the same page for the data of an earlier revision (a route that was open then is open again at once, so it is shown first).</summary>
+// Budget (PERF-04): the Execute services of the stores open their own connections (docs/migration-1.0.md, Stopgaps), and base 1.0.2 counts every connection of a request: the plan reads the saved state and the settings on its own connections.
+[Budget(Trips = 12)]
 [Page("/apply/back/{id:guid}", "proxy.apply", MaxBody = 4096)]
 public sealed class ApplyBackPage(PlanApply plan, StartApply start) : ApplyPreviewBase(plan, start)
 {

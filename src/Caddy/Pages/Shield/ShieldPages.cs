@@ -30,6 +30,8 @@ internal static class ShieldWords
 /// The two free lists of networks that known abuse comes from (Spamhaus DROP, FireHOL Level 1), as the second-to-last tab of Protection. A switch for each and a Save button (0.x saved on every change); "Fetch now" is its own small form. The app fetches the lists once a day and puts
 /// changed data into use itself; switching one on or off goes live with the next apply. Everything that is fetched, parsed and kept is the shield's (nothing is decided here). Over the shield's store, which owns its connections and the country table in memory: Execute.
 /// </summary>
+// Budget (PERF-04): the Execute services of the stores open their own connections (docs/migration-1.0.md, Stopgaps), and base 1.0.2 counts every connection of a request: the lists and the counts of what they refused are read over the shield's own store.
+[Budget(Trips = 11)]
 [Page("/protection/lists", "shield.read", MaxBody = 4096)]
 public sealed class ShieldListsPage(ReadShield read, SaveShieldSettings save, ReadRefusedBy refusedBy) : Page
 {
@@ -180,6 +182,8 @@ public sealed class ShieldRefreshPage(RefreshShield refresh) : Page
 /// The country rule as the last-but-one tab: what the list does (off, block it, allow only it), whole continents, the chosen countries (boxes to untick) and one to add, all in one form with a Save button (0.x saved on every change). It goes live with the next apply. The data of the countries
 /// is DB-IP's, fetched monthly and kept in the data folder; the page says how many networks the selection is, and that more than the proxy may be given is refused at the apply (the builder decides, nothing is decided here).
 /// </summary>
+// Budget (PERF-04): the Execute services of the stores open their own connections (docs/migration-1.0.md, Stopgaps), and base 1.0.2 counts every connection of a request: the lists and the counts of what they refused are read over the shield's own store.
+[Budget(Trips = 11)]
 [Page("/protection/countries", "shield.read", MaxBody = 16 * 1024)]
 public sealed class ShieldCountriesPage(ReadShield read, SaveShieldSettings save, ReadRefusedBy refusedBy) : Page
 {
