@@ -1,5 +1,6 @@
 using Base.Data;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -30,6 +31,11 @@ public static class AccountsModule
         services.AddSingleton<AccountService>();
         services.AddSingleton<PeopleService>();
         services.AddSingleton<HubAccounts>();
+        services.TryAddSingleton(ConnectOptions.Off);       // an app that offers connect (BaseAppOptions.Connect) registers its options before this call (CONTRACT-03)
+        services.AddSingleton<ConnectStore>();
+        services.AddSingleton<ConnectedApps>();
+        services.AddSingleton<AppConnectionStore>();       // the asking half: the connects this app started and what they made (CONTRACT-03)
+        services.AddSingleton<AppConnections>();
         services.AddHostedService<SessionPurgeWorker>();
         return services;
     }

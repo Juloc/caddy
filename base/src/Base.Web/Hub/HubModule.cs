@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace Base.Web;
 
 public sealed record HubSettingsDto(string? Url, string? ClientId, bool SecretSet, bool Enabled, string? Name);
@@ -13,6 +14,8 @@ internal static class HubModule
         services.AddSingleton<HubTokens>();
         services.AddSingleton<HubFlowStore>();
         services.AddSingleton<HubSignIn>();
+        services.TryAddSingleton<ConnectClient>(_ => new ConnectClient());      // the asking half of connect (CONTRACT-03); a test registers one with a handler before this
+        services.AddSingleton<ConnectionForgetter>();
         return services;
     }
 

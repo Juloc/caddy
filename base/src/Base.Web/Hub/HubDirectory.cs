@@ -98,7 +98,7 @@ public sealed class HubDirectory : IDisposable
         catch { socket.Dispose(); throw; }
     }
 
-    private static async Task<string> ReadAsync(HttpResponseMessage response, CancellationToken ct)
+    internal static async Task<string> ReadAsync(HttpResponseMessage response, CancellationToken ct)
     {
         await using var stream = await response.Content.ReadAsStreamAsync(ct);
         using var buffer = new MemoryStream();
@@ -188,13 +188,17 @@ public sealed class HubDirectory : IDisposable
     }
 
     /// <summary>The name the hub gives itself (<c>/api/about</c>, anonymous), or null when it has none to show.</summary>
-    public async Task<string?> ReadNameAsync(string url, CancellationToken ct = default)
+    public async Task<string?> ReadNameAsync(string url, CancellationToken ct = default) =>
+        // JulOS publishes its name without a session in its sign-in metadata (julos_display_name); /api/about of a hub may need a session (JulOS answers 401), so it is the second place to ask
+        await NameAtAsync(url + "/.well-known/openid-configuration", "julos_display_name", ct) ?? await NameAtAsync(url + "/api/about", "name", ct);
+
+    private async Task<string?> NameAtAsync(string address, string field, CancellationToken ct)
     {
         try
         {
-            using var doc = JsonDocument.Parse(await GetAsync(url + "/api/about", ct));
-            return doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String
-                   && n.GetString()?.Trim() is { Length: > 0 and <= 60 } name && !name.Any(char.IsControl) ? name : null;
+            using var doc = JsonDocument.Parse(await GetAsync(address, ct));
+            return doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty(field, out var n) && n.ValueKind == JsonValueKind.String
+                   && n.GetString()?.Trim() is { Length: > 0 and <= 60 } name && !name.Any(char.IsControl) && !name.Any(c => char.GetUnicodeCategory(c) is System.Globalization.UnicodeCategory.Format or System.Globalization.UnicodeCategory.LineSeparator or System.Globalization.UnicodeCategory.ParagraphSeparator) ? name : null;
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException) { return null; }
     }

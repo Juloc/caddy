@@ -34,6 +34,10 @@ public sealed record SettingRule(string Key, SettingScope Scope, Func<JsonElemen
     public static SettingRule Int(string key, SettingScope scope, int min, int max) => new(key, scope, v =>
         v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) && n >= min && n <= max ? n.ToString() : null);
 
+    /// <summary>A whole number of 64 bits (a size in bytes, a count that outgrows an int), stored as it is written.</summary>
+    public static SettingRule Long(string key, SettingScope scope, long min, long max) => new(key, scope, v =>
+        v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) && n >= min && n <= max ? n.ToString(System.Globalization.CultureInfo.InvariantCulture) : null);
+
     /// <summary>A colour as <c>#rrggbb</c> (0.5.1, COLOR-01), stored in lower case.</summary>
     public static SettingRule Colour(string key, SettingScope scope) => new(key, scope, v =>
         v.ValueKind == JsonValueKind.String && v.GetString() is { Length: 7 } s && s[0] == '#' && s.Skip(1).All(char.IsAsciiHexDigit) ? Write(w => w.WriteStringValue(s.ToLowerInvariant())) : null);

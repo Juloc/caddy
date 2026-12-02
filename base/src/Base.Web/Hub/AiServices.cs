@@ -11,7 +11,7 @@ namespace Base.Web;
 /// </remarks>
 public sealed class ReadAiState(HubKeyStore keys, PersonZone zone, Zones zones, TimeProvider clock) : Service<None, AiState>
 {
-    private static readonly string[] HubKeys = [HubKeyStore.UrlKey, HubKeyStore.InnerUrlKey, HubKeyStore.KeyKey];
+    private static readonly string[] HubKeys = [HubKeyStore.UrlKey, HubKeyStore.InnerUrlKey, HubKeyStore.KeyKey, HubKeyStore.AiUrlKey, HubKeyStore.AiInnerUrlKey, HubKeyStore.AiKeyKey];
     private static readonly string[] PersonKeys = [HubAi.EnabledKey, HubAi.CallsKey];
 
     public override ServiceInfo Info => new(Op.Read, Permissions.Session);
@@ -24,7 +24,7 @@ public sealed class ReadAiState(HubKeyStore keys, PersonZone zone, Zones zones, 
         var mine = batch.Add("select key, value::text from user_settings where user_id = $1 and key = any($2)", static r => (Key: r.GetString(0), Json: r.GetString(1)), c.UserId, PersonKeys);
         var used = batch.Add("select calls from ai_calls where user_id = $1 and day = $2", static r => r.GetInt32(0), c.UserId, day);
         await batch.RunAsync(c.Ct);
-        return HubAi.StateFrom(keys.From(hub.Items.ToDictionary(r => r.Key, r => r.Json)).Complete, mine.Items.ToDictionary(r => r.Key, r => r.Json), used.Items.Count > 0 ? used.Items[0] : 0);
+        return HubAi.StateFrom(keys.AiFrom(hub.Items.ToDictionary(r => r.Key, r => r.Json)).Complete, mine.Items.ToDictionary(r => r.Key, r => r.Json), used.Items.Count > 0 ? used.Items[0] : 0);
     }
 }
 

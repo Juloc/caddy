@@ -37,6 +37,14 @@ public sealed class FormatSpec
     public string[] Units { get; init; } = ["B", "kB", "MB", "GB", "TB"];
     /// <summary>The date as a pattern of <c>{yyyy}</c>, <c>{mm}</c>, <c>{dd}</c> (two digits) and the text between.</summary>
     public string Date { get; init; } = "{yyyy}-{mm}-{dd}";
+    /// <summary>The short names of the weekdays, Monday first (ISO 1 to 7).</summary>
+    public string[] Weekdays { get; init; } = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    /// <summary>The short names of the months, January first.</summary>
+    public string[] Months { get; init; } = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    /// <summary>The short date of this year as a pattern of <c>{wd}</c>, <c>{d}</c> (no leading zero), <c>{mon}</c> and the text between.</summary>
+    public string ShortDate { get; init; } = "{wd} {d} {mon}";
+    /// <summary>The short date of another year: the same with <c>{yyyy}</c>.</summary>
+    public string ShortDateYear { get; init; } = "{wd} {d} {mon} {yyyy}";
 
     private static string Of(TextSet set, string key, string fallback) => set.TryGet(key, out var bytes) ? Encoding.UTF8.GetString(bytes) : fallback;
 
@@ -51,6 +59,10 @@ public sealed class FormatSpec
             Compact = [Around.Parse(Of(set, "fmt.compact.k", "{n}K")), Around.Parse(Of(set, "fmt.compact.m", "{n}M")), Around.Parse(Of(set, "fmt.compact.b", "{n}B"))],
             Units = [Of(set, "fmt.unit.b", "B"), Of(set, "fmt.unit.k", "kB"), Of(set, "fmt.unit.m", "MB"), Of(set, "fmt.unit.g", "GB"), Of(set, "fmt.unit.t", "TB")],
             Date = Of(set, "fmt.date", d.Date),
+            Weekdays = Enumerable.Range(1, 7).Select(i => Of(set, "fmt.weekday." + i, d.Weekdays[i - 1])).ToArray(),
+            Months = Enumerable.Range(1, 12).Select(i => Of(set, "fmt.month." + i, d.Months[i - 1])).ToArray(),
+            ShortDate = Of(set, "fmt.short", d.ShortDate),
+            ShortDateYear = Of(set, "fmt.short_year", d.ShortDateYear),
         };
     }
 }
@@ -194,6 +206,35 @@ public static class Format
         }
         return n;
     }
+
+    /// <summary>
+    /// The short date in words: weekday, day and month name (<c>Sun 22 Nov</c>, German <c>So., 22. Nov.</c>), with the year only when it is not the year of <paramref name="today"/> (<c>Sun 22 Nov 2026</c>). The names are the
+    /// <c>fmt.weekday.1</c> to <c>7</c> (Monday first) and <c>fmt.month.1</c> to <c>12</c> texts, the pattern <c>fmt.short</c> and <c>fmt.short_year</c>.
+    /// </summary>
+    public static int ShortDate(Span<char> dest, DateOnly date, DateOnly today, FormatSpec s)
+    {
+        var pattern = (date.Year == today.Year ? s.ShortDate : s.ShortDateYear).AsSpan();
+        var n = 0;
+        while (!pattern.IsEmpty)
+        {
+            var open = pattern.IndexOf('{');
+            var close = open < 0 ? -1 : pattern[open..].IndexOf('}');
+            if (open < 0 || close < 0) { pattern.CopyTo(dest[n..]); return n + pattern.Length; }
+            pattern[..open].CopyTo(dest[n..]); n += open;
+            var token = pattern.Slice(open + 1, close - 1);
+            if (token.SequenceEqual("wd")) { var w = s.Weekdays[((int)date.DayOfWeek + 6) % 7]; w.CopyTo(dest[n..]); n += w.Length; }
+            else if (token.SequenceEqual("mon")) { var m = s.Months[date.Month - 1]; m.CopyTo(dest[n..]); n += m.Length; }
+            else if (token.SequenceEqual("d")) { date.Day.TryFormat(dest[n..], out var w, default, CultureInfo.InvariantCulture); n += w; }
+            else if (token.SequenceEqual("yyyy")) { date.Year.TryFormat(dest[n..], out var w, "0000", CultureInfo.InvariantCulture); n += w; }
+            else throw new InvalidOperationException($"The text fmt.short has the place '{{{token}}}', which is not one of wd, d, mon and yyyy.");
+            pattern = pattern[(open + close + 1)..];
+        }
+        return n;
+    }
+
+    /// <summary>The short date of a moment in the zone; the year is left out when it is the year of <paramref name="now"/> in that zone.</summary>
+    public static int ShortDate(Span<char> dest, DateTimeOffset at, DateTimeOffset now, TimeZoneInfo zone, FormatSpec s) =>
+        ShortDate(dest, DateOnly.FromDateTime(In(at, zone).DateTime), DateOnly.FromDateTime(In(now, zone).DateTime), s);
 
     /// <summary>The time of day on a 24 hour clock in the zone: <c>14:05</c>.</summary>
     public static int Clock(Span<char> dest, DateTimeOffset at, TimeZoneInfo zone)

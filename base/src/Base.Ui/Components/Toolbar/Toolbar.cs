@@ -3,8 +3,11 @@ namespace Base.Ui;
 /// <summary>A filter button of a <see cref="Toolbar"/>: a link to the place where the filter is chosen (a page or a dialog page), with its words, an optional icon and the number of values chosen (0: none shown).</summary>
 public readonly record struct ToolbarFilter(string Href, string TextKey, string? IconName = null, int Count = 0);
 
-/// <summary>An active filter shown as a chip: its words (data) and the address without it.</summary>
-public readonly record struct ToolbarChip(string Text, string RemoveHref);
+/// <summary>
+/// An active filter shown as a chip: its words (data) and the address without it. With <paramref name="TextKey"/> the chip says a text of the page instead (<c>"From {date}"</c>), with <paramref name="Values"/> (each encoded) in its places;
+/// <paramref name="Text"/> then stays unused (pass <c>""</c>).
+/// </summary>
+public readonly record struct ToolbarChip(string Text, string RemoveHref, string? TextKey = null, (string Name, string Value)[]? Values = null);
 
 /// <summary>
 /// The bar above a list (<c>toolbar()</c> of 0.x): a search field, filter buttons, an optional menu, and the active filters as chips that can be taken off. It is a form that only asks: method get, so what is typed
@@ -57,10 +60,20 @@ public sealed class Toolbar(string labelKey, string action) : IComponent
             {
                 ref readonly var c = ref Chips[i];
                 h.Open(Tag.Span); h.Class("chip"u8); h.Class("on"u8); h.Class("list-bar-chip"u8); h.Set(Attr.Role, "listitem");
-                h.Open(Tag.Span); h.Text(c.Text); h.Close(Tag.Span);
+                var words = c.Text;
+                h.Open(Tag.Span);
+                if (c.TextKey is null) h.Text(c.Text);
+                else if (c.Values is { Length: > 0 } values)
+                {
+                    h.T(c.TextKey, values);
+                    words = h.Plain(c.TextKey);
+                    foreach (var (n, v) in values) words = words.Replace("{" + n + "}", v, StringComparison.Ordinal);
+                }
+                else { h.T(c.TextKey); words = h.Plain(c.TextKey); }
+                h.Close(Tag.Span);
                 h.Open(Tag.A); h.Class("chip-x"u8); h.Set(Attr.Href, c.RemoveHref);
                 Icon.Write(ref h, Ic.X);
-                h.Open(Tag.Span); h.Class("sr-only"u8); h.T("toolbar.remove", "name", c.Text); h.Close(Tag.Span);
+                h.Open(Tag.Span); h.Class("sr-only"u8); h.T("toolbar.remove", "name", words); h.Close(Tag.Span);
                 h.Close(Tag.A);
                 h.Close(Tag.Span);
             }

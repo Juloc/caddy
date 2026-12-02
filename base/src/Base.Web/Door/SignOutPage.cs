@@ -9,6 +9,8 @@ namespace Base.Web.Door;
 /// the person is led to the sign-in. A person who came through the hub goes on to the hub's sign-out instead, with the ID token of the session as the hint and this app's own address to come back to (AUTH-14, the same logic as 0.x); the hub ends its
 /// own session and tells the other apps. It has no page of its own, so a get answers 405.
 /// </summary>
+// Budget: ending the session and the audit line are Execute logic on its own connections (4 trips with the caller), PERF-02.
+[Budget(Calls = 3, Trips = 4)]
 [Page("/sign-out", Permissions.Session, PostOnly = true, MaxBody = DoorPage.MaxBody)]
 internal sealed class SignOutPage(SignOut signOut, ReadHubSignOut hubSignOut) : Page
 {

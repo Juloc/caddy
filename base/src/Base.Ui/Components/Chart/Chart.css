@@ -3,10 +3,16 @@
 b-chart { display: block; }
 .ch-legend .ch-key { cursor: default; }
 .ch-legend .ch-key:hover { background: none; }
+/* with script a key is a button (Chart.js): it hides or shows its layer; the room it takes is the room of the plain text, so nothing moves */
+.ch-legend button.ch-key { cursor: pointer; }
+@media (hover: hover) { .ch-legend button.ch-key:hover { background: var(--surface-2); } }
+.ch-legend button.ch-key[aria-pressed="false"] .ch-swatch { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ch-c); }
+.ch-layer.ch-off { display: none; }
 .ch-swatch, .ch-layer { --ch-c: var(--accent); }
-.ch-layer { fill: var(--ch-c); }
+.ch-layer { fill: var(--ch-c); fill-opacity: 0.38; stroke: var(--ch-c); }     /* a tint with a crisp line in the series' own colour */
 .ch-swatch { background: var(--ch-c); }
-.ch-sok { --ch-c: var(--ok); } .ch-swarn { --ch-c: var(--warn); } .ch-sdanger { --ch-c: var(--danger); }     /* a series with a tone (a layer of errors is danger, whatever its place) */
+.ch-sok { --ch-c: var(--ok); } .ch-swarn { --ch-c: var(--warn); } .ch-sdanger { --ch-c: var(--danger); }
+.ch-sneutral { --ch-c: light-dark(var(--line-strong), var(--text-2)); }      /* neither good nor bad: a quiet grey that reads on both screens */     /* a series with a tone (a layer of errors is danger, whatever its place) */
 .ch-s0 { --ch-c: var(--cat-0); }
 .ch-s1 { --ch-c: var(--cat-1); }
 .ch-s2 { --ch-c: var(--cat-2); }

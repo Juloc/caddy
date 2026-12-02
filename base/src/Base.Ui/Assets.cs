@@ -17,7 +17,7 @@ namespace Base.Ui;
 /// </summary>
 public sealed class Assets
 {
-    private sealed record Entry(byte[] Raw, byte[] Brotli, byte[] Gzip, string ContentType);
+    private sealed record Entry(byte[] Raw, byte[] Brotli, byte[] Gzip, string ContentType, bool Packed);
 
     private readonly Dictionary<string, Entry> _files = new(StringComparer.Ordinal);
 
@@ -63,13 +63,20 @@ public sealed class Assets
         BuildId = Convert.ToHexStringLower(sha.GetHashAndReset())[..16];
 
         foreach (var (path, bytes) in raw)
-            _files[path] = new Entry(bytes, Compress(bytes, brotli: true), Compress(bytes, brotli: false), ContentTypeOf(path)!);
+        {
+            // a woff2 file is compressed already: it is served as it is (Brotli over it costs start time and saves nothing)
+            var packed = !path.EndsWith(".woff2", StringComparison.Ordinal);
+            _files[path] = packed
+                ? new Entry(bytes, Compress(bytes, brotli: true), Compress(bytes, brotli: false), ContentTypeOf(path)!, true)
+                : new Entry(bytes, bytes, bytes, ContentTypeOf(path)!, false);
+        }
     }
 
     private static string? ContentTypeOf(string path) =>
         path.EndsWith(".css", StringComparison.Ordinal) ? "text/css; charset=utf-8" :
         path.EndsWith(".js", StringComparison.Ordinal) ? "text/javascript; charset=utf-8" :
-        path.EndsWith(".svg", StringComparison.Ordinal) ? "image/svg+xml" : null;
+        path.EndsWith(".svg", StringComparison.Ordinal) ? "image/svg+xml" :
+        path.EndsWith(".woff2", StringComparison.Ordinal) ? "font/woff2" : null;
 
     private static byte[] Compress(byte[] bytes, bool brotli)
     {
@@ -94,7 +101,8 @@ public sealed class Assets
         }
         var accept = ctx.Request.Headers.AcceptEncoding.ToString();
         var body = file.Raw;
-        if (accept.Contains("br", StringComparison.Ordinal)) { body = file.Brotli; response.Headers.ContentEncoding = "br"; }
+        if (!file.Packed) { /* a woff2 file is served as it is */ }
+        else if (accept.Contains("br", StringComparison.Ordinal)) { body = file.Brotli; response.Headers.ContentEncoding = "br"; }
         else if (accept.Contains("gzip", StringComparison.Ordinal)) { body = file.Gzip; response.Headers.ContentEncoding = "gzip"; }
         response.ContentType = file.ContentType;
         response.Headers.CacheControl = "public, max-age=31536000, immutable";

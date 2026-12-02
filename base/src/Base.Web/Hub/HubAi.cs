@@ -170,10 +170,10 @@ public sealed partial class HubAi : IDisposable
     }
 
     /// <summary>True when a hub is set up and the person switched the AI on: otherwise every call answers <c>ai_off</c>.</summary>
-    public async Task<bool> AvailableAsync(Guid userId, CancellationToken ct = default) => await EnabledAsync(userId, ct) && (await _keys.GetAsync(ct)).Complete;
+    public async Task<bool> AvailableAsync(Guid userId, CancellationToken ct = default) => await EnabledAsync(userId, ct) && (await _keys.GetAiAsync(ct)).Complete;
 
     public async Task<AiState> StateAsync(Guid userId, CancellationToken ct = default) =>
-        new((await _keys.GetAsync(ct)).Complete, await EnabledAsync(userId, ct), await UsedTodayAsync(userId, ct), await LimitAsync(userId, ct));
+        new((await _keys.GetAiAsync(ct)).Complete, await EnabledAsync(userId, ct), await UsedTodayAsync(userId, ct), await LimitAsync(userId, ct));
 
     private async Task<bool> EnabledAsync(Guid userId, CancellationToken ct) => (await _settings.GetAllAsync(userId, ct)).TryGetValue(EnabledKey, out var v) && v == "true";
 
@@ -231,7 +231,7 @@ public sealed partial class HubAi : IDisposable
     private async Task<(Result<string> Result, string? HubCode)> CallAsync(Guid userId, string system, string text, int maxTokens, CancellationToken ct)
     {
         if (!await EnabledAsync(userId, ct)) return (AiCodes.OffError(), null);
-        var hub = await _keys.GetAsync(ct);
+        var hub = await _keys.GetAiAsync(ct);
         if (!hub.Complete) return (AiCodes.OffError(), null);
         if (system.Length + text.Length > MaxRequestChars) return (AiCodes.FailedError(), null);       // a bug of the caller: nothing is sent, nothing counted
         if (!await TakeCallAsync(userId, ct)) return (AiCodes.LimitError(), null);                    // nothing goes to the hub
@@ -264,7 +264,7 @@ public sealed partial class HubAi : IDisposable
     /// <summary>The models the hub lets this app use, for the administrator's choice of the level. Not counted: it is no AI call.</summary>
     public async Task<Result<AiModels>> ModelsAsync(CancellationToken ct = default)
     {
-        var hub = await _keys.GetAsync(ct);
+        var hub = await _keys.GetAiAsync(ct);
         if (!hub.Complete) return AiCodes.OffError();
         using var req = new HttpRequestMessage(HttpMethod.Get, hub.CallUrl + "/api/ai/v1/models");
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", hub.Key);

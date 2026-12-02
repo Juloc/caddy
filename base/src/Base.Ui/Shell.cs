@@ -5,7 +5,7 @@ namespace Base.Ui;
 
 /// <summary>
 /// A place of the app's menu (SHELL-01): where it leads, the key of its text, its icon, and the permission a person needs to see it (a place the caller may not open is not shown). <paramref name="Also"/> names
-/// more paths that count as this place (the pages of a capsule, a detail page); the longest matching path decides which place is current. A place with <paramref name="Foot"/> stands in a second group at the bottom of the
+/// more paths that count as this place (the pages of a capsule, a detail page); the address of a place may carry a fragment (<c>/bookings#today</c>), which the match ignores, so the place stays marked on <c>/bookings</c>; the longest matching path decides which place is current. A place with <paramref name="Foot"/> stands in a second group at the bottom of the
 /// side list and in the person menu (the settings). A place with <paramref name="MenuOnly"/> stands only in the person menu (the person's account, the installation): it is not a place to work in, so neither the side list nor the pill of the phone shows it.
 /// </summary>
 public sealed record Place(string Path, string TextKey, string Icon, string Permission, IReadOnlyList<string>? Also = null, bool Foot = false, bool MenuOnly = false);
@@ -42,7 +42,7 @@ public sealed class ShellInfo
 }
 
 /// <summary>
-/// The frame of every page of a signed-in person (SHELL-01), in the markup of <c>shell()</c> of 0.x: on a phone the head and the floating pill at the bottom with every place, on a wide screen the menu on the left.
+/// The frame of every page of a signed-in person (SHELL-01), in the markup of <c>shell()</c> of 0.x: on a phone the head and the flat bar at the bottom with every place, on a wide screen the menu on the left.
 /// It reads NOTHING of its own: the name, the language, the theme and the role come with the caller statement, and the permission of a place is looked up in memory. The person menu opens without script
 /// (the popover attribute); light or dark and the language are small forms that post to <c>/preferences</c> and come back to the same page.
 /// </summary>
@@ -54,8 +54,19 @@ internal static class ShellFrame
     /// <summary>Whether the person may open this place.</summary>
     private static bool Visible(RequestScope scope, Place p) => scope.Allows(p.Permission);
 
-    private static bool Fits(string path, string place) =>
-        path == place || path.StartsWith(place.TrimEnd('/') + "/", StringComparison.Ordinal) || place == path + "/";
+    /// <summary>A place's address without its fragment: <c>/bookings#today</c> is the place <c>/bookings</c> (the browser never sends a fragment, so a page can only be in the path).</summary>
+    internal static string WithoutFragment(string place)
+    {
+        var hash = place.IndexOf('#');
+        return hash < 0 ? place : place[..hash];
+    }
+
+    /// <summary>Whether the page at <paramref name="path"/> belongs to the place (or the extra path) <paramref name="place"/>; a fragment of the place is ignored.</summary>
+    internal static bool Fits(string path, string place)
+    {
+        place = WithoutFragment(place);
+        return path == place || path.StartsWith(place.TrimEnd('/') + "/", StringComparison.Ordinal) || place == path + "/";
+    }
 
     /// <summary>The place that holds this page: the longest matching path wins (<c>/</c> holds every page that no other place claims). -1 when none.</summary>
     internal static int Current(ShellInfo info, RequestScope scope, string path)
@@ -66,10 +77,11 @@ internal static class ShellFrame
         {
             var p = info.Places[i];
             if (!Visible(scope, p)) continue;
-            if (Fits(path, p.Path) && p.Path.Length > bestLength) { best = i; bestLength = p.Path.Length; }
+            var length = WithoutFragment(p.Path).Length;
+            if (Fits(path, p.Path) && length > bestLength) { best = i; bestLength = length; }
             if (p.Also is null) continue;
             foreach (var also in p.Also)
-                if (Fits(path, also) && also.Length > bestLength) { best = i; bestLength = also.Length; }
+                if (Fits(path, also) && WithoutFragment(also).Length > bestLength) { best = i; bestLength = WithoutFragment(also).Length; }
         }
         return best;
     }
@@ -169,14 +181,17 @@ internal static class ShellFrame
         h.Open(Tag.Main); h.Class("shell-main"u8); h.Set(Attr.Id, "main"); h.Set(Attr.Tabindex, "-1");
     }
 
-    /// <summary>Everything after the content: the end of <c>main</c>, the pill of the phone with every place, and the person menu.</summary>
-    public static void End(ref Html h, ShellInfo info, RequestScope scope, Caller caller, string path, string next, List<(string Path, MenuBadge Badge)>? badges = null)
+    /// <summary>Everything after the content: the end of <c>main</c>, the bar of the phone with every place, and the person menu.</summary>
+    public static void End(ref Html h, ShellInfo info, RequestScope scope, Caller caller, string path, string next, List<(string Path, MenuBadge Badge)>? badges = null, IReadOnlyList<ActionBar>? bars = null)
     {
         var current = Current(info, scope, path);
         h.Close(Tag.Main);
         h.Close(Tag.Div);
 
-        // the pill at the bottom (phone): every place, swiped sideways
+        // the pill (phone): ONE floating box with every place, swiped sideways, and at its end the "+" and the "⋯" of the page. On a wide screen the box is only a frame: the places stand in the side list,
+        // and what the page wants to do floats at the bottom as the bar of actions. The places are a plain list of links, the "⋯" a popover: nothing in it needs script (PAGE-01).
+        h.Use("c/Dock.js");
+        h.Open(Tag.Div); h.Class("dock"u8);
         h.Open(Tag.Nav); h.Class("shell-tabs"u8); h.AttrT(Attr.AriaLabel, "shell.nav");
         h.Open(Tag.Div); h.Class("tabs-scroll"u8);
         for (var i = 0; i < info.Places.Count; i++)
@@ -190,13 +205,54 @@ internal static class ShellFrame
         }
         h.Close(Tag.Div);
         h.Close(Tag.Nav);
+        if (bars is { Count: > 0 }) Actions(ref h, bars);
+        h.Close(Tag.Div);
 
-        PersonMenu(ref h, info, scope, caller, next);
+        PersonMenu(ref h, info, scope, caller, next, current);
         ZoneReporter.Write(ref h, caller);
         h.Close(Tag.Div);
     }
 
-    private static void PersonMenu(ref Html h, ShellInfo info, RequestScope scope, Caller caller, string next)
+    private const string MoreId = "dock-more";
+
+    /// <summary>
+    /// The actions of the page's action bars, at the end of the pill: the first primary link is the "+" (its icon, its label for a screen reader; on a wide screen the button with its label), every other action stands in the
+    /// popover of the "⋯" (on a wide screen they stand beside it, in a row).
+    /// </summary>
+    private static void Actions(ref Html h, IReadOnlyList<ActionBar> bars)
+    {
+        LinkButton? add = null;
+        var rest = new List<IComponent>();
+        foreach (var bar in bars)
+            foreach (var a in bar.Actions)
+                if (add is null && a is LinkButton { Kind: ButtonKind.Primary } link) add = link;
+                else rest.Add(a);
+        var first = bars[0];
+        h.Open(Tag.Div); h.Class("dock-act"u8); h.Set(Attr.Role, "region"); h.AttrT(Attr.AriaLabel, first.TextKey ?? "bar.actions");
+        if (first.IconName is not null) Icon.Write(ref h, first.IconName);
+        if (first.TextKey is not null) { h.Open(Tag.Span); h.Class("action-bar-text"u8); h.T(first.TextKey); h.Close(Tag.Span); }
+        if (add is not null)
+        {
+            h.Open(Tag.A); h.Class("btn"u8); h.Class("primary"u8); h.Class("dock-add"u8); h.Set(Attr.Href, add.Href);
+            Icon.Write(ref h, add.IconName ?? Ic.Plus);
+            h.Open(Tag.Span); h.T(add.LabelKey); h.Close(Tag.Span);
+            h.Close(Tag.A);
+        }
+        if (rest.Count > 0)
+        {
+            h.Open(Tag.Button); h.Class("btn"u8); h.Class("outline"u8); h.Class("icon-only"u8); h.Class("dock-more-btn"u8); h.Set(Attr.Type, "button");
+            h.Set(Attr.PopoverTarget, MoreId); h.Set(Attr.AriaHasPopup, "menu"); h.AttrT(Attr.AriaLabel, "bar.more"); h.AttrT(Attr.Title, "bar.more");
+            Icon.Write(ref h, Ic.More);
+            h.Close(Tag.Button);
+            h.Open(Tag.Div); h.Class("menu"u8); h.Class("dock-more"u8); h.Set(Attr.Id, MoreId); h.Set(Attr.Popover, "");
+            if (first.TextKey is not null) { h.Open(Tag.Div); h.Class("menu-label"u8); h.Class("dock-label"u8); h.T(first.TextKey); h.Close(Tag.Div); }
+            foreach (var a in rest) a.Write(ref h);
+            h.Close(Tag.Div);
+        }
+        h.Close(Tag.Div);
+    }
+
+    private static void PersonMenu(ref Html h, ShellInfo info, RequestScope scope, Caller caller, string next, int current)
     {
         h.Open(Tag.Div); h.Class("menu"u8); h.Set(Attr.Id, MenuId); h.Set(Attr.Popover, ""); h.Set(Attr.Role, "menu");
         h.Open(Tag.Div); h.Class("menu-label"u8); h.Text(caller.Name); h.Close(Tag.Div);
@@ -204,7 +260,7 @@ internal static class ShellFrame
         {
             var p = info.Places[i];
             if (!(p.Foot || p.MenuOnly) || !Visible(scope, p)) continue;
-            h.Open(Tag.A); h.Class("menu-item"u8); h.Set(Attr.Href, p.Path); h.Set(Attr.Role, "menuitem");
+            h.Open(Tag.A); h.Class("menu-item"u8); h.Set(Attr.Href, p.Path); h.Set(Attr.Role, "menuitem"); if (i == current) h.Set(Attr.AriaCurrent, "page");
             Icon.Write(ref h, p.Icon);
             h.Open(Tag.Span); h.Class("grow"u8); h.T(p.TextKey); h.Close(Tag.Span);
             h.Close(Tag.A);
