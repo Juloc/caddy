@@ -8,6 +8,7 @@ namespace Caddy.Services;
 // The statistics live in a DuckDB file, not in PostgreSQL, so these are Execute services by nature (no request connection is held). The live streams of 0.x (/api/stats/live, /api/live/*) come back with the pages that show them, on the base's live channel.
 
 /// <summary>The statistics view; the top lists hold client addresses, so the administrator.</summary>
+[Tool(Main = true)]
 public sealed class ReadStats(StatsQuery query) : Service<StatsIn, StatsView>
 {
     public override ServiceInfo Info => new(Op.Execute, "stats.read", Area.Admin);
@@ -17,6 +18,7 @@ public sealed class ReadStats(StatsQuery query) : Service<StatsIn, StatsView>
 
 public sealed record StatsHosts(IReadOnlyList<string> Items);
 
+[Tool]
 public sealed class ReadStatsHosts(StatsQuery query) : Service<None, StatsHosts>
 {
     public override ServiceInfo Info => new(Op.Execute, "stats.read");
@@ -27,6 +29,7 @@ public sealed record ReaderProcess(long CpuMs, long WorkingSetBytes, long Manage
 public sealed record ReaderStatus(ReaderMeters Meters, StatsSizes Sizes, bool WriterOpen, long CeilingMegabytes, bool Enabled, ReaderProcess Process);
 
 [ServiceEndpoint("GET", "/api/stats/reader")]
+[Tool]
 public sealed class ReadReaderStatus(AccessLogReader reader, StatsStore store, SettingsStore settings) : Service<None, ReaderStatus>
 {
     public override ServiceInfo Info => new(Op.Execute, "stats.read", Area.Admin);
@@ -43,6 +46,7 @@ public sealed record MaintainResult(long Ms, long CpuMs);
 
 /// <summary>Runs the hourly size check and the daily fold now and says how long they took (the numbers of the budget in section 6).</summary>
 [ServiceEndpoint("POST", "/api/stats/maintain")]
+[NoTool("maintenance of the statistics store; not a question to ask")]
 public sealed class MaintainStats(StatsMaintenance maintenance) : Service<None, MaintainResult>
 {
     public override ServiceInfo Info => new(Op.Execute, "stats.write", Area.Admin);
@@ -60,6 +64,7 @@ public sealed class MaintainStats(StatsMaintenance maintenance) : Service<None, 
 /// <summary>What the line under the statistics says: how much the reader has counted, how much room the file takes, and whether counting is on. Without the process numbers of <see cref="ReadReaderStatus"/> (reading those costs more than the rest of the part).</summary>
 public sealed record ReaderLine(ReaderMeters Meters, StatsSizes Sizes, long CeilingMegabytes, bool Enabled);
 
+[NoTool("a raw log line with client addresses; a page's own view")]
 public sealed class ReadReaderLine(AccessLogReader reader, StatsStore store, SettingsStore settings) : Service<None, ReaderLine>
 {
     public override ServiceInfo Info => new(Op.Execute, "stats.read", Area.Admin);
@@ -78,6 +83,7 @@ public sealed record LiveLogIn(bool HideOwn);
 public sealed record LiveLogRows(IReadOnlyList<LiveLine> Lines);
 
 /// <summary>The newest lines of the access log, from the reader's ring in memory (the first rows of the live log; the stream brings the rest). No file, no database.</summary>
+[NoTool("the live log shows client addresses and streams; a page's own view")]
 public sealed class ReadLiveLog(AccessLogReader reader) : Service<LiveLogIn, LiveLogRows>
 {
     public const int Rows = 20;

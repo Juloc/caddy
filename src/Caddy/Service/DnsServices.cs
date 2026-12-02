@@ -10,6 +10,7 @@ namespace Caddy.Services;
 
 /// <summary>The records of a domain, read live at its provider (the address of 0.x: the domain is in the path).</summary>
 [ServiceEndpoint("GET", "/api/dns/{id}/records")]
+[NoTool("calls the DNS provider with its keys and may cost provider requests")]
 public sealed class ReadDnsRecords(DnsService dns) : Service<ById, RecordsResult>
 {
     public override ServiceInfo Info => new(Op.Execute, "dns.read", Area.Admin);
@@ -17,6 +18,7 @@ public sealed class ReadDnsRecords(DnsService dns) : Service<ById, RecordsResult
 }
 
 [ServiceEndpoint("POST", "/api/dns/{id}/preview")]
+[NoTool("calls the DNS provider with its keys")]
 public sealed class PreviewDnsChange(DnsService dns) : Service<DnsOpsIn, DnsPreview>
 {
     public override ServiceInfo Info => new(Op.Execute, "dns.write", Area.Admin);
@@ -25,29 +27,33 @@ public sealed class PreviewDnsChange(DnsService dns) : Service<DnsOpsIn, DnsPrev
 }
 
 [ServiceEndpoint("POST", "/api/dns/{id}/apply")]
+[NoTool("changes DNS records at the provider; a person decides")]
 public sealed class ApplyDnsChange(DnsService dns) : Service<DnsOpsIn, DnsApplied>
 {
-    public override ServiceInfo Info => new(Op.Execute, "dns.write", Area.Admin);
+    public override ServiceInfo Info => new(Op.Execute, "dns.write", Area.Admin) { Danger = Danger.Dangerous };
     protected override Error? Validate(DnsOpsIn input) => input.Ops is { Count: > 0 } ? null : Error.Invalid("dns.no_changes", "There is nothing to change.");
     protected override async ValueTask<Result<DnsApplied>> Run(Call<DnsOpsIn> c) =>
         ProxyTouch.After(c, await dns.ApplyAsync(c.In.Id, c.In.Ops!, c.In.Expect, c.In.Confirm, "change", null, c.UserId, c.Caller.Name, c.Ct));
 }
 
+[Tool]
 public sealed class ReadDnsHistory(DnsService dns) : Service<DnsHistoryQuery, Page<DnsChangeView>>
 {
     public override ServiceInfo Info => new(Op.Execute, "dns.read", Area.Admin);
     protected override async ValueTask<Result<Page<DnsChangeView>>> Run(Call<DnsHistoryQuery> c) => await dns.HistoryAsync(c.In.Domain, PageRequest.From(c.In.Limit, c.In.Cursor), c.Ct);
 }
 
+[NoTool("calls the DNS provider with its keys")]
 public sealed class PreviewDnsUndo(DnsService dns) : Service<ById, DnsPreview>
 {
     public override ServiceInfo Info => new(Op.Execute, "dns.write", Area.Admin);
     protected override async ValueTask<Result<DnsPreview>> Run(Call<ById> c) => await dns.UndoPreviewAsync(c.In.Id, c.Ct);
 }
 
+[NoTool("changes DNS records at the provider; a person decides")]
 public sealed class UndoDnsChange(DnsService dns) : Service<DnsOpsIn, DnsApplied>
 {
-    public override ServiceInfo Info => new(Op.Execute, "dns.write", Area.Admin);
+    public override ServiceInfo Info => new(Op.Execute, "dns.write", Area.Admin) { Danger = Danger.Dangerous };
     protected override async ValueTask<Result<DnsApplied>> Run(Call<DnsOpsIn> c) => ProxyTouch.After(c, await dns.UndoAsync(c.In.Id, c.In.Expect, c.In.Confirm, c.UserId, c.Caller.Name, c.Ct));
 }
 
@@ -56,6 +62,7 @@ public sealed class UndoDnsChange(DnsService dns) : Service<DnsOpsIn, DnsApplied
 public sealed record DdnsJobList(IReadOnlyList<DdnsJob> Items);
 
 [ServiceEndpoint("GET", "/api/ddns-jobs")]
+[Tool]
 public sealed class ReadDdnsJobs(DdnsRunner runner) : Service<None, DdnsJobList>
 {
     public override ServiceInfo Info => new(Op.Execute, "dns.read");
@@ -63,6 +70,7 @@ public sealed class ReadDdnsJobs(DdnsRunner runner) : Service<None, DdnsJobList>
 }
 
 /// <summary>Asks the address finder and the provider about the first run (outside).</summary>
+[NoTool("calls the DNS provider and outside address services")]
 public sealed class PreviewDdnsJob(DdnsRunner runner) : Service<DdnsJobBody, DdnsRunner.FirstLook>
 {
     public override ServiceInfo Info => new(Op.Execute, "dns.write", Area.Admin);
@@ -72,6 +80,7 @@ public sealed class PreviewDdnsJob(DdnsRunner runner) : Service<DdnsJobBody, Ddn
 }
 
 /// <summary>A job is made only after a preview of its first run was confirmed.</summary>
+[NoTool("changes the proxy's setup or its data; a person decides")]
 public sealed class CreateDdnsJob(DdnsRunner runner) : Service<DdnsJobBody, DdnsJob>
 {
     public override ServiceInfo Info => new(Op.Execute, "dns.write", Area.Admin);
@@ -85,6 +94,7 @@ public sealed class CreateDdnsJob(DdnsRunner runner) : Service<DdnsJobBody, Ddns
 /// Changes only what is sent (a missing field stays as it is): how often, whether the job is on, whether it keeps the name on this address. Switching "keep on my address" on lets the job overwrite a value somebody else set, so it needs the first-run look again (the
 /// confirmation). A write in a transaction of its own since the DDNS pages (the runner is woken after the commit, see CaddyHost: it looks for the next due job again).
 /// </summary>
+[NoTool("changes the proxy's setup or its data; a person decides")]
 public sealed class UpdateDdnsJob(TimeProvider clock) : Service<DdnsJobBody, DdnsJob>
 {
     public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin);
@@ -104,13 +114,15 @@ public sealed class UpdateDdnsJob(TimeProvider clock) : Service<DdnsJobBody, Ddn
     }
 }
 
+[NoTool("deletes; a person decides")]
 public sealed class DeleteDdnsJob : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin);
+    public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin) { Danger = Danger.Dangerous };
     protected override async ValueTask<Result<None>> Run(Call<ById> c) => await c.Tx.ExecAsync("delete from ddns_jobs where id = $1", c.Ct, c.In.Id) == 1 ? default(None) : Error.NotFound();
 }
 
 /// <summary>The owner looked at a job that stopped (flapping, changed elsewhere, a refused login) and wants it to go on: it forgets its trouble and runs at once.</summary>
+[NoTool("changes the proxy's setup or its data; a person decides")]
 public sealed class ResumeDdnsJob(TimeProvider clock) : Service<ById, None>
 {
     public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin);
