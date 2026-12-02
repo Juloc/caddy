@@ -9,6 +9,8 @@ namespace Caddy.Pages;
 /// The line above the list of routes that says whether anything waits for an apply, and leads to the preview: it compares everything that is saved with the live revision, which a list must not do in its own request (PERF-01), so it arrives after the page
 /// in a box of a fixed height (SHELL-02). Without script its place is a plain link to this address.
 /// </summary>
+// Budget (PERF-04): the Execute services of the stores open their own connections (docs/migration-1.0.md, Stopgaps), and base 1.0.2 counts every connection of a request: the pending changes are counted over the stores of the routes and the saved state.
+[Budget(Trips = 7)]
 [Part("/routes/pending", "proxy.read")]
 public sealed class RoutesPendingPart(CountPending count) : Part
 {
