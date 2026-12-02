@@ -454,8 +454,11 @@ public sealed class Table<TRow> : IComponent
     }
 }
 
-/// <summary>The kind of a row button: the next step as a tonal text button, or a quiet icon button (danger tints it).</summary>
-public enum RowKind { Main, Quiet, Danger }
+/// <summary>
+/// The kind of a row button: the next step as a tonal text button, or a quiet icon button (danger tints it). <c>Done</c> is the button of a row that is done (it takes the step back): on a phone it
+/// is the filled tick box, where <c>Main</c> is the empty one; on a wide screen it is a quiet icon button. Added in the B2 draft; the other three keep their numbers.
+/// </summary>
+public enum RowKind { Main, Quiet, Danger, Done }
 
 /// <summary>
 /// The small buttons of a row (<c>btn mini</c>), written straight into the action cell: a link to another page, or a small form that posts. The address is made of a fixed start, the id of the row and a
@@ -463,11 +466,13 @@ public enum RowKind { Main, Quiet, Danger }
 /// </summary>
 public static class RowAction
 {
-    private static void Look(ref Html h, RowKind kind)
+    private static void Look(ref Html h, RowKind kind, string icon)
     {
         h.Class("btn"u8); h.Class("mini"u8);
         if (kind != RowKind.Main) { h.Class("quiet"u8); h.Class("icon-only"u8); }
         if (kind == RowKind.Danger) h.Class("danger-ink"u8);
+        if (kind == RowKind.Done) h.Class("done"u8);
+        else if (kind == RowKind.Main && icon == Ic.Check) h.Class("tick"u8);     // a tick as the main action is drawn as a tick box on a phone (base.css)
     }
 
     private static void Inside(ref Html h, RowKind kind, string labelKey, string icon)
@@ -481,7 +486,7 @@ public static class RowAction
     /// <summary>A button that leads to another page (a way to the row's edit page); <paramref name="newTab"/> opens it in a new tab.</summary>
     public static void Link(ref Html h, string start, Guid id, string end, string labelKey, string icon, RowKind kind = RowKind.Quiet, bool newTab = false)
     {
-        h.Open(Tag.A); Look(ref h, kind); h.SetUrl(Attr.Href, start, id, end); if (newTab) h.NewTab();
+        h.Open(Tag.A); Look(ref h, kind, icon); h.SetUrl(Attr.Href, start, id, end); if (newTab) h.NewTab();
         Inside(ref h, kind, labelKey, icon);
         h.Close(Tag.A);
     }
@@ -489,7 +494,7 @@ public static class RowAction
     /// <summary>A button that leads to another page, for a row with a short text key (<see cref="Html.IsRowKey"/>) instead of an id.</summary>
     public static void Link(ref Html h, string start, string key, string end, string labelKey, string icon, RowKind kind = RowKind.Quiet, bool newTab = false)
     {
-        h.Open(Tag.A); Look(ref h, kind); h.SetUrl(Attr.Href, start, key, end); if (newTab) h.NewTab();
+        h.Open(Tag.A); Look(ref h, kind, icon); h.SetUrl(Attr.Href, start, key, end); if (newTab) h.NewTab();
         Inside(ref h, kind, labelKey, icon);
         h.Close(Tag.A);
     }
@@ -499,7 +504,7 @@ public static class RowAction
     {
         Form.Begin(ref h, "", start, key, end);
         h.Open(Tag.Input); h.Set(Attr.Type, "hidden"); h.Set(Attr.NameOf, "next"); h.Set(Attr.Value, next);
-        h.Open(Tag.Button); Look(ref h, kind); h.Set(Attr.Type, "submit"); h.Set(Attr.NameOf, name); h.Set(Attr.Value, value);
+        h.Open(Tag.Button); Look(ref h, kind, icon); h.Set(Attr.Type, "submit"); h.Set(Attr.NameOf, name); h.Set(Attr.Value, value);
         Inside(ref h, kind, labelKey, icon);
         h.Close(Tag.Button);
         h.Close(Tag.Form);
@@ -513,7 +518,7 @@ public static class RowAction
     {
         Form.Begin(ref h, "", start, id, end);
         h.Open(Tag.Input); h.Set(Attr.Type, "hidden"); h.Set(Attr.NameOf, "next"); h.Set(Attr.Value, next);
-        h.Open(Tag.Button); Look(ref h, kind); h.Set(Attr.Type, "submit"); h.Set(Attr.NameOf, name); h.Set(Attr.Value, value);
+        h.Open(Tag.Button); Look(ref h, kind, icon); h.Set(Attr.Type, "submit"); h.Set(Attr.NameOf, name); h.Set(Attr.Value, value);
         Inside(ref h, kind, labelKey, icon);
         h.Close(Tag.Button);
         h.Close(Tag.Form);

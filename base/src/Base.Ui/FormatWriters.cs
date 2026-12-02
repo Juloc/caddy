@@ -67,6 +67,28 @@ public static class FormatWriters
         h.Close(Tag.Time);
     }
 
+    /// <summary>The short date in words, as a <c>&lt;time&gt;</c> with the full time as its title: <c>Sun 22 Nov</c> (German <c>So., 22. Nov.</c>), the year only when it is not this year.</summary>
+    public static void ShortDate(this ref Html h, DateTimeOffset at)
+    {
+        OpenTime(ref h, at, true);
+        Span<char> b = stackalloc char[Format.BufferSize];
+        h.Text(b[..Format.ShortDate(b, at, h.Context.Now, h.Context.Zone, h.Texts.Format)]);
+        h.Close(Tag.Time);
+    }
+
+    /// <summary>The short date of a calendar day (no zone: the day is the day), as a <c>&lt;time datetime="2026-11-22"&gt;</c>; "this year" is the year of now in the person's zone.</summary>
+    public static void ShortDate(this ref Html h, DateOnly day)
+    {
+        Span<char> iso = stackalloc char[10];
+        day.TryFormat(iso, out var len, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        h.Open(Tag.Time);
+        h.Set(DateTimeAttr, iso[..len]);
+        Span<char> b = stackalloc char[Format.BufferSize];
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(h.Context.Now, h.Context.Zone).DateTime);
+        h.Text(b[..Format.ShortDate(b, day, today, h.Texts.Format)]);
+        h.Close(Tag.Time);
+    }
+
     /// <summary>The time of day alone (<c>14:05</c>), as a <c>&lt;time&gt;</c>.</summary>
     public static void Clock(this ref Html h, DateTimeOffset at)
     {

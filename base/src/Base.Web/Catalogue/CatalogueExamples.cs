@@ -1,3 +1,4 @@
+using Base.Core;
 using Base.Ui;
 using Base.Web.Pages;
 
@@ -43,7 +44,7 @@ internal static partial class CatalogueExamples
         // end
     }
 
-    [Example("Frame", "Action bar", "The main step of a page or something that waits for a decision. On a phone it floats above the menu, on a wide screen it sits at the bottom of the content (here it is held in its box).", typeof(ActionBar))]
+    [Example("Frame", "Action bar", "The main step of a page or something that waits for a decision. On a phone it is folded into the pill (the first primary link is the plus, the other actions are in the three-dots menu), on a wide screen it floats at the bottom of the content (here it is held in its box).", typeof(ActionBar))]
     private static IComponent ActionBarExample()
     {
         // show
@@ -255,7 +256,7 @@ internal static partial class CatalogueExamples
         // end
     }
 
-    [Example("Lists", "Number boxes", "One to four number boxes in a row: a tonal icon, a big number and a label; a box with a link leads to the list it counts. A grid of two columns on a phone. A count a list must not make itself comes in a deferred part (see Parts with script).", typeof(NumberBox), typeof(NumberStrip))]
+    [Example("Lists", "Number boxes", "One to four number boxes in a row: a number and a label (the icon is not drawn in the B2 look); a box with a link leads to the list it counts. A grid of two columns on a phone. A count a list must not make itself comes in a deferred part (see Parts with script).", typeof(NumberBox), typeof(NumberStrip))]
     private static IComponent NumberBoxExample()
     {
         // show
@@ -295,12 +296,16 @@ internal static partial class CatalogueExamples
         // end
     }
 
-    [Example("Messages", "Hint", "The short line a page shows once after an action. It is a text key the previous request left in a cookie; the pipeline places it, a page does not. Send any form of this page to see it at the bottom.", typeof(Hint))]
+    [Example("Messages", "Hint", "The short line a page shows once after an action. It is a text key the previous request left in a cookie; the pipeline places it, a page does not. It may carry whole numbers for its text ({changed}, {kept}: checked as numbers when read, never words or data) and one link of the own server (Undo). Send any form of this page to see it at the bottom.", typeof(Hint), typeof(HintAction))]
     private static IComponent HintExample()
     {
         // show
-        return new Form("/base/catalog", new Button("catalog.hint.try", ButtonKind.Tonal));
+        return new El(Tag.Div,
+            new Form("/base/catalog", new Button("catalog.hint.try", ButtonKind.Tonal)),
+            new Form("/base/catalog?hint=counts", new Button("catalog.hint.try_counts", ButtonKind.Tonal))).Class("cluster");
         // a page answers a post with PageResult.Redirect("/base/catalog", "catalog.hint");
+        // or with whole numbers for the text and one link of this server:
+        // PageResult.Redirect("/list", "list.moved", [("changed", 12), ("kept", 3)], new HintAction("/list/undo", "list.undo"));
         // end
     }
 
@@ -336,11 +341,32 @@ internal static partial class CatalogueExamples
         // end
     }
 
-    [Example("Dialogs", "Confirm", "The question before something that cannot be undone. The button names the action, never just OK; the question may hold a word of the page itself, encoded.", typeof(Confirm))]
+    [Example("Dialogs", "Confirm", "The question before something that cannot be undone. The button names the action, never just OK; the question may hold a word of the page itself, encoded. The caller names the icon (IconName): the bin for a delete, none for Switch off or Block (a danger button has none by default).", typeof(Confirm))]
     private static IComponent ConfirmExample()
     {
         // show
-        return new Confirm("catalog.confirm.title", "catalog.confirm.question", "name", "Buy <milk>", "common.delete", "/base/catalog", "/base/catalog");
+        return new Confirm("catalog.confirm.off_title", "catalog.confirm.off_question", "name", "Groceries <weekly>", "catalog.confirm.off", "/base/catalog", "/base/catalog");
+        // a delete names the bin: new Confirm(..., "common.delete", action, back) { IconName = Ic.Trash }
+        // end
+    }
+
+    [Example("Dialogs", "Confirm dialog", "The question before a step that cannot be undone, when the question is made of components (a device name is a text of the page, a person's name is data): the title, the question, an optional Problem that the logic refused (shown on top in words), a cancel link and the button that posts to the action. Muted is the quiet line of help text it uses.", typeof(ConfirmDialog), typeof(Muted))]
+    private static IComponent ConfirmDialogExample()
+    {
+        // show
+        return new ConfirmDialog("catalog.confirm.off_title",
+            [new Muted(new El(Tag.Strong, new Text("Groceries <weekly>"))), new Muted("catalog.confirm.off_question2")],
+            "catalog.confirm.off", "/base/catalog", "/base/catalog", danger: true, icon: "") { Id = "confirm-dialog-form" };
+        // end
+    }
+
+    [Example("Messages", "Problem notice", "What went wrong, in words, at the top of a form or a dialog: the text err.<code> of the error, else a general one; a lockout says how long to wait. Nothing at all when there is no error.", typeof(ProblemNotice))]
+    private static IComponent ProblemNoticeExample()
+    {
+        // show
+        return new El(Tag.Div,
+            new ProblemNotice(new Error(ErrorKind.Unavailable, "ai_off", "The AI is off.")),
+            new ProblemNotice(null)).Class("stack");
         // end
     }
 
@@ -384,7 +410,7 @@ internal static partial class CatalogueExamples
         // end
     }
 
-    [Example("Parts with script", "Part that arrives later", "A Deferred holds a skeleton of a fixed height (a multiple of 40 px, here 80 and 120 on a phone) and, with script, fetches a Part right after the page: a class like a page, one component, its own permission and counts, answered without the shell. A failure keeps the room and offers Try again. Without script it is a plain link to the part's address.", typeof(Deferred), typeof(Part))]
+    [Example("Parts with script", "Part that arrives later", "A Deferred holds a skeleton of a fixed height (a multiple of 40 px, here 80 and 120 on a phone) and, with script, fetches a Part right after the page: a class like a page, one component, its own permission and counts, answered without the shell. A failure keeps the room and offers Try again. Without script its room holds a quiet card of the same height with one line and a plain link to the part's address.", typeof(Deferred), typeof(Part))]
     private static IComponent DeferredExample()
     {
         // show

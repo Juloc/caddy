@@ -10,6 +10,8 @@ namespace Caddy.Pages;
 /// by text, the changes that wait laid over the rows (new, will change, will be deleted), the deleted ones of the last 24 hours with "Undo", the ones whose result was not confirmed or whose DDNS value changed elsewhere flagged with "Resolve". Two service calls: the records (the
 /// provider) and the rest (one trip to our database). A failure of the provider is a notice in the place of the table, not an error page.
 /// </summary>
+// Budget (PERF-04): the Execute services of the stores open their own connections (docs/migration-1.0.md, Stopgaps), and base 1.0.2 counts every connection of a request: the live records go through the provider and the store of the domain.
+[Budget(Trips = 10)]
 [Part("/domains/{id:guid}/dns/records", "dns.read")]
 public sealed class DnsRecordsPart(ReadDnsListed list, ReadDnsTabState state, TimeProvider clock) : Part
 {

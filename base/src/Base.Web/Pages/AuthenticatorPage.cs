@@ -10,6 +10,8 @@ namespace Base.Web.Pages;
 /// code. Step 2 sends the code; its answer is the NEW recovery codes, shown once and never after a redirect or a reload (the old codes are dead, the other devices are signed out). A wrong code shows step 2 again without the key (it was shown
 /// once and is not kept; the key the person scanned stays valid for ten minutes). A person of the hub has no authenticator here and goes back to the account.
 /// </summary>
+// Budget: the proof and the new secret with its recovery codes are Execute logic on its own connections (16 trips), PERF-02.
+[Budget(Calls = 3, Trips = 16)]
 [Page("/account/authenticator", Permissions.Session, MaxBody = 4096)]
 internal sealed class AuthenticatorPage(BeginAuthenticator begin, FinishAuthenticator finish) : Page
 {

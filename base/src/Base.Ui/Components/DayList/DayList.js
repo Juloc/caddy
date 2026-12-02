@@ -23,6 +23,12 @@ class BDays extends HTMLElement {
     this.#setSelecting(false);
   };
   #onClick = (e) => this.#click(e);
+  #onOuter = (e) => {
+    const button = e.target.closest?.('[data-select-for]');
+    if (!button || button.dataset.selectFor !== this.id) return;
+    if (!this.#select) { this.#select = button; this.#label = button.textContent; }
+    this.#setSelecting(!this.classList.contains('selecting'));
+  };
   #onChange = (e) => { if (e.target.matches('input.t-check')) this.#changed(); };
 
   connectedCallback() {
@@ -33,6 +39,9 @@ class BDays extends HTMLElement {
       if (this.#select) {
         this.#label = this.#select.textContent;
         this.#select.addEventListener('click', () => this.#setSelecting(!this.classList.contains('selecting')));
+      } else if (this.id) {
+        // the list's own button is left out: the page's action bar holds a button that names this list (data-select-for), which may stand before or after it in the page, so it is found at the click
+        document.addEventListener('click', this.#onOuter);
       }
     }
     if (typeof IntersectionObserver === 'function') {      // the margin is below only: an end that lies above the reader (they arrived further down) is not loaded, so nothing moves under them
@@ -49,6 +58,7 @@ class BDays extends HTMLElement {
   disconnectedCallback() {
     this.removeEventListener('click', this.#onClick);
     this.removeEventListener('change', this.#onChange);
+    document.removeEventListener('click', this.#onOuter);
     document.removeEventListener('keydown', this.#onKey);
     removeEventListener('scroll', this.#onScroll);
     removeEventListener('resize', this.#onScroll);

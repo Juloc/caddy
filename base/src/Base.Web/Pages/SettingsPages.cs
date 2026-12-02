@@ -24,8 +24,11 @@ public sealed class AppearanceCard(FormState state, string scheme, string langua
     /// <summary>Where the form posts: the base's own address. The catalogue shows the card with an address of its own, so that trying it saves nothing.</summary>
     public string Action { get; init; } = Address;
 
+    /// <summary>Whether the card has a heading of its own. The page of the base that shows the card alone has the same word as its title and leaves it out (one heading, not two).</summary>
+    public bool Titled { get; init; } = true;
+
     /// <summary>The card for the person of a request: their current choices are the starting values.</summary>
-    public static AppearanceCard For(Caller caller, FormState state, string next) => new(state, caller.Theme, caller.Language, caller.Accent ?? "", next, caller.Zone);
+    public static AppearanceCard For(Caller caller, FormState state, string next, bool titled = true) => new(state, caller.Theme, caller.Language, caller.Accent ?? "", next, caller.Zone) { Titled = titled };
 
     private static readonly Choice[] Schemes = [new("auto", "settings.scheme_auto", Ic.Monitor), new("light", "settings.scheme_light", Ic.Sun), new("dark", "settings.scheme_dark", Ic.Moon)];
     private static readonly Choice[] Languages = [new("de", "lang.de"), new("en", "lang.en"), new("system", "lang.system")];
@@ -33,7 +36,7 @@ public sealed class AppearanceCard(FormState state, string scheme, string langua
     private static readonly Choice[] Zone = [new(Zones.Device, "settings.zone_device"), .. Zones.Offered.Select(z => new Choice(z, "settings.zone", Text: z.Replace('_', ' ')))];
 
     public void Write(ref Html h) =>
-        new Card("settings.appearance",
+        new Card(Titled ? "settings.appearance" : null,
             new Form(Action,
                 new HiddenField("next", RequestChecks.LocalOrNull(next) ?? Address),
                 new FormSegmented("scheme", "settings.scheme", state, Schemes, scheme),
@@ -48,7 +51,7 @@ public sealed class AppearanceCard(FormState state, string scheme, string langua
 /// the rules of the settings (<c>SaveSettings</c>: unknown keys and values are refused, OPS-03). A save leads back to <c>next</c> (a path of this server, else this page) with a hint.
 /// </summary>
 [Page(AppearanceCard.Address, Permissions.Session, MaxBody = 4096)]
-internal sealed class AppearancePage(SaveSettings save) : Page
+internal sealed class AppearancePage(SaveSettings save, ShellInfo? shell = null) : Page
 {
     private Caller _caller = null!;
 
@@ -70,8 +73,12 @@ internal sealed class AppearancePage(SaveSettings save) : Page
         return result.Ok ? PageResult.Redirect(RequestChecks.LocalOrNull(form.Get("next")) ?? AppearanceCard.Address, "settings.saved") : PageResult.From(result.Error!);
     }
 
-    public override void Define(PageBody page) =>
-        page.Title("settings.appearance").Layout("narrow stack").Add(AppearanceCard.For(_caller, Form, Form.Value("next", AppearanceCard.Address)));
+    public override void Define(PageBody page)
+    {
+        page.Title("settings.appearance").Layout("narrow stack");
+        SettingsBack.Apply(page, shell);
+        page.Add(AppearanceCard.For(_caller, Form, Form.Value("next", AppearanceCard.Address), titled: false));
+    }
 }
 
 /// <summary>
@@ -79,7 +86,7 @@ internal sealed class AppearancePage(SaveSettings save) : Page
 /// list takes the setting back to its default (every private network counts as a proxy). A wrong line stands at the field.
 /// </summary>
 [Page("/settings/installation", BasePermissions.Settings, MaxBody = 8192)]
-internal sealed class InstallationSettingsPage(ReadInstallationSettings read, SaveInstallationSettings save) : Page
+internal sealed class InstallationSettingsPage(ReadInstallationSettings read, SaveInstallationSettings save, ShellInfo? shell = null) : Page
 {
     private string _proxies = "", _zone = "";
 
@@ -122,11 +129,25 @@ internal sealed class InstallationSettingsPage(ReadInstallationSettings read, Sa
     public override void Define(PageBody page)
     {
         page.Title("install.title").Layout("narrow stack");
-        page.Add(new Card("install.title",
+        SettingsBack.Apply(page, shell);
+        page.Add(new Card(null,
             new ProblemNotice(Form.Problem),
             new Form("/settings/installation",
                 new FormControl("proxies", "install.proxies", Form, ControlKind.Multiline, start: _proxies).Hint("install.proxies_hint").Raw(),
                 new FormControl(Zones.Key, "install.zone", Form, ControlKind.Text, 40, _zone).Hint("install.zone_hint"),
                 new El(Tag.Div, new Button("common.save")).Class("form-actions"))));
+    }
+}
+
+/// <summary>
+/// The way back of a settings page of the base (<c>/settings/appearance</c>, <c>/settings/installation</c>, <c>/settings/connections</c>, <c>/settings/ai</c>), as an app's own settings subpage has: to the app's settings place, the place of the menu that
+/// stands in the foot group (<see cref="Place.Foot"/>). An app without one has no way back to draw.
+/// </summary>
+internal static class SettingsBack
+{
+    public static void Apply(PageBody page, ShellInfo? shell)
+    {
+        var place = shell?.Places.FirstOrDefault(p => p.Foot && !p.MenuOnly);
+        if (place is not null) page.Back(place.Path.Split('#')[0]);
     }
 }

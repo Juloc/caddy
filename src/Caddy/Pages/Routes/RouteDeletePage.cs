@@ -28,8 +28,8 @@ public sealed class RouteDeletePage(ReadRoute read, DeleteRoute delete) : Page
     {
         var id = _route.Route.Id;
         page.Title("route.delete_title").AddDialog(_route.MadeByLabel is { } app
-            ? new Confirm("route.delete_title", "rt.app.delete_text", "name", app, "common.delete", $"/routes/{id}/delete", $"/routes/{id}")
-            : new Confirm("route.delete_title", "route.delete_text", null, null, "common.delete", $"/routes/{id}/delete", $"/routes/{id}"));
+            ? new Confirm("route.delete_title", "rt.app.delete_text", "name", app, "common.delete", $"/routes/{id}/delete", $"/routes/{id}") { IconName = Ic.Trash }
+            : new Confirm("route.delete_title", "route.delete_text", null, null, "common.delete", $"/routes/{id}/delete", $"/routes/{id}") { IconName = Ic.Trash });
     }
 }
 
@@ -92,6 +92,7 @@ public sealed class RoutesBulkPage(SetRoutesActive set, DeleteRoutes delete) : P
     public override void Define(PageBody page) =>
         page.Title("rt.bulk_delete.title").AddDialog(new Confirm("rt.bulk_delete.title", "rt.bulk_delete.text", "n", _ids.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), "common.delete", "/routes/bulk", "/routes")
         {
+            IconName = Ic.Trash,
             Fields = [.. _ids.Select(id => ("id", id.ToString())), (TableSelection<RouteNode>.ActionField, "delete"), ("confirm", "1")],
         });
 }

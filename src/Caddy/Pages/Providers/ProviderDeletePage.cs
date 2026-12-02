@@ -24,5 +24,5 @@ public sealed class ProviderDeletePage(ReadProvider read, DeleteProvider delete)
     }
 
     public override void Define(PageBody page) =>
-        page.Title("provider.delete_title").AddDialog(new Confirm("provider.delete_title", "provider.delete_text", "name", _row.Provider.Label, "common.delete", $"/providers/{_row.Provider.Id}/delete", $"/providers/{_row.Provider.Id}/edit"));
+        page.Title("provider.delete_title").AddDialog(new Confirm("provider.delete_title", "provider.delete_text", "name", _row.Provider.Label, "common.delete", $"/providers/{_row.Provider.Id}/delete", $"/providers/{_row.Provider.Id}/edit") { IconName = Ic.Trash });
 }

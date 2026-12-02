@@ -105,7 +105,7 @@ public sealed class Tabs(string labelKey, params NavLink[] items) : IComponent
         foreach (var i in items)
         {
             h.Open(Tag.A); h.Class("tabbar-item"u8); h.Set(Attr.Href, i.Href);
-            if (i.Current) { h.Set(Attr.AriaCurrent, "page"); h.Set(Attr.Selected, "true"); }
+            if (i.Current) h.Set(Attr.AriaCurrent, "page");
             if (i.IconName is not null) Icon.Write(ref h, i.IconName);
             h.Open(Tag.Span); h.T(i.TextKey); h.Close(Tag.Span);
             h.Close(Tag.A);
@@ -115,11 +115,16 @@ public sealed class Tabs(string labelKey, params NavLink[] items) : IComponent
 }
 
 /// <summary>
-/// The bar of actions above the menu on a phone and at the bottom of the content on a wide screen (<c>actionBar()</c> of 0.x): for the main step of a page ("New entry") or something that waits for a
-/// decision. The actions are buttons or links; the text and the icon are optional.
+/// The bar of actions of a page (<c>actionBar()</c> of 0.x): for the main step of a page ("New entry") or something that waits for a decision. The actions are buttons or links; the text and the icon are
+/// optional. On a wide screen it floats at the bottom of the content. On a phone (1.1, Lavender crisp) it has no bar of its own: a page put into the frame of a signed-in person hands it to the pill of the
+/// phone, where the first primary link becomes the "+" and every other action stands in the menu of the "⋯" (<see cref="ShellFrame"/>). Anywhere else it is written in place as before.
 /// </summary>
 public sealed class ActionBar(string? textKey, string? iconName, params IComponent[] actions) : IComponent
 {
+    internal string? TextKey => textKey;
+    internal string? IconName => iconName;
+    internal IReadOnlyList<IComponent> Actions => actions;
+
     public void Write(ref Html h)
     {
         h.Open(Tag.Div); h.Class("action-bar"u8); h.Class("float-bar"u8); h.Set(Attr.Role, "region"); h.AttrT(Attr.AriaLabel, textKey ?? "bar.actions");
@@ -134,6 +139,10 @@ public sealed class ActionBar(string? textKey, string? iconName, params ICompone
 public sealed class LinkButton(string href, string labelKey, ButtonKind kind) : IComponent
 {
     public LinkButton(string href, string labelKey, bool primary = false) : this(href, labelKey, primary ? ButtonKind.Primary : ButtonKind.Quiet) { }
+
+    internal string Href => href;
+    internal string LabelKey => labelKey;
+    internal ButtonKind Kind => kind;
 
     public string? IconName { get; init; }
     public bool IconOnly { get; init; }
@@ -226,6 +235,11 @@ public sealed class Confirm(string titleKey, string questionKey, string? questio
     /// <summary>Fields that travel with the post (the entry's id is in the address; this is for anything else).</summary>
     public IReadOnlyList<(string Name, string Value)> Fields { get; init; } = [];
 
+    /// <summary>
+    /// The icon of the button, named by the caller (<see cref="Ic.Trash"/> for a delete). Null: a danger button has none (it may be "Switch off" or "Block", where a bin is wrong), another button has the tick.
+    /// </summary>
+    public string? IconName { get; init; }
+
     private sealed class Question(string key, string? name, string? value) : IComponent
     {
         public void Write(ref Html h)
@@ -244,7 +258,7 @@ public sealed class Confirm(string titleKey, string questionKey, string? questio
         new DialogCard(titleKey, cancelHref,
             [new Question(questionKey, questionName, questionValue), new Form(action, hidden) { Id = id, Layout = "" }],
             [],
-            [new LinkButton(cancelHref, "common.cancel", ButtonKind.Quiet), new Button(confirmKey, danger ? ButtonKind.Danger : ButtonKind.Primary) { FormId = id, IconName = danger ? Ic.Trash : Ic.Check }],
+            [new LinkButton(cancelHref, "common.cancel", ButtonKind.Quiet), new Button(confirmKey, danger ? ButtonKind.Danger : ButtonKind.Primary) { FormId = id, IconName = IconName ?? (danger ? null : Ic.Check) }],
             size: 's').Write(ref h);
     }
 }

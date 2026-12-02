@@ -146,10 +146,16 @@ try
         }
     };
     foreach (var domain in new[] { "Page", "Runtime", "Network", "Log" }) await cdp.Send(domain + ".enable");
+    // WALK_SLOWNET=<ms>: every request takes that long more and nothing is cached, as on a cold browser on a slow line (to see what moves while files arrive)
+    if (int.TryParse(Environment.GetEnvironmentVariable("WALK_SLOWNET"), out var slowMs) && slowMs > 0)
+    {
+        await cdp.Send("Network.setCacheDisabled", new JsonObject { ["cacheDisabled"] = true });
+        await cdp.Send("Network.emulateNetworkConditions", new JsonObject { ["offline"] = false, ["latency"] = slowMs, ["downloadThroughput"] = -1, ["uploadThroughput"] = -1 });
+    }
     // counts how much of the window moved by itself while the page loaded (moves right after a tap or a key do not count)
     await cdp.Send("Page.addScriptToEvaluateOnNewDocument", new JsonObject
     {
-        ["source"] = "window.__shift = 0; try { new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__shift += e.value; }).observe({ type: 'layout-shift', buffered: true }); } catch (e) {}",
+        ["source"] = "window.__shift = 0; window.__shiftInfo = []; try { new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) { window.__shift += e.value; window.__shiftInfo.push(Math.round(e.startTime) + 'ms ' + e.value.toFixed(3) + ' ' + (e.sources || []).map((s) => (s.node && (s.node.nodeName + '.' + (s.node.className || ''))) || '?').join(',')); } }).observe({ type: 'layout-shift', buffered: true }); } catch (e) {}",
     });
 
     var note = "";
@@ -326,7 +332,7 @@ var skippedBehaviours = new List<string>();
                   const deferred = { total: parts.length, srcs: parts.map((e) => e.dataset.src),
                     pending: parts.filter((e) => e.dataset.state !== 'done' && e.dataset.state !== 'failed').length, failed: parts.filter((e) => e.dataset.state === 'failed').length,
                     noLink: parts.filter((e) => { const a = e.querySelector('a.deferred-link'); if (!a) return true; const b = a.getBoundingClientRect(); return b.width === 0 || b.height === 0; }).length };
-                  return JSON.stringify({ width: Math.max(d.scrollWidth, document.body ? document.body.scrollWidth : 0), view: w, shift: window.__shift || 0, tables: loose, height: Math.max(d.scrollHeight, window.innerHeight),
+                  return JSON.stringify({ width: Math.max(d.scrollWidth, document.body ? document.body.scrollWidth : 0), view: w, shift: window.__shift || 0, shiftInfo: (window.__shiftInfo || []).join(' | ') + ' || font: ' + performance.getEntriesByType('resource').filter((e) => e.name.includes('.woff2')).map((e) => Math.round(e.startTime) + '-' + Math.round(e.responseEnd)).join(',') + ' paint: ' + performance.getEntriesByType('paint').map((e) => e.name + '@' + Math.round(e.startTime)).join(','), tables: loose, height: Math.max(d.scrollHeight, window.innerHeight),
                     content: main.innerText.trim().length, title: document.title.trim().length > 0 && !!heading && heading.innerText.trim().length > 0, unsent, deferred });
                 })()
                 """))!;
@@ -335,6 +341,7 @@ var skippedBehaviours = new List<string>();
             r.Wide = r.ScrollWidth > (int)m["view"]! + 1;
             r.Tables = (int)m["tables"]!;
             r.Shift = (double)m["shift"]!;
+            if ((r.Shift > ShiftLimit && Environment.GetEnvironmentVariable("WALK_SHIFTINFO") == "1") || Environment.GetEnvironmentVariable("WALK_SHIFTINFO") == "all") Console.Error.WriteLine($"shift {page} {view.Name} {r.Shift:0.000}: {(string)m["shiftInfo"]!}");
             r.HasContent = (int)m["content"]! > 0;
             r.HasTitle = (bool)m["title"]!;
             r.FormsWithoutSubmit.AddRange(m["unsent"]!.AsArray().Select(n => (string)n!));
@@ -454,13 +461,15 @@ var skippedBehaviours = new List<string>();
         // an address nobody answers: the card of the 404, in the look of the others
         await WalkAsync("unknown-address", "/this-address-is-not-a-page", expect: 404, measure: false);
         walkedPages = pages.Where(p => p.StartsWith('/')).Distinct().ToList();
-        await BehaveAsync();
+        if (Environment.GetEnvironmentVariable("WALK_ONLY") is not { Length: > 0 }) await BehaveAsync();
         if (!pageList.OwnBehaviours) behaviourNote = "The behaviours of the start app's own pages (rows, the head over a long list, a deferred part) are not run: they belong to the base repository; an app that has such pages says so with @behaviours in scripts/walkthrough-pages.txt.";
         return null;
 
         // every view of one page, with script and without, and what the server says of it
         async Task WalkAsync(string page, string path, int expect = 200, bool measure = true)
         {
+            // WALK_ONLY=<text>: only the pages whose name holds it are walked (to look at one page again and again)
+            if (Environment.GetEnvironmentVariable("WALK_ONLY") is { Length: > 0 } only && !page.Contains(only, StringComparison.Ordinal)) return;
             foreach (var script in scripts)
                 foreach (var view in views) await Visit(page, path, view, script, expect);
             await cdp.Send("Emulation.setScriptExecutionDisabled", new JsonObject { ["value"] = false });
@@ -615,7 +624,7 @@ var skippedBehaviours = new List<string>();
             expect((double)head["scrolled"]! >= 300, $"the page did not scroll (only {head["scrolled"]} px): it is not long enough to show the head over its content");
             expect(Math.Abs((double)head["top"]!) < 1, "the head did not stay at the top of the window while scrolled");
             expect((double)head["alpha"]! >= 0.8, $"the head is see-through over scrolled content (background alpha {head["alpha"]}), so the app name stands on the page's text");
-            expect((bool)head["blur"]!, "the head blurs nothing behind it");
+            // B2 has no glass: the head is the solid screen colour (alpha 1), so it needs no blur
             await Shot("head-scrolled-phone");
         });
         await SetView(1440, 900);
@@ -745,7 +754,7 @@ var skippedBehaviours = new List<string>();
                 await Open(address + "/");
                 expect(await Eval("document.querySelector('b-deferred')?.dataset.state") == "failed", "the part did not end in the failed state when its request failed");
                 var box = await Q("(() => { const b = document.querySelector('.deferred-box'); if (!b) return null; const r = b.getBoundingClientRect(); return [r.height, b.classList.contains('failed'), b.querySelector('[role=alert]')?.textContent.length ?? 0, b.querySelector('button')?.textContent.length ?? 0]; })()");
-                expect(box is not null && Math.Abs((double)box[0]! - 80) < 1.5, $"the failed box is not 80 px tall, the height of its skeleton ({box})");
+                expect(box is not null && Math.Abs((double)box[0]! - 40) < 1.5, $"the failed box is not 40 px tall, the height of its skeleton ({box})");
                 expect(box is not null && (bool)box[1]! && (int)box[2]! > 0 && (int)box[3]! > 0, "the failed box shows no failure text or no button");
                 await Shot("deferred-failed");
             }
@@ -792,13 +801,50 @@ var skippedBehaviours = new List<string>();
             await Eval("document.querySelector('#c-chart').scrollIntoView()");
             await Eval("(() => { const p = document.querySelector('b-chart .ch-plot'), r = p.getBoundingClientRect(); p.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r.left + r.width / 2, clientY: r.top + 20, pointerType: 'mouse' })); return 1; })()");
             expect(await Eval("document.querySelector('.ch-tip') && !document.querySelector('.ch-tip').hidden") == "true", "the tip did not show on pointer move");
-            expect(await Eval("document.querySelectorAll('.ch-tip .ch-tip-row').length") == "4", "the tip has not three series and the total");
+            expect(await Eval("document.querySelectorAll('.ch-tip .ch-tip-row').length") == "5", "the tip has not four series and the total");
             await Shot("chart-tip");
             await Eval("document.querySelector('b-chart .ch-plot').dispatchEvent(new PointerEvent('pointerleave', { bubbles: true, pointerType: 'mouse' }))");
             expect(await Eval("document.querySelector('.ch-tip').hidden") == "true", "the tip stayed after the pointer left");
             await Eval("document.querySelector('b-chart .ch-plot').focus()");
             await Press("ArrowLeft");
             expect(await Eval("document.querySelector('.ch-tip').hidden") == "false", "the arrow key did not show the tip");
+        });
+
+        await Behave("chart: the legend keys are buttons that hide and show a layer, the scale and the table stay (wide)", async expect =>
+        {
+            await Open(address + "/base/catalog");
+            expect(await Eval("document.querySelectorAll('#c-chart .ch-legend button.ch-key[aria-pressed=true]').length") == "4", "the four legend keys are not buttons that are pressed");
+            var scale = await Eval("[...document.querySelectorAll('#c-chart .ch-y span')].map((s) => s.textContent).join('|')");
+            var cells = await Eval("document.querySelectorAll('#c-chart table.ch-data td').length.toString()");
+            var plot = await Eval("Math.round(document.querySelector('#c-chart .ch-plot').getBoundingClientRect().height).toString()");
+            await Click("#c-chart .ch-legend button.ch-key", 1);
+            expect(await Eval("document.querySelectorAll('#c-chart .ch-legend button.ch-key')[1].getAttribute('aria-pressed')") == "false", "the key is not unpressed after a click");
+            expect(await Eval("getComputedStyle(document.querySelector('#c-chart .ch-layer[data-k=\"1\"]')).display") == "none", "the layer is still drawn");
+            expect(await Eval("document.querySelectorAll('#c-chart .ch-layer').length - [...document.querySelectorAll('#c-chart .ch-layer')].filter((l) => getComputedStyle(l).display === 'none').length") == "3", "more than one layer is hidden");
+            expect(await Eval("[...document.querySelectorAll('#c-chart .ch-y span')].map((s) => s.textContent).join('|')") == scale, "the scale changed when a layer was hidden");
+            expect(await Eval("document.querySelectorAll('#c-chart table.ch-data td').length.toString()") == cells, "the table lost cells");
+            expect(await Eval("Math.round(document.querySelector('#c-chart .ch-plot').getBoundingClientRect().height).toString()") == plot, "the plot changed its height");
+            await Shot("chart-legend-off");
+            // a second click shows the layer again; a key is a real button, so Enter and Space work as they do on any button
+            await Click("#c-chart .ch-legend button.ch-key", 1);
+            expect(await Eval("getComputedStyle(document.querySelector('#c-chart .ch-layer[data-k=\"1\"]')).display") != "none", "a second click did not show the layer again");
+            expect(await Eval("document.querySelector('#c-chart .ch-legend .ch-key').tagName") == "BUTTON", "a legend key is not a button");
+        });
+
+        await Behave("day list: select lives in the action bar, the group without a date is last (wide)", async expect =>
+        {
+            await Open(address + "/base/catalog");
+            var list = "#c-day-list-without-a-date b-days";
+            expect(await Eval("document.querySelector('" + list + " .day-tools') === null") == "true", "the list kept its own Select button");
+            expect(await Eval("document.querySelector('" + list + " section.day:last-child')?.dataset.day") == "none", "the group without a date is not the last one");
+            expect(await Eval("getComputedStyle(document.querySelector('" + list + " .day-check')).display") == "none", "the check boxes are shown before Select");
+            await Click("[data-select-for]");
+            expect(await Eval("document.querySelector('" + list + "').classList.contains('selecting')") == "true", "the button of the bar did not start choosing");
+            expect(await Eval("getComputedStyle(document.querySelector('" + list + " .day-check')).display") != "none", "the boxes did not appear");
+            expect(await Eval("document.querySelector('[data-select-for]').getAttribute('aria-pressed')") == "true", "the button is not pressed");
+            await Shot("day-list-bar-select");
+            await Click("[data-select-for]");
+            expect(await Eval("document.querySelector('" + list + "').classList.contains('selecting')") == "false", "the second click did not end choosing");
         });
 
         await Behave("day list: the earlier days load in place through the part, the address stays, the link goes (wide)", async expect =>

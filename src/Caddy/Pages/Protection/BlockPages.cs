@@ -132,5 +132,5 @@ public sealed class ReloadLimiterPage(ReloadLimiter reload) : Page
     }
 
     public override void Define(PageBody page) =>
-        page.Title("prot.reload_title").AddDialog(new Confirm("prot.reload_title", "prot.reload_text", null, null, "prot.reload", "/protection/reload", "/protection"));
+        page.Title("prot.reload_title").AddDialog(new Confirm("prot.reload_title", "prot.reload_text", null, null, "prot.reload", "/protection/reload", "/protection") { IconName = Ic.Refresh });
 }

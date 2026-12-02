@@ -3,7 +3,7 @@
 b-panel { display: contents; }
 @media (min-width: 900px) {
   body:has(.side-panel:not(.held)) .shell-body { margin-right: var(--panel-w); }
-  body:has(.side-panel:not(.held)) :is(.action-bar, .float-bar, .selection-bar) { right: calc(var(--panel-w) + var(--s3)); }
+  body:has(.side-panel:not(.held)) :is(.dock-act, .action-bar, .float-bar, .selection-bar) { right: calc(var(--panel-w) + var(--s3)); }
 }
 /* a panel held in its box (the catalogue): where it stands in the page, with its own height */
 .side-panel.held { position: relative; inset: auto; z-index: auto; width: auto; height: 22rem; border: 1px solid var(--hair); border-radius: var(--r-l); box-shadow: none; animation: none; overflow: hidden; }

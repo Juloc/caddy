@@ -17,8 +17,13 @@ public enum BasePageSet
     People = 2,
     /// <summary>The settings every app has: the person's appearance and the installation's settings (<c>/settings/appearance</c>, <c>/settings/installation</c>).</summary>
     Settings = 4,
-    All = Account | People | Settings,
+    /// <summary>The AI through the hub or at its own address: the cards of it on <c>/settings/connections</c> and the page <c>/settings/ai</c>. An app that is itself the AI gateway leaves it out (the hub's sign-in card stays; the app's own <c>AiCard</c> and pages are the app's to leave out).</summary>
+    Ai = 8,
+    All = Account | People | Settings | Ai,
 }
+
+/// <summary>The groups of the base's pages the app shows (for the pages that adapt to it).</summary>
+internal sealed record ShownPages(BasePageSet Set);
 
 /// <summary>What an app tells the base about itself.</summary>
 /// <param name="Id">Short technical name (lower case, digits, dash): names the session cookie, so two apps on one host do not collide.</param>
@@ -97,6 +102,13 @@ public sealed record BaseAppOptions(string Id, string Name, Assembly Assembly)
     /// allow that one origin as frame ancestor (SEC-01, SEC-02); otherwise nobody may frame the app. Declared in code, so the answer belongs to a version.
     /// </summary>
     public bool Embeddable { get; init; }
+
+    /// <summary>
+    /// The app offers to connect other apps to itself (CONTRACT-03, the granting half of the connect protocol): an app of the family asks at <c>GET /connect</c>, an administrator allows it there (with a fresh proof), and the asking app's server fetches its
+    /// key with a one-time code. The scopes are the app's own, declared once here, each with the text the consent page shows. Null (the default): <c>/connect</c> and <c>/api/connect/…</c> are not mapped at all, and a request to them is a 404.
+    /// The key an app gets is checked by the app's own doors with <see cref="ConnectedApps"/> (SEC-07).
+    /// </summary>
+    public ConnectOptions? Connect { get; init; }
 }
 
 /// <summary>
@@ -112,7 +124,7 @@ public sealed record ApiDoor(string Prefix, Func<HttpContext, ValueTask<bool>> C
     /// <summary>The first segment under /api that the base itself serves; a door cannot sit on any of them.</summary>
     public static readonly IReadOnlySet<string> ReservedFirstSegments = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        "auth", "setup", "invite", "account", "health", "about", "people", "settings", "instance-settings", "hub-settings", "hub-connection",
+        "auth", "setup", "invite", "account", "health", "about", "people", "settings", "instance-settings", "hub-settings", "hub-connection", "connect",
     };
 
     /// <summary>

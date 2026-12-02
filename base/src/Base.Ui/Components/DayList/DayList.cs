@@ -48,7 +48,8 @@ public static class DayLabel
 /// rows come (a change of day starts a section) straight into the writer, so nothing is made per row. "Earlier" and "Later" are real links with a cursor in their address, so without script the list is paged; with script
 /// (<c>DayList.js</c>) the earlier days load in place when the end comes near and the later ones on a click, through <see cref="DayMore.Part"/>, and the reader's place is kept. Choosing several rows is the plain form of
 /// <see cref="Table{TRow}"/> (<see cref="TableSelection{TRow}"/>): a check box in every row and the actions under the list without script; with script the boxes appear after "Select", and a bar shows the count.
-/// A page of rows should end at the end of a day, so a day is never split between two pages.
+/// A page of rows should end at the end of a day, so a day is never split between two pages. Rows that have no day (<see cref="Undated"/>) form a last group "No date" at the end of the list, after the oldest
+/// day, and the page's own order puts them there. The list's own "Select" button can be left out (<see cref="SelectInBar"/>) and the page puts a <see cref="DaySelectButton"/> into its <see cref="ActionBar"/>.
 /// </summary>
 public sealed class DayList<TRow>(IReadOnlyList<TRow> rows, Func<TRow, DateOnly> day, string labelKey, Cell<TRow> title) : IComponent
 {
@@ -77,6 +78,21 @@ public sealed class DayList<TRow>(IReadOnlyList<TRow> rows, Func<TRow, DateOnly>
     public DayMore? Later { get; init; }
 
     public TableSelection<TRow>? Selection { get; init; }
+
+    /// <summary>
+    /// Leaves the list's own "Select" button out: the page offers it in its <see cref="ActionBar"/> with a <see cref="DaySelectButton"/> named like <see cref="Id"/>. The check boxes, the bar with the count and
+    /// the plain form without script are the same; the button of the bar does what the list's own did. Without script the button is not shown (the boxes and the actions are already there).
+    /// </summary>
+    public bool SelectInBar { get; init; }
+
+    /// <summary>
+    /// Tells which rows have no day (an expected booking without a date). The group of these rows has the label <see cref="NoDayKey"/> instead of a date and stands where the rows come: the page puts them at the
+    /// end of the rows (the end of the past), and a group that two pages split is joined by the script as a day is. <c>day</c> is not asked for such a row, so it may return anything.
+    /// </summary>
+    public Func<TRow, bool>? Undated { get; init; }
+
+    /// <summary>The text key of the label of the group of rows without a day.</summary>
+    public string NoDayKey { get; init; } = "day.none";
 
     /// <summary>What stands in place of the list when there is no row (an <see cref="EmptyState"/>).</summary>
     public IComponent? Empty { get; init; }
@@ -113,13 +129,14 @@ public sealed class DayList<TRow>(IReadOnlyList<TRow> rows, Func<TRow, DateOnly>
         {
             h.Class(Square ? "marks-square"u8 : "marks-round"u8);
             if (Selection is not null) h.Class("has-select"u8);
+            if (Selection is not null && SelectInBar) h.Set(Attr.Id, Id);
             h.AttrT(Attr.AriaLabel, labelKey);
             if (scripted)
             {
                 h.Set(Attr.Role, "region");
                 if (Selection is not null) { h.AttrT(DataSelected, "table.selected"); h.AttrT(DataDone, "table.done"); h.AttrT(DataClear, "table.clear"); h.Set(DataIcons, h.Icons.File); if (h.Icons.Filled) h.Set(DataPack, "filled"); }
             }
-            if (Selection is not null)
+            if (Selection is not null && !SelectInBar)
             {
                 // the button that starts choosing exists only with script (DayList.css shows it only then) and holds its room from the first paint
                 h.Open(Tag.Div); h.Class("day-tools"u8);
@@ -132,10 +149,12 @@ public sealed class DayList<TRow>(IReadOnlyList<TRow> rows, Func<TRow, DateOnly>
         var i = 0;
         while (i < rows.Count)
         {
-            var d = day(rows[i]);
+            var none = Undated?.Invoke(rows[i]) == true;
+            var d = none ? default : day(rows[i]);
             var end = i + 1;
-            while (end < rows.Count && day(rows[end]) == d) end++;
-            WriteDay(ref h, d, today, i, end - i, formId);
+            if (none) { while (end < rows.Count && Undated!(rows[end])) end++; }
+            else while (end < rows.Count && Undated?.Invoke(rows[end]) != true && day(rows[end]) == d) end++;
+            WriteDay(ref h, none ? null : d, today, i, end - i, formId);
             i = end;
         }
         h.Close(Tag.Div);
@@ -165,12 +184,17 @@ public sealed class DayList<TRow>(IReadOnlyList<TRow> rows, Func<TRow, DateOnly>
         h.Close(Tag.Div);
     }
 
-    private void WriteDay(ref Html h, DateOnly d, DateOnly today, int from, int count, string? formId)
+    /// <summary>One group: a day, or (<paramref name="day"/> null) the rows without a day, whose group is called "none" in the data and the ids.</summary>
+    private void WriteDay(ref Html h, DateOnly? day, DateOnly today, int from, int count, string? formId)
     {
-        h.Open(Tag.Section); h.Class("day"u8); if (d > today) h.Class("future"u8);
-        h.Set(DataDay, d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)); h.Set(Attr.AriaLabelledBy, Id + "-" + d.ToString("yyyyMMdd", CultureInfo.InvariantCulture));
-        h.Open(Tag.H3); h.Class("day-head"u8); h.Set(Attr.Id, Id + "-" + d.ToString("yyyyMMdd", CultureInfo.InvariantCulture));
-        h.Open(Tag.Span); h.Class("day-label"u8); if (d == today) h.Class("today"u8); DayLabel.Write(ref h, d, today); h.Close(Tag.Span);
+        var key = day is { } dated ? dated.ToString("yyyyMMdd", CultureInfo.InvariantCulture) : "none";
+        h.Open(Tag.Section); h.Class("day"u8); if (day is null) h.Class("undated"u8); else if (day > today) h.Class("future"u8);
+        h.Set(DataDay, day is { } iso ? iso.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "none"); h.Set(Attr.AriaLabelledBy, Id + "-" + key);
+        h.Open(Tag.H3); h.Class("day-head"u8); h.Set(Attr.Id, Id + "-" + key);
+        h.Open(Tag.Span); h.Class("day-label"u8);
+        if (day is null) h.T(NoDayKey);
+        else { if (day == today) h.Class("today"u8); DayLabel.Write(ref h, day.Value, today); }
+        h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("day-value"u8); DayValue?.Invoke(ref h, rows, from, count); h.Close(Tag.Span);
         h.Close(Tag.H3);
         h.Open(Tag.Ul); h.Class("day-rows"u8);
@@ -199,5 +223,20 @@ public sealed class DayList<TRow>(IReadOnlyList<TRow> rows, Func<TRow, DateOnly>
         if (Amount is not null) { h.Open(Tag.Span); h.Class("day-amount"u8); Amount(ref h, row); h.Close(Tag.Span); }
         h.Close(tag);
         h.Close(Tag.Li);
+    }
+}
+
+/// <summary>
+/// The button that starts choosing rows in a <see cref="DayList{TRow}"/> whose own button is left out (<see cref="DayList{TRow}.SelectInBar"/>): the page puts it into its <see cref="ActionBar"/>
+/// (<c>new ActionBar(null, null, new DaySelectButton(), ...)</c>). <paramref name="listId"/> is the <see cref="DayList{TRow}.Id"/> of the list it belongs to. It needs script and is not shown without it.
+/// </summary>
+public sealed class DaySelectButton(string listId = "day") : IComponent
+{
+    private static readonly Attr DataSelectFor = Attr.Data("select-for");
+
+    public void Write(ref Html h)
+    {
+        h.Use("c/DayList.css");
+        h.Open(Tag.Button); h.Class("btn"u8); h.Class("ghost"u8); h.Set(Attr.Type, "button"); h.Set(Attr.AriaPressed, "false"); h.Set(DataSelectFor, listId); h.T("table.select"); h.Close(Tag.Button);
     }
 }

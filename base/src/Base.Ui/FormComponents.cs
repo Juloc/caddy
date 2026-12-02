@@ -77,7 +77,7 @@ public sealed class FormControl : IComponent
     private readonly int _maxLength;
     private bool _labelHidden, _required, _echo = true, _raw, _autofocus;
     private string? _placeholderKey, _autocomplete, _inputmode, _class, _capitalize, _hintKey, _min, _max;
-    private (string Name, string Value)[]? _hintWords;
+    private (string Name, string Value)[]? _hintWords, _placeholderWords;
 
     /// <param name="name">The name of the field in the post.</param>
     /// <param name="labelKey">The text key of the label.</param>
@@ -103,7 +103,13 @@ public sealed class FormControl : IComponent
     public FormControl LabelHidden(string? placeholderKey = null) { _labelHidden = true; _placeholderKey = placeholderKey ?? _labelKey; return this; }
 
     /// <summary>What a field wants, said in its placeholder (0.x: "explain in the placeholder, keep the label short"); the label stays above (FORM-01).</summary>
-    public FormControl Placeholder(string key) { _placeholderKey = key; return this; }
+    public FormControl Placeholder(string key) { _placeholderKey = key; _placeholderWords = null; return this; }
+
+    /// <summary>A placeholder with words of the data in it (<c>Default: {value}</c>): each value fills its <c>{name}</c> and is encoded by the writer.</summary>
+    public FormControl Placeholder(string key, params (string Name, string Value)[] words) { _placeholderKey = key; _placeholderWords = words; return this; }
+
+    /// <summary>A placeholder that is a value of the data (the default of a setting, <c>caddy:443</c>): written as the text <c>form.placeholder_value</c> (<c>{value}</c>), so it is encoded and needs no key of its own.</summary>
+    public FormControl PlaceholderValue(string value) => Placeholder("form.placeholder_value", ("value", value));
 
     /// <summary>A line under the control that explains it (<c>field-hint</c>).</summary>
     public FormControl Hint(string key) { _hintKey = key; _hintWords = null; return this; }
@@ -172,7 +178,7 @@ public sealed class FormControl : IComponent
 
     private void Common(ref Html h, string? error, bool focus)
     {
-        if (_placeholderKey is not null) h.AttrT(Attr.Placeholder, _placeholderKey);
+        if (_placeholderKey is not null) { if (_placeholderWords is { } words) h.AttrT(Attr.Placeholder, _placeholderKey, words); else h.AttrT(Attr.Placeholder, _placeholderKey); }
         if (_autocomplete is not null) h.Set(Attr.Autocomplete, _autocomplete);
         if (_inputmode is not null) h.Set(Attr.Inputmode, _inputmode);
         if (_raw) { h.Set(Attr.Autocapitalize, _capitalize!); h.Set(Attr.Spellcheck, "false"); }
@@ -429,18 +435,50 @@ public sealed class Button(string labelKey, ButtonKind kind) : IComponent
 }
 
 /// <summary>
-/// The short line a page shows once after an action ("Saved"). It is a text KEY the previous request left in a short-lived cookie; a key that is not a
+/// The short line a page shows once after an action ("Saved", "{changed} changed", "Done. Undo"). It is a text KEY (with whole numbers and one link of the own server, <see cref="HintCookie"/>) the previous request left in a short-lived cookie; a key that is not a
 /// known text writes nothing. The page pipeline places it, a page does not.
 /// </summary>
-public sealed class Hint(string? key) : IComponent
+public sealed class Hint : IComponent
 {
+    private readonly string? _key;
+    private readonly (string Name, int Value)[] _values = [];
+    private readonly HintAction? _action;
+
+    public Hint(string? key) => _key = key;
+
+    /// <summary>A hint with whole numbers in its text (<c>{changed}</c>, <c>{kept}</c>) and, perhaps, one link of the own server ("Undo"); see <see cref="HintCookie"/>.</summary>
+    private Hint(HintData data) { _key = data.Key; _values = data.Values; _action = data.Action; }
+
+    /// <summary>The hint the cookie carried (checked by <see cref="HintCookie.Decode"/>); none for null.</summary>
+    public static Hint Of(HintData? data) => data is null ? new Hint((string?)null) : new Hint(data);
+
+    // the cookie is the browser's: a text whose places the values do not fill is not written (a tampered cookie must not fail the page)
+    private bool Fills(in Html h)
+    {
+        var rest = h.Texts.Get(_key!).AsSpan();
+        while (!rest.IsEmpty)
+        {
+            var open = rest.IndexOf((byte)'{');
+            var close = open < 0 ? -1 : rest[open..].IndexOf((byte)'}');
+            if (open < 0 || close < 0) return true;
+            var name = System.Text.Encoding.ASCII.GetString(rest.Slice(open + 1, close - 1));
+            if (!_values.Any(v => v.Name == name)) return false;
+            rest = rest[(open + close + 1)..];
+        }
+        return true;
+    }
+
     public void Write(ref Html h)
     {
-        if (key is null || !h.Texts.Has(key)) return;
-        // the region of the 0.x toasts (fixed above the menu); without script nothing removes the line, so the stylesheet fades it out after a few seconds (pages.css)
+        if (_key is null || !h.Texts.Has(_key) || !Fills(h)) return;
+        var action = _action is { } a && h.Texts.Has(a.LabelKey) && RequestChecks.IsLocalPath(a.Href) ? a : (HintAction?)null;
+        // the region of the 0.x toasts (fixed above the menu); without script nothing removes the line, so the stylesheet fades it out after a few seconds (pages.css; later when it has a link)
         h.Open(Tag.Div); h.Class("toasts"u8); h.Set(Attr.Role, "region"); h.Set(Attr.AriaLive, "polite"); h.AttrT(Attr.AriaLabel, "toast.region");
-        h.Open(Tag.Div); h.Class("toast"u8); h.Class("ok"u8); h.Class("hint"u8); h.Set(Attr.Role, "status");
-        h.Open(Tag.Span); h.Class("toast-text"u8); h.T(key); h.Close(Tag.Span);
+        h.Open(Tag.Div); h.Class("toast"u8); h.Class("ok"u8); h.Class("hint"u8); if (action is not null) h.Class("has-action"u8); h.Set(Attr.Role, "status");
+        h.Open(Tag.Span); h.Class("toast-text"u8);
+        if (_values.Length > 0) h.T(_key, _values); else h.T(_key);
+        h.Close(Tag.Span);
+        if (action is { } link) { h.Open(Tag.A); h.Class("btn"u8); h.Class("mini"u8); h.Class("toast-action"u8); h.Set(Attr.Href, link.Href); h.T(link.LabelKey); h.Close(Tag.A); }
         h.Close(Tag.Div);
         h.Close(Tag.Div);
     }

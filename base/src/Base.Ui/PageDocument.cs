@@ -7,6 +7,7 @@ namespace Base.Ui;
 internal static class PageDocument
 {
     /// <summary>The always loaded files of the look, in this order: the tokens, the classes of 0.x, the few rules the server's markup needs, and the app's own stylesheet when it has one (COLOR-01: one variable in it).</summary>
+    private const string FontFile = "fonts/InterTightVariable.woff2";
     private static readonly string[] Always = ["tokens.css", "base.css", "pages.css"];
 
     /// <summary>
@@ -41,6 +42,12 @@ internal static class PageDocument
             h.Open(Tag.Link); h.Set(Attr.Rel, "manifest"); h.Set(Attr.Href, "/manifest.webmanifest");
             h.Open(Tag.Link); h.Set(Attr.Rel, "icon"); h.Set(Attr.Type, "image/svg+xml"); h.Set(Attr.Href, "/icon.svg");
             h.Open(Tag.Link); h.Set(Attr.Rel, "apple-touch-icon"); h.Set(Attr.Href, "/apple-touch-icon.png");
+        }
+        // the font of the look is asked for at once, with the stylesheets, not only when the first text has been laid out: it is the exact address tokens.css names, so it is fetched once.
+        // A font that comes after the first paint moves the text (a sheet at the bottom of a phone moves with its height); crossorigin is needed for a font, even from the same server.
+        if (assets.Has(FontFile))
+        {
+            h.Open(Tag.Link); h.Set(Attr.Rel, "preload"); h.Set(Attr.As, "font"); h.Set(Attr.Type, "font/woff2"); h.Set(Attr.Crossorigin, "anonymous"); h.Set(Attr.Href, assets.Url(FontFile));
         }
         foreach (var file in Always) Style(ref h, assets, file);
         // a part that names a file the build does not have is a mistake of the code: it stops here, not in the browser as a 404

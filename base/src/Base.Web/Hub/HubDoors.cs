@@ -92,6 +92,7 @@ internal static class HubDoors
     {
         if (await OwnFormAsync(ctx) is not { } form) return Results.Empty;
         var scope = ctx.RequestServices.GetRequiredService<RequestScope>();
+        scope.Enter();
         scope.SetClient(ctx.RequestServices.GetRequiredService<IClientReader>().Read(ctx));
         var cookie = ctx.Request.Cookies[Cookies.SessionName(ctx.RequestServices.GetRequiredService<AppId>(), ctx.Request.IsHttps)];
         var caller = await scope.ResolveCallerAsync(cookie, ctx.RequestAborted);

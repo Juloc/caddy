@@ -16,6 +16,7 @@ a.day-row:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 
 
 /* choosing several rows: a plain check box in every row; the actions stand under the list */
 .day-tools { display: none; }
+[data-select-for] { display: none; }                         /* the select button of a page's action bar needs script, as the list's own */
 .day-item.sel { display: flex; align-items: center; }
 .day-item.sel > .day-row { flex: 1 1 auto; width: auto; min-width: 0; }
 .day-check { flex: none; display: grid; place-items: center; padding-left: var(--s2); }
@@ -23,8 +24,13 @@ a.day-row:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 
 .day-bulk { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s2); padding-top: var(--s3); }
 @media (scripting: enabled) {
   .day-tools { display: flex; }
+  [data-select-for] { display: inline-flex; }
   .day-bulk { display: none; }
   /* plain rows until "Select" is pressed */
   b-days.has-select:not(.selecting) .day-check { display: none; }
   b-days.selecting .day-item.sel > .day-row { cursor: pointer; }
 }
+/* an action bar that holds nothing but the select button is of no use without script */
+@media (scripting: none) { .action-bar:not(:has(> :not([data-select-for]))) { display: none; } .dock-act:not(:has(.dock-add, .dock-more > :not([data-select-for]))) { display: none; } }
+/* rows without a day: the label is a quiet word, there is no date to be "today" */
+.day.undated .day-label { color: var(--text-2); }

@@ -58,6 +58,8 @@ internal sealed class LinkField(string link, string labelKey = "people.link_titl
 /// Invites a new person: a name and a role. The answer is the page that shows the invitation link once. The logic checks the name (1 to 32 of a-z, 0-9, dot, dash, underscore), the role and that the name is free; each problem stands at its
 /// field. Only for whoever holds <see cref="BasePermissions.People"/>.
 /// </summary>
+// Budget: creating a person with their invitation is Execute logic on its own connections (7 trips), PERF-02.
+[Budget(Calls = 3, Trips = 7)]
 [Page("/people/new", BasePermissions.People, MaxBody = 4096)]
 internal sealed class PersonAddPage(ReadRoles readRoles, AddPerson add) : Page
 {
@@ -108,6 +110,8 @@ internal sealed class PersonAddPage(ReadRoles readRoles, AddPerson add) : Page
 /// <summary>
 /// A new invitation link for a person who has not finished the setup: the old link stops working at once. The question comes first (a visit makes nothing); the post makes the link and answers with the page that shows it once.
 /// </summary>
+// Budget: a new invitation is Execute logic on its own connections (7 trips), PERF-02.
+[Budget(Calls = 3, Trips = 7)]
 [Page("/people/{id:guid}/invite", BasePermissions.People, MaxBody = 4096)]
 internal sealed class PersonInvitePage(ReadPerson read, InvitePersonAgain invite) : PersonDialogPage(read)
 {
@@ -133,6 +137,8 @@ internal sealed class PersonInvitePage(ReadPerson read, InvitePersonAgain invite
 }
 
 /// <summary>Changes the one role of a person. The last administrator cannot lose the role and the role of a person of the hub comes from the hub (AUTH-12): each stands as the problem of the form. The change applies at once.</summary>
+// Budget: the role change is Execute logic on its own connections (4 trips), PERF-02.
+[Budget(Calls = 3, Trips = 4)]
 [Page("/people/{id:guid}/role", BasePermissions.People, MaxBody = 4096)]
 internal sealed class PersonRolePage(ReadPerson read, ReadPersonWithRoles readWithRoles, SetPersonRole setRole) : PersonDialogPage(read)
 {

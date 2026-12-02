@@ -30,6 +30,16 @@ internal static partial class ConnectionRules
         : ClientIdPattern().IsMatch(text.Trim()) ? (text.Trim(), null)
         : (null, Wrong("clientId", "hub.client_id", "The client id has 1 to 100 characters of a-z, A-Z, 0-9, dot, dash, underscore."));
 
+    /// <summary>The checked public and inner address of an AI connection (the hub's and the AI's own follow the same rules: https, http only inside, never a link-local address; the connection judges a name again when it is used).</summary>
+    public static (string? Url, string? Inner, Error? Error) Addresses(string? urlText, string? innerText)
+    {
+        if (HubKeyStore.NormalizeUrl(urlText) is not { } url) return (null, null, ConnectionRules.Wrong("url", "hub.url", "The address must be https (http only for this machine), without path."));
+        string? inner = null;
+        if (!string.IsNullOrWhiteSpace(innerText) && (inner = HubKeyStore.NormalizeInnerUrl(innerText)) is null)
+            return (null, null, ConnectionRules.Wrong("innerUrl", "hub.inner_url", "The inner address is https, or http inside the own network (a private address or a name without a dot), without path."));
+        return (url, inner == url ? null : inner, null);          // the same as the public one: nothing to add
+    }
+
     public static bool SecretOk(string? secret) => secret is { Length: >= 8 and <= 200 } && !secret.Any(char.IsControl);
 }
 
@@ -39,8 +49,12 @@ public sealed record HubSignInInput(string? Url, string? ClientId, bool Enabled,
 /// <summary>What the page of the AI connection sends, apart from the key: the public address and the optional inner one.</summary>
 public sealed record AiAddressInput(string? Url, string? InnerUrl);
 
+/// <summary>The AI at an address of its own (1.0.3): the public address, the optional inner one and, when given, the key (null keeps the stored one). What a later connect step hands over.</summary>
+public sealed record AiConnectionInput(string? Url, string? InnerUrl, string? Key);
+
 /// <summary>What the connections page shows: the hub for signing in and the hub for the AI as the 0.x card read them (a secret or a key only as "set"), and the installation's settings of the level of the AI (as stored JSON by key).</summary>
-public sealed record ConnectionsView(HubSettingsDto Hub, HubConnectionDto Ai, IReadOnlyDictionary<string, string> Level);
+/// <remarks><see cref="Own"/> is the AI's own connection (1.0.3, "the AI lives at its own address"; the address is null while the AI uses the hub's), <see cref="AiHost"/> the host the AI really calls (the own one, else the hub's).</remarks>
+public sealed record ConnectionsView(HubSettingsDto Hub, HubConnectionDto Ai, IReadOnlyDictionary<string, string> Level, HubConnectionDto? Own = null, string? AiHost = null);
 
 /// <summary>The settings, the connections and the level: one read for the page of the connections. The level is only the four keys of the AI (never a key of the hub's settings).</summary>
 public sealed class ReadConnections(HubSettingsStore hub, HubKeyStore ai) : Service<None, ConnectionsView>
@@ -54,7 +68,8 @@ public sealed class ReadConnections(HubSettingsStore hub, HubKeyStore ai) : Serv
     {
         var rows = await c.Sql.QueryAsync(SettingsStore.InstanceSql, static r => (Key: r.GetString(0), Json: r.GetString(1)), c.Ct);
         var instance = rows.ToDictionary(r => r.Key, r => r.Json);
-        return new ConnectionsView(HubModule.Dto(hub.From(instance)), HubAiModule.Dto(ai.From(instance)), instance.Where(kv => LevelKeys.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value));
+        return new ConnectionsView(HubModule.Dto(hub.From(instance)), HubAiModule.Dto(ai.From(instance)), instance.Where(kv => LevelKeys.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value),
+            HubAiModule.Dto(ai.OwnFrom(instance)), ai.AiFrom(instance).Host);
     }
 }
 
@@ -147,20 +162,11 @@ public sealed class SaveAiAddress(HubKeyStore keys, AuditStore audit) : Service<
 {
     public override ServiceInfo Info => new(Op.Execute, BasePermissions.Settings, Area.Admin);
 
-    private static (string? Url, string? Inner, Error? Error) Clean(AiAddressInput input)
-    {
-        if (HubKeyStore.NormalizeUrl(input.Url) is not { } url) return (null, null, ConnectionRules.Wrong("url", "hub.url", "The address must be https (http only for this machine), without path."));
-        string? inner = null;
-        if (!string.IsNullOrWhiteSpace(input.InnerUrl) && (inner = HubKeyStore.NormalizeInnerUrl(input.InnerUrl)) is null)
-            return (null, null, ConnectionRules.Wrong("innerUrl", "hub.inner_url", "The inner address is https, or http inside the own network (a private address or a name without a dot), without path."));
-        return (url, inner == url ? null : inner, null);          // the same as the public one: nothing to add
-    }
-
-    protected override Error? Validate(AiAddressInput input) => Clean(input).Error;
+    protected override Error? Validate(AiAddressInput input) => ConnectionRules.Addresses(input.Url, input.InnerUrl).Error;
 
     protected override async ValueTask<Result<None>> Run(Call<AiAddressInput> c)
     {
-        var (url, inner, _) = Clean(c.In);
+        var (url, inner, _) = ConnectionRules.Addresses(c.In.Url, c.In.InnerUrl);
         var current = await keys.GetAsync(c.Ct);
         await keys.SaveAsync(url!, inner, null, c.Ct);
         var moved = url != current.Url || inner != current.InnerUrl;
@@ -202,6 +208,61 @@ public sealed class RemoveAiConnection(HubKeyStore keys, AuditStore audit) : Ser
     {
         await keys.ClearAsync(c.Ct);
         await audit.AddAsync(c.Caller.Name, "hub.connection", c.Client.Address, "removed", c.Ct);
+        return new None();
+    }
+}
+
+/// <summary>
+/// Saves the AI's own address without a key (1.0.3, AI-01): the public address and the optional inner one, under the same guards as the hub's. A changed address forgets the AI's stored key (<c>HubKeyStore.SaveAiAsync</c>); the hub's rows are never touched.
+/// No step-up: the address alone sends nothing anywhere. The key has <see cref="SaveAiConnection"/>.
+/// </summary>
+public sealed class SaveAiOwnAddress(HubKeyStore keys, AuditStore audit) : Service<AiAddressInput, None>
+{
+    public override ServiceInfo Info => new(Op.Execute, BasePermissions.Settings, Area.Admin);
+
+    protected override Error? Validate(AiAddressInput input) => ConnectionRules.Addresses(input.Url, input.InnerUrl).Error;
+
+    protected override async ValueTask<Result<None>> Run(Call<AiAddressInput> c)
+    {
+        var (url, inner, _) = ConnectionRules.Addresses(c.In.Url, c.In.InnerUrl);
+        var current = keys.OwnFrom(await keys.GetInstanceRowsAsync(c.Ct));
+        await keys.SaveAiAsync(url!, inner, null, c.Ct);
+        var moved = url != current.Url || inner != current.InnerUrl;
+        await audit.AddAsync(c.Caller.Name, "ai.connection", c.Client.Address, moved && current.Key is not null ? "address, key forgotten" : "address", c.Ct);
+        return new None();
+    }
+}
+
+/// <summary>
+/// Saves the whole connection of the AI at its own address in one step: address, inner address and key (the key encrypted, never shown again, never in a log or the history). The one service a later connect step of the system plan calls too. A dangerous step
+/// (AUTH-15, <c>ai.key</c>): without a fresh proof nothing is stored, not even the address. A null key keeps the stored one (a changed address still forgets it).
+/// </summary>
+public sealed class SaveAiConnection(HubKeyStore keys, AuditStore audit) : Service<AiConnectionInput, None>
+{
+    public override ServiceInfo Info => new(Op.Execute, BasePermissions.Settings, Area.Admin) { StepUp = "ai.key" };
+
+    protected override Error? Validate(AiConnectionInput input) =>
+        ConnectionRules.Addresses(input.Url, input.InnerUrl).Error
+        ?? (input.Key is not null && !HubKeyStore.KeyOk(input.Key.Trim()) ? ConnectionRules.Wrong("key", "hub.key", "The key has 8 to 300 characters without spaces.") : null);
+
+    protected override async ValueTask<Result<None>> Run(Call<AiConnectionInput> c)
+    {
+        var (url, inner, _) = ConnectionRules.Addresses(c.In.Url, c.In.InnerUrl);
+        await keys.SaveAiAsync(url!, inner, c.In.Key?.Trim(), c.Ct);
+        await audit.AddAsync(c.Caller.Name, "ai.connection", c.Client.Address, c.In.Key is null ? "address" : "address, key", c.Ct);
+        return new None();
+    }
+}
+
+/// <summary>Removes the AI's own address and key: the AI uses the connection of the hub again (or none, when the hub has none). The hub's address and key stay as they are.</summary>
+public sealed class RemoveAiOwnConnection(HubKeyStore keys, AuditStore audit) : Service<None, None>
+{
+    public override ServiceInfo Info => new(Op.Execute, BasePermissions.Settings, Area.Admin);
+
+    protected override async ValueTask<Result<None>> Run(Call<None> c)
+    {
+        await keys.ClearAiAsync(c.Ct);
+        await audit.AddAsync(c.Caller.Name, "ai.connection", c.Client.Address, "removed", c.Ct);
         return new None();
     }
 }

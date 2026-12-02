@@ -28,7 +28,8 @@ class BDrop extends HTMLElement {
       e.preventDefault();
       this.#depth = 0;
       this.classList.remove('over');
-      if (e.dataTransfer && e.dataTransfer.files.length) this.#take([...e.dataTransfer.files], true);
+      // a dropped folder gives no paths: only the chooser takes a folder
+      if (!this.hasAttribute('data-folder') && e.dataTransfer && e.dataTransfer.files.length) this.#take([...e.dataTransfer.files], true);
     });
     this.#files = [...this.#input.files];
     this.#paint();
@@ -78,7 +79,7 @@ class BDrop extends HTMLElement {
         this.#paint();
         this.querySelector('.drop-pick')?.focus?.();
       });
-      return h('li', { class: 'drop-file' }, icon(this, 'file'), h('span', { class: 'drop-name', text: file.name }), h('span', { class: 'drop-size', text: this.#size(file.size) }), remove);
+      return h('li', { class: 'drop-file' }, icon(this, 'file'), h('span', { class: 'drop-name', text: file.webkitRelativePath || file.name }), h('span', { class: 'drop-size', text: this.#size(file.size) }), remove);
     }));
   }
 }
