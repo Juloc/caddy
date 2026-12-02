@@ -28,6 +28,6 @@ public sealed class AppDeletePage(ReadAppForm read, DeleteGrant delete) : Page
     public override void Define(PageBody page)
     {
         var g = _form.Grant!;
-        page.Title("ap.delete.heading").AddDialog(new Confirm("ap.delete.heading", "ap.delete.text", "name", g.Label, "common.delete", $"/apps/{g.Id}/delete", $"/apps/{g.Id}/edit"));
+        page.Title("ap.delete.heading").AddDialog(new Confirm("ap.delete.heading", "ap.delete.text", "name", g.Label, "common.delete", $"/apps/{g.Id}/delete", $"/apps/{g.Id}/edit") { IconName = Ic.Trash });
     }
 }

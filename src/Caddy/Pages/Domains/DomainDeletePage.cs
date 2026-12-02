@@ -25,5 +25,5 @@ public sealed class DomainDeletePage(ReadDomain read, DeleteDomain delete) : Pag
     }
 
     public override void Define(PageBody page) =>
-        page.Title("domain.delete_title").AddDialog(new Confirm("domain.delete_title", "domain.delete_text", "name", _head.Domain.Name, "common.delete", $"/domains/{_head.Domain.Id}/delete", $"/domains/{_head.Domain.Id}/edit"));
+        page.Title("domain.delete_title").AddDialog(new Confirm("domain.delete_title", "domain.delete_text", "name", _head.Domain.Name, "common.delete", $"/domains/{_head.Domain.Id}/delete", $"/domains/{_head.Domain.Id}/edit") { IconName = Ic.Trash });
 }
