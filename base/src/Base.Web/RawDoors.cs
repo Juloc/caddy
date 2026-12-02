@@ -17,6 +17,12 @@ public enum DoorProof
 
     /// <summary>A signed token of the hub, checked against its keys: a POST from the hub's server, which cannot carry an Origin or a form token.</summary>
     Signature,
+
+    /// <summary>A one-time code of a grant with its verifier (PKCE S256) and the return address it was bound to: the exchange of the connect protocol, a POST from the asking app's server. Wrong tries are counted per address before anything is compared (CONTRACT-03).</summary>
+    Code,
+
+    /// <summary>The key of a connected app as a Bearer token: the app unlinks itself. Wrong keys are counted per address before the key is compared (CONTRACT-03).</summary>
+    Key,
 }
 
 /// <summary>One endpoint of the 1.0 host that is not a page.</summary>
@@ -40,6 +46,19 @@ public static class RawDoors
         new("POST", HubPaths.BackChannelLogout, DoorProof.Signature),
         new("POST", HubPaths.Confirm, DoorProof.Session),
     ];
+
+    /// <summary>The two endpoints of the connect protocol, mapped only while the app offers connect (<c>BaseAppOptions.Connect</c>, CONTRACT-03); without it they are not there. Their paths are reserved either way (no own door may lie on them).</summary>
+    public static readonly IReadOnlyList<RawDoor> Connect =
+    [
+        new("POST", ConnectPaths.Token, DoorProof.Code),
+        new("DELETE", ConnectPaths.Me, DoorProof.Key),
+    ];
+
+    /// <summary>The raw doors this app maps: always the first list, the connect doors only with <c>BaseAppOptions.Connect</c>.</summary>
+    public static IReadOnlyList<RawDoor> Of(BaseAppOptions options) => options.Connect is { Enabled: true } ? [.. All, .. Connect] : All;
+
+    /// <summary>Every path the base may serve below /api: what no own door and no declared endpoint may lie on, whether the app offers connect or not.</summary>
+    public static IEnumerable<string> Reserved => All.Concat(Connect).Select(d => d.Path);
 
     /// <summary>The largest body any of these takes (a form of a few short fields, or one signed token), as for the sign-in.</summary>
     public const int MaxBody = 4096;

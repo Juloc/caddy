@@ -11,6 +11,8 @@ namespace Base.Web.Door;
 /// codes (AUTH-07) and the form for the first code; it sends the setup code and the name again as hidden fields, as the 0.x page did. Success signs the person in.
 /// A wrong first code shows step 2 again without the codes (they were shown once and are not kept): the scanned key is still valid.
 /// </summary>
+// Budget: the first account (hash of the password, the person, the codes, the session, the audit line) is Execute logic on its own connections (14 trips, once per installation), PERF-02.
+[Budget(Calls = 3, Trips = 14)]
 [Page("/setup", PageAttribute.Public, MaxBody = DoorPage.MaxBody)]
 internal sealed class SetupPage(ReadSetupState setupState, BeginSetup begin, FinishSetup finish, DoorBrand brand) : Page
 {

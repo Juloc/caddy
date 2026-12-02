@@ -1,8 +1,8 @@
 /* =====================================================================
  * Tokens of the look: colours, type, spacing, radii, elevation, motion. Everything else in base.css uses only these.
  *
- * The look is that of JulOS (Material 3 Expressive, see the section "The look and where it comes from" in the catalogue): tonal surfaces,
- * soft glass over a gradient, large radii, filled and tonal controls. The roles of Material 3 have the names of this kit (the mapping is in the catalogue).
+ * The look is "Lavender crisp" (the owner's choice of 2026-12-01, base 1.1): a lavender gradient screen that drifts slowly, crisp 1 px lines in the accent, frosted cards (radius 24), inner parts 14 to 16,
+ * buttons and the pill fully round, big switches and round ticks, one floating pill at the bottom of a phone. The font is Inter Tight. The token names of the Material 3 roles are kept, so no page changes.
  *
  * ONE variable gives an app its own colour (COLOR-01), in its own app.css, nothing else (a person may choose their own on the settings page, --accent-person, 0.5.1):
  *   :root { --accent-color: #00e5ff; }     any CSS colour: the accent itself (since 0.4.0)
@@ -14,33 +14,42 @@
  * The browser picks by color-scheme; <html data-scheme="light|dark"> (set by boot.js from the person's choice) overrides the device.
  *
  * Colours are written as oklch(lightness chroma hue); lightness is fixed per role (the tone steps of Material 3: tone T is about L = (T + 16) / 116).
- * Glass (semi-transparent surfaces) is made from the solid ones; where transparency is switched off (prefers-reduced-transparency) the glass is the solid surface itself.
  *
  * ===================================================================== */
-/* the default hue is that of JulOS (its seed colour #9a67ea): an app that sets none looks like JulOS */
+/* the font of the look, served by the app itself under the build id (font-src 'self', nothing is asked from another server): Inter Tight, one variable file (upright only, weights 100 to 900);
+ * swap shows the system font until it has loaded. SIL OFL 1.1, see THIRD-PARTY.md */
+@font-face { font-family: "Inter Tight"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("fonts/InterTightVariable.woff2") format("woff2"); }
+/* the default accent is the lavender of the look (hue 286): an app that sets none looks like the start app */
 :root {
   color-scheme: light dark;
-  --accent-hue: 299;
+  --accent-hue: 286;
   /* the colour of the app: --accent-color (any CSS colour) when the app names one, else the old look from --accent-hue; every token below derives from --accent-base.
    * A person may choose their own (0.5.1): --accent-person, set on the page by base.js and boot.js from the setting 'accent', wins over the app's; without one the app's colour stays. */
-  --accent-from-hue: light-dark(oklch(0.483 0.15 var(--accent-hue)), oklch(0.828 0.105 var(--accent-hue)));
+  --accent-from-hue: light-dark(oklch(0.58 0.2 var(--accent-hue)), oklch(0.74 0.15 var(--accent-hue)));     /* lavender at 286: #7c5ce6 in light, #b09cff in dark */
   --accent-base: var(--accent-person, var(--accent-color, var(--accent-from-hue)));
 
-  /* ---- surfaces: the tonal containers of Material 3, from the page (bg) over the lowest (surface, cards) to the highest (surface-4, filled fields); tinted by the hue of the accent ---- */
-  --bg: light-dark(oklch(from var(--accent-base) 0.983 min(c, 0.008) h), oklch(from var(--accent-base) 0.165 min(c, 0.02) h));
-  --surface: light-dark(oklch(from var(--accent-base) 1 0 h), oklch(from var(--accent-base) 0.205 min(c, 0.022) h));
-  --surface-1: light-dark(oklch(from var(--accent-base) 0.966 min(c, 0.012) h), oklch(from var(--accent-base) 0.225 min(c, 0.024) h));
-  --surface-2: light-dark(oklch(from var(--accent-base) 0.948 min(c, 0.016) h), oklch(from var(--accent-base) 0.245 min(c, 0.026) h));
-  --surface-3: light-dark(oklch(from var(--accent-base) 0.931 min(c, 0.018) h), oklch(from var(--accent-base) 0.275 min(c, 0.028) h));
-  --surface-4: light-dark(oklch(from var(--accent-base) 0.914 min(c, 0.02) h), oklch(from var(--accent-base) 0.305 min(c, 0.03) h));
-  --text: light-dark(oklch(from var(--accent-base) 0.224 min(c, 0.02) h), oklch(from var(--accent-base) 0.94 min(c, 0.01) h));
-  --text-2: light-dark(oklch(from var(--accent-base) 0.397 min(c, 0.03) h), oklch(from var(--accent-base) 0.78 min(c, 0.03) h));
-  --line: light-dark(oklch(from var(--accent-base) 0.828 min(c, 0.03) h), oklch(from var(--accent-base) 0.34 min(c, 0.035) h));
-  --line-strong: light-dark(oklch(from var(--accent-base) 0.569 min(c, 0.03) h), oklch(from var(--accent-base) 0.62 min(c, 0.03) h));
-  --hair: color-mix(in oklab, var(--text) 7%, transparent);     /* the fine line between rows of a card, a list or a table */
-  --edge: color-mix(in oklab, var(--text) 10%, transparent);    /* the faint edge of a field, a dropdown and a bar (0.4, decision 66) */
+  /* ---- surfaces: the page is a lavender gradient (--bg to --bg-2, with two soft blobs of light); --surface is a solid card colour (dialogs, menus, fields), --glass the frosted card on the gradient;
+   * --surface-1 to -4 are the quiet fills above it (tracks, chips). The neutrals carry the lavender of the look and do not follow an app's own accent. ---- */
+  --bg: light-dark(#f4f0fe, #171233);
+  --bg-2: light-dark(#e4effc, #0e1a36);
+  --blob-1: light-dark(rgba(167, 139, 250, 0.22), rgba(124, 92, 230, 0.44));
+  --blob-2: light-dark(rgba(110, 176, 255, 0.2), rgba(59, 130, 214, 0.18));
+  --surface: light-dark(#f7f4ff, #1d1840);
+  --surface-1: light-dark(#f0ebfd, #221c4a);
+  --surface-2: light-dark(#e9e3fa, #2a2358);
+  --surface-3: light-dark(#e1daf6, #332b68);
+  --surface-4: light-dark(#d8d0f1, #3d3478);
+  --text: light-dark(#2b2547, #ece9ff);
+  --text-2: light-dark(#6a6589, #a39fc6);
+  /* crisp 1 px lines in the colour of the accent: the hairline between rows, the firmer line of a button and a field, the edge of a card */
+  --line: color-mix(in oklab, var(--accent-ink) 18%, transparent);
+  --line-2: color-mix(in oklab, var(--accent-ink) 34%, transparent);
+  --line-strong: light-dark(#8a85a8, #7c78a2);                     /* the border of a tick box and of a switch's rest: at least 3:1 on the card */
+  --hair: var(--line);     /* the fine line between rows of a card, a list or a table */
+  --edge: var(--line-2);   /* the edge of a field, a dropdown and a bar */
+  --glow: color-mix(in oklab, var(--accent-ink) 36%, transparent);     /* the soft light round what is active */
   --seg-track: var(--surface-2);    /* the track of a segmented choice */
-  --seg-on: light-dark(var(--surface), var(--surface-4));         /* its chosen part: white on the light track, lighter than the track in dark */
+  --seg-on: var(--surface);         /* its chosen part */
   --knob: oklch(1 0 0);                                          /* the knob of a switch is white in both schemes */
 
   /* ---- the accent of the app. --accent is the colour itself: switches that are on, rings of charts, brand mark; its text --on-accent is dark when the colour is light.
@@ -48,21 +57,21 @@
    * The soft surfaces carry the selection: the current page, the chosen segment, primary buttons. Chroma is capped, so a strong colour gives a calm surface. ---- */
   --accent: var(--accent-base);
   --on-accent: color(from var(--accent) xyz-d65 calc(clamp(0.0003, (0.1795 - y) * 1000, 1) * 0.95047) clamp(0.0003, (0.1795 - y) * 1000, 1) calc(clamp(0.0003, (0.1795 - y) * 1000, 1) * 1.08883));     /* black or white, whichever reads better on the fill (by luminance) */
-  --accent-ink: light-dark(oklch(from var(--accent-base) 0.49 min(c, 0.14) h), oklch(from var(--accent-base) 0.82 min(c, 0.12) h));
-  --accent-soft: light-dark(oklch(from var(--accent-base) 0.93 min(c, 0.055) h), oklch(from var(--accent-base) 0.34 min(c, 0.08) h));
-  --on-accent-soft: light-dark(oklch(from var(--accent-base) 0.3 min(c, 0.09) h), oklch(from var(--accent-base) 0.93 min(c, 0.05) h));
-  --secondary-soft: light-dark(oklch(from var(--accent-base) 0.94 min(c, 0.035) h), oklch(from var(--accent-base) 0.35 min(c, 0.045) h));
-  --on-secondary-soft: light-dark(oklch(from var(--accent-base) 0.3 min(c, 0.05) h), oklch(from var(--accent-base) 0.93 min(c, 0.035) h));
+  --accent-ink: light-dark(oklch(from var(--accent-base) 0.5 min(c, 0.16) h), oklch(from var(--accent-base) 0.74 min(c, 0.15) h));
+  --accent-soft: color-mix(in oklab, var(--accent-ink) 11%, transparent);     /* translucent, so it sits on the gradient and on a card alike */
+  --on-accent-soft: var(--accent-ink);
+  --secondary-soft: var(--surface-2);
+  --on-secondary-soft: var(--text);
   --tertiary-soft: light-dark(oklch(from var(--accent-base) 0.93 min(c, 0.055) calc(h - 55)), oklch(from var(--accent-base) 0.35 min(c, 0.06) calc(h - 55)));
   --on-tertiary-soft: light-dark(oklch(from var(--accent-base) 0.28 min(c, 0.07) calc(h - 55)), oklch(from var(--accent-base) 0.93 min(c, 0.055) calc(h - 55)));
 
   /* ---- states: the same in every app. Faults are red, warnings soft amber; the strong amber is for dots, bars and icons next to a text, never for text itself ---- */
   /* faults: a clear red (0.4.4); an app may turn it with one more variable, --danger-hue (caddy keeps its raspberry with 5), COLOR-01 */
-  --danger-hue: 27;
-  --danger: light-dark(oklch(0.58 0.21 var(--danger-hue)), oklch(0.74 0.15 var(--danger-hue)));
+  --danger-hue: 31;
+  --danger: light-dark(oklch(0.54 0.16 var(--danger-hue)), oklch(0.73 0.16 var(--danger-hue)));      /* B2: #c2412f and #ff7b6b */
   --on-danger: light-dark(oklch(0.99 0.01 var(--danger-hue)), oklch(0.2 0.05 var(--danger-hue)));
-  --danger-soft: light-dark(oklch(0.94 0.04 var(--danger-hue)), oklch(0.34 0.1 var(--danger-hue)));
-  --on-danger-soft: light-dark(oklch(0.42 0.16 var(--danger-hue)), oklch(0.93 0.04 var(--danger-hue)));
+  --danger-soft: light-dark(oklch(0.965 0.015 var(--danger-hue)), oklch(0.25 0.03 var(--danger-hue)));
+  --on-danger-soft: light-dark(oklch(0.5 0.16 var(--danger-hue)), oklch(0.8 0.12 var(--danger-hue)));
   --ok: light-dark(oklch(0.47 0.12 150), oklch(0.78 0.14 150));
   --ok-soft: light-dark(oklch(0.94 0.04 150), oklch(0.30 0.05 150));
   --on-ok-soft: light-dark(oklch(0.33 0.09 150), oklch(0.90 0.07 150));
@@ -87,29 +96,27 @@
   --cat-8: light-dark(oklch(0.68 0.19 25), oklch(0.76 0.17 25)); /* coral */
   --cat-9: light-dark(oklch(0.70 0.11 62), oklch(0.78 0.10 65)); /* caramel */
 
-  /* ---- glass: tinted, clearly translucent surfaces with a fine light edge, over the gradient of the page ---- */
-  --glass: color-mix(in oklab, var(--surface) 56%, transparent);
-  --glass-strong: color-mix(in oklab, var(--surface) 84%, transparent);
-  --glass-edge: color-mix(in oklab, var(--text) 13%, transparent);
-  --blur: blur(16px) saturate(1.4);
-  --blur-bar: blur(20px) saturate(1.4);
+  /* ---- the frosted card of the look: a translucent fill, an accent edge and a blur behind; the old names stay (every part uses them) ---- */
+  --glass: light-dark(rgba(255, 255, 255, 0.55), rgba(34, 28, 70, 0.5));
+  --glass-strong: light-dark(rgba(255, 255, 255, 0.62), rgba(30, 25, 64, 0.62));     /* the pill, the side menu, a menu that floats */
+  --glass-edge: color-mix(in oklab, var(--accent-ink) 44%, transparent);              /* the edge of a card and of the pill */
+  --blur: blur(20px) saturate(140%);
+  --blur-bar: blur(22px) saturate(150%);
   --scrim: oklch(0 0 0 / 0.32);
   --scrim-block: oklch(0 0 0 / 0.5);       /* behind a blocking dialog (0.5.1): the page is locked, so it is dimmed more */
-  --page-bg:
-    radial-gradient(120% 52% at 6% -6%, light-dark(var(--accent-soft), color-mix(in oklab, var(--accent-soft) 60%, transparent)), transparent 74%),
-    radial-gradient(90% 44% at 106% 16%, light-dark(color-mix(in oklab, var(--tertiary-soft) 75%, transparent), color-mix(in oklab, var(--tertiary-soft) 40%, transparent)), transparent 74%),
-    radial-gradient(90% 40% at -8% 104%, light-dark(color-mix(in oklab, var(--secondary-soft) 80%, transparent), color-mix(in oklab, var(--accent-soft) 30%, transparent)), transparent 74%),
-    var(--bg);
+  --page-bg: radial-gradient(60vmax 40vmax at 10% -5%, var(--blob-1), transparent 70%), radial-gradient(50vmax 40vmax at 100% 100%, var(--blob-2), transparent 70%), linear-gradient(160deg, var(--bg), var(--bg-2));
 
-  /* ---- type: the stack of JulOS, no web fonts; the sizes of the Material 3 scale ---- */
-  --font: "Roboto Flex", Roboto, "Google Sans", system-ui, -apple-system, "Segoe UI", "Helvetica Neue", "Noto Sans", sans-serif;
+  /* ---- type: Inter Tight, bundled (no other server); the sizes of the Material 3 scale ---- */
+  --font: "Inter Tight", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-head: var(--font);     /* headings: the same face, lighter and tighter (the page's own title parts set weight and spacing) */
   --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", Menlo, Consolas, monospace;
   --text-xs: 0.75rem;     /* body small, label medium */
   --text-s: 0.8125rem;    /* body medium, label large, title small: one step more compact than Material 3 */
   --text-m: 0.9375rem;    /* body large, title medium */
-  --text-l: 1.25rem;      /* title large */
-  --text-xl: 1.5rem;      /* headline */
+  --text-l: 1.125rem;     /* title large: 18 px */
+  --text-xl: 2.125rem;    /* headline: 34 px, 400, -0.035em */
   --text-xxl: 2rem;
+  --text-label: 0.6875rem; /* 11 px: section labels (uppercase) and the labels of number values */
 
   /* ---- spacing: steps of 4 px ---- */
   --s1: 4px;
@@ -120,49 +127,49 @@
   --s6: 32px;
   --s7: 48px;
 
-  /* ---- radii: cards and tiles 20, sheets and dialogs 28, buttons and chips round ---- */
-  --r-xs: 4px;
-  --r-s: 8px;
-  --r-m: 12px;
-  --r-l: 20px;
-  --r-xl: 28px;
+  /* ---- radii (Lavender crisp): cards and sheets 24, inner parts 14 to 16, buttons, the pill and chips fully round, tick boxes round ---- */
+  --r-xs: 6px;
+  --r-s: 10px;
+  --r-m: 14px;
+  --r-l: 16px;                   /* inner parts: a row, a tile, a field */
+  --r-xl: 24px;                  /* cards, sheets and dialogs */
   --r-full: 999px;
-  --r-btn: 14px;                 /* buttons (0.4) */
-  --r-row: 11px;                 /* row buttons */
+  --r-card: 24px;
+  --r-btn: 999px;                /* buttons are fully round */
+  --r-field: 16px;               /* fields and dropdown buttons */
+  --r-row: 14px;                 /* row buttons */
 
   /* ---- sizes ---- */
   --touch: 44px;                 /* the smallest target for a finger (MOBILE-01) */
   --control-h: var(--touch);     /* height of buttons and fields; smaller only with a mouse on a wide screen (below) */
   --side-w: 256px;
   --head-h: 56px;
-  --tabs-h: 64px;                /* the menu pill on a phone */
-  --input-h: 48px;               /* fields and dropdowns (0.4): taller than a button, and the same on a wide screen */
+  --pill-h: 64px;                /* the pill of a phone: one floating box, the page leaves room for it */
+  --input-h: 44px;               /* fields and dropdowns: as high as a finger needs (B2: was 46) */
 
-  /* ---- elevation: tone and a fine edge first; the tinted shadow only in light, in dark the edge carries (as in Jularr) ---- */
-  --shadow-1: 0 1px 2px light-dark(color-mix(in oklab, var(--accent-ink) 22%, transparent), transparent), 0 1px 3px light-dark(color-mix(in oklab, var(--accent-ink) 12%, transparent), transparent);
-  --shadow-2: 0 2px 6px light-dark(color-mix(in oklab, var(--accent-ink) 22%, transparent), oklch(0 0 0 / 0.3)), 0 6px 14px light-dark(color-mix(in oklab, var(--accent-ink) 12%, transparent), oklch(0 0 0 / 0.2));
-  --shadow-field: 0 1px 2px color-mix(in oklab, var(--text) 6%, transparent), 0 2px 8px -4px color-mix(in oklab, var(--text) 10%, transparent);       /* fields, the chosen part of a segmented choice */
-  --shadow-float: 0 10px 30px -10px color-mix(in oklab, var(--text) 32%, transparent), 0 0 0 1px color-mix(in oklab, var(--text) 5%, transparent);     /* what floats: the menu pill, the bars, the open list of a dropdown */
-  --shadow-card: 0 1px 2px color-mix(in oklab, var(--text) 5%, transparent), 0 8px 24px -12px color-mix(in oklab, var(--text) 14%, transparent), 0 0 0 1px light-dark(transparent, color-mix(in oklab, var(--text) 9%, transparent));     /* a white panel: table, chart, number box, folding card (0.4) */
-  --ring: 0 0 0 4px color-mix(in oklab, var(--accent-ink) 24%, transparent);     /* the soft focus ring of a field */
-  --shadow-3: 0 8px 22px light-dark(color-mix(in oklab, var(--accent-ink) 30%, transparent), oklch(0 0 0 / 0.5));
+  /* ---- elevation: a card has an edge and a blur, no shadow; what floats (the pill, a menu, a dropdown list, a dialog, a toast) has a soft shadow in the colour of the accent ---- */
+  --shadow-1: none;
+  --shadow-2: 0 4px 14px light-dark(oklch(0.2 0.05 286 / 0.14), oklch(0 0 0 / 0.4));
+  --shadow-field: none;
+  --shadow-float: 0 0 0 1px var(--glass-edge), 0 10px 30px -10px var(--glow);     /* what floats */
+  --shadow-card: 0 0 0 1px var(--line);     /* a panel: table, chart, folding card: a hairline, no shadow */
+  --ring: 0 0 0 1px var(--accent-ink), 0 0 16px 1px var(--glow);     /* the focus of a field: a crisp line and a glow */
+  --shadow-3: 0 12px 32px light-dark(oklch(0.2 0.05 286 / 0.22), oklch(0 0 0 / 0.55));
   --dur: 150ms;
   --dur-m: 250ms;
   --dur-l: 400ms;
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --ease-out: cubic-bezier(0.05, 0.7, 0.1, 1);
   --ease-in: cubic-bezier(0.3, 0, 0.8, 0.15);
+  --ease-soft: cubic-bezier(0.22, 0.8, 0.24, 1);
+  --spring: cubic-bezier(0.22, 0.8, 0.24, 1);     /* a spring: it overshoots a little and settles; browsers that know linear() get the real curve below */
 }
 
 :root[data-scheme="light"] { color-scheme: light; }
 :root[data-scheme="dark"] { color-scheme: dark; }
 
-/* where the person asks for less transparency, glass is the solid surface and the page a plain ground */
-@media (prefers-reduced-transparency: reduce) {
-  :root {
-    --glass: var(--surface); --glass-strong: var(--surface);
-    --blur: none; --blur-bar: none; --page-bg: var(--bg);
-  }
+@supports (transition-timing-function: linear(0, 1)) {
+  :root { --spring: linear(0, 0.2 7%, 0.55 15%, 0.84 25%, 1.03 38%, 1.045 47%, 1.02 60%, 0.997 76%, 1); }
 }
 
 /* a mouse hits smaller targets: on a wide screen that is not driven by a finger the controls are more compact */

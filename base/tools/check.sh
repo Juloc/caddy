@@ -102,6 +102,7 @@ if [ ${#failed[@]} -eq 0 ]; then
     step "sync guard" scripts/test-sync-guard.sh
     step "new app" scripts/test-new-app.sh
     step "migration" scripts/test-migrate.sh
+    step "layout check" scripts/test-check-layout.sh
     step "walkthrough pages" scripts/test-walkthrough-pages.sh
   elif [ -d base/src/Base.Ui ]; then
     step "page budgets" budget_test

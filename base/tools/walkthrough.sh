@@ -9,6 +9,7 @@
 #                                      the README pictures (0.5.1, DOC-04): the named pages at 375 and 1440 px, light and dark, in English, with the
 #                                      made-up rows of walkthrough-seed.sql, into <folder> (docs/screenshots); dev/screenshots.sh calls it
 #
+# WALK_APP_ARGS gives the app command-line flags of its own (the start app's --connect-demo, for the pictures of the consent page).
 # Pictures and summary.md go outside the repository, to ~/.local/share/base-walkthrough/<app>/<time>/; the last 3 runs are kept.
 # An app may add two files: scripts/walkthrough-pages.txt (more paths, one per line, "#/items/<id>"; "403 /path" for a page that answers that status on purpose, a public refusal page; "@start /path" when the page a signed-in person lands on is not "/"; "@behaviours" when it has the
 # start app's own pages and wants their behaviours run too) and scripts/walkthrough-seed.sql
@@ -81,7 +82,7 @@ for _ in $(seq 1 120); do docker exec "$pg" pg_isready -U postgres >/dev/null 2>
 # the app: from its build, on a free port of this machine, with a data folder and a setup code of this run only
 code="$(head -c 8 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 ( cd "$project" && BASE_DB="Host=127.0.0.1;Port=$port;Database=postgres;Username=postgres;Password=walk-throwaway" BASE_DATA="$work/data" BASE_SETUP_CODE="$code" \
-    ASPNETCORE_URLS="http://127.0.0.1:0" exec nice -n 10 dotnet "$dll" ) >"$work/app.log" 2>&1 &
+    ASPNETCORE_URLS="http://127.0.0.1:0" exec nice -n 10 dotnet "$dll" ${WALK_APP_ARGS:-} ) >"$work/app.log" 2>&1 &
 app_pid=$!
 address=""
 for _ in $(seq 1 240); do

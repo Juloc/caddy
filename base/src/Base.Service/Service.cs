@@ -35,6 +35,13 @@ public readonly record struct ServiceInfo
     /// </summary>
     public string? StepUp { get; init; }
 
+    /// <summary>
+    /// With <see cref="StepUp"/>: the proof is USED UP by this call, so one confirmation is one step (a grant of a key, AUTH-15, CONTRACT-03). The framework clears the session's confirmation inside the call's own transaction, before the
+    /// service runs: a call that fails, or whose service returns an error, rolls it back, so a refused request costs no proof; two calls with the same proof cannot both pass. Only for a <see cref="Op.Write"/> service that names a step-up
+    /// (anything else stops the start).
+    /// </summary>
+    public bool SpendsProof { get; init; }
+
     public ServiceInfo(Op op, string permission, Area area = Area.User)
     {
         if (area is Area.Public or Area.Door or Area.System) throw new ArgumentException($"A {area} service has no permission: use ServiceInfo.{area}.", nameof(area));

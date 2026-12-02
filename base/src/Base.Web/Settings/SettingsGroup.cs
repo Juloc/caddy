@@ -17,6 +17,12 @@ public enum SettingKind { Number, Switch, Text, Choice, List }
 public sealed record SettingField(string Key, SettingKind Kind, string LabelKey)
 {
     public string? HintKey { get; init; }
+
+    /// <summary>What the empty field shows, a text key (<c>Example: caddy:443</c>); of a number, text or list field.</summary>
+    public string? PlaceholderKey { get; init; }
+
+    /// <summary>A placeholder that is data, not a text: usually the default itself (<c>caddy:443</c>), shown in the empty field (encoded; <see cref="PlaceholderKey"/> wins when both are set).</summary>
+    public string? PlaceholderValue { get; init; }
     public string Default { get; init; } = "";
 
     /// <summary>The range of a number (the browser's hint; the rule of the setting is the check).</summary>
@@ -101,14 +107,17 @@ public sealed class SettingsGroup(string titleKey, IReadOnlyList<SettingField> f
             {
                 SettingKind.Switch => new FormSwitch(f.Key, f.LabelKey, state, shown == "true", f.HintKey),
                 SettingKind.Choice => Hinted(new FormSelect(f.Key, f.LabelKey, state, f.Choices, shown) { Dropdown = f.Choices.Length > 4 }, f.HintKey),
-                SettingKind.Number => Hinted(new FormControl(f.Key, f.LabelKey, state, ControlKind.Number, start: shown).Range(f.Min.ToString(CultureInfo.InvariantCulture), f.Max == int.MaxValue ? null : f.Max.ToString(CultureInfo.InvariantCulture)).Hints(inputmode: "numeric"), f.HintKey),
-                SettingKind.List => Hinted(new FormControl(f.Key, f.LabelKey, state, ControlKind.Multiline, 0, shown), f.HintKey),
-                _ => Hinted(new FormControl(f.Key, f.LabelKey, state, ControlKind.Text, f.MaxLength, shown), f.HintKey),
+                SettingKind.Number => Hinted(Holding(new FormControl(f.Key, f.LabelKey, state, ControlKind.Number, start: shown).Range(f.Min.ToString(CultureInfo.InvariantCulture), f.Max == int.MaxValue ? null : f.Max.ToString(CultureInfo.InvariantCulture)).Hints(inputmode: "numeric"), f), f.HintKey),
+                SettingKind.List => Hinted(Holding(new FormControl(f.Key, f.LabelKey, state, ControlKind.Multiline, 0, shown), f), f.HintKey),
+                _ => Hinted(Holding(new FormControl(f.Key, f.LabelKey, state, ControlKind.Text, f.MaxLength, shown), f), f.HintKey),
             };
         }
         controls[^1] = new El(Tag.Div, new Button(SaveKey)).Class("form-actions");
         new Card(titleKey, new ProblemNotice(Id is null || state.WasPosted(Id) ? state.Problem : null), new Form(action, controls) { Id = Id }).Write(ref h);
     }
+
+    private static FormControl Holding(FormControl control, SettingField f) =>
+        f.PlaceholderKey is { } key ? control.Placeholder(key) : f.PlaceholderValue is { Length: > 0 } value ? control.PlaceholderValue(value) : control;
 
     private static FormControl Hinted(FormControl control, string? hintKey) => hintKey is null ? control : control.Hint(hintKey);
 

@@ -12,7 +12,7 @@ internal static partial class CatalogueExamples
 {
     // ---- Parts with script (step 7b) ----
 
-    [Example("Parts with script", "Chart", "A stacked area chart drawn on the server: smooth layers in the category colours (or a tone: ok, warn, danger, as the last layer here), three guide lines with their numbers (four round steps, whole numbers for counts), an axis, a legend and a sentence and a hidden table for a screen reader. The title of a tip is a text key with values (ChartPoint.TitleKey and TitleValues), so it follows the person's language. With script a dark tip with every value follows the pointer, a tap and the arrow keys. Without script that is the whole chart.", typeof(Chart), typeof(ChartSeries), typeof(ChartPoint))]
+    [Example("Parts with script", "Chart", "A stacked area chart drawn on the server: smooth layers in the category colours (or a tone: ok, warn, danger, as the third layer here, and neutral for a series that is neither good nor bad, the last one), three guide lines with their numbers (four round steps, whole numbers for counts), an axis, a legend and a sentence and a hidden table for a screen reader. The title of a tip is a text key with values (ChartPoint.TitleKey and TitleValues), so it follows the person's language. With script a dark tip with every value follows the pointer, a tap and the arrow keys, and the keys of the legend become buttons that hide or show a layer (the scale stays, the table keeps every value). Without script that is the whole chart and the legend is plain text.", typeof(Chart), typeof(ChartSeries), typeof(ChartPoint))]
     private static IComponent ChartExample()
     {
         // show
@@ -23,8 +23,8 @@ internal static partial class CatalogueExamples
             [830, 480, 260], [830, 430, 190], [840, 400, 150], [840, 460, 120], [840, 520, 310], [840, 610, 380],
         ];
         var points = new ChartPoint[months.Length];
-        for (var i = 0; i < months.Length; i++) points[i] = new ChartPoint(months[i], values[i]) { TitleKey = "catalog.live.chart.month", TitleValues = [("month", months[i]), ("year", "2026")] };
-        return new Chart("catalog-chart", [ChartSeries.Keyed("catalog.live.chart.rent"), new("Food"), new("Fun", Tone: "danger")], points) { TitleKey = "catalog.live.chart.title" };
+        for (var i = 0; i < months.Length; i++) points[i] = new ChartPoint(months[i], [.. values[i], 60 + i * 8]) { TitleKey = "catalog.live.chart.month", TitleValues = [("month", months[i]), ("year", "2026")] };
+        return new Chart("catalog-chart", [ChartSeries.Keyed("catalog.live.chart.rent"), new("Food"), new("Fun", Tone: "danger"), new("Other", Tone: "neutral")], points) { TitleKey = "catalog.live.chart.title" };
         // end
     }
 
@@ -100,6 +100,26 @@ internal static partial class CatalogueExamples
         // end
     }
 
+    [Example("Parts with script", "Day list without a date", "Rows that have no day (Undated) form a last group 'No date' at the end of the list, after the oldest day. The list's own Select button is left out (SelectInBar) and the page puts a DaySelectButton into its action bar; with script it starts choosing as the list's own button does (here the bar is held in its box). Without script the button is not shown and the plain form works as before.", typeof(DaySelectButton))]
+    private static IComponent DayListInBarExample()
+    {
+        // show
+        var rows = new List<Spend>(Spending(0, 1)) { new(new Guid(99, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), default, "Insurance (date open)", "Agency", -41.00m) };
+        return new El(Tag.Div,
+            new DayList<Spend>(rows, static r => r.Day, "catalog.live.days.label", static (ref Html h, Spend r) => h.Text(r.Name))
+            {
+                Sub = static (ref Html h, Spend r) => h.Text(r.Place),
+                Amount = static (ref Html h, Spend r) => h.Text(Money(r.Amount)),
+                Today = Today,
+                Id = "days-bar",
+                Undated = static r => r.Day == default,
+                SelectInBar = true,
+                Selection = new TableSelection<Spend>("/base/catalog", "spend-bar", static (ref Html h, Spend r) => h.SetValue(Attr.Value, r.Id), new BulkAction("common.delete", "delete", Ic.Trash, ButtonKind.QuietDanger)),
+            },
+            new ActionBar(null, null, new DaySelectButton("days-bar"), new LinkButton("/base/catalog", "catalog.btn.primary", ButtonKind.Primary)));
+        // end
+    }
+
     [Example("Parts with script", "Category picker", "A page: a search field, the latest used as chips, then the tree (a root and its children, each with its round mark), 'No category' first, 'New category' last as a link. Every row is a real radio button (one choice) or check box (several) in a plain form, so it works without script; the search is a plain GET, and its answer is the flat list of matches with the parent in grey (the second one). With script the tree narrows as you type, a single choice is finished by choosing, a root ticks its children and can be folded. The latest used come from the app, not from the browser.", typeof(CategoryPicker), typeof(PickerItem))]
     private static IComponent CategoryPickerExample()
     {
@@ -117,7 +137,7 @@ internal static partial class CatalogueExamples
             new("fun", "Fun", Colour: 6, Icon: "ticket"),
         ];
         return new El(Tag.Div,
-            new CategoryPicker("/base/catalog", "category", items) { SearchAction = "/base/catalog", Value = "bakery", Recent = ["bakery", "fuel", "rent"], NewHref = "/base/catalog", CancelHref = "/base/catalog" },
+            new CategoryPicker("/base/catalog", "category", items) { SearchAction = "/base/catalog", Fields = [("tx", "42")], Value = "bakery", Recent = ["bakery", "fuel", "rent"], NewHref = "/base/catalog", CancelHref = "/base/catalog" },
             new CategoryPicker("/base/catalog", "several", items) { SearchAction = "/base/catalog", Query = "ba", Multiple = true, Selected = ["bakery"], AlwaysKey = "catalog.live.picker.always" }).Class("stack");
         // end
     }
@@ -135,11 +155,13 @@ internal static partial class CatalogueExamples
         // end
     }
 
-    [Example("Parts with script", "File drop", "A real file input in a real form (multipart, the session's token first), so it works without script. With script the field takes dropped files (it lights up while you drag over it), a button opens the chooser, the chosen files are listed with their sizes and can be removed, and a file that does not fit is refused in words. This form posts to the catalogue, whose body limit is 64 KiB: an upload page needs a larger MaxBody and reads c.Request.Form.Files.", typeof(FileDrop))]
+    [Example("Parts with script", "File drop", "A real file input in a real form (multipart, the session's token first), so it works without script. With script the field takes dropped files (it lights up while you drag over it), a button opens the chooser, the chosen files are listed with their sizes and can be removed, and a file that does not fit is refused in words. This form posts to the catalogue, whose body limit is 64 KiB: an upload page needs a larger MaxBody and reads c.Request.Form.Files. Folder chooses a whole folder: each file arrives with its path inside it, and UploadPaths.Read checks them (no .. , no absolute path, no backslash, no control characters, caps on depth, count and bytes).", typeof(FileDrop), typeof(UploadPaths))]
     private static IComponent FileDropExample()
     {
         // show
-        return new FileDrop("/base/catalog", "file") { HintKey = "catalog.live.drop.hint", Accept = ".csv,.txt", Multiple = true };
+        return new El(Tag.Div,
+            new FileDrop("/base/catalog", "file") { HintKey = "catalog.live.drop.hint", Accept = ".csv,.txt", Multiple = true },
+            new FileDrop("/base/catalog", "site") { Folder = true, Id = "drop-folder", HintKey = "catalog.live.drop.folder_hint" }).Class("stack");
         // end
     }
 }

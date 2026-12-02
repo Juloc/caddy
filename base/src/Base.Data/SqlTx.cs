@@ -31,6 +31,7 @@ public sealed class SqlTx : IBatchSender, IAsyncDisposable
     {
         var start = Stopwatch.GetTimestamp();
         var conn = await write.OpenConnectionAsync(ct);
+        RequestDb.MarkOwn(conn);
         try
         {
             var tx = await conn.BeginTransactionAsync(ct);

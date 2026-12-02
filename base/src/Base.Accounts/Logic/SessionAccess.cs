@@ -58,6 +58,10 @@ public sealed class SessionAccess(SessionStore sessions) : ICallerReader, ISessi
         return renewed is null ? default : new CallerRead(caller, renewed.NewToken);
     }
 
+    /// <summary>One statement: clears the proof of the session if there is one. The row lock makes the first of two simultaneous calls the one that gets it.</summary>
+    public async ValueTask<bool> SpendProofAsync(SqlTx tx, Caller caller, CancellationToken ct) =>
+        await tx.ExecAsync("update sessions set confirmed_at = null where id = $1 and confirmed_at is not null", ct, caller.SessionId) == 1;
+
     public async ValueTask<bool> HoldsAsync(SqlTx tx, Caller caller, CancellationToken ct) =>
         (await tx.QueryAsync(HoldsSql, static r => r.GetInt32(0), ct, caller.SessionId, caller.Role)).Count == 1;
 }

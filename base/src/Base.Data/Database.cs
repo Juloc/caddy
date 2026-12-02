@@ -17,6 +17,7 @@ public static class Database
         var builder = new NpgsqlDataSourceBuilder(connectionString);
         // Kerberos is not used; on slim images the library is missing and Npgsql would complain in the log
         builder.ConnectionStringBuilder.GssEncryptionMode = GssEncryptionMode.Disable;
+        RequestDb.Install(builder);        // every statement of a request is counted, whoever opened the connection (PERF-02)
         if (!string.IsNullOrWhiteSpace(passwordFile))
         {
             if (!File.Exists(passwordFile)) throw new InvalidOperationException($"The database password file '{passwordFile}' does not exist.");

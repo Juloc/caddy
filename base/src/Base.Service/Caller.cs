@@ -34,4 +34,9 @@ public interface ICallerReader
 public interface ISessionGate
 {
     ValueTask<bool> HoldsAsync(SqlTx tx, Caller caller, CancellationToken ct);
+
+    /// <summary>
+    /// Uses up the session's proof of "confirm it is you" inside the write's transaction (<see cref="ServiceInfo.SpendsProof"/>): true when there was one and it is cleared now, false when there was none (another call used it first).
+    /// </summary>
+    ValueTask<bool> SpendProofAsync(SqlTx tx, Caller caller, CancellationToken ct);
 }

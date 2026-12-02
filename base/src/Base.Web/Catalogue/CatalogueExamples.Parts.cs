@@ -50,7 +50,7 @@ internal static partial class CatalogueExamples
         // end
     }
 
-    [Example("Lists", "Toolbar", "The bar above a list: a search field, filter buttons, a menu and the active filters as chips that can be taken off. It is a form that only asks (method get), so what is typed lands in the address; the buttons and chips are links.", typeof(Toolbar), typeof(ToolbarFilter), typeof(ToolbarChip))]
+    [Example("Lists", "Toolbar", "The bar above a list: a search field, filter buttons, a menu and the active filters as chips that can be taken off (a chip says plain data, or a text of the page with values: TextKey and Values). It is a form that only asks (method get), so what is typed lands in the address; the buttons and chips are links.", typeof(Toolbar), typeof(ToolbarFilter), typeof(ToolbarChip))]
     private static IComponent ToolbarExample()
     {
         // show
@@ -60,7 +60,7 @@ internal static partial class CatalogueExamples
             SearchValue = "invoice",
             Keep = [("sort", "new")],
             Filters = [new ToolbarFilter("/base/catalog", "catalog.p7a.toolbar.status", Ic.Sliders, Count: 2)],
-            Chips = [new ToolbarChip("Paid", "/base/catalog"), new ToolbarChip("Overdue", "/base/catalog")],
+            Chips = [new ToolbarChip("Paid", "/base/catalog"), new ToolbarChip("", "/base/catalog", "catalog.p7a.toolbar.from", [("date", "1 Nov <2026>")])],
             Menu = new Menu("catalog.p7a.toolbar.more", MenuItem.Link("catalog.p7a.menu.sort_new", "/base/catalog", current: true), MenuItem.Link("catalog.p7a.menu.sort_old", "/base/catalog")),
         };
         // end
@@ -141,13 +141,15 @@ internal static partial class CatalogueExamples
         // end
     }
 
-    [Example("Actions", "Tick button", "A round button that ticks a row off in one tap. It is a small post form: it posts the state it asks for (done true or false), and the page that answers changes the row and goes back.", typeof(TickButton))]
+    [Example("Actions", "Tick button", "A round button that ticks a row off in one tap. It is a small post form: it posts the state it asks for (done true or false), and the page that answers changes the row and goes back. LabelValues put the row's title into the label (\"Tick off Clean the bathroom\"), DoneAction gives a done row an address of its own (a remove), and the static Write puts it into a list without an object per row.", typeof(TickButton))]
     private static IComponent TickButtonExample()
     {
         // show
         return new El(Tag.Div,
             new TickButton("/base/catalog", done: false, "catalog.p7a.tick.label"),
-            new TickButton("/base/catalog", done: true, "catalog.p7a.tick.label")).Class("cluster");
+            new TickButton("/base/catalog", done: false, "catalog.p7a.tick.named") { LabelValues = [("title", "Clean the bathroom")] },
+            new TickButton("/base/catalog", done: true, "catalog.p7a.tick.undo") { DoneAction = "/base/catalog", LabelValues = [("title", "Clean the bathroom")] },
+            new TickRowsDemo()).Class("cluster");
         // end
     }
 
@@ -250,5 +252,15 @@ internal static partial class CatalogueExamples
             new Spark([12, 40, 33, 90, 120, 80, 340, 210]) { Label = "Requests of the last 24 hours: 12 to 340" },
             new Spark([5, 4, 6, 2, 1]) { Tone = "danger", Min = null }).Class("stack");
         // end
+    }
+}
+
+/// <summary>What a page does for each row of a list: the static <c>TickButton.Write</c> straight into the writer, no object per row.</summary>
+internal sealed class TickRowsDemo : IComponent
+{
+    public void Write(ref Html h)
+    {
+        foreach (var title in (string[])["Write the report", "Call back"])
+            TickButton.Write(ref h, "/base/catalog", done: false, "catalog.p7a.tick.named", labelValues: [("title", title)]);
     }
 }

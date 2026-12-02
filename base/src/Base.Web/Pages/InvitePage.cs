@@ -12,6 +12,8 @@ namespace Base.Web.Pages;
 /// and the form for the first code. Step 2 signs the person in. A link that is wrong, used, out of date or replaced shows ONE calm card, with the same words and the same status (404), so nothing says which it was. Too many tries say how long
 /// to wait (429). The page is never cached (SEC-01), and the token is never written to the log by the base (the route stands in the log, never the path; see <c>PagesErrorBoundary</c>).
 /// </summary>
+// Budget: the check of the link is an Execute service whose logic owns its connections (2 trips to look, 14 to take the password, create the person, the session and the audit line), PERF-02.
+[Budget(Calls = 3, Trips = 14)]
 [Page("/invite/{token}", PageAttribute.Public, MaxBody = DoorPage.MaxBody)]
 internal sealed class InvitePage(CheckInvite check, BeginInvite begin, FinishInvite finish, DoorBrand brand, AppInfo app, AppRoles roles) : Page
 {

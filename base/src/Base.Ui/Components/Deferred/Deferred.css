@@ -6,7 +6,10 @@ b-deferred { display: block; }
 .deferred-failed { margin: 0; font: 500 var(--text-s)/1.4 var(--font); color: var(--danger); }
 /* without script the box is of no use and the plain link takes its place (the link is inside <noscript>, which the browser draws only without script) */
 @media (scripting: none) { .deferred-box { display: none; } }
-.deferred-link { display: block; padding: var(--s3) 0; }
+/* the card that holds the part's room without script (in <noscript>): the same height classes as the box, quiet, one line and the link */
+.deferred-hold { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: var(--s2); padding: var(--s4); border: 1px solid var(--line); border-radius: var(--r-l); background: var(--surface-1); box-sizing: border-box; overflow: hidden; }
+.deferred-note { margin: 0; font: 500 var(--text-s)/1.4 var(--font); color: var(--text-2); }
+.deferred-link { display: block; padding: var(--s1) 0; font: 600 var(--text-s)/1.4 var(--font); }
 
 .dh-40 { height: 40px; }
 .dh-80 { height: 80px; }
