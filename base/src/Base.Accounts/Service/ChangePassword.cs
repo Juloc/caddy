@@ -18,9 +18,10 @@ public sealed record ChangePasswordInput(string Current, string Next)
 /// attempts count per account and per address like a sign-in (AUTH-05). Any signed-in person, whatever the role (<see cref="Permissions.Session"/>). Execute, not Write: two passwords are hashed here (about 200 ms and
 /// 64 MiB each, AUTH-01), which must not sit inside an open transaction or hold the request's connection; the logic owns its statements. So this service is exempt from the trip budgets (PERF-01).
 /// </summary>
+[NoTool("a service of the accounts is never a tool (TOOL-04)")]
 public sealed class ChangePassword(AccountService accounts) : Service<ChangePasswordInput, None>
 {
-    public override ServiceInfo Info => new(Op.Execute, Permissions.Session);
+    public override ServiceInfo Info => new(Op.Execute, Permissions.Session) { Danger = Danger.Dangerous };
 
     protected override Error? Validate(ChangePasswordInput input) => ChangePasswordInput.Check(input).Check.Error;
 

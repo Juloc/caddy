@@ -29,7 +29,7 @@ internal sealed class ConnectPage(ReadConnectedApp readApp, GrantConnect grant, 
     /// <summary>The request out of the address of THIS request. A value given twice counts as not given: nobody may hide a second return address behind the first.</summary>
     private (ConnectRequest? Request, string? Error) Read(PageContext c)
     {
-        string? One(string name) => c.Request.Query.TryGetValue(name, out var v) && v.Count == 1 ? v[0] : null;
+        string? One(string name) => c.QueryOnce(name);
         return ConnectRules.Check(One("app"), One("return"), One("want"), One("state"), One("code_challenge"), One("code_challenge_method"), options.Scopes);
     }
 

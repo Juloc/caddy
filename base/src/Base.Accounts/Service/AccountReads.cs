@@ -11,6 +11,7 @@ public sealed record AccountView(int RecoveryLeft, IReadOnlyList<SessionListItem
 /// The one read of the page of the account (design 6, "one page read"): the recovery codes left, the devices and the newest entries of the person's own security history (AUTH-10) travel to the database as ONE batch, so the page is one call and,
 /// with the trip of the caller, two trips. Only the person's own rows, by the statements themselves (DATA-03): the id and the name are the caller's, never an input. The limit of the history is the page's; the statement clamps it.
 /// </summary>
+[NoTool("a service of the accounts is never a tool (TOOL-04)")]
 public sealed class ReadAccount : Service<int, AccountView>
 {
     public override ServiceInfo Info => new(Op.Read, Permissions.Session);
@@ -30,6 +31,7 @@ public sealed class ReadAccount : Service<int, AccountView>
 /// <summary>
 /// The devices of the person (AUTH-04): one row per session, the one of this request marked. Only the person's own sessions, by the statement itself (DATA-03): the id of the person is the caller's, never an input.
 /// </summary>
+[NoTool("a service of the accounts is never a tool (TOOL-04)")]
 public sealed class ReadDevices : Service<None, IReadOnlyList<SessionListItem>>
 {
     public override ServiceInfo Info => new(Op.Read, Permissions.Session);

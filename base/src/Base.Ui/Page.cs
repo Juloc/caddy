@@ -47,6 +47,12 @@ public sealed class PageAttribute : Attribute
     /// </summary>
     public string[] KeepOnStepUp { get; init; } = [];
 
+    /// <summary>
+    /// When a post of this page is answered with "confirm it is you first" (AUTH-15), the server keeps the whole post (its fields, secrets too, in its memory only, for this session, five minutes, once) and, after the proof, runs the page's <c>Post</c> again itself,
+    /// so one press is enough. On by default; a page whose <c>Post</c> reads from <see cref="PageContext.Request"/> something that only the original request had (a header, an upload) turns it off, and the person presses again as before.
+    /// </summary>
+    public bool ResumeOnStepUp { get; init; } = true;
+
     public PageAttribute(string route, string permission)
     {
         if (string.IsNullOrWhiteSpace(route) || route[0] != '/') throw new ArgumentException("A page route starts with a slash.", nameof(route));
@@ -111,13 +117,25 @@ public sealed class PageContext
     private readonly RequestScope _scope;
     private readonly Microsoft.AspNetCore.Http.HttpRequest _request;
 
-    internal PageContext(RequestScope scope, Caller? caller, Microsoft.AspNetCore.Http.HttpRequest request, CancellationToken ct)
+    private readonly ResumedPost? _resumed;
+    private readonly Dictionary<string, Microsoft.Extensions.Primitives.StringValues>? _resumedQuery;
+    private readonly ResumeMemory? _memory;
+
+    internal PageContext(RequestScope scope, Caller? caller, Microsoft.AspNetCore.Http.HttpRequest request, CancellationToken ct, ResumedPost? resumed = null, ResumeMemory? memory = null)
     {
         _scope = scope;
         Caller = caller;
         _request = request;
         Ct = ct;
+        _resumed = resumed;
+        _resumedQuery = resumed is null ? null : Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(resumed.Query);
+        _memory = memory;
     }
+
+    /// <summary>
+    /// Whether this person's session still keeps the post that the resume id (<c>resume</c> of the confirm page's address) names; false for no id, a wrong one, one of another session, or an old one. Takes nothing and tells nothing else: the kept post is never readable.
+    /// </summary>
+    public bool ResumeKept(string? id) => Caller is { } c && _memory?.Exists(c.SessionId, id) == true;
 
     /// <summary>Who asks. Null only on a public page that someone opens without a session.</summary>
     public Caller? Caller { get; }
@@ -133,10 +151,27 @@ public sealed class PageContext
     /// <summary>Set by <see cref="Fail"/>: the answer is then this error and nothing is rendered.</summary>
     public Error? Error { get; private set; }
 
-    public string? Query(string name) => _request.Query.TryGetValue(name, out var v) ? v.ToString() : null;
+    public string? Query(string name)
+    {
+        // a post that is run again after a proof (AUTH-15) reads the address of the original post
+        if (_resumedQuery is not null) return _resumedQuery.TryGetValue(name, out var kept) ? kept.ToString() : null;
+        return _request.Query.TryGetValue(name, out var v) ? v.ToString() : null;
+    }
+
+    /// <summary>The person cancelled: drops the post this session keeps under the id (the confirm page's Cancel). Another session's id does nothing.</summary>
+    public void ResumeDrop(string? id) { if (Caller is { } c) _memory?.Drop(c.SessionId, id); }
+
+    /// <summary>A value of the query that was given exactly once; null when it is missing or given more than once (nobody may hide a second value behind the first). Reads the address of the original post when a post is run again after a proof (AUTH-15).</summary>
+    public string? QueryOnce(string name)
+    {
+        var values = _resumedQuery is not null ? (_resumedQuery.TryGetValue(name, out var kept) ? kept : default) : (_request.Query.TryGetValue(name, out var v) ? v : default);
+        return values.Count == 1 ? values[0] : null;
+    }
 
     /// <summary>A value of the page's route (<c>/items/{id:guid}</c>), as text; null when the route has no such value.</summary>
-    public string? Route(string name) => _request.RouteValues.TryGetValue(name, out var v) ? Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture) : null;
+    public string? Route(string name) =>
+        _resumed is not null ? (_resumed.Route.TryGetValue(name, out var kept) ? kept : null)
+        : _request.RouteValues.TryGetValue(name, out var v) ? Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture) : null;
 
     /// <summary>A route value that is an id; null when it is missing or not an id (a route written with <c>:guid</c> never lets one through).</summary>
     public Guid? RouteGuid(string name) => Guid.TryParse(Route(name), out var id) ? id : null;
@@ -150,7 +185,7 @@ public sealed class PageContext
     public bool? QueryFlag(string name) => Query(name) switch { "1" => true, "0" => false, _ => null };
 
     /// <summary>The path and the query of this request, where a form of the page returns to (the 0.x person menu came back to the same page too).</summary>
-    public string Here => RequestChecks.LocalOrNull(_request.Path.ToUriComponent() + _request.QueryString.ToUriComponent()) ?? "/";
+    public string Here => RequestChecks.LocalOrNull(_resumed is not null ? _resumed.PathAndQuery : _request.Path.ToUriComponent() + _request.QueryString.ToUriComponent()) ?? "/";
 
     public async ValueTask<Result<TOut>> Run<TIn, TOut>(Service<TIn, TOut> service, TIn input)
     {

@@ -9,6 +9,7 @@ namespace Base.Web.Settings;
 /// The stored settings of the person (language, light or dark, colour, and the app's own), by key as JSON, and only the keys the app declared for a person (OPS-03): a value left over from an old version is not shown. The id of the person is the
 /// caller's, never an input (DATA-03). Any signed-in person, whatever the role (<see cref="Permissions.Session"/>).
 /// </summary>
+[Tool]
 public sealed class ReadPersonSettings(SettingRules rules) : Service<None, IReadOnlyDictionary<string, string>>
 {
     public override ServiceInfo Info => new(Op.Read, Permissions.Session);
@@ -20,6 +21,7 @@ public sealed class ReadPersonSettings(SettingRules rules) : Service<None, IRead
 }
 
 /// <summary>The stored settings of the installation (the trusted proxies), only the declared keys. For whoever holds <see cref="BasePermissions.Settings"/> (the role admin always).</summary>
+[NoTool("installation settings are the administrator's page, not for an AI")]
 public sealed class ReadInstallationSettings(SettingRules rules) : Service<None, IReadOnlyDictionary<string, string>>
 {
     public override ServiceInfo Info => new(Op.Read, BasePermissions.Settings, Area.Admin);
@@ -34,9 +36,10 @@ public sealed class ReadInstallationSettings(SettingRules rules) : Service<None,
 /// Writes settings of the installation. Every key must be a setting of the installation that the app declared and every value must pass the rule of its key, so a form cannot make the server store anything it likes (OPS-03); unknown keys are
 /// refused before anything is written. A null value takes the setting back to its default. The trusted proxies and the default time zone take effect at once (the server's own memory is told, as in 0.x). It asks for no new proof, as in 0.x. Execute, not Write: the logic of the store owns its statements and the proxy list in memory is changed after them.
 /// </summary>
+[NoTool("changes how the whole installation is reached and trusted")]
 public sealed class SaveInstallationSettings(SettingRules rules, SettingsStore store, ProxyTrust proxies, Zones zones) : Service<SaveSettingsInput, None>
 {
-    public override ServiceInfo Info => new(Op.Execute, BasePermissions.Settings, Area.Admin);
+    public override ServiceInfo Info => new(Op.Execute, BasePermissions.Settings, Area.Admin) { Danger = Danger.Dangerous };
 
     /// <summary>The checked values by key (null: back to the default), and the wrong keys.</summary>
     private (string[] Keys, string?[] Values, Validator Check) Clean(SaveSettingsInput input)

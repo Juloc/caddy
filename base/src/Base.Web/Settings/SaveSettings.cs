@@ -25,6 +25,7 @@ public sealed record SaveSettingsInput(IReadOnlyList<SettingChange> Changes);
 /// setting of the person that the app declared, and every value must pass the rule of its key, so a form cannot make the server store anything it likes (OPS-03). Any signed-in person may change their own
 /// settings, whatever the role (<see cref="Permissions.Session"/>); the statements name the person (DATA-03).
 /// </summary>
+[NoTool("a person's own settings are changed on the settings page")]
 public sealed class SaveSettings(SettingRules rules) : Service<SaveSettingsInput, None>
 {
     public override ServiceInfo Info => new(Op.Write, Permissions.Session);

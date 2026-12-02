@@ -57,6 +57,7 @@ public sealed record AiConnectionInput(string? Url, string? InnerUrl, string? Ke
 public sealed record ConnectionsView(HubSettingsDto Hub, HubConnectionDto Ai, IReadOnlyDictionary<string, string> Level, HubConnectionDto? Own = null, string? AiHost = null);
 
 /// <summary>The settings, the connections and the level: one read for the page of the connections. The level is only the four keys of the AI (never a key of the hub's settings).</summary>
+[NoTool("connection settings are the administrator's page")]
 public sealed class ReadConnections(HubSettingsStore hub, HubKeyStore ai) : Service<None, ConnectionsView>
 {
     private static readonly string[] LevelKeys = [HubAi.ModelKey, HubAi.EffortKey, HubAi.CapKey, HubAi.PersonHeaderKey];
@@ -77,9 +78,10 @@ public sealed class ReadConnections(HubSettingsStore hub, HubKeyStore ai) : Serv
 /// Saves the hub for signing in, without its secret: the address, the client id and the switch (what <c>PUT /api/hub-settings</c> did, in the same words). A wrong address or id stands at its field; the switch on needs all three (the secret may be the one
 /// that is saved right after). The name the hub gives itself is read once when the address changes. No step-up: nothing here is a secret, and the way it could be misused (pointing the sign-in at another hub) needs the secret, whose service asks for it.
 /// </summary>
+[NoTool("points the sign-in at another server")]
 public sealed class SaveHubSettings(HubSettingsStore store, HubDirectory directory, AuditStore audit) : Service<HubSignInInput, None>
 {
-    public override ServiceInfo Info => new(Op.Execute, BasePermissions.Settings, Area.Admin);
+    public override ServiceInfo Info => new(Op.Execute, BasePermissions.Settings, Area.Admin) { Danger = Danger.Dangerous };
 
     protected override Error? Validate(HubSignInInput input) => ConnectionRules.HubUrlOf(input.Url).Error ?? ConnectionRules.ClientIdOf(input.ClientId).Error;
 
@@ -103,9 +105,10 @@ public sealed class SaveHubSettings(HubSettingsStore store, HubDirectory directo
 /// Saves the secret the hub made for this app: stored encrypted, never shown again, never in a log or the history. A dangerous step, so it asks the administrator to confirm it is them first (AUTH-15, <c>hub.secret</c>): without a fresh proof nothing is
 /// stored and the page leads to the confirm page and back.
 /// </summary>
+[NoTool("handles a secret, guarded by a step-up")]
 public sealed class SetHubSecret(HubSettingsStore store, HubDirectory directory, AuditStore audit) : Service<string, None>
 {
-    public override ServiceInfo Info => new(Op.Execute, BasePermissions.Settings, Area.Admin) { StepUp = "hub.secret" };
+    public override ServiceInfo Info => new(Op.Execute, BasePermissions.Settings, Area.Admin) { StepUp = "hub.secret", Secret = true };
 
     protected override Error? Validate(string input) => ConnectionRules.SecretOk(input) ? null : ConnectionRules.Wrong("secret", "hub.secret", "The secret has 8 to 200 characters.");
 
@@ -120,6 +123,7 @@ public sealed class SetHubSecret(HubSettingsStore store, HubDirectory directory,
 }
 
 /// <summary>Reads the description of the hub with the saved address, checks that its keys can be read and keeps the name it gives itself for the button (what <c>POST /api/hub-settings/check</c> did). A hub that is away says so and health says <c>degraded</c>.</summary>
+[NoTool("a check run from the connections page")]
 public sealed class CheckHubSignIn(HubSettingsStore store, HubDirectory directory, HealthState health) : Service<None, HubCheckDto>
 {
     public override ServiceInfo Info => new(Op.Execute, BasePermissions.Settings, Area.Admin);
@@ -141,9 +145,10 @@ public sealed class CheckHubSignIn(HubSettingsStore store, HubDirectory director
 }
 
 /// <summary>Removes the address, the client id and the secret of the hub for signing in. People who sign in only through it cannot get in afterwards (the page says so before it asks).</summary>
+[NoTool("removes the hub sign-in")]
 public sealed class RemoveHubSignIn(HubSettingsStore store, HubDirectory directory, AuditStore audit) : Service<None, None>
 {
-    public override ServiceInfo Info => new(Op.Execute, BasePermissions.Settings, Area.Admin);
+    public override ServiceInfo Info => new(Op.Execute, BasePermissions.Settings, Area.Admin) { Danger = Danger.Dangerous };
 
     protected override async ValueTask<Result<None>> Run(Call<None> c)
     {
@@ -158,9 +163,10 @@ public sealed class RemoveHubSignIn(HubSettingsStore store, HubDirectory directo
 /// Saves the addresses of the hub for the AI: the public one and the optional inner one (what <c>PUT /api/hub-connection</c> did). A key belongs to the hub that made it: a changed address forgets the stored key (<c>HubKeyStore.SaveAsync</c>), so it never
 /// travels to an address it was not given for. No step-up here (the address alone sends nothing anywhere); the key has its own service.
 /// </summary>
+[NoTool("points the AI traffic at another address")]
 public sealed class SaveAiAddress(HubKeyStore keys, AuditStore audit) : Service<AiAddressInput, None>
 {
-    public override ServiceInfo Info => new(Op.Execute, BasePermissions.Settings, Area.Admin);
+    public override ServiceInfo Info => new(Op.Execute, BasePermissions.Settings, Area.Admin) { Danger = Danger.Dangerous };
 
     protected override Error? Validate(AiAddressInput input) => ConnectionRules.Addresses(input.Url, input.InnerUrl).Error;
 
@@ -176,9 +182,10 @@ public sealed class SaveAiAddress(HubKeyStore keys, AuditStore audit) : Service<
 }
 
 /// <summary>Saves the app key the hub made for this app: encrypted, never shown again, never in a log or the history. A dangerous step (AUTH-15, <c>ai.key</c>): without a fresh proof nothing is stored. It needs an address first (a key without an address is no connection).</summary>
+[NoTool("handles a secret, guarded by a step-up")]
 public sealed class SetAiKey(HubKeyStore keys, AuditStore audit) : Service<string, None>
 {
-    public override ServiceInfo Info => new(Op.Execute, BasePermissions.Settings, Area.Admin) { StepUp = "ai.key" };
+    public override ServiceInfo Info => new(Op.Execute, BasePermissions.Settings, Area.Admin) { StepUp = "ai.key", Secret = true };
 
     protected override Error? Validate(string input) => HubKeyStore.KeyOk(input.Trim()) ? null : ConnectionRules.Wrong("key", "hub.key", "The key has 8 to 300 characters without spaces.");
 
@@ -192,6 +199,7 @@ public sealed class SetAiKey(HubKeyStore keys, AuditStore audit) : Service<strin
 }
 
 /// <summary>Asks the hub which models this app may use (what <c>POST /api/hub-connection/check</c> did): it shows that address and key work, and fills the choice of the level. Not counted: it is no AI call.</summary>
+[NoTool("a check run from the connections page")]
 public sealed class CheckAiConnection(HubAi ai) : Service<None, AiModels>
 {
     public override ServiceInfo Info => new(Op.Execute, BasePermissions.Settings, Area.Admin);
@@ -200,9 +208,10 @@ public sealed class CheckAiConnection(HubAi ai) : Service<None, AiModels>
 }
 
 /// <summary>Removes the address and the key of the hub for the AI. Every AI feature then says it is not available; everything else works.</summary>
+[NoTool("removes the AI connection")]
 public sealed class RemoveAiConnection(HubKeyStore keys, AuditStore audit) : Service<None, None>
 {
-    public override ServiceInfo Info => new(Op.Execute, BasePermissions.Settings, Area.Admin);
+    public override ServiceInfo Info => new(Op.Execute, BasePermissions.Settings, Area.Admin) { Danger = Danger.Dangerous };
 
     protected override async ValueTask<Result<None>> Run(Call<None> c)
     {
@@ -216,9 +225,10 @@ public sealed class RemoveAiConnection(HubKeyStore keys, AuditStore audit) : Ser
 /// Saves the AI's own address without a key (1.0.3, AI-01): the public address and the optional inner one, under the same guards as the hub's. A changed address forgets the AI's stored key (<c>HubKeyStore.SaveAiAsync</c>); the hub's rows are never touched.
 /// No step-up: the address alone sends nothing anywhere. The key has <see cref="SaveAiConnection"/>.
 /// </summary>
+[NoTool("points the AI traffic at another address")]
 public sealed class SaveAiOwnAddress(HubKeyStore keys, AuditStore audit) : Service<AiAddressInput, None>
 {
-    public override ServiceInfo Info => new(Op.Execute, BasePermissions.Settings, Area.Admin);
+    public override ServiceInfo Info => new(Op.Execute, BasePermissions.Settings, Area.Admin) { Danger = Danger.Dangerous };
 
     protected override Error? Validate(AiAddressInput input) => ConnectionRules.Addresses(input.Url, input.InnerUrl).Error;
 
@@ -237,9 +247,10 @@ public sealed class SaveAiOwnAddress(HubKeyStore keys, AuditStore audit) : Servi
 /// Saves the whole connection of the AI at its own address in one step: address, inner address and key (the key encrypted, never shown again, never in a log or the history). The one service a later connect step of the system plan calls too. A dangerous step
 /// (AUTH-15, <c>ai.key</c>): without a fresh proof nothing is stored, not even the address. A null key keeps the stored one (a changed address still forgets it).
 /// </summary>
+[NoTool("handles a secret, guarded by a step-up")]
 public sealed class SaveAiConnection(HubKeyStore keys, AuditStore audit) : Service<AiConnectionInput, None>
 {
-    public override ServiceInfo Info => new(Op.Execute, BasePermissions.Settings, Area.Admin) { StepUp = "ai.key" };
+    public override ServiceInfo Info => new(Op.Execute, BasePermissions.Settings, Area.Admin) { StepUp = "ai.key", Secret = true };
 
     protected override Error? Validate(AiConnectionInput input) =>
         ConnectionRules.Addresses(input.Url, input.InnerUrl).Error
@@ -255,9 +266,10 @@ public sealed class SaveAiConnection(HubKeyStore keys, AuditStore audit) : Servi
 }
 
 /// <summary>Removes the AI's own address and key: the AI uses the connection of the hub again (or none, when the hub has none). The hub's address and key stay as they are.</summary>
+[NoTool("removes the AI connection")]
 public sealed class RemoveAiOwnConnection(HubKeyStore keys, AuditStore audit) : Service<None, None>
 {
-    public override ServiceInfo Info => new(Op.Execute, BasePermissions.Settings, Area.Admin);
+    public override ServiceInfo Info => new(Op.Execute, BasePermissions.Settings, Area.Admin) { Danger = Danger.Dangerous };
 
     protected override async ValueTask<Result<None>> Run(Call<None> c)
     {

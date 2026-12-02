@@ -75,10 +75,28 @@ public sealed class RequestScope(DataSources data, ICallerReader callers, ISessi
         return Caller;
     }
 
+    /// <summary>
+    /// The page pipeline calls this, and only for the confirm page after its proof succeeded (AUTH-15): the caller of this request was read before the proof, so it still says "not confirmed", and the post that is run again after the proof must see the proof it just got.
+    /// It changes this one request's view of the caller in memory; a step that spends the proof still finds it in the database.
+    /// </summary>
+    internal void MarkConfirmed(DateTimeOffset at) { if (Caller is { } c) Caller = c with { ConfirmedAt = at }; }
+
     /// <summary>Set by the host once the check of an <c>ApiDoor</c> passed for this request: only then does a service of the area <see cref="Area.Door"/> run. A page never sets it.</summary>
     public bool DoorPassed { get; private set; }
 
     public void MarkDoorPassed() => DoorPassed = true;
+
+    /// <summary>
+    /// Whether the session of this request's caller still holds and the person still has the role the request started with (the check of AUTH-12), looked at again now in a short transaction that writes nothing: for an answer that lasts (a stream) so a person who signed out or was blocked
+    /// is not served until it ends. Always true when there is no caller (a door). It is not counted in the request's trips: a stream holds no connection while it waits, and this one is open for a moment.
+    /// </summary>
+    public async ValueTask<bool> CallerStillHoldsAsync(CancellationToken ct)
+    {
+        if (Caller is not { } caller) return true;
+        await using var tx = await SqlTx.BeginAsync(data.Write, ct);
+        try { return await gate.HoldsAsync(tx, caller, ct); }
+        finally { await tx.RollbackAsync(); }
+    }
 
     public bool Allows(string permission) => Caller is { } c && permissions.Has(c.Role, permission);
 

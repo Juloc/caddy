@@ -43,6 +43,7 @@ internal static class AskRules
 }
 
 /// <summary>The connections this app has made, never with a key. One read.</summary>
+[NoTool("part of the connect flow of the settings page")]
 public sealed class ReadConnectAsk : Service<None, AskView>
 {
     public override ServiceInfo Info => new(Op.Read, BasePermissions.Settings, Area.Admin);
@@ -56,6 +57,7 @@ public sealed class ReadConnectAsk : Service<None, AskView>
 /// once, and answers the address of the granter's consent page to go on to. A dangerous step (AUTH-15): it points the app's key, and for the hub its sign-in, at another server, so a fresh proof is asked for and USED UP by it (a stolen session
 /// cannot start one). The granter's address is checked like the hub's (https, http only for this machine); this app's own address must be https or this machine as well, since the granter sends its code back there.
 /// </summary>
+[NoTool("part of the connect flow, guarded by a step-up")]
 public sealed class BeginConnectAsk(AppConnectionStore store, AppInfo info, AppRoles roles, AuditStore audit, HubKeyStore hubKeys) : Service<ConnectStartInput, ConnectStarted>
 {
     public override ServiceInfo Info => new(Op.Write, BasePermissions.Settings, Area.Admin) { StepUp = "connect.ask", SpendsProof = true };
@@ -117,9 +119,10 @@ public sealed class BeginConnectAsk(AppConnectionStore store, AppInfo info, AppR
 /// sealed (<see cref="AppConnections"/>). One hub at a time: a connect to another hub than the stored one is refused. What is stored is written row first (so unlinking can always take it back) and not under the request's cancellation, so a browser that goes
 /// away leaves nothing half done. Every step is a line in the history, never the state, a code, a verifier or a key. Execute: it calls another server and the stores own their statements (a comment for the budget, PERF-02).
 /// </summary>
+[NoTool("part of the connect flow: it stores a key it just received")]
 public sealed class FinishConnectAsk(AppConnectionStore store, ConnectClient client, HubKeyStore hubKeys, HubSettingsStore hubSettings, HubDirectory directory, AuditStore audit) : Service<ConnectBackInput, ConnectDone>
 {
-    public override ServiceInfo Info => new(Op.Execute, BasePermissions.Settings, Area.Admin);
+    public override ServiceInfo Info => new(Op.Execute, BasePermissions.Settings, Area.Admin) { Danger = Danger.Dangerous };
 
     private static Error Fail(string outcome, string message) => new(ErrorKind.Conflict, ConnectOutcome.Prefix + outcome, message);
 
@@ -268,6 +271,7 @@ public sealed class ConnectionForgetter(DataSources data, ISessionGate gate, Hub
 /// by <see cref="ConnectionForgetter"/>, in one transaction that uses up the proof. A granter that cannot be told leaves everything as it was, the proof included, so the person can try again or forget on purpose (<see cref="ForgetConnection"/>). The hub's
 /// key is sent only while it is still the one this connect stored (an address or a key set by hand since is not this connect's to revoke). A dangerous step (AUTH-15): the proof is asked for and used up. Execute: it calls another server.
 /// </summary>
+[NoTool("part of the connect flow, guarded by a step-up")]
 public sealed class UnlinkConnection(AppConnectionStore store, ConnectClient client, HubKeyStore hubKeys, ConnectionForgetter forgetter, AuditStore audit) : Service<Guid, string>
 {
     public override ServiceInfo Info => new(Op.Execute, BasePermissions.Settings, Area.Admin) { StepUp = ConnectionForgetter.Purpose };
@@ -301,6 +305,7 @@ public sealed class UnlinkConnection(AppConnectionStore store, ConnectClient cli
 /// Forgets the connection here WITHOUT telling the granter (it could not be reached, or the person wants it so): the same one transaction as <see cref="UnlinkConnection"/> ends with, which uses up the proof. The history says <c>remote=skipped</c>.
 /// A dangerous step (AUTH-15). Execute: the transaction is the forgetter's own.
 /// </summary>
+[NoTool("part of the connect flow, guarded by a step-up")]
 public sealed class ForgetConnection(ConnectionForgetter forgetter) : Service<Guid, None>
 {
     public override ServiceInfo Info => new(Op.Execute, BasePermissions.Settings, Area.Admin) { StepUp = ConnectionForgetter.Purpose };
