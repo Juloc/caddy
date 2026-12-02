@@ -287,7 +287,7 @@ internal sealed class CountriesCard(ShieldView view, FormState state, bool canWr
         if (c.Mode != "off" && (c.Countries.Count > 0 || c.Continents.Count > 0))
         {
             var over = c.Ranges > c.MaxRanges;
-            h.Open(Tag.P); h.Class("sh-range"u8); if (over) h.Class("over"u8); h.T("sh.ranges", [("n", ProtectionWords.Number(c.Ranges)), ("max", ProtectionWords.Number(c.MaxRanges))]); h.Close(Tag.P);
+            h.Open(Tag.P); h.Class("sh-range"u8); if (over) h.Class("over"u8); h.T(c.Ranges == 1 ? "sh.ranges.one" : "sh.ranges.other", [("n", ProtectionWords.Number(c.Ranges)), ("max", ProtectionWords.Number(c.MaxRanges))]); h.Close(Tag.P);
             if (over) new Notice("danger", new Say("sh.too_large", ("max", ProtectionWords.Number(c.MaxRanges)))).Write(ref h);
             h.Open(Tag.Span); h.Class("badge"u8); h.Class(c.Live ? "ok" : "warn"); h.T(c.Live ? "sh.state.live" : "sh.state.waits"); h.Close(Tag.Span);
         }

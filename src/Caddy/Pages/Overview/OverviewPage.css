@@ -51,3 +51,4 @@
 .ov-row.block .ov-row-end { color: var(--danger); font-weight: 700; }
 .ov-empty { padding: var(--s4) var(--s5); border-top: 1px solid var(--hair); font-size: var(--text-s); color: var(--text-2); }
 .ov-recent-more { display: flex; justify-content: flex-end; }
+@media (max-width: 599px) { .ov-head-text span, .ov-sub { white-space: normal; } }   /* on a phone the status line and the tile's line wrap instead of ending in "…" (the review of 2026-12-02) */
