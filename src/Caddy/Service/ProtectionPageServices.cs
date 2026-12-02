@@ -54,6 +54,7 @@ internal static class ProtectionRows
 }
 
 /// <summary>The blocks in force, twenty-five to a page by cursor (soonest to end first, an open end last), and for the first page the numbers of the head and the addresses the limiter refuses on its own. One trip.</summary>
+[NoTool("a page's own view; ReadBlocks gives the data")]
 public sealed class ReadBlocksPage(ProtectionService protection, BlockService blocks, TimeProvider clock) : Service<BlocksQuery, BlocksPageData>
 {
     public override ServiceInfo Info => new(Op.Read, "protection.read", Area.Admin);
@@ -87,6 +88,7 @@ public sealed class ReadBlocksPage(ProtectionService protection, BlockService bl
 /// <summary>The refused requests of the head's chart: per hour of today up to the hour that runs, or per UTC day of a span (blocked: 403, the block list and the limiter's own escalation; over the rate limit: 429). Read on its own, since a chart over many events is not for the page's own request.</summary>
 public sealed record ChartData(string Span, DateOnly First, int[] Blocked, int[] Limited, int[] Lists, int[] Countries);
 
+[NoTool("a page's own chart data; ReadProtectionSpan gives the numbers")]
 public sealed class ReadProtectionChart(TimeProvider clock) : Service<PeriodIn, ChartData>
 {
     public override ServiceInfo Info => new(Op.Read, "protection.read", Area.Admin);
@@ -132,6 +134,7 @@ public sealed record RefusedByIn(string? Rule, string? Span);
 public sealed record RefusedCount(string Key, long Requests);
 public sealed record RefusedByData(string Span, IReadOnlyList<RefusedCount> Rows);
 
+[Tool]
 public sealed class ReadRefusedBy(TimeProvider clock) : Service<RefusedByIn, RefusedByData>
 {
     public override ServiceInfo Info => new(Op.Read, "shield.read", Area.Admin);
@@ -150,6 +153,7 @@ public sealed record EventRow(long Id, DateTimeOffset At, string Kind, string? A
 public sealed record EventsPageData(IReadOnlyList<EventRow> Rows, string? Next);
 
 /// <summary>What the guard refused, newest first, twenty-five to a page by cursor (the time and the number of the row).</summary>
+[Tool]
 public sealed class ReadEventsPage : Service<PageIn, EventsPageData>
 {
     public const int PerPage = 25;
@@ -171,6 +175,7 @@ public sealed class ReadEventsPage : Service<PageIn, EventsPageData>
 public sealed record SuggestionsData(IReadOnlyList<SuggestionView> Items, IReadOnlyList<RuleActionView> Actions);
 
 /// <summary>The addresses that hit a rule that only suggests (the rating's last result, in memory), with the action each rule has now (the settings).</summary>
+[Tool]
 public sealed class ReadSuggestions(ProtectionService protection, SettingRules rules) : Service<None, SuggestionsData>
 {
     public override ServiceInfo Info => new(Op.Read, "protection.read", Area.Admin);
@@ -185,6 +190,7 @@ public sealed class ReadSuggestions(ProtectionService protection, SettingRules r
 /// <summary>The rules with their numbers as they are stored and what each hit today (the distinct addresses it blocked since UTC midnight, and those it only suggests now).</summary>
 public sealed record RulesData(IReadOnlyDictionary<string, string> Stored, IReadOnlyDictionary<string, int> Today);
 
+[Tool]
 public sealed class ReadRules(ProtectionService protection, SettingRules rules, TimeProvider clock) : Service<None, RulesData>
 {
     public override ServiceInfo Info => new(Op.Read, "protection.read", Area.Admin);
@@ -211,6 +217,7 @@ public sealed record RuleHit1(string Address, string What, DateTimeOffset? At);
 public sealed record RuleData(string Rule, IReadOnlyDictionary<string, string> Stored, IReadOnlyList<RuleHit1> Hits);
 
 /// <summary>One rule for its page: the stored numbers and the addresses it hit today (blocked, suggested, and for the limiter those it blocks now). A rule that does not exist is not found.</summary>
+[Tool]
 public sealed class ReadRule(ProtectionService protection, SettingRules rules, TimeProvider clock) : Service<RuleIn, RuleData>
 {
     public static readonly string[] Names = ["limiter", .. ProtectionSettings.RuleNames];
@@ -239,6 +246,7 @@ public sealed record ExceptionsQuery(string? After);
 public sealed record ExceptionsData(IReadOnlyList<string> Allowlist, IReadOnlyList<TrustedView> Trusted, string? Next, bool Continued);
 
 /// <summary>The addresses that are never blocked and never slowed: the list of the settings (at most fifty, all of them on the first page) and the never-block list, twenty to a page by cursor (newest first).</summary>
+[Tool]
 public sealed class ReadExceptions : Service<ExceptionsQuery, ExceptionsData>
 {
     public const int PerPage = 20;
@@ -269,6 +277,7 @@ public sealed class ReadExceptions : Service<ExceptionsQuery, ExceptionsData>
 /// <summary>Does the configuration that runs in the proxy have the guard at all? (an old apply, or a hand edit, could have removed it: then no block holds and the page must say so). A call to the proxy, so a part and an Execute service.</summary>
 public sealed record GuardState(bool? Live);
 
+[NoTool("asks the live proxy for its configuration; a page's own check")]
 public sealed class ReadGuardState(IProxyGateway gateway) : Service<None, GuardState>
 {
     public override ServiceInfo Info => new(Op.Execute, "protection.read", Area.Admin);
@@ -283,6 +292,7 @@ public sealed class ReadGuardState(IProxyGateway gateway) : Service<None, GuardS
 public sealed record BlockIds(IReadOnlyList<Guid> Ids);
 
 /// <summary>Releases the chosen blocks: all of them and the file written once. Over the stores that own their connections and the file (Execute), as the release of one is.</summary>
+[NoTool("changes the proxy's setup or its data; a person decides")]
 public sealed class ReleaseBlocks(BlockService blocks) : Service<BlockIds, Changed>
 {
     public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin);
@@ -323,6 +333,7 @@ internal static class AreaSettings
 }
 
 /// <summary>Saves the rules of protection, the limiter's numbers and the list of addresses that are exempt (the keys <c>protection.*</c> and <c>guard.*</c> only).</summary>
+[NoTool("changes the proxy's setup or its data; a person decides")]
 public sealed class SaveProtectionSettings(SettingRules rules, SettingsStore store) : Service<SaveSettingsInput, None>
 {
     private static bool InArea(string key) => key.StartsWith("protection.", StringComparison.Ordinal) || key.StartsWith("guard.", StringComparison.Ordinal);
@@ -340,6 +351,7 @@ public sealed class SaveProtectionSettings(SettingRules rules, SettingsStore sto
 }
 
 /// <summary>Saves the choice of the block lists and of the countries (the keys <c>shield.*</c> only). It goes live with the next apply.</summary>
+[NoTool("changes the proxy's setup or its data; a person decides")]
 public sealed class SaveShieldSettings(SettingRules rules, SettingsStore store) : Service<SaveSettingsInput, None>
 {
     private static bool InArea(string key) => key.StartsWith("shield.", StringComparison.Ordinal);
@@ -357,6 +369,7 @@ public sealed class SaveShieldSettings(SettingRules rules, SettingsStore store) 
 }
 
 /// <summary>One block (the question before "never block this address again" names its address).</summary>
+[Tool]
 public sealed class ReadBlock(TimeProvider clock) : Service<ById, BlockView>
 {
     public override ServiceInfo Info => new(Op.Read, "protection.read", Area.Admin);
@@ -373,6 +386,7 @@ public sealed class ReadBlock(TimeProvider clock) : Service<ById, BlockView>
 /// Takes one address off the exempt list of the settings (the list is the owner's own, <c>protection.allowlist</c>). The list is read and written again as one value, as 0.x's page did; an address that is not on it is not found. Execute: the settings' store owns its connection
 /// and the guard's file is written from it afterwards.
 /// </summary>
+[NoTool("changes the proxy's setup or its data; a person decides")]
 public sealed class RemoveAllowed(SettingsStore store, BlockService blocks) : Service<AddressIn, None>
 {
     public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin);
@@ -396,9 +410,10 @@ public sealed class RemoveAllowed(SettingsStore store, BlockService blocks) : Se
 /// Puts one address or network on the exempt list of the settings (<c>protection.allowlist</c>), the add the page of the exceptions lacked on 1.0 (0.x added to it through its generic settings). The whole list passes the setting's own rule (at most fifty, each an address or a
 /// network no wider than the rule allows) before it is written; the answer names the field <c>address</c>. An address that is on the list already is not added twice. Execute, like <see cref="RemoveAllowed"/>: the guard's file is written from the settings afterwards.
 /// </summary>
+[NoTool("changes the proxy's setup or its data; a person decides")]
 public sealed class AddAllowed(SettingRules rules, SettingsStore store, BlockService blocks) : Service<AddressIn, None>
 {
-    public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin);
+    public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin) { Danger = Danger.Dangerous };
 
     protected override async ValueTask<Result<None>> Run(Call<AddressIn> c)
     {
@@ -425,6 +440,7 @@ public sealed class AddAllowed(SettingRules rules, SettingsStore store, BlockSer
 /// <summary>The front proxies the guard believes (<c>guard.trustedProxy</c>), as the page of their edit needs them.</summary>
 public sealed record FrontProxies(IReadOnlyList<string> Items);
 
+[Tool]
 public sealed class ReadFrontProxies(SettingRules rules) : Service<None, FrontProxies>
 {
     public override ServiceInfo Info => new(Op.Read, "protection.read", Area.Admin);

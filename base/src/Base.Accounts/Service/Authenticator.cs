@@ -10,9 +10,10 @@ public sealed record BeginAuthenticatorInput(string Current);
 /// Step 1 of a new authenticator (AUTH-07): with the current password the logic makes a new key and keeps it for ten minutes in memory; it counts only after <see cref="FinishAuthenticator"/>. The key and its address come back to be shown
 /// once as text and as a QR code. Execute, not Write: the current password is checked here (a hash of about 200 ms and 64 MiB, AUTH-01), and the pending key lives in the logic, not in a table.
 /// </summary>
+[NoTool("a service of the accounts is never a tool (TOOL-04)")]
 public sealed class BeginAuthenticator(AccountService accounts) : Service<BeginAuthenticatorInput, TotpStart>
 {
-    public override ServiceInfo Info => new(Op.Execute, Permissions.Session);
+    public override ServiceInfo Info => new(Op.Execute, Permissions.Session) { Danger = Danger.Dangerous };
 
     protected override Error? Validate(BeginAuthenticatorInput input)
     {
@@ -32,9 +33,10 @@ public sealed record FinishAuthenticatorInput(string Code);
 /// Step 2 of a new authenticator: the first code of the new key. Then the new key and NEW recovery codes apply, the old codes are dead, and every other device is signed out (AUTH-10). The codes come back to be shown once and are never
 /// kept anywhere by the page. A wrong code counts like a failed sign-in (AUTH-05). Execute: the logic owns the pending key and its statements.
 /// </summary>
+[NoTool("a service of the accounts is never a tool (TOOL-04)")]
 public sealed class FinishAuthenticator(AccountService accounts) : Service<FinishAuthenticatorInput, string[]>
 {
-    public override ServiceInfo Info => new(Op.Execute, Permissions.Session);
+    public override ServiceInfo Info => new(Op.Execute, Permissions.Session) { Danger = Danger.Dangerous };
 
     protected override Error? Validate(FinishAuthenticatorInput input)
     {

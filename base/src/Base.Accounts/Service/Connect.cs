@@ -7,6 +7,7 @@ namespace Base.Accounts;
 // The checks are in ConnectRules, the rows in ConnectStore; nothing here fetches anything from the asking app, and no key or code is ever written to the history.
 
 /// <summary>The connected app of an origin, if there is one (for "already connected" and the changed return address on the consent page). One statement. The permission of the settings: only the one who may connect sees it.</summary>
+[NoTool("a service of the accounts is never a tool (TOOL-04)")]
 public sealed class ReadConnectedApp : Service<string, ConnectedApp?>
 {
     public override ServiceInfo Info => new(Op.Read, BasePermissions.Settings);
@@ -20,6 +21,7 @@ public sealed class ReadConnectedApp : Service<string, ConnectedApp?>
 /// (<see cref="ServiceInfo.SpendsProof"/>), so every grant asks again. The input is checked first, so a wrong request never asks for the proof, and a refusal after it (a changed return address without the tick) rolls the spending back. The key is not
 /// made here but when the code is redeemed; the history names the person and the app, never a code. Write: the code row, the history entry and the proof go in one transaction.
 /// </summary>
+[NoTool("a service of the accounts is never a tool (TOOL-04)")]
 public sealed class GrantConnect(ConnectStore store, ConnectOptions options, AuditStore audit) : Service<ConnectGrantInput, ConnectGranted>
 {
     public override ServiceInfo Info => new(Op.Write, BasePermissions.Settings) { StepUp = "connect.grant", SpendsProof = true };
@@ -44,6 +46,7 @@ public sealed class GrantConnect(ConnectStore store, ConnectOptions options, Aud
 }
 
 /// <summary>Deny on the consent page: nothing is created, the history says the person refused. Write (one entry in a transaction of its own).</summary>
+[NoTool("a service of the accounts is never a tool (TOOL-04)")]
 public sealed class DenyConnect(ConnectOptions options, AuditStore audit) : Service<ConnectRequest, None>
 {
     public override ServiceInfo Info => new(Op.Write, BasePermissions.Settings);
@@ -98,6 +101,7 @@ public sealed class UnlinkConnect(ConnectStore store) : Service<string, Connecte
 }
 
 /// <summary>The connected apps for the administrator's list: origin, name, scopes, when connected, and whether the key was taken back. Never a key, not even its hash. One statement; the permission of the settings.</summary>
+[NoTool("a service of the accounts is never a tool (TOOL-04)")]
 public sealed class ListConnectedApps : Service<None, IReadOnlyList<ConnectedApp>>
 {
     public override ServiceInfo Info => new(Op.Read, BasePermissions.Settings);
@@ -110,6 +114,7 @@ public sealed class ListConnectedApps : Service<None, IReadOnlyList<ConnectedApp
 /// The administrator takes back the key of a connected app (a key that leaked, an app that is retired): it stops at once, and the entry stays in the list as taken back (connecting again revives it). A dangerous step (AUTH-15): the proof is asked for and
 /// used up by the call (<see cref="ServiceInfo.SpendsProof"/>). The history gets <c>connect.revoke</c> with the person and the app, in the same transaction. An app that is not there, or whose key is already gone, is not found.
 /// </summary>
+[NoTool("a service of the accounts is never a tool (TOOL-04)")]
 public sealed class RevokeConnectedApp(ConnectStore store, AuditStore audit) : Service<Guid, None>
 {
     public override ServiceInfo Info => new(Op.Write, BasePermissions.Settings) { StepUp = "connect.revoke", SpendsProof = true };

@@ -66,6 +66,7 @@ internal static class ProviderRows
 /// <summary>
 /// The providers page's one read: a page of providers by label with their calls, states and domains, all in ONE trip (no call per row; 0.x asked the calls of every provider one by one). Nothing secret is read: only whether keys exist.
 /// </summary>
+[NoTool("shows DNS provider accounts, which sit next to the secret keys; kept from the AI")]
 public sealed class ReadProviderList : Service<PageIn, ProviderList>
 {
     public override ServiceInfo Info => new(Op.Read, "dns.read", Area.Admin);
@@ -81,6 +82,7 @@ public sealed class ReadProviderList : Service<PageIn, ProviderList>
 }
 
 /// <summary>The plain list of providers (what the forms of domains choose from): any signed-in person with the permission, no calls.</summary>
+[NoTool("a list of DNS provider accounts for a form; the provider area is kept from the AI")]
 public sealed class ReadProviders : Service<PageIn, Page<ProviderView>>
 {
     public override ServiceInfo Info => new(Op.Read, "proxy.read");
@@ -96,6 +98,7 @@ public sealed class ReadProviders : Service<PageIn, Page<ProviderView>>
 }
 
 /// <summary>One provider with its calls, states and domains (the page of its test and its edit).</summary>
+[NoTool("shows a DNS provider account, which sits next to the secret keys; kept from the AI")]
 public sealed class ReadProvider : Service<ById, ProviderRow>
 {
     public override ServiceInfo Info => new(Op.Read, "dns.read", Area.Admin);
@@ -110,6 +113,7 @@ public sealed class ReadProvider : Service<ById, ProviderRow>
 public sealed record ProviderCalls(IReadOnlyList<ProviderCallView> Items);
 
 /// <summary>The last calls to one provider account, newest first (no secret in them).</summary>
+[NoTool("shows the calls made with a DNS provider's keys; kept from the AI")]
 public sealed class ReadProviderCalls : Service<CallsQuery, ProviderCalls>
 {
     public override ServiceInfo Info => new(Op.Read, "dns.read", Area.Admin);
@@ -129,6 +133,7 @@ public sealed class ReadProviderCalls : Service<CallsQuery, ProviderCalls>
 /// <summary>
 /// A new provider. The keys reach the DNS of the domains, so the person confirms who they are first (AUTH-15, purpose <c>dns.provider</c>). The keys are sealed with the secret box under the provider's own id and never come back.
 /// </summary>
+[NoTool("hands over secret keys (has a step-up)")]
 public sealed class CreateProvider(SecretBox box) : Service<NewProvider, ProviderView>
 {
     public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin) { StepUp = ProxyInput.StepUpPurpose };
@@ -159,6 +164,7 @@ public sealed class CreateProvider(SecretBox box) : Service<NewProvider, Provide
 /// Changes the visible fields of a provider; no keys, so no confirmation. Another address or customer number needs new keys (otherwise a test would send the old secret to the new place): then this refuses and
 /// <see cref="ReplaceProviderKeys"/> is the way (0.x asked for the confirmation only when keys were sent: here the two cases are two services, because a step-up belongs to a service, not to its input).
 /// </summary>
+[NoTool("changes the proxy's setup or its data; a person decides")]
 public sealed class UpdateProvider : Service<ProviderChange, ProviderView>
 {
     public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin);
@@ -186,6 +192,7 @@ public sealed class UpdateProvider : Service<ProviderChange, ProviderView>
 }
 
 /// <summary>New keys for a provider (and, with them, a new address or customer number): the step that reaches the DNS of the domains, so it asks for the confirmation (AUTH-15, purpose <c>dns.provider</c>).</summary>
+[NoTool("hands over secret keys (has a step-up)")]
 public sealed class ReplaceProviderKeys(SecretBox box) : Service<ProviderKeysChange, ProviderView>
 {
     public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin) { StepUp = ProxyInput.StepUpPurpose };
@@ -213,9 +220,10 @@ public sealed class ReplaceProviderKeys(SecretBox box) : Service<ProviderKeysCha
     }
 }
 
+[NoTool("deletes; a person decides")]
 public sealed class DeleteProvider : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin);
+    public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin) { Danger = Danger.Dangerous };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
@@ -225,6 +233,7 @@ public sealed class DeleteProvider : Service<ById, None>
 }
 
 /// <summary>Proves that the login works and that every domain that uses the provider is a zone of this account (a login at the provider, outside).</summary>
+[NoTool("calls the DNS provider with its keys")]
 public sealed class TestProvider(ProviderChecks checks) : Service<ById, ProviderTestResult>
 {
     public override ServiceInfo Info => new(Op.Execute, "dns.write", Area.Admin);
@@ -232,6 +241,7 @@ public sealed class TestProvider(ProviderChecks checks) : Service<ById, Provider
 }
 
 /// <summary>Writes one TXT record and removes it again: asked for explicitly (the page confirms first), never by itself; the server asks too, not only the page.</summary>
+[NoTool("writes a test record at the DNS provider with its keys")]
 public sealed class TestProviderWrite(ProviderChecks checks) : Service<WriteTestBody, WriteTestResult>
 {
     public override ServiceInfo Info => new(Op.Execute, "dns.write", Area.Admin);

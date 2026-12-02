@@ -21,6 +21,7 @@ public sealed class ReadHubOffer(HubSettingsStore settings) : Service<None, stri
 /// come through the hub, or the hub has no sign-out. It must be asked BEFORE the session ends (the hint lives on the session). The input is the address of this server as the client reached it (<c>scheme://host</c>). Execute: it calls another
 /// server, which is exempt from the time budget (PERF-01).
 /// </summary>
+[NoTool("part of the sign-out flow of the hub")]
 public sealed class ReadHubSignOut(AccountService accounts, HubSignIn hub) : Service<string, string>
 {
     public override ServiceInfo Info => new(Op.Execute, Permissions.Session);

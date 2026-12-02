@@ -109,7 +109,7 @@ internal sealed class ConnectBackPage(FinishConnectAsk finish) : Page
 
     public override async ValueTask Load(PageContext c)
     {
-        string? One(string name) => c.Request.Query.TryGetValue(name, out var v) && v.Count == 1 ? v[0] : null;
+        string? One(string name) => c.QueryOnce(name);
         var done = await c.Run(finish, new ConnectBackInput(One("code"), One("state"), One("iss"), One("error"), c.Origin));
         c.Redirect(ConnectAskPage.Address + "?r=" + (done.Ok ? ConnectOutcome.Ok : ConnectOutcome.Of(done.Error!)));
     }

@@ -86,6 +86,7 @@ internal static class RouteRows
 /// One page of the list of routes: twenty-five rows in the tree order of their domain, by cursor. The count of a domain, the app that made a route, the certificate that serves a host and the twin of a route in the live revision (what "waiting for an apply" is
 /// measured on) are in the same statement, so the page costs ONE trip however many routes there are. A route made by an app carries the shown name of the app.
 /// </summary>
+[Tool(Main = true)]
 public sealed class ReadRoutes : Service<RouteListQuery, RouteList>
 {
     public override ServiceInfo Info => new(Op.Read, "proxy.read");
@@ -131,6 +132,7 @@ public sealed class ReadRoutes : Service<RouteListQuery, RouteList>
     }
 }
 
+[Tool(Main = true)]
 public sealed class ReadRoute : Service<ById, RouteWithApp>
 {
     public override ServiceInfo Info => new(Op.Read, "proxy.read");
@@ -143,6 +145,7 @@ public sealed class ReadRoute : Service<ById, RouteWithApp>
 }
 
 /// <summary>The route a form edits (or none, for a new one) and the domains to choose from: one trip. At most two hundred domains are offered (a list longer than that is not a choice a person makes in a list).</summary>
+[NoTool("the form view of one route for its page; ReadRoute gives the data")]
 public sealed class ReadRouteForm : Service<RouteFormQuery, RouteForm>
 {
     public override ServiceInfo Info => new(Op.Read, "proxy.write", Area.Admin);
@@ -159,6 +162,7 @@ public sealed class ReadRouteForm : Service<RouteFormQuery, RouteForm>
 }
 
 /// <summary>Calls Caddy's own adapter for the text of a custom route (outside, and slow by nature, so no transaction and no connection are held: Execute, design 9) and returns what the adapter made of it, or why it refused.</summary>
+[NoTool("calls the Caddy adapter with text the caller supplies")]
 public sealed class CheckCustomRoute(CustomRouteChecker checker) : Service<CustomText, CustomChecked>
 {
     public override ServiceInfo Info => new(Op.Execute, "proxy.write", Area.Admin);
@@ -171,6 +175,7 @@ public sealed class CheckCustomRoute(CustomRouteChecker checker) : Service<Custo
 }
 
 /// <summary>A new route. A custom route comes with what the adapter made of its text (see <see cref="CheckCustomRoute"/>); every rule of the route is checked here, whatever the page did before.</summary>
+[NoTool("changes the proxy's setup or its data; a person decides")]
 public sealed class CreateRoute : Service<RouteSave, RouteData>
 {
     public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
@@ -197,6 +202,7 @@ public sealed class CreateRoute : Service<RouteSave, RouteData>
     }
 }
 
+[NoTool("changes the proxy's setup or its data; a person decides")]
 public sealed class UpdateRoute : Service<RouteSave, RouteWithApp>
 {
     public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
@@ -245,6 +251,7 @@ public sealed class UpdateRoute : Service<RouteSave, RouteWithApp>
 }
 
 /// <summary>The switch of a route (the list's switch, the button of the edit page): on or off and nothing else, so it works for a route an app made too.</summary>
+[NoTool("changes the proxy's setup or its data; a person decides")]
 public sealed class SetRouteActive : Service<ActiveChange, None>
 {
     public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
@@ -257,6 +264,7 @@ public sealed class SetRouteActive : Service<ActiveChange, None>
 }
 
 /// <summary>The chosen routes of the list switched on or off together, in one transaction: all or none (0.x sent one request for each and stopped at the first that failed, with the rest half done).</summary>
+[NoTool("changes the proxy's setup or its data; a person decides")]
 public sealed class SetRoutesActive : Service<RoutesActive, Changed>
 {
     public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
@@ -275,18 +283,20 @@ public sealed class SetRoutesActive : Service<RoutesActive, Changed>
 }
 
 [ServiceEndpoint("DELETE", "/api/routes/{id}")]
+[NoTool("deletes; a person decides")]
 public sealed class DeleteRoute : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
+    public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin) { Danger = Danger.Dangerous };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c) =>
         (await c.Tx.QueryAsync(RouteInput.DeleteSql, r => r.GetInt64(0), c.Ct, (object)new[] { c.In.Id }))[0] == 1 ? default(None) : Error.NotFound();
 }
 
 /// <summary>The chosen routes deleted together, in one transaction (a route an app made leaves its trace for the app, as when one is deleted alone).</summary>
+[NoTool("deletes; a person decides")]
 public sealed class DeleteRoutes : Service<RouteIds, Changed>
 {
-    public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
+    public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin) { Danger = Danger.Dangerous };
 
     protected override Error? Validate(RouteIds input) => input.Ids.Count is 0 or > 500 ? Error.Invalid("invalid", "Between 1 and 500 routes.") : null;
 
@@ -295,6 +305,7 @@ public sealed class DeleteRoutes : Service<RouteIds, Changed>
 }
 
 /// <summary>The switch of a domain's head in the list of routes: its routes go with it, as they did when the domain was edited with "active" off.</summary>
+[NoTool("changes the proxy's setup or its data; a person decides")]
 public sealed class SetDomainActive : Service<ActiveChange, None>
 {
     public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
@@ -318,6 +329,7 @@ internal static class RevisionRows
 }
 
 /// <summary>A page of the history, newest first by cursor (twenty to a page), and which revision is the one that runs: one trip.</summary>
+[Tool]
 public sealed class ReadHistory : Service<PageIn, HistoryList>
 {
     public const int PerPage = 20;
@@ -336,6 +348,7 @@ public sealed class ReadHistory : Service<PageIn, HistoryList>
 }
 
 /// <summary>One revision with its steps, whether it is the one that runs, and the applied revision before it: one trip.</summary>
+[NoTool("a page's own view of the history; ReadRevisions and ReadRevision give the data")]
 public sealed class ReadRevisionPage : Service<ById, RevisionPage>
 {
     public override ServiceInfo Info => new(Op.Read, "proxy.read", Area.Admin);
@@ -355,6 +368,7 @@ public sealed class ReadRevisionPage : Service<ById, RevisionPage>
 }
 
 /// <summary>How many changes wait for an apply (the bar above the list of routes): the saved state against the live revision's, as the apply's preview counts them. A part of the page asks it after the page, so reading every route costs the page nothing.</summary>
+[Tool]
 public sealed class CountPending(ProxyStore store, RevisionStore revisions) : Service<None, PendingCount>
 {
     // stopgap: belongs in base (CODE-07) / Logic over a Tx: the snapshot is read by the store's own connections (the apply uses the same), so this is Execute.

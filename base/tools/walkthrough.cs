@@ -202,7 +202,7 @@ var skippedBehaviours = new List<string>();
     foreach (var (name, fault) in behaviours) if (fault is not null) faults.Add(("behaviour", $"behaviour '{name}': {fault}"));
     var distinct = faults.Distinct().ToList();
     text.AppendLine();
-    text.AppendLine($"{results.Count} views, {distinct.Count} fault(s), slowest load {results.Max(r => r.LoadMs ?? 0)} ms.");
+    text.AppendLine($"{results.Count} views, {distinct.Count} fault(s), slowest load {(results.Count == 0 ? 0 : results.Max(r => r.LoadMs ?? 0))} ms.");
     foreach (var f in distinct) text.AppendLine("- " + f.Text);
     if (note.Length > 0) text.AppendLine(note);
     if (behaviourNote.Length > 0) text.AppendLine(behaviourNote);
@@ -965,6 +965,12 @@ var skippedBehaviours = new List<string>();
     static string? Pick(string? text, string pattern) => text is null ? null : System.Text.RegularExpressions.Regex.Match(text, pattern) is { Success: true } m ? m.Groups[1].Value : null;
 
     string Rel(string url) => url.StartsWith(address, StringComparison.Ordinal) ? url[address.Length..] : url;
+}
+catch (Exception e) when (e is not OperationCanceledException)
+{
+    // a fault of the walkthrough itself: say it and end with a code, so that the finally below always runs and the profile never stays behind (an unhandled exception may skip it)
+    Console.Error.WriteLine("walkthrough failed: " + e);
+    return 3;
 }
 finally
 {
