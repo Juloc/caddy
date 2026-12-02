@@ -10,7 +10,7 @@ public static class ProxySettingRules
         CustomHandlers = "proxy.customHandlers", AcmeIssuer = "acme.issuer", AcmeEmail = "acme.email", AcmeStaging = "acme.staging", AcmeDirectory = "acme.directory",
         SecretDirectory = "proxy.secretDirectory", GateAppUrl = "gate.appUrl", GateAppUpstream = "gate.appUpstream", GatePublicPort = "gate.publicPort", DdnsServicesV4 = "ddns.servicesV4", DdnsServicesV6 = "ddns.servicesV6", CertWarnDays = "cert.warnDays", CertCriticalDays = "cert.criticalDays";
 
-    public const string DefaultAdminSocket = "/run/caddy/admin/admin.sock", DefaultProbeAddress = "caddy:443";
+    public const string DefaultAdminSocket = "/run/caddy/admin/admin.sock", DefaultProbeAddress = "caddy:443", DefaultSecretDirectory = "/run/caddy/secrets", DefaultAppUpstream = "caddy-app:8080";
     public const int DefaultCanaryPort = 18999, DefaultWarnDays = 21, DefaultCriticalDays = 7;
 
     public static IReadOnlyList<SettingRule> All { get; } =
@@ -64,12 +64,12 @@ public static class ProxySettingRules
             AdminSocket: Str(AdminSocket) is { Length: > 0 } a && ProxyValidator.IsPlainPath(a) ? a : DefaultAdminSocket,
             ProbeAddress: Str(ProbeAddress) is { Length: > 0 } pa ? pa : DefaultProbeAddress,
             CanaryHost: Str(CanaryHost) is { Length: > 0 } ch ? ch : null,
-            SecretDirectory: Str(SecretDirectory) is { Length: > 0 } sd && ProxyValidator.IsPlainPath(sd) ? sd : "/run/caddy/secrets",
+            SecretDirectory: Str(SecretDirectory) is { Length: > 0 } sd && ProxyValidator.IsPlainPath(sd) ? sd : DefaultSecretDirectory,
             AcmeDirectory: Str(AcmeDirectory) is { Length: > 0 } ad ? ad : null,
             WarnDays: stored.TryGetValue(CertWarnDays, out var w) && int.TryParse(w, out var wd) ? wd : DefaultWarnDays,
             CriticalDays: stored.TryGetValue(CertCriticalDays, out var c) && int.TryParse(c, out var cd) ? cd : DefaultCriticalDays,
             AppUrl: Str(GateAppUrl) is { Length: > 0 } au ? au : null,
-            AppUpstream: Str(GateAppUpstream) is { Length: > 0 } up ? up : "caddy-app:8080",   // the alias of the app: unique also on a network shared with other stacks, whose services are often called "app" too
+            AppUpstream: Str(GateAppUpstream) is { Length: > 0 } up ? up : DefaultAppUpstream,   // the alias of the app: unique also on a network shared with other stacks, whose services are often called "app" too
             PublicPort: stored.TryGetValue(GatePublicPort, out var gp) && int.TryParse(gp, out var gpp) ? gpp : 443);
     }
 }
