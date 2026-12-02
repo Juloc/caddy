@@ -3,7 +3,7 @@ namespace Base.Ui;
 /// <summary>
 /// A part of a page that arrives right after the page (PERF-01, PERF-02, design 5.2): what costs a count or a call the page itself must not make (the numbers above a list). The page
 /// writes a skeleton of a FIXED height, so nothing moves when the part comes (SHELL-02); with script the element fetches <paramref name="address"/> at once and puts the part in the skeleton's
-/// place, and a failure keeps the room and offers "Try again". Without script the element is a plain link to the part's address (PAGE-01). The address is a <see cref="Part"/> of this server.
+/// place, and a failure keeps the room and offers "Try again". Without script the part's room holds a quiet card with one line and a plain link to the part's address (PAGE-01). The address is a <see cref="Part"/> of this server.
 /// </summary>
 /// <param name="address">The path of the part, which is a <see cref="Part"/> (or any page of this server that answers the fragment).</param>
 /// <param name="height">The height of the skeleton in px: a multiple of 40 from 40 to 3200 (a class of the stylesheet; a page may not write a style, SEC-02). It is the height of the part on a wide screen.</param>
@@ -32,9 +32,13 @@ public sealed class Deferred(string address, int height, int? phoneHeight = null
         h.Open(Tag.Span); h.Class("skeleton"u8); h.Set(Attr.AriaHidden, "true"); h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("skeleton"u8); h.Class("short"u8); h.Set(Attr.AriaHidden, "true"); h.Close(Tag.Span);
         h.Close(Tag.Div);
-        // without script nothing fetches the part: the browser draws this link instead of the skeleton (and Deferred.css hides the box)
+        // without script nothing fetches the part: the browser draws this quiet card of the same height, with one line and the plain link, instead of the skeleton (and Deferred.css hides the box)
         h.Open(Tag.Noscript);
+        h.Open(Tag.Div); h.Class("deferred-hold"u8); h.Class("dh-" + height);
+        if (phoneHeight is { } held && held != height) h.Class("dhp-" + held);
+        h.Open(Tag.P); h.Class("deferred-note"u8); h.T("deferred.needs_script"); h.Close(Tag.P);
         h.Open(Tag.A); h.Class("deferred-link"u8); h.Set(Attr.Href, address); h.T("deferred.open"); h.Close(Tag.A);
+        h.Close(Tag.Div);
         h.Close(Tag.Noscript);
         h.Close(Tag.BDeferred);
     }

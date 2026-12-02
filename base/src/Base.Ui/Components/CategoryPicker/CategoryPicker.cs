@@ -50,6 +50,9 @@ public sealed class CategoryPicker(string action, string name, IReadOnlyList<Pic
     public string? AlwaysKey { get; init; }
     public bool AlwaysChecked { get; init; }
 
+    /// <summary>Hidden fields that travel with the form (which transaction, where to go back to), as <see cref="TickButton.Fields"/> and <see cref="PostButton.Fields"/>. The search form carries them too, so a search keeps the page's context. A name the picker uses itself (<c>q</c>, <c>always</c>, the field's own name) is not for this.</summary>
+    public (string Name, string Value)[] Fields { get; init; } = [];
+
     /// <summary>The name of the group for a screen reader (a text key).</summary>
     public string TitleKey { get; init; } = "picker.title";
 
@@ -83,6 +86,7 @@ public sealed class CategoryPicker(string action, string name, IReadOnlyList<Pic
         {
             // the search is a form of its own that asks: a GET, what is typed lands in the address (the tree cannot be inside it, the choice is a POST)
             h.Open(Tag.Form); h.Class("cp-search"u8); h.Set(Attr.Method, "get"); h.Set(Attr.Action, SearchAction); h.Set(Attr.Role, "search");
+            foreach (var f in Fields) { h.Open(Tag.Input); h.Set(Attr.Type, "hidden"); h.Set(Attr.NameOf, f.Name); h.Set(Attr.Value, f.Value); }
             h.Open(Tag.Div); h.Class("search"u8);
             Icon.Write(ref h, Ic.Search);
             h.Open(Tag.Input); h.Class("input"u8); h.Set(Attr.Type, "search"); h.Set(Attr.NameOf, "q"); h.Set(Attr.Value, query); h.AttrT(Attr.Placeholder, "picker.search"); h.AttrT(Attr.AriaLabel, "picker.search");
@@ -93,6 +97,7 @@ public sealed class CategoryPicker(string action, string name, IReadOnlyList<Pic
         }
 
         Form.Begin(ref h, action, "stack");
+        foreach (var f in Fields) { h.Open(Tag.Input); h.Set(Attr.Type, "hidden"); h.Set(Attr.NameOf, f.Name); h.Set(Attr.Value, f.Value); }
         if (AlwaysKey is not null)
         {
             h.Open(Tag.Label); h.Class("check"u8); h.Class("cp-always"u8);

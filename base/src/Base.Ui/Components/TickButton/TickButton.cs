@@ -16,11 +16,21 @@ public sealed class TickButton(string action, bool done, string labelKey) : ICom
     /// <summary>What the person asked for: true to mark done, false to take the mark off. Anything but <c>true</c> is false.</summary>
     public static bool Wanted(FormData form) => form.Get(Field) == "true";
 
-    public void Write(ref Html h)
+    /// <summary>The words of the data in the text of the label (<c>{title}</c>: "Tick off {title}"), each encoded. The array is the page's.</summary>
+    public (string Name, string Value)[]? LabelValues { get; init; }
+
+    /// <summary>The address a done row posts to instead (a remove, an undo): the button is then the filled box and posts no <c>done</c> field. Null: it posts <c>done=false</c> to <c>action</c>.</summary>
+    public string? DoneAction { get; init; }
+
+    public void Write(ref Html h) => Write(ref h, action, done, labelKey, DoneAction, LabelValues, Fields);
+
+    /// <summary>Straight into the writer, for a row of a list (no object per row): the form to <paramref name="action"/> (or <paramref name="doneAction"/> for a done row), the hidden <paramref name="fields"/> and the button. <paramref name="labelValues"/> fill the label's places.</summary>
+    public static void Write(ref Html h, string action, bool done, string labelKey, string? doneAction = null, scoped ReadOnlySpan<(string Name, string Value)> labelValues = default, scoped ReadOnlySpan<(string Name, string Value)> fields = default)
     {
-        Form.Begin(ref h, action, "");
-        foreach (var f in Fields) { h.Open(Tag.Input); h.Set(Attr.Type, "hidden"); h.Set(Attr.NameOf, f.Name); h.Set(Attr.Value, f.Value); }
-        Button(ref h, done, labelKey);
+        var remove = done && doneAction is not null;
+        Form.Begin(ref h, remove ? doneAction! : action, "");
+        foreach (var f in fields) { h.Open(Tag.Input); h.Set(Attr.Type, "hidden"); h.Set(Attr.NameOf, f.Name); h.Set(Attr.Value, f.Value); }
+        Button(ref h, done, labelKey, labelValues, !remove);
         h.Close(Tag.Form);
     }
 
@@ -28,15 +38,17 @@ public sealed class TickButton(string action, bool done, string labelKey) : ICom
     public static void Write(ref Html h, string start, Guid id, string end, bool done, string labelKey)
     {
         Form.Begin(ref h, "", start, id, end);
-        Button(ref h, done, labelKey);
+        Button(ref h, done, labelKey, default, true);
         h.Close(Tag.Form);
     }
 
-    private static void Button(ref Html h, bool done, string labelKey)
+    private static void Button(ref Html h, bool done, string labelKey, scoped ReadOnlySpan<(string Name, string Value)> values, bool withField)
     {
-        h.Open(Tag.Input); h.Set(Attr.Type, "hidden"); h.Set(Attr.NameOf, Field); h.Set(Attr.Value, done ? "false" : "true");
+        if (withField) { h.Open(Tag.Input); h.Set(Attr.Type, "hidden"); h.Set(Attr.NameOf, Field); h.Set(Attr.Value, done ? "false" : "true"); }
         h.Open(Tag.Button); h.Class("tick-button"u8); if (done) h.Class("done"u8);
-        h.Set(Attr.Type, "submit"); h.AttrT(Attr.AriaLabel, labelKey); h.AttrT(Attr.Title, labelKey); h.Set(Attr.AriaPressed, done ? "true" : "false");
+        h.Set(Attr.Type, "submit");
+        if (values.IsEmpty) { h.AttrT(Attr.AriaLabel, labelKey); h.AttrT(Attr.Title, labelKey); }
+        else { h.AttrT(Attr.AriaLabel, labelKey, values); h.AttrT(Attr.Title, labelKey, values); } h.Set(Attr.AriaPressed, done ? "true" : "false");
         Icon.Write(ref h, Ic.Check);
         h.Close(Tag.Button);
     }

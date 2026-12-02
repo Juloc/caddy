@@ -20,14 +20,17 @@ public sealed class AiCard(FormState state, AiState ai, string next) : IComponen
     /// <summary>Where the form posts: the base's own address. The catalogue shows the card with an address of its own, so that trying it saves nothing.</summary>
     public string Action { get; init; } = Address;
 
+    /// <summary>Whether the card has a heading of its own; the page of the base that shows the card alone has the same word as its title and leaves it out.</summary>
+    public bool Titled { get; init; } = true;
+
     public void Write(ref Html h)
     {
         if (!ai.Configured)
         {
-            new Card("ai.title", new Muted("ai.intro"), new Notice("", new T("ai.not_available"))).Write(ref h);
+            new Card(Titled ? "ai.title" : null, new Muted("ai.intro"), new Notice("", new T("ai.not_available"))).Write(ref h);
             return;
         }
-        new Card("ai.title",
+        new Card(Titled ? "ai.title" : null,
             new Muted("ai.intro"),
             new Form(Action,
                 new HiddenField("next", RequestChecks.LocalOrNull(next) ?? Address),
@@ -43,7 +46,7 @@ public sealed class AiCard(FormState state, AiState ai, string next) : IComponen
 /// (<c>ai.enabled</c>, <c>ai.daily_calls</c> of 1 to 100, OPS-03). A save leads back to <c>next</c> (a path of this server, else this page) with a hint.
 /// </summary>
 [Page(AiCard.Address, Permissions.Session, MaxBody = 4096)]
-internal sealed class AiPage(ReadAiState read, SaveSettings save) : Page
+internal sealed class AiPage(ReadAiState read, SaveSettings save, ShellInfo? shell = null) : Page
 {
     private AiState _state = new(false, false, 0, HubAi.DefaultDailyCalls);
 
@@ -68,6 +71,10 @@ internal sealed class AiPage(ReadAiState read, SaveSettings save) : Page
         return result.Ok ? PageResult.Redirect(RequestChecks.LocalOrNull(form.Get("next")) ?? AiCard.Address, "settings.saved") : PageResult.From(result.Error!);
     }
 
-    public override void Define(PageBody page) =>
-        page.Title("ai.title").Layout("narrow stack").Add(new AiCard(Form, _state, Form.Value("next", AiCard.Address)));
+    public override void Define(PageBody page)
+    {
+        page.Title("ai.title").Layout("narrow stack");
+        SettingsBack.Apply(page, shell);
+        page.Add(new AiCard(Form, _state, Form.Value("next", AiCard.Address)) { Titled = false });
+    }
 }

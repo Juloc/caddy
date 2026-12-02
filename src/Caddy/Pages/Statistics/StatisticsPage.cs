@@ -98,7 +98,7 @@ public sealed class StatisticsBlockPage(CreateBlock create) : Page
     }
 
     public override void Define(PageBody page) =>
-        page.Title("prot.new").AddDialog(new Confirm("prot.new", "stats.block_text", "address", _address, "prot.block", "/statistics/block?address=" + Uri.EscapeDataString(_address), "/statistics"));
+        page.Title("prot.new").AddDialog(new Confirm("prot.new", "stats.block_text", "address", _address, "prot.block", "/statistics/block?address=" + Uri.EscapeDataString(_address), "/statistics") { IconName = Ic.Shield });
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {

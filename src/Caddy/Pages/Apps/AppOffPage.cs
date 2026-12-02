@@ -30,6 +30,6 @@ public sealed class AppOffPage(ReadAppForm read, SetGrantEnabled set) : Page
     public override void Define(PageBody page)
     {
         var g = _form.Grant!;
-        page.Title("ap.off.heading").AddDialog(new Confirm("ap.off.heading", "ap.off.text", "name", g.Label, "ap.off", $"/apps/{g.Id}/off", _next) { Fields = [("next", _next)] });
+        page.Title("ap.off.heading").AddDialog(new Confirm("ap.off.heading", "ap.off.text", "name", g.Label, "ap.off", $"/apps/{g.Id}/off", _next) { Fields = [("next", _next)], IconName = Ic.XCircle });
     }
 }

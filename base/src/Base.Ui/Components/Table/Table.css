@@ -6,7 +6,10 @@ b-table { display: block; }
 .bulk-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s2); padding: var(--s3) var(--s4); border-top: 1px solid var(--hair); }
 @media (scripting: enabled) {
   b-table.rowlink tr.t-row { cursor: pointer; }
-  .bulk-tools { display: flex; justify-content: flex-end; padding: 10px 14px 6px; }
+  .bulk-tools { display: flex; justify-content: flex-end; padding: 2px 6px 0; }
+  /* "Select" is a small quiet text button in the head of the list (B2), not a big button alone in a card; its target is still 44 px (the ::after of .btn.mini) */
+  .bulk-tools > .btn.mini { min-height: 34px; padding: 0 var(--s2); background: none; color: var(--accent-ink); font-weight: 600; }
+  .bulk-tools > .btn.mini:hover { background: var(--accent-soft); }
   .bulk-actions { display: none; }
   /* plain rows until "Select" is pressed: the check column is not drawn, and (on a table, not on two-line rows) the title stands at the edge, as in 0.x */
   b-table.has-select:not(.selecting) :is(th, td).c-sel { display: none; }

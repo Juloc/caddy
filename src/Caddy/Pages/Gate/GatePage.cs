@@ -13,6 +13,8 @@ namespace Caddy.Pages;
 /// this page can never lead anywhere else). The page needs no script: it shows the way on as a button, and a small script only follows it by itself. Whatever the address held is shown only after the service accepted it, and always encoded.
 /// Never cached (every page is <c>no-store</c>); a ticket is in the page only for the person it was made for.
 /// </summary>
+// Budget (PERF-04): the Execute services of the stores open their own connections (docs/migration-1.0.md, Stopgaps), and base 1.0.2 counts every connection of a request: the ticket is made over the stores of the gate (the sessions, the apps and the settings), one connection each.
+[Budget(Trips = 12)]
 [Page("/gate/{data}", Permissions.Session, MaxBody = 4096)]
 public sealed class GatePage(IssueGateTicket issue) : Page
 {

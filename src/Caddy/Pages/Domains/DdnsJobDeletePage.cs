@@ -28,5 +28,5 @@ public sealed class DdnsJobDeletePage(ReadDdnsJob read, DeleteDdnsJob delete) : 
     }
 
     public override void Define(PageBody page) =>
-        page.Title("ddns.delete_title").AddDialog(new Confirm("ddns.delete_title", "ddns.delete_text", null, null, "common.delete", $"/ddns/{_job.Id}/delete", $"/ddns/{_job.Id}"));
+        page.Title("ddns.delete_title").AddDialog(new Confirm("ddns.delete_title", "ddns.delete_text", null, null, "common.delete", $"/ddns/{_job.Id}/delete", $"/ddns/{_job.Id}") { IconName = Ic.Trash });
 }

@@ -123,8 +123,9 @@ public static class ChartMath
 /// <summary>
 /// A stacked area chart (<c>chart()</c> of 0.x) drawn on the server: smooth layers (the first series is the bottom one), three faint guide lines with their numbers, an axis of up to five labels, a legend and
 /// a sentence that sums it up for a screen reader, with a table of every value (hidden, read by a screen reader and by the script). The colours are the category colours (<c>--cat-n</c>), as classes.
-/// Without script that is the whole chart. With script (<c>Chart.js</c>) a dark tip with every value of a place follows the pointer, a tap and the arrow keys, with a dashed cursor. A series cannot be switched
-/// off in the browser: the scale would have to be computed again, and the server does that (D1: a link with another query, not a script).
+/// Without script that is the whole chart. With script (<c>Chart.js</c>) a dark tip with every value of a place follows the pointer, a tap and the arrow keys, with a dashed cursor. The legend keys become buttons
+/// that hide or show the layer of a series (<c>aria-pressed</c>, keyboard); the scale stays as the server drew it, so nothing jumps, and the hidden table keeps every value. Without script the legend is plain text.
+/// A page that wants the scale recomputed for other series still does it on the server (a link with another query, D1).
 /// </summary>
 /// <param name="id">The id of the chart on its page (the summary is tied to the plot by it).</param>
 /// <param name="series">The layers, the first at the bottom.</param>
@@ -173,11 +174,11 @@ public sealed class Chart(string id, IReadOnlyList<ChartSeries> series, IReadOnl
             h.Close(Tag.Figcaption);
         }
 
-        // the legend: what each colour is (a plain list; the layers cannot be switched off in the browser)
+        // the legend: what each colour is (plain text; with script the keys become buttons that hide a layer, data-k ties a key to its layer)
         h.Open(Tag.Div); h.Class("ch-legend"u8); h.Set(Attr.Role, "group"); h.AttrT(Attr.AriaLabel, "chart.legend");
         for (var s = 0; s < series.Count; s++)
         {
-            h.Open(Tag.Span); h.Class("ch-key"u8);
+            h.Open(Tag.Span); h.Class("ch-key"u8); h.Set(DataKey, s.ToString(CultureInfo.InvariantCulture));
             h.Open(Tag.I); h.Class("ch-swatch"u8); h.Class(SeriesClass(s)); h.Close(Tag.I);
             series[s].WriteName(ref h);
             h.Close(Tag.Span);
@@ -225,7 +226,7 @@ public sealed class Chart(string id, IReadOnlyList<ChartSeries> series, IReadOnl
         h.Close(Tag.Figure);
     }
 
-    private static readonly Attr PreserveAspectRatio = Attr.Of("preserveaspectratio"), DataSeries = Attr.Data("s"), DataTitle = Attr.Data("title"), DataTotal = Attr.Data("total");
+    private static readonly Attr PreserveAspectRatio = Attr.Of("preserveaspectratio"), DataSeries = Attr.Data("s"), DataTitle = Attr.Data("title"), DataTotal = Attr.Data("total"), DataKey = Attr.Data("k");
 
     private string SeriesClass(int s) => series[s].Tone switch
     {
@@ -233,7 +234,8 @@ public sealed class Chart(string id, IReadOnlyList<ChartSeries> series, IReadOnl
         "ok" => "ch-sok",
         "warn" => "ch-swarn",
         "danger" => "ch-sdanger",
-        _ => throw new ArgumentException("A series has no tone '" + series[s].Tone + "' (empty, ok, warn or danger)."),
+        "neutral" => "ch-sneutral",
+        _ => throw new ArgumentException("A series has no tone '" + series[s].Tone + "' (empty, ok, warn, danger or neutral)."),
     };
 
     private void WriteSummary(ref Html h, Func<double, string> format, int n)
@@ -265,7 +267,7 @@ public sealed class Chart(string id, IReadOnlyList<ChartSeries> series, IReadOnl
                 if (n == 1) { lower[0] = (0, 100 - low / top * 100); lower[1] = (100, lower[0].Y); upper[0] = (0, 100 - baseline[i] / top * 100); upper[1] = (100, upper[0].Y); }
                 else { lower[i] = (xs[i], 100 - low / top * 100); upper[i] = (xs[i], 100 - baseline[i] / top * 100); }
             }
-            h.Open(Tag.Path); h.Class("ch-layer"u8); h.Class(SeriesClass(s)); h.Set(Attr.D, ChartMath.LayerPath(upper, lower)); h.Close(Tag.Path);
+            h.Open(Tag.Path); h.Class("ch-layer"u8); h.Class(SeriesClass(s)); h.Set(DataKey, s.ToString(CultureInfo.InvariantCulture)); h.Set(Attr.D, ChartMath.LayerPath(upper, lower)); h.Close(Tag.Path);
         }
     }
 

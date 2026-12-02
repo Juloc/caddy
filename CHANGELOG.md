@@ -18,6 +18,15 @@ Caddy moves from base 0.x (pages painted in the browser by a script from JSON ad
 - **Fixed:** the overview's DDNS tile no longer says "Up to date" on a red tile (its headline is the state of the first job in trouble).
 - **Not yet:** the README pictures are of the 0.x look and are renewed with the release; the move was not tried against a copy of the live database, a real proxy, provider or certificate (see `docs/migration-1.0.md`, "Not checked").
 
+## Unreleased: base 1.1.1 (the new look of 1.1.0; on the branch of the move, nothing deployed)
+
+- **The look of base 1.1.0 (lavender crisp, the pill)** comes with the sync; Caddy keeps its petrol accent `#23a6a4` and its raspberry for faults. The head of the overview no longer paints its main button as a filled colour (the base's main button is a soft tint now): it takes the ink of the head.
+- **Changed, confirmations:** a question that is not a delete says so with its own icon (switch off an app: cross; reload the proxy: refresh; block an address from the statistics: shield); a delete shows the bin as before (the base's `Confirm` has no icon unless it is named).
+- **Changed, charts:** the legend of a chart hides or shows a layer (base 1.1.0, with script); the block lists in Protection's chart and "Blocked" in the statistics are the base's quiet grey (`neutral`), the countries keep their colour.
+- **Changed, the proxy's settings:** the empty fields of the proxy's address, the admin socket, the secret folder and this app's address as the proxy reaches it show their default as a placeholder.
+- **Declared, page budgets:** base 1.0.2 counts every database connection of a request, so the pages that call the stores' own connections (apply, the lists and the countries, a domain's DNS records, the guard's state, the gate's ticket) declare a `[Budget(Trips = ...)]` with the reason, until the stores move to one connection.
+- **Removed:** the stopgap CSS for the head of a table group (the base gives the name the room) and for a notice with a button.
+
 ## Unreleased (before the move, 0.x)
 
 - Routes: the dialog has a separate "Zugang" section (everyone or sign-in required) and one save button that saves and applies, with "Nur speichern" next to it; disable and delete carry icons; a route opens in a new tab ("Öffnen"), host and target are links.

@@ -69,7 +69,7 @@ public static class ServiceEndpoints
                 throw new InvalidOperationException($"{name}: the path '{e.Path}' must start with /api/ and be a plain path of segments (letters, digits, dash, underscore; a route value is a whole segment {{name}}).");
             RouteBinding.Plan(ServiceTypes(e.Service)!.Value.In, e.Path, name, Json);          // a route value with no property to bind to stops the start
             if (e.Area == Area.System) throw new InvalidOperationException($"{name} is a System service: it is only called from inside the server and is never mapped to an address.");
-            if (RawDoors.All.Any(d => string.Equals(d.Path, e.Path, StringComparison.OrdinalIgnoreCase) || RouteBinding.Shape(d.Path) == RouteBinding.Shape(e.Path))) throw new InvalidOperationException($"{name}: the path '{e.Path}' is one of the raw doors of the base.");
+            if (RawDoors.Reserved.Any(path => string.Equals(path, e.Path, StringComparison.OrdinalIgnoreCase) || RouteBinding.Shape(path) == RouteBinding.Shape(e.Path))) throw new InvalidOperationException($"{name}: the path '{e.Path}' is one of the raw doors of the base.");
             if (!seen.Add(e.Method + " " + RouteBinding.Shape(e.Path))) throw new InvalidOperationException($"{name}: {e.Method} {e.Path} is declared twice.");
             var door = doors.FirstOrDefault(d => d.Covers(e.Path));
             if (e.Area == Area.Door && door is null) throw new InvalidOperationException($"{name} is a Door service but '{e.Path}' lies under none of the app's Doors.");
@@ -114,6 +114,7 @@ public static class ServiceEndpoints
             ctx.Response.Headers.CacheControl = "no-store";
             var ct = ctx.RequestAborted;
             var scope = ctx.RequestServices.GetRequiredService<RequestScope>();
+            scope.Enter();
             scope.SetClient(clients?.Read(ctx) ?? new ClientInfo(ctx.Connection.RemoteIpAddress?.ToString() ?? "?", request.Headers.UserAgent.ToString(), ClientInfo.Plain(ctx.Connection.RemoteIpAddress)));
             long max = Math.Min(at.MaxBody, ServiceEndpointAttribute.DefaultMaxBody);
 

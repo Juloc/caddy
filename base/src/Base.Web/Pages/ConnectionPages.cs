@@ -14,9 +14,11 @@ namespace Base.Web.Pages;
 /// saving one is a step with a step-up (AUTH-15): without a fresh proof the post leads to the confirm page and back, and the page says so above, so the person confirms before typing. A wrong address stands at its field in words. The checks call another
 /// server, which the services mark as exempt from the time budget; the page itself reads one service.
 /// </summary>
+// Budget: saving a connection checks it against the other server and writes through its own connection (5 trips), PERF-02.
+[Budget(Calls = 3, Trips = 5)]
 [Page("/settings/connections", BasePermissions.Settings, MaxBody = 8192)]
-internal sealed class ConnectionsPage(ReadConnections read, SaveHubSettings saveHub, SetHubSecret setSecret, CheckHubSignIn checkHub, SaveAiAddress saveAi, SetAiKey setKey, CheckAiConnection checkAi,
-    SaveInstallationSettings saveLevel, AppRoles roles, TimeProvider clock) : Page
+internal sealed class ConnectionsPage(ReadConnections read, SaveHubSettings saveHub, SetHubSecret setSecret, CheckHubSignIn checkHub, SaveAiAddress saveAi, SetAiKey setKey, CheckAiConnection checkAi, SaveAiOwnAddress saveOwn, SaveAiConnection saveOwnAll, RemoveAiOwnConnection removeOwn,
+    SaveInstallationSettings saveLevel, AppRoles roles, TimeProvider clock, ShellInfo? shell = null, ShownPages? pages = null) : Page
 {
     public const string Address = "/settings/connections";
 
@@ -27,7 +29,7 @@ internal sealed class ConnectionsPage(ReadConnections read, SaveHubSettings save
     private Error? _hubCheckError;
     private AiModels? _models;
     private Error? _aiCheckError;
-    private bool _aiChecked;
+    private bool _aiChecked, _checkedOwn;
 
     public override async ValueTask Load(PageContext c)
     {
@@ -50,6 +52,8 @@ internal sealed class ConnectionsPage(ReadConnections read, SaveHubSettings save
             case "hub-check": return await Check(c, hub: true);
             case "ai-save": return await SaveAi(c, form);
             case "ai-check": return await Check(c, hub: false);
+            case "own-save": return await SaveOwn(c, form);
+            case "own-check": return await Check(c, hub: false, own: true);
             case "level-save": return await SaveLevel(c, form);
             default: return PageResult.Fail(Error.Invalid("invalid", "This page takes no such step."));
         }
@@ -96,6 +100,29 @@ internal sealed class ConnectionsPage(ReadConnections read, SaveHubSettings save
         return PageResult.Redirect(Address, "settings.saved");
     }
 
+    /// <summary>The AI at an address of its own (1.0.3): the switch off sends the AI back to the connection of the hub (the own address and key are forgotten); on saves the address and the key in one step when a key is typed (one step-up), else the address alone.</summary>
+    private async ValueTask<PageResult> SaveOwn(PageContext c, FormData form)
+    {
+        if (form.Get("ai_own") != "1")
+        {
+            // P-05: the switch is off while there is no own connection and something was typed: saving would drop it without a word. Say so and keep what was typed (not the key).
+            if (form.Get("own_url").Length > 0 || form.Get("own_inner_url").Length > 0 || form.Get("own_key").Length > 0)
+            {
+                var current = await c.Run(read, default);
+                if (current.Ok && current.Value.Own?.Url is null) return PageResult.Again(new Error(ErrorKind.Invalid, "own_switch_off", "Switch on \"The AI has its own address\" to save these."));
+            }
+            var gone = await c.Run(removeOwn, default);
+            return gone.Ok ? PageResult.Redirect(Address, "settings.saved") : PageResult.Again(gone.Error!);
+        }
+        var key = form.Get("own_key");
+        var names = new[] { ("url", "own_url"), ("innerUrl", "own_inner_url"), ("key", "own_key") };
+        if (key.Length > 0 && !HubKeyStore.KeyOk(key.Trim())) return Again(ConnectionRules.Wrong("key", "hub.key", "The key has 8 to 300 characters without spaces."), names);
+        var saved = key.Length > 0
+            ? await c.Run(saveOwnAll, new AiConnectionInput(form.Get("own_url"), form.Get("own_inner_url"), key))
+            : await c.Run(saveOwn, new AiAddressInput(form.Get("own_url"), form.Get("own_inner_url")));
+        return saved.Ok ? PageResult.Redirect(Address, "settings.saved") : Again(saved.Error!, names);
+    }
+
     private async ValueTask<PageResult> SaveLevel(PageContext c, FormData form)
     {
         var cap = form.Get("ai_cap").Trim();
@@ -119,7 +146,7 @@ internal sealed class ConnectionsPage(ReadConnections read, SaveHubSettings save
     }
 
     /// <summary>"Check connection": the result stands on the page, in the card it belongs to. The page is shown as the post left it, loaded again (a post keeps nothing of the visit); nothing is stored.</summary>
-    private async ValueTask<PageResult> Check(PageContext c, bool hub)
+    private async ValueTask<PageResult> Check(PageContext c, bool hub, bool own = false)
     {
         if (hub)
         {
@@ -130,6 +157,7 @@ internal sealed class ConnectionsPage(ReadConnections read, SaveHubSettings save
         {
             var done = await c.Run(checkAi, default);
             _aiChecked = true;
+            _checkedOwn = own;
             if (done.Ok) _models = done.Value; else _aiCheckError = done.Error;
         }
         var view = await c.Run(read, default);
@@ -143,6 +171,7 @@ internal sealed class ConnectionsPage(ReadConnections read, SaveHubSettings save
     public override void Define(PageBody page)
     {
         page.Title("conn.title").Layout("narrow stack");
+        SettingsBack.Apply(page, shell);
         var hub = _view.Hub;
         var ai = _view.Ai;
         var level = _view.Level;
@@ -163,17 +192,23 @@ internal sealed class ConnectionsPage(ReadConnections read, SaveHubSettings save
                 new El(Tag.Div,
                     new Button("common.save") { Name = "do", Value = "hub-save" },
                     new Button("hub.check", ButtonKind.Outline) { Name = "do", Value = "hub-check", IconName = null },
-                    hub.Url is null ? new Nothing() : new LinkButton(Address + "/hub/remove", "hub.remove", ButtonKind.QuietDanger)).Class("form-actions"))));
+                    hub.Url is null ? new Nothing() : new LinkButton(Address + "/hub/remove", "hub.remove", ButtonKind.QuietDanger)).Class("form-actions").Class("reverse"))));
         page.Add(new Card("hub.enter",
             new EnterLine("hub.return_address", _origin + HubPaths.Callback),
             new EnterLine("hub.signed_out_address", _origin + HubPaths.SignedOut),
             new EnterLine("hub.logout_address", _origin + HubPaths.BackChannelLogout),
             new El(Tag.P, new RolesLine(roles)).Class("field-hint")));
 
+        if (pages is not null && !pages.Set.HasFlag(BasePageSet.Ai)) return;     // an app that is itself the AI gateway: no AI through the centre
+
         // ---- the hub for the AI ----
         var state = ai.Url is null ? new Notice("", new T("conn.state_none")) : !ai.KeySet ? new Notice("warn", new T("conn.state_no_key")) : new Notice("ok", new Say("conn.state_ready", ("host", ai.Host ?? "")));
-        var aiCheckNotice = _aiCheckError is not null ? (IComponent)new ProblemNotice(_aiCheckError) : _aiChecked && _models is not null ? new Notice("ok", new Say("conn.check_ok", ("host", ai.Host ?? ""))) : new Nothing();
-        page.Add(new Card("conn.title",
+        IComponent CheckNotice(bool ownCard) => _aiCheckError is not null && _checkedOwn == ownCard ? new ProblemNotice(_aiCheckError)
+            : _aiChecked && _models is not null && _checkedOwn == ownCard ? new Notice("ok", new Say("conn.check_ok", ("host", _view.AiHost ?? ""))) : new Nothing();
+        var aiCheckNotice = CheckNotice(false);
+        var own = _view.Own ?? new HubConnectionDto(null, false, null, null);
+        var ownOn = own.Url is not null;
+        page.Add(new Card("conn.ai",
             new Muted("conn.intro"),
             state,
             new ProblemNotice(IsStep("ai-save") ? Form.Problem : null),
@@ -186,7 +221,25 @@ internal sealed class ConnectionsPage(ReadConnections read, SaveHubSettings save
                 new El(Tag.Div,
                     new Button("common.save") { Name = "do", Value = "ai-save" },
                     new Button("conn.check", ButtonKind.Outline) { Name = "do", Value = "ai-check" },
-                    ai.Url is null ? new Nothing() : new LinkButton(Address + "/ai/remove", "conn.remove", ButtonKind.QuietDanger)).Class("form-actions"))));
+                    ai.Url is null ? new Nothing() : new LinkButton(Address + "/ai/remove", "conn.remove", ButtonKind.QuietDanger)).Class("form-actions").Class("reverse"))));
+
+        // ---- the AI at an address of its own (1.0.3) ----
+        var ownState = !ownOn ? new Notice("", new T("own.state_off")) : !own.KeySet ? new Notice("warn", new T("conn.state_no_key")) : new Notice("ok", new Say("conn.state_ready", ("host", own.Host ?? "")));
+        page.Add(new Card("own.title",
+            new Muted("own.intro"),
+            ownState,
+            new ProblemNotice(IsStep("own-save") ? Form.Problem : null),
+            new Form(Address,
+                new FormSwitch("ai_own", "own.switch", Form, ownOn, "own.switch_hint"),
+                new FormControl("own_url", "own.url", Form, maxLength: 200, start: own.Url ?? "").Hint("own.url_hint").Hints("off").Raw(),
+                new FormControl("own_inner_url", "own.inner_url", Form, maxLength: 200, start: own.InnerUrl ?? "").Hint("own.inner_url_hint").Hints("off").Raw(),
+                Masked(new FormControl("own_key", "own.key", Form, ControlKind.Password, maxLength: 300).Hint(own.KeySet ? "conn.key_kept" : "own.key_hint").Hints("off").NoEcho(), own.KeySet),
+                confirmFirst,
+                CheckNotice(true),
+                new El(Tag.Div,
+                    new Button("common.save") { Name = "do", Value = "own-save" },
+                    new Button("conn.check", ButtonKind.Outline) { Name = "do", Value = "own-check" },
+                    ownOn ? new LinkButton(Address + "/ai-own/remove", "own.remove", ButtonKind.QuietDanger) : new Nothing()).Class("form-actions").Class("reverse"))));
 
         // ---- the level of the AI ----
         level.TryGetValue(HubAi.CapKey, out var cap);
@@ -306,4 +359,20 @@ internal sealed class AiRemovePage(RemoveAiConnection remove) : Page
 
     public override void Define(PageBody page) =>
         page.Title("conn.remove_title").AddDialog(new ConfirmDialog("conn.remove_title", [new Muted("conn.remove_text")], "conn.remove", ConnectionsPage.Address + "/ai/remove", ConnectionsPage.Address, problem: Form.Problem));
+}
+
+/// <summary>The question before the AI's own connection is removed. The AI then uses the connection of the central sign-in again; the hub's address and key stay.</summary>
+[Page(ConnectionsPage.Address + "/ai-own/remove", BasePermissions.Settings, MaxBody = 4096)]
+internal sealed class AiOwnRemovePage(RemoveAiOwnConnection remove) : Page
+{
+    public override ValueTask Load(PageContext c) => ValueTask.CompletedTask;
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var done = await c.Run(remove, default);
+        return done.Ok ? PageResult.Redirect(ConnectionsPage.Address, "conn.removed") : PageResult.Again(done.Error!);
+    }
+
+    public override void Define(PageBody page) =>
+        page.Title("own.remove_title").AddDialog(new ConfirmDialog("own.remove_title", [new Muted("own.remove_text")], "own.remove", ConnectionsPage.Address + "/ai-own/remove", ConnectionsPage.Address, problem: Form.Problem));
 }

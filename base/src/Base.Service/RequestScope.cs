@@ -24,8 +24,35 @@ public sealed class RequestScope(DataSources data, ICallerReader callers, ISessi
 
     public SqlScope Sql { get; } = new(data.Read);
     public int ServiceCalls { get; private set; }
-    public int Trips => Sql.Trips;
-    public int Statements => Sql.Statements;
+
+    /// <summary>
+    /// What the request asked through connections of its own that the framework did not open: an <see cref="Op.Execute"/> service that takes a connection from the data sources, or any code that does while the request runs (PERF-02).
+    /// Counted by <see cref="RequestDb"/> in every pool, so a page cannot hide its database work in a service that is exempt from the trip budget.
+    /// </summary>
+    public DbCounter Foreign { get; } = new();
+
+    /// <summary>
+    /// What the renewal of the session did while the caller was read (a rare extra: every 10 minutes of a person's use at most). Counted and shown (<c>rtrips</c> in <c>X-Base-Counts</c>), but not part of <see cref="Trips"/>, <see cref="Statements"/>
+    /// or <see cref="ForeignConnections"/>, so a page's budget and the budget test do not see it.
+    /// </summary>
+    public DbCounter Renewal { get; } = new();
+
+    /// <summary>Trips and statements of the read connection plus those of foreign connections: what the page really asked. The write transactions are counted apart.</summary>
+    public int Trips => Sql.Trips + Foreign.Trips;
+    public int Statements => Sql.Statements + Foreign.Statements;
+
+    /// <summary>Connections of foreign code that ran a statement (see <see cref="Foreign"/>).</summary>
+    public int ForeignConnections => Foreign.Connections;
+
+    /// <summary>Every connection the request took from a pool: the read connection (each time), one per write transaction and the foreign ones.</summary>
+    public int Connections => Sql.Opened + WriteTransactions + Foreign.Connections + Renewal.Connections;
+    private int WriteTransactions { get; set; }
+
+    /// <summary>
+    /// Makes this request the one whose database work is counted from here on in the current async flow (and the flows it starts). The host calls it at the start of a request;
+    /// <see cref="Run{TIn, TOut}"/> does it again, so a service called from anywhere is counted to its request.
+    /// </summary>
+    public void Enter() => RequestDb.Enter(Foreign);
     public TimeSpan DbTime => Sql.DbTime;
 
     /// <summary>Trips and statements of the write transactions of this request (each write call has its own; see <see cref="SqlTx"/>).</summary>
@@ -38,7 +65,11 @@ public sealed class RequestScope(DataSources data, ICallerReader callers, ISessi
         if (_resolved) return Caller;
         _resolved = true;
         if (string.IsNullOrEmpty(sessionToken)) return null;
-        var read = await callers.ReadAsync(Sql, sessionToken, ct);
+        // a renewal of the session (the cookie is due, or last_seen is stale) runs on a connection of its own while the caller is read; it is counted apart (Renewal), never against the page's budget
+        var before = RequestDb.Enter(Renewal);
+        CallerRead read;
+        try { read = await callers.ReadAsync(Sql, sessionToken, ct); }
+        finally { RequestDb.Enter(before); }
         Caller = read.Caller;
         NewSessionToken = read.NewToken;
         return Caller;
@@ -70,12 +101,18 @@ public sealed class RequestScope(DataSources data, ICallerReader callers, ISessi
         }
         else if (service.Check(input) is { } invalid) return ValueTask.FromResult<Result<TOut>>(invalid);
         ServiceCalls++;
-        return info.Op switch
+        // the flow that starts here carries this request's counter, whatever opened the scope (an async method started below keeps what was set before its first await)
+        var before = RequestDb.Enter(Foreign);
+        try
         {
-            Op.Write => RunWrite(service, input, caller, ct),
-            Op.Execute => service.Execute(new Call<TIn>(input, caller, ct, Client).WithWrote(() => PublishWrite(service.GetType(), caller))),
-            _ => service.Execute(new Call<TIn>(input, caller, Sql, ct, Client)),
-        };
+            return info.Op switch
+            {
+                Op.Write => RunWrite(service, input, caller, ct),
+                Op.Execute => service.Execute(new Call<TIn>(input, caller, ct, Client).WithWrote(() => PublishWrite(service.GetType(), caller))),
+                _ => service.Execute(new Call<TIn>(input, caller, Sql, ct, Client)),
+            };
+        }
+        finally { RequestDb.Enter(before); }
     }
 
     /// <summary>Tells the live listeners that a write committed (the same news the framework sends after a <see cref="Op.Write"/> service): for an <see cref="Op.Execute"/> service that wrote through its own transaction, called as <c>c.Wrote()</c> after its commit.</summary>
@@ -88,10 +125,13 @@ public sealed class RequestScope(DataSources data, ICallerReader callers, ISessi
     private async ValueTask<Result<TOut>> RunWrite<TIn, TOut>(Service<TIn, TOut> service, TIn input, Caller? caller, CancellationToken ct)
     {
         await using var tx = await SqlTx.BeginAsync(data.Write, ct);
+        WriteTransactions++;
         try
         {
             Result<TOut> result;
             if (caller is not null && !await gate.HoldsAsync(tx, caller, ct)) result = Error.Unauthorized();
+            // the proof of a step that spends it is used up here, in this transaction and before the service runs: an error of the service rolls it back, and a second call with the same proof finds none
+            else if (caller is not null && service.Info is { SpendsProof: true, StepUp: { } purpose } && !await gate.SpendProofAsync(tx, caller, ct)) result = StepUpRule.Needed(purpose);
             else result = await service.Execute(new Call<TIn>(input, caller, tx, ct, Client));
             if (result.Ok) { await tx.CommitAsync(ct); PublishWrite(service.GetType(), caller); }
             else await tx.RollbackAsync();

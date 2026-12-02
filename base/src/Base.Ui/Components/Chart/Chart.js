@@ -1,5 +1,6 @@
 // <b-chart>: what a chart does with script (CODE-06). The picture is already drawn by the server; this adds the dashed cursor and the dark tip with every value of a place, that follow the pointer
-// (a mouse), a tap and the arrow keys (Home, End, Escape). The values are read from the hidden table the server wrote (already formatted, in the language of the page), so no number is computed here.
+// (a mouse), a tap and the arrow keys (Home, End, Escape). The keys of the legend, plain text without script, become buttons that hide or show the layer of their series: the scale is not drawn again (nothing
+// jumps) and the table keeps every value; the tip leaves out what is hidden. The values are read from the hidden table the server wrote (already formatted, in the language of the page), so no number is computed here.
 import { h } from './dom.js';
 
 class BChart extends HTMLElement {
@@ -9,11 +10,13 @@ class BChart extends HTMLElement {
   #cursor = null;
   #tip = null;
   #at = -1;
+  #off = new Set();
   #outside = (e) => { if (this.#plot && !this.#plot.contains(e.target)) this.#hide(); };
 
   connectedCallback() {
     this.#plot = this.querySelector('.ch-plot');
     const table = this.querySelector('table.ch-data');
+    this.#legend();
     if (!this.#plot || !table) return;
     this.#head = [...table.tHead.rows[0].cells].slice(1).map((c) => ({ label: c.textContent, s: c.dataset.s ?? null, total: c.hasAttribute('data-total') }));
     this.#rows = [...table.tBodies[0].rows].map((r) => ({ title: r.cells[0].dataset.title || r.cells[0].textContent, values: [...r.cells].slice(1).map((c) => c.textContent) }));
@@ -33,6 +36,24 @@ class BChart extends HTMLElement {
   disconnectedCallback() {
     document.removeEventListener('pointerdown', this.#outside);
     if (this.#cursor) { this.#cursor.remove(); this.#tip.remove(); this.#cursor = this.#tip = null; }
+  }
+
+  // a key of the legend becomes a button (same classes, same room); a pressed key shows its layer, an unpressed one hides it
+  #legend() {
+    for (const key of (this.closest('figure') ?? this).querySelectorAll('.ch-legend span.ch-key[data-k]')) {      // the legend stands before the element, in the same figure
+      const button = h('button', { class: key.className, type: 'button', 'aria-pressed': 'true', 'data-k': key.dataset.k });
+      button.append(...key.childNodes);
+      button.addEventListener('click', () => this.#toggle(button));
+      key.replaceWith(button);
+    }
+  }
+
+  #toggle(button) {
+    const k = button.dataset.k, hide = button.getAttribute('aria-pressed') === 'true';
+    if (hide) this.#off.add(k); else this.#off.delete(k);
+    button.setAttribute('aria-pressed', String(!hide));
+    for (const layer of this.querySelectorAll('.ch-layer[data-k]')) if (layer.dataset.k === k) layer.classList.toggle('ch-off', hide);
+    if (this.#at >= 0) this.#show(this.#at);
   }
 
   #indexAt(e) {
@@ -59,7 +80,11 @@ class BChart extends HTMLElement {
     let total = null;
     for (let k = this.#head.length - 1; k >= 0; k--) {                          // the top layer first, as it stands on the picture; the total goes last
       const column = this.#head[k];
-      if (column.total) { total = h('div', { class: 'ch-tip-row total' }, h('span', { text: column.label }), h('span', { text: row.values[k] })); continue; }
+      if (!column.total && this.#off.has(String(k))) continue;                  // a hidden layer is not in the tip
+      if (column.total) {
+        if (!this.#off.size) total = h('div', { class: 'ch-tip-row total' }, h('span', { text: column.label }), h('span', { text: row.values[k] }));      // with a layer hidden the total of all would not match
+        continue;
+      }
       lines.push(h('div', { class: 'ch-tip-row' }, h('i', { class: 'ch-swatch ch-s' + column.s }), h('span', { text: column.label }), h('span', { text: row.values[k] })));
     }
     if (total) lines.push(total);
