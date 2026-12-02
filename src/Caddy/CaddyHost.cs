@@ -49,8 +49,6 @@ public static class CaddyHost
             new("/protection", "nav.protection", "shield", "protection.read"),
             new("/statistics", "nav.stats", "activity", "stats.read"),
             new("/settings", "settings.title", "sliders", Permissions.Session, Foot: true),
-            // stopgap: belongs in base (CODE-07): base 1.1.0 names this place with "ask.title", a key only its start app has, so every page failed; the page's own title key is used here, and BaseApp skips its own place
-            new("/settings/connect", "linkto.title", "key", BasePermissions.Settings, MenuOnly: true),
         ],
         // the gate and the door of the apps are own doors: the proxy proves itself with the gate secret, an app with its key; the session cookie never counts there (SEC-07)
         Doors = [GateEndpoints.Door, AppEndpoints.Door],
