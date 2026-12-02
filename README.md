@@ -20,7 +20,7 @@ Run your home server's websites from your phone. Caddy gives each of your servic
 How each of these works inside is described in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 <p>
-  <img src="docs/screenshots/routes-wide-light.png" alt="Routes grouped by domain" width="49%">
+  <img src="docs/screenshots/routes-wide-light.png" alt="Routes grouped by domain, with the routes an app asked for, one with sign-in and a fixed answer" width="49%">
   <img src="docs/screenshots/domain-dns-wide-light.png" alt="The DNS records of a domain, with the records a DDNS job keeps" width="49%">
 </p>
 <p>
@@ -28,7 +28,7 @@ How each of these works inside is described in [docs/ARCHITECTURE.md](docs/ARCHI
   <img src="docs/screenshots/stats-wide-light.png" alt="Statistics: requests per hour, hosts and busiest paths" width="49%">
 </p>
 <p>
-  <img src="docs/screenshots/protection-lists-wide-light.png" alt="Block lists and country rules" width="49%">
+  <img src="docs/screenshots/protection-countries-wide-light.png" alt="Country rules: block China and Russia" width="49%">
   <img src="docs/screenshots/apps-wide-light.png" alt="Apps and the routes they asked for" width="49%">
 </p>
 <p align="center">
