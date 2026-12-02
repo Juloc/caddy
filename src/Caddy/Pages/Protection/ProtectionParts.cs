@@ -46,11 +46,13 @@ public sealed class ProtectionChartPart(ReadProtectionChart read) : Part
                 points[i] = new ChartPoint(day.Day.ToString(CultureInfo.InvariantCulture) + "." + day.Month.ToString(CultureInfo.InvariantCulture) + ".", [_data.Limited[i], _data.Blocked[i], _data.Lists[i], _data.Countries[i]], day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
             }
         }
-        return new Chart("pr-refused", [ChartSeries.Keyed("pr.legend.rate", tone: "warn"), ChartSeries.Keyed("pr.legend.blocked", tone: "danger"), ChartSeries.Keyed("pr.legend.lists", 6), ChartSeries.Keyed("pr.legend.countries", 4)], points) { TitleKey = today ? "pr.chart" : "pr.chart.days", Height = 150 };
+        return new Chart("pr-refused", [ChartSeries.Keyed("pr.legend.rate", tone: "warn"), ChartSeries.Keyed("pr.legend.blocked", tone: "danger"), ChartSeries.Keyed("pr.legend.lists", tone: "neutral"), ChartSeries.Keyed("pr.legend.countries", 4)], points) { TitleKey = today ? "pr.chart" : "pr.chart.days", Height = 150 };
     }
 }
 
 /// <summary>Whether the configuration that runs in the proxy has the guard at all: if an old apply or a hand edit removed it, no block holds and no limit counts, and the page says so. It asks the proxy, so it is a part.</summary>
+// Budget (PERF-04): the Execute services of the stores open their own connections (docs/migration-1.0.md, Stopgaps), and base 1.0.2 counts every connection of a request: the proxy gateway reads the running configuration with the settings that build it.
+[Budget(Trips = 7)]
 [Part("/protection/guard", "protection.read")]
 public sealed class GuardStatePart(ReadGuardState read) : Part
 {

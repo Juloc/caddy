@@ -9,7 +9,7 @@
 .ov-head-text strong { font: 700 var(--text-l)/1.25 var(--font); letter-spacing: -0.2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ov-head-text span { font-size: var(--text-s); opacity: 0.85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ov-head-actions { display: flex; gap: var(--s2); flex: none; }
-.ov-head .btn.primary { background: var(--on-warn-soft); color: var(--warn-soft); }
+.ov-head .btn.primary { background: color-mix(in oklab, currentColor 14%, transparent); color: inherit; box-shadow: inset 0 0 0 1px color-mix(in oklab, currentColor 45%, transparent); }   /* the base's primary is a soft tint with an accent line: on the head's own colours it takes the head's ink */
 .ov-head.fault .btn.tonal { background: color-mix(in oklab, currentColor 10%, transparent); color: inherit; }
 /* on a phone the buttons go under the text, and the head keeps ONE height in every state (the box that waits for the part has it too) */
 @media (max-width: 599px) {

@@ -6,7 +6,7 @@
 .st-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: var(--s5); align-items: start; }
 .st-main { min-width: 0; }
 .st-aside { position: sticky; top: var(--s4); min-width: 0; }
-.st-aside .feed-list { max-height: calc(100vh - 160px); overflow-y: auto; }
+.st-aside .feed-list { max-height: calc(100vh - 160px - var(--pill-h, 0px)); overflow-y: auto; }
 /* narrow: one column, and the live log ABOVE what the part brings (a box of its own height at most): the part arrives in a box that is as tall as it can be and then takes the room it needs; nothing that lies below it may be seen to move */
 @media (max-width: 1099px) { .st-grid { grid-template-columns: minmax(0, 1fr); } .st-aside { position: static; order: -1; } .st-aside .feed-list { max-height: 260px; } }
 @media (max-width: 599px) { .st-host { flex: 1 1 100%; } .st-host .field { flex: 1 1 auto; min-width: 0; } }
