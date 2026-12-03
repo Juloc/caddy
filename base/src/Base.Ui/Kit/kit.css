@@ -98,7 +98,7 @@ img, svg { display: block; max-width: 100%; }
 .shell-head.scrolled .shell-title { display: block; }
 
 /* the head of a page, in the page: a big title, a second line, the main action at the right (the start page of an app) */
-.page-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); margin: var(--s2) var(--s3) var(--s2); }
+.page-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); margin: var(--s2) 0; }     /* on the edge of the cards, as the reference's heading (round 3 of look-13: it stood 12 px inside) */
 .page-head-text { flex: 1 1 auto; min-width: 0; }
 .page-title { font: 400 var(--text-xl)/1.1 var(--font-head); letter-spacing: -0.035em; }
 .page-sub { margin-top: 1px; color: var(--text-2); font-size: var(--text-xs); line-height: 1.35; }
@@ -209,7 +209,6 @@ body:has(:is(textarea, [contenteditable]:not([contenteditable="false"]), input:n
   .page-back { display: block; }
   .shell-main { padding-inline: var(--s6); padding-top: var(--s5); padding-bottom: var(--s6); }
   body:has(.pill-act, .action-bar, .selection-bar) .shell-main { padding-bottom: calc(var(--s7) + 72px); }
-  .page-head { margin-inline: var(--s3); }
   /* the pill is only a frame: the places stand in the side list, the actions of the page float at the bottom as the bar of actions */
   .pill { display: contents; }
   .shell-tabs { display: none; }
@@ -695,15 +694,6 @@ body:has(.selection-bar) .action-bar, body:has(.selection-bar) .float-bar { disp
 .tabbar-item:hover, .capsule-item:hover { color: var(--text); background: none; }
 .tabbar-item[aria-current="page"], .tabbar-item[aria-selected="true"], .capsule-item[aria-current="page"] { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--line); }
 .tabbar-item[aria-current="page"] { scroll-initial-target: nearest; }     /* a row of tabs that scrolls opens at the current one, with no script (as .tab) */
-/* a row that scrolls shows it: a soft shadow at the edge where more is hidden (scroll shadows, no script): the covers ride with the content, the shadows stand still, so a shadow shows only where the cover has moved away */
-.tabbar.swipe {
-  background:
-    linear-gradient(90deg, var(--seg-track) 30%, transparent) left center / 28px 100% no-repeat local,
-    linear-gradient(270deg, var(--seg-track) 30%, transparent) right center / 28px 100% no-repeat local,
-    linear-gradient(90deg, color-mix(in oklab, var(--text) 16%, transparent), transparent) left center / 12px 100% no-repeat scroll,
-    linear-gradient(270deg, color-mix(in oklab, var(--text) 16%, transparent), transparent) right center / 12px 100% no-repeat scroll,
-    var(--seg-track);
-}
 .tabbar-item:focus-visible, .capsule-item:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
 .tabbar-count { min-width: 20px; padding: 2px 6px; border-radius: 8px; background: color-mix(in oklab, currentColor 12%, transparent); font-size: 11px; text-align: center; }
 .tabbar.s .tabbar-item { min-height: 30px; padding: 0 var(--s3); font-size: 12px; }
@@ -2427,6 +2417,8 @@ a.row:focus-visible, button.row:focus-visible, .row.link:focus-visible { outline
 .delrow .dot { color: var(--danger); background: color-mix(in oklab, var(--danger) 13%, var(--surface)); }
 .delrow .g { display: flex; flex-direction: column; }
 .delrow .rn { color: var(--danger); }
+.row > .chev { flex: none; width: 16px; height: 16px; color: var(--text-3); transition: transform 0.3s var(--spring); }
+a.row:hover > .chev { transform: translateX(3px); }
 .delrow .chev { flex: none; width: 16px; height: 16px; color: var(--text-3); transition: transform 0.3s var(--spring); }
 .delrow:hover .chev { transform: translateX(3px); }
 
@@ -2505,7 +2497,7 @@ a.row:focus-visible, button.row:focus-visible, .row.link:focus-visible { outline
 .bt { display: flex; justify-content: space-between; align-items: center; padding: 10px 0 4px; color: var(--text-2); font-size: 11.5px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; }
 .bt span { color: var(--text-3); font-weight: 500; letter-spacing: 0.02em; text-transform: none; }
 .kv { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: baseline; padding: 9px 0; border-radius: 12px; transition: transform 0.3s var(--spring); }
-.kv .k { color: var(--text-2); font-size: 13px; }
+.kv .k { color: var(--text-2); font-size: 13px; white-space: nowrap; }     /* a long value must not crush the name into one letter per line (a token name on a phone) */
 .kv .v { font-weight: 500; text-align: right; overflow-wrap: anywhere; }
 .quiet { display: flex; align-items: center; gap: 6px; margin: 8px 2px 0; color: var(--text-3); font-size: 12px; }
 .quiet .icon { width: 16px; height: 16px; }
@@ -2808,3 +2800,26 @@ html body .pillbox > nav.pill { display: flex !important; }
   :root:not([data-scheme="light"]) .btn.dgo:not(.ghost), :root:not([data-scheme="light"]) .btn.dgo:not(.ghost):hover, :root:not([data-scheme="light"]) .btn.dgo:not(.ghost):active { background: oklch(from var(--danger) l c h / 0.14); color: var(--danger); box-shadow: 0 1px 2px oklch(from var(--danger) l c h / 0.12), 0 10px 22px -14px oklch(from var(--danger) l c h / 0.45); }
 }
 :root[data-scheme="dark"] .btn.dgo:not(.ghost), :root[data-scheme="dark"] .btn.dgo:not(.ghost):hover, :root[data-scheme="dark"] .btn.dgo:not(.ghost):active { background: oklch(from var(--danger) l c h / 0.14); color: var(--danger); box-shadow: 0 1px 2px oklch(from var(--danger) l c h / 0.12), 0 10px 22px -14px oklch(from var(--danger) l c h / 0.45); }
+
+/* ---- look-13, round 3 (the paddings, measured against "Reference parts"): a list of rows stands in a card with the card's own inner padding (a row reaches 10 px past its content, so a card with none cut the tiles and the tags at its edge); a second line wraps on a phone; a tab bar is as wide as its tabs on a wide screen; a sheet has one inset (blocks 22 px, text 24 px, as the reference's approval sheet) and two equal buttons ---- */
+.card.flush:has(> .list) { padding: 8px 18px 10px; overflow: visible; }
+.card.flush:has(> .list) > .card-head { padding: 0; }
+.row .rm { overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
+.row > .g { min-width: 0; }
+@media (min-width: 600px) { .tabbar, .capsule { align-self: flex-start; width: auto; min-width: 360px; } }
+.sheet.as-page.size-s { border-top: 0; }
+.sheet-body .stack { gap: 16px; }
+.sheet-body .stack > .say { margin: 0 2px; }
+.sheet-body p.muted { margin: 0 2px; font-size: 14px; line-height: 1.45; }
+.sheet-body .field > label, .sheet-body .field-label { margin-inline: 2px; }
+.field > .mini { align-self: stretch; }
+.sheet-foot .btn.ghost:not(.dgo):not(.icon-only) { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px oklch(from var(--shc) l c h / 0.08), 0 8px 22px -14px oklch(from var(--shc) l c h / 0.45); }
+.sheet-foot .btn.ghost:not(.dgo):not(.icon-only):hover { background: var(--surface); transform: translateY(-1px); box-shadow: 0 2px 4px oklch(from var(--shc) l c h / 0.08), 0 14px 28px -14px oklch(from var(--shc) l c h / 0.5); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-scheme="light"]) .sheet-foot .btn.ghost:not(.dgo):not(.icon-only), :root:not([data-scheme="light"]) .sheet-foot .btn.ghost:not(.dgo):not(.icon-only):hover { background: oklch(1 0 0 / 0.06); box-shadow: 0 10px 24px -14px oklch(0 0 0 / 0.8); }
+}
+:root[data-scheme="dark"] .sheet-foot .btn.ghost:not(.dgo):not(.icon-only), :root[data-scheme="dark"] .sheet-foot .btn.ghost:not(.dgo):not(.icon-only):hover { background: oklch(1 0 0 / 0.06); box-shadow: 0 10px 24px -14px oklch(0 0 0 / 0.8); }
+@media (prefers-color-scheme: dark) { :root:not([data-scheme="light"]) .sheet.as-page .sheet-foot { background: var(--lifted); } }     /* the foot is the sheet's own colour in dark (it was the page's, a darker band) */
+:root[data-scheme="dark"] .sheet.as-page .sheet-foot { background: var(--lifted); }
+.table.rich .t-acts .btn.sm:is(.tick, .done) { margin: 0; }     /* a ticked row stood 4 px wider than an open one: its button carried a 2 px margin of its own */
+.sheet-body > .block + p { margin: 16px 2px 0; }     /* the sentence under the values of a question (confirm dialogs) */
