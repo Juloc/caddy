@@ -108,5 +108,5 @@ internal static class ProtectionHeadView
     public static string ChartAddress(string span) => span == "today" ? "/protection/chart" : "/protection/chart?" + BackSpans.Param + "=" + span;
 
     /// <summary>The place of the chart: a box of a fixed height that the part replaces; the part is a chart, whose look and script the page links itself (the part brings none with it).</summary>
-    public static Deferred Chart(string span) => new(ChartAddress(span), 280, 280) { Uses = ["c/Chart.css", "c/Chart.js"] };
+    public static Deferred Chart(string span) => new(ChartAddress(span), 280, 280) { Uses = ["c/Chart.js"] };
 }
