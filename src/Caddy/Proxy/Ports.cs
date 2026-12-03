@@ -77,6 +77,8 @@ public interface IRevisionStore
     Task SealAppliedAsync(Guid revisionId, string digest, CancellationToken ct);
     Task<LiveState> LiveAsync(CancellationToken ct);
     Task<Snapshot?> DataAsync(Guid revisionId, CancellationToken ct);
+    /// <summary>The config that was sent with the revision (kept for the newest ones), or null.</summary>
+    Task<string?> ConfigAsync(Guid revisionId, CancellationToken ct);
     /// <summary>The settings the revision was built with (no secrets), or null for a revision made before they were kept.</summary>
     Task<ProxySettings?> SettingsAsync(Guid revisionId, CancellationToken ct);
     /// <summary>A revision that was not finished (applying, unknown) whose digest is what runs now: the proxy is right and the record is behind.</summary>

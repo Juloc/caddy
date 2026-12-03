@@ -143,6 +143,124 @@ public class RouteToolTests
         Assert.NotEqual(ApplyState.Applied, done.Value.State);
     }
 
+    // ---------- the watch comes before the seal (review 1 and 2)
+
+    [Fact]
+    public async Task A_failing_after_step_does_not_skip_the_watch()
+    {
+        await Live(Proxy("julos"));
+        var before = _gw.Running;
+        _data.Data = Snap(Proxy("julos"), Proxy("app"));
+        _gw.AfterLoad = g => { if (g.Loads.Count == 2) g.Probes["julos.example.com"] = new HttpProbe(true, 502); };
+        var request = Tool() with { AfterSealed = _ => throw new InvalidOperationException("tables") };
+        var done = await _engine.ApplyAsync(request, CancellationToken.None);
+        Assert.Equal(ApplyState.RolledBack, done.Value.State);   // the watch ran although the after step would have failed
+        Assert.Equal(before, _gw.Running);
+        // and with the host up the apply is applied, with the failed after step said
+        _gw.Probes["julos.example.com"] = new HttpProbe(true, 302); _gw.AfterLoad = null;
+        var again = await _engine.ApplyAsync(request, CancellationToken.None);
+        Assert.Equal(ApplyState.Applied, again.Value.State);
+        Assert.Equal("apply.after_failed", again.Value.ErrorCode);
+    }
+
+    [Fact]
+    public async Task The_revision_is_not_live_until_the_window_has_passed_and_a_probe_that_throws_is_red()
+    {
+        await Live(Proxy("julos"));
+        var beforeId = _rev.LiveId;
+        _data.Data = Snap(Proxy("julos"), Proxy("app"));
+        var seenLiveInWindow = new List<Guid?>();
+        var gw = new CountingGateway(_gw, () => { seenLiveInWindow.Add(_rev.LiveId); throw new HttpRequestException("down"); });
+        var engine = new ApplyEngine(gw, new FakeLock(), _data, _data, _data, _rev) { Delay = (_, _) => Task.CompletedTask };
+        var done = await engine.ApplyAsync(Tool(), CancellationToken.None);
+        Assert.All(seenLiveInWindow, id => Assert.Equal(beforeId, id));   // sealed only after the window
+        Assert.Equal(ApplyState.RolledBack, done.Value.State);
+    }
+
+    [Fact]
+    public async Task A_process_that_stops_in_the_watch_leaves_a_revision_that_the_next_start_rolls_back()
+    {
+        await Live(Proxy("julos"));
+        var before = _gw.Running; var beforeId = _rev.LiveId;
+        _data.Data = Snap(Proxy("julos"), Proxy("app"));
+        var gw = new CountingGateway(_gw, () => throw new OperationCanceledException());   // the process is cut off in the window
+        var engine = new ApplyEngine(gw, new FakeLock(), _data, _data, _data, _rev) { Delay = (_, _) => Task.CompletedTask };
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await engine.ApplyAsync(Tool(), CancellationToken.None));
+        Assert.NotEqual(before, _gw.Running);                                           // the new configuration runs
+        Assert.Equal(beforeId, _rev.LiveId);                                            // but nothing called it applied
+        var stuck = _rev.Items.Last().Rev;
+        Assert.Equal(("applying", ApplyEngine.WatchingMark), (stuck.State, stuck.ErrorCode));
+        await _engine.ReconcileAsync(_gw.Running!, CancellationToken.None);               // the next start
+        Assert.Equal(before, _gw.Running);
+        Assert.Equal("rolled_back", _rev.Get(stuck.Id).State);
+        Assert.Equal(beforeId, _rev.LiveId);
+    }
+
+    // ---------- wildcards, custom routes, spelling (review 3)
+
+    [Fact]
+    public void A_wildcard_that_covers_a_locked_host_is_locked_and_counts_in_the_guard()
+    {
+        var s = new ProxySettings(LockedHosts: ["julos.example.com"]);
+        Assert.Equal("route.locked", RouteToolRules.Refused(s, "*.example.com")!.Code);
+        Assert.Equal("route.locked", RouteToolRules.Refused(s, "*.example.com", "proxy")!.Code);
+        Assert.Null(RouteToolRules.Refused(s, "*.other.example.com"));
+        Assert.Equal("route.kind_not_for_tools", RouteToolRules.Refused(s, "app.example.com", "custom")!.Code);   // a custom route is the owner's, for every tool
+        var wildcard = Proxy("*");
+        Assert.Equal(["julos.example.com"], LockedRoutes.Differences(Snap(wildcard), Snap(wildcard with { UpstreamPort = 1 }), s));
+    }
+
+    [Fact]
+    public void Names_are_compared_as_lower_case_without_a_trailing_dot()
+    {
+        var s = new ProxySettings(LockedHosts: ["JulOS.Example.com."]);
+        Assert.True(LockedRoutes.IsLocked(s, "julos.example.com"));
+        Assert.True(LockedRoutes.IsLocked(s, "JULOS.example.com."));
+        Assert.False(LockedRoutes.IsLocked(s, "xn--julos-x.example.com"));
+        // a route can only be written in that form: Unicode, capitals and dots are refused by the validator
+        Assert.False(ProxyValidator.IsRouteLabel("jülos")); Assert.False(ProxyValidator.IsRouteLabel("julos.")); Assert.False(ProxyValidator.IsDomainName("example.com."));
+    }
+
+    // ---------- the last good state (review 4)
+
+    [Fact]
+    public void A_second_rollback_never_re_applies_the_state_the_first_one_left()
+    {
+        var n = 0;   // ids in the order they were made (a UUID v7 of the same millisecond is not ordered)
+        Revision Rev(string kind, Guid? from = null, string state = "applied") => new(Guid.Parse($"00000000-0000-7000-8000-{++n:D12}"), DateTimeOffset.UtcNow, null, "x", "", kind, from, state, null, null, "d", null);
+        var a = Rev("apply"); var b = Rev("apply"); var c = Rev("back_to", a.Id);            // A good, B applied, rollback C = A
+        var rolledBack = Rev("apply", state: "rolled_back");
+        Assert.Equal(a.Id, RollbackTarget.Pick(b, [b, a]));                                  // from B: back to A
+        Assert.Null(RollbackTarget.Pick(c, [c, b, a]));                                      // from C (= A): nothing before A, never B
+        var d = Rev("apply");
+        Assert.Equal(b.Id, RollbackTarget.Pick(Rev("back_to", d.Id), [d, b, a]));            // from a restore of D: the plain revision before D
+        Assert.Equal(b.Id, RollbackTarget.Pick(d, [d, rolledBack, b, a]));                   // a rolled-back revision is never the target
+    }
+
+    // ---------- what a tool may drop, and what the history may say
+
+    [Fact]
+    public void Discard_refuses_what_the_owner_changed_in_the_page()
+    {
+        var mine = Proxy("app"); var theirs = Proxy("page");
+        var changes = Changes.Compute(Snap(), Snap(mine, theirs));
+        Assert.Equal(["page.example.com"], DraftAttribution.Foreign(changes, new HashSet<string> { mine.Id.ToString() }));
+        Assert.Empty(DraftAttribution.Foreign(changes, new HashSet<string> { mine.Id.ToString(), theirs.Id.ToString() }));
+        Assert.Single(DraftAttribution.Foreign(Changes.Compute(new Snapshot([], [], []), new Snapshot([], [Domain()], [])), new HashSet<string>()));   // a domain is never the tools'
+    }
+
+    [Fact]
+    public void The_history_reason_names_host_and_target_and_nothing_that_could_be_a_secret()
+    {
+        var redirect = Proxy("go") with { Kind = "redirect", UpstreamHost = null, UpstreamPort = null, RedirectTarget = "https://user:pw@target.example.net:8443/path?token=SECRET" };
+        var answer = Proxy("say") with { Kind = "answer", UpstreamHost = null, UpstreamPort = null, AnswerStatus = 200, AnswerBody = "BODYSECRET" };
+        var after = Snap(redirect, answer, Proxy("app"));
+        var reason = RouteToolHistory.Reason(Changes.Compute(Snap(), after), after, "apply");
+        Assert.Contains("go.example.com -> https://target.example.net:8443", reason);
+        Assert.Contains("app.example.com -> up:9000", reason);
+        Assert.DoesNotContain("SECRET", reason); Assert.DoesNotContain("pw", reason); Assert.DoesNotContain("token", reason); Assert.DoesNotContain("/path", reason);
+    }
+
     /// <summary>The fake gateway with a hook on probes and on the canary.</summary>
     private sealed class CountingGateway(FakeGateway inner, Func<HttpProbe?> probe) : IProxyGateway
     {

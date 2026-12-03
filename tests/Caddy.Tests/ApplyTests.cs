@@ -58,6 +58,7 @@ internal sealed class MemoryRevisions : IRevisionStore
     }
     public Task<LiveState> LiveAsync(CancellationToken ct) => Task.FromResult(new LiveState(LiveId, LiveDigest, LiveIsAdopt));
     public Task<Snapshot?> DataAsync(Guid id, CancellationToken ct) => Task.FromResult<Snapshot?>(Items.Single(i => i.Rev.Id == id).Data);
+    public Task<string?> ConfigAsync(Guid id, CancellationToken ct) => Task.FromResult(Items.Single(i => i.Rev.Id == id).Config);
     public Task<ProxySettings?> SettingsAsync(Guid id, CancellationToken ct) => Task.FromResult(Settings.GetValueOrDefault(id));
     public Task<Revision?> FindUnfinishedAsync(string digest, CancellationToken ct) => Task.FromResult<Revision?>(Items.LastOrDefault(i => i.Rev.Digest == digest && i.Rev.State is "applying" or "unknown").Rev);
     public Task AdoptAsync(Snapshot data, string config, string digest, CancellationToken ct)

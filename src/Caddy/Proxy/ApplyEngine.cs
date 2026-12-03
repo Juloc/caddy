@@ -38,6 +38,8 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
     public TimeSpan WatchWindow { get; init; } = TimeSpan.FromSeconds(60);
     public TimeSpan WatchInterval { get; init; } = TimeSpan.FromSeconds(5);
     public const int WatchRedRounds = 3;
+    /// <summary>The error code a revision carries while its watch runs (its detail names the revision to go back to).</summary>
+    public const string WatchingMark = "watching";
 
     private sealed class Steps
     {
@@ -63,6 +65,12 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
         if (live.Digest == digest) return;
         if (await revisions.FindUnfinishedAsync(digest, ct) is { } unfinished)
         {
+            if (unfinished.ErrorCode == WatchingMark)
+            {
+                // a tool's apply was cut off in its watch (the process stopped): nobody knows the locked hosts still answer, so it goes back to the revision it came from
+                await RollBackInterruptedAsync(unfinished, ct);
+                return;
+            }
             // the proxy runs what that revision loaded, but nobody verified it (the apply was cut off): it is checked now, before it is called applied
             var data = await revisions.DataAsync(unfinished.Id, ct);
             var settings = await settingsSource.ReadAsync(ct);
@@ -72,6 +80,19 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
             return;
         }
         if (live.RevisionId is null) await revisions.AdoptAsync(await snapshots.ReadAsync(ct), Canonical.Normalize(liveJson), digest, ct);
+    }
+
+    private async Task RollBackInterruptedAsync(Revision interrupted, CancellationToken ct)
+    {
+        const string code = "watch.interrupted";
+        var before = Guid.TryParse(interrupted.ErrorDetail, out var id) ? id : (Guid?)null;
+        var config = before is { } b ? await revisions.ConfigAsync(b, ct) : null;
+        if (config is null || (await settingsSource.ReadAsync(ct)) is not { } settings) { await revisions.SetStateAsync(interrupted.Id, "failed", code, "The apply was cut off in its watch and the earlier configuration is gone.", ct); return; }
+        var normal = Canonical.Normalize(config);
+        var load = await gateway.LoadAsync(normal, false, ct);
+        var ok = load.Outcome == LoadOutcome.Loaded && await gateway.ReadConfigAsync(ct) is { Ok: true } again && Canonical.Digest(Canonical.Normalize(again.Value)) == Canonical.Digest(normal) && await gateway.CanaryAsync(settings, ct);
+        if (ok) { await revisions.SealAppliedAsync(before!.Value, Canonical.Digest(normal), ct); await revisions.SetStateAsync(interrupted.Id, "rolled_back", code, "The apply was cut off in its watch and was rolled back.", ct); }
+        else await revisions.SetStateAsync(interrupted.Id, "failed", code, "The apply was cut off in its watch and the rollback failed.", ct);
     }
 
     /// <summary>No configuration, or only the admin block (what a proxy runs that this app rolled back to from nothing, or a new Caddy without its saved state): there is nothing foreign to adopt.</summary>
@@ -205,6 +226,28 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
         if (problem.Failure is null)
         {
             steps.Add("verify", "ok", Detail(("pending", problem.Pending.Count)));
+            // the watch of a tool's apply comes BEFORE the seal: until the window has passed the revision stays "applying" (marked "watching", with the revision to go back to), so a process that dies
+            // in the window leaves a revision the next start rolls back (ReconcileAsync), and a probe that throws is a red round. The live pointer moves only when the window passed.
+            if (req.Watch && LockedRoutes.Hosts(settings) is { Count: > 0 } watched)
+            {
+                await revisions.SetStateAsync(revision.Id, "applying", WatchingMark, recorded.RevisionId?.ToString() ?? "", CancellationToken.None);
+                if (await WatchAsync(settings, watched, ct) is { } bad)
+                {
+                    steps.Add("watch", "failed", Detail(("host", bad)));
+                    var (undone, message) = await RollBack();
+                    if (undone)
+                    {
+                        steps.Add("rollback", "ok");
+                        await sync.Restore(CancellationToken.None);
+                        await Finish("rolled_back", "watch.host_down", bad);   // the live pointer never moved: the old revision is still the live one
+                        return await End(ApplyState.RolledBack, "watch.host_down", bad);
+                    }
+                    steps.Add("rollback", "failed", Detail(("message", message)));
+                    await Finish("failed", "rollback.failed", bad);
+                    return await End(ApplyState.Failed, "rollback.failed", bad);
+                }
+                steps.Add("watch", "ok");
+            }
             // 5 seal
             try
             {
@@ -226,26 +269,6 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
                     steps.Add("after", "failed", Detail(("message", e.Message)));
                     return await End(ApplyState.Applied, "apply.after_failed", e.Message, problem.Pending);
                 }
-            }
-            if (req.Watch && LockedRoutes.Hosts(settings) is { Count: > 0 } watched)
-            {
-                if (await WatchAsync(settings, watched, ct) is { } bad)
-                {
-                    steps.Add("watch", "failed", Detail(("host", bad)));
-                    var (undone, message) = await RollBack();
-                    if (undone)
-                    {
-                        steps.Add("rollback", "ok");
-                        await sync.Restore(CancellationToken.None);
-                        if (recorded.RevisionId is { } before) { try { await revisions.SealAppliedAsync(before, liveDigest, CancellationToken.None); } catch (Exception e) when (e is not OperationCanceledException) { steps.Add("seal", "failed", Detail(("message", e.Message))); } }
-                        await Finish("rolled_back", "watch.host_down", bad);
-                        return await End(ApplyState.RolledBack, "watch.host_down", bad);
-                    }
-                    steps.Add("rollback", "failed", Detail(("message", message)));
-                    await Finish("failed", "rollback.failed", bad);
-                    return await End(ApplyState.Failed, "rollback.failed", bad);
-                }
-                steps.Add("watch", "ok");
             }
             return await End(ApplyState.Applied, null, null, problem.Pending);
         }
@@ -279,8 +302,12 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
             foreach (var host in hosts.Append("canary"))
             {
                 bool green;
-                if (host == "canary") green = await gateway.CanaryAsync(settings, ct);
-                else { var p = await gateway.ProbeAsync(settings, host, "/", ct); green = p.Handshake && p.Status is { } st && st < 500; }
+                try
+                {
+                    if (host == "canary") green = await gateway.CanaryAsync(settings, ct);
+                    else { var p = await gateway.ProbeAsync(settings, host, "/", ct); green = p.Handshake && p.Status is { } st && st < 500; }
+                }
+                catch (Exception e) when (e is not OperationCanceledException) { green = false; }   // a probe that throws is a host that does not answer
                 red[host] = green ? 0 : red.GetValueOrDefault(host) + 1;
                 if (red[host] >= WatchRedRounds) return host;
             }

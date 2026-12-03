@@ -40,6 +40,7 @@ public sealed class RevisionStore(NpgsqlDataSource db) : IRevisionStore
         await db.InTransactionAsync(async (conn, tx) =>
         {
             await conn.ExecAsync(tx, "update revisions set state = 'applied', applied_at = now(), error_code = null, error_detail = null where id = $1", ct, revisionId);
+            await conn.ExecAsync(tx, "delete from tool_staged", ct);   // the draft is what runs now: nothing is staged any more
             await conn.ExecAsync(tx, "update proxy_state set live_revision_id = $1, live_digest = $2, checked_at = now() where id = 1", ct, revisionId, digest);
             // the body of the sent config is kept for the newest revisions only: their data and steps stay
             await conn.ExecAsync(tx, "update revisions set config = null where config is not null and id not in (select id from revisions order by id desc limit $1)", ct, KeepConfigs);
@@ -88,8 +89,19 @@ public sealed class RevisionStore(NpgsqlDataSource db) : IRevisionStore
         return Page<Revision>.From(rows, page.Limit, r => Cursor.Encode(r.Id));
     }
 
-    /// <summary>The applied revision before this one (not an adopt): where "the last good state" is.</summary>
-    public Task<Guid?> PreviousAppliedAsync(Guid id, CancellationToken ct) => db.ScalarAsync<Guid?>("select id from revisions where state = 'applied' and kind <> 'adopt' and id < $1 order by id desc limit 1", ct, id);
+    /// <summary>The newest applied revisions (for <see cref="RollbackTarget"/>).</summary>
+    public async Task<IReadOnlyList<Revision>> AppliedAsync(int limit, CancellationToken ct) =>
+        await db.QueryAsync($"select {Columns} from revisions where state = 'applied' order by id desc limit $1", Read, ct, limit);
+
+    /// <summary>The routes a tool staged since the last apply, and the marks that clear them.</summary>
+    public async Task<IReadOnlySet<string>> StagedByToolsAsync(CancellationToken ct) => (await db.QueryAsync("select route_id from tool_staged", r => r.GetString(0), ct)).ToHashSet();
+    public Task ClearStagedAsync(CancellationToken ct) => db.ExecAsync("delete from tool_staged", ct);
+
+    /// <summary>Whether this key of the tool door started an apply less than <paramref name="gap"/> ago, and the stamp for when one really starts.</summary>
+    public async Task<bool> AppliedRecentlyAsync(string keyId, TimeSpan gap, CancellationToken ct) =>
+        await db.ScalarAsync<bool>("select exists (select 1 from tool_apply_stamp where key_id = $1 and at > now() - make_interval(secs => $2))", ct, keyId, gap.TotalSeconds);
+    public Task StampAppliedAsync(string keyId, CancellationToken ct) =>
+        db.ExecAsync("insert into tool_apply_stamp (key_id, at) values ($1, now()) on conflict (key_id) do update set at = now()", ct, keyId);
 
     /// <summary>The revision that is being applied right now (at most one: an apply holds the lock), or null.</summary>
     public Task<Guid?> ApplyingIdAsync(CancellationToken ct) => db.ScalarAsync<Guid?>("select id from revisions where state = 'applying' and kind <> 'adopt' order by id desc limit 1", ct);
