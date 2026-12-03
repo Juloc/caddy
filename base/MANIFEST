@@ -164,9 +164,9 @@ f8a74d5107098e5e4c969d1f6bd621670da26ec2eabf61c83bccfdc4c791cd62  src/Base.Ui/Hi
 50240ab035cf1b6b3307940235481d515c4b6de3ab1fa843dbe59e7892cb9d58  src/Base.Ui/Kit/fonts/InterTight-OFL.txt
 d73e2b4445fa11e5e79336748354f6b0832d15600c42b80893870803bf8c9e16  src/Base.Ui/Kit/fonts/InterTightVariable.woff2
 09f0a7d611bd16646c160dc57c93c47286e3c82630616b5c30caeb69b03abe5c  src/Base.Ui/Kit/icons.svg
-2d9163a90c08949283d2f8ac2760a565858f0c4c71b77383f2a1f68656a9f334  src/Base.Ui/Kit/kit.css
+586650254944d9b7ae4c47848f2832bef307dc8fc3bf49e9bffa9dee68102fb3  src/Base.Ui/Kit/kit.css
 fb460f782b1e83e068194cfbcf8eb6eb623eb2c1b025ce8cab6d5e223388d44c  src/Base.Ui/Kit/kit.js
-1ba0d407bb203e57fdbe019451ff455f5fc33c5aa63c76844b8758af990159d5  src/Base.Ui/Kit/tokens.css
+9f326cf8faa2d119a191a9791cbf3c608b2f672a7b4a71fba9369b8cdb83077a  src/Base.Ui/Kit/tokens.css
 ed11c19a1ae05a79dd3df2709a067d4a73e141430e45b1bee7389575a34fc175  src/Base.Ui/Page.cs
 cbd647087be33d69d4861e4148c46abb515379fdad33ce59bb3b5e13e4b749ff  src/Base.Ui/PageDocument.cs
 c2e5a4ed679839b52e98c3c735a0fe39c6b0ba67dfb80997d0f4b36827031c54  src/Base.Ui/PageHost.cs
