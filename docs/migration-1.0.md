@@ -19,6 +19,14 @@ The pilot of base 1.0 (branch `migrate-1.0`, 2026-12-01), on **base `1.0.0-dev.4
 6. The README pictures renewed (`dev/screenshots.sh` or the walkthrough's `--pictures`); the German texts of the new pages read by the owner.
 7. The statistics part's shift on a phone (0.039, seen with real data) not reproduced with made-up data; the skeleton is 1 720 / 2 400 px now (not measured against a full statistics file).
 
+## Trial against a copy of the live database (2026-12-03)
+
+The 0.4.0 image ran on the server against a copy of the live database, sealed off: a throwaway `postgres:18.6` without any network, the app sharing only its loopback (`networkMode: container:`), a copy of the app's data volume (so provider keys decrypt), and no proxy socket. Results:
+- `Database ready, 13 migration(s) applied` (27 to 40), the app healthy, no warning or error in its log over about a minute (background jobs had no network on purpose).
+- Every table of 0.3.0 has the same row count after the move (routes, domains, revisions, blocks, the DNS provider and all others). Only `schema_migrations` grew, and the new tables are empty.
+- Not checked: the pages at the size of the live data (a sign-in was not possible on the sealed copy), and the configuration 0.4.0 sends to the proxy on its first apply.
+- The way back stays: the images 0.3.0 and the dump of that evening (volume `caddy_rehearsal_dump` on the server). Dockhand answers on the host's port 3000 without Caddy, but needs a sign-in there.
+
 ## Memory, 0.x against 1.0 (2026-12-01)
 
 Method, the same for both: the app image run alone (`docker run`, the same `postgres:18.6`, a throwaway database each, the images as the Compose file builds them: 1.0 from `migrate-1.0`, 0.x from a throwaway worktree of the `dev` branch at 40f0bb8), sign-in through the dev login, the made-up rows of `scripts/walkthrough-seed.sql` (on 0.x two statements failed for a table 0.x does not have), then 21 views five times: on 1.0 the pages (overview, routes, history, domains, a domain's DNS, certificates and DDNS tabs, providers, apps, the Protection tabs, statistics, settings, apply, people), on 0.x the same views as its API reads plus the shell and two scripts (an approximation: 0.x draws in the browser, so its server never renders a page; one 0.x read, `/api/protection/span`, answered 400 for want of its parameter). Read from `/proc/1/status` and `smaps_rollup` inside the container (the app is PID 1). MB.
