@@ -8,6 +8,8 @@
  * Since decision 356 every part in kit.css is the owner's Family Design page reproduced value by value (52 px buttons, radius 14 fields, a sliding segmented choice, the pill, the sheet); the tokens give its
  * colours for lavender and follow any other colour. New here: --shc (the colour of the shadows), --hair-2, --danger-tint, --amber, --amber-soft; --sh is chosen per scheme like the reference does.
  *
+ * Dark (decision 357, 2026-12-03): the shadows keep their layers and are the accent instead of black; the dangerous button is red glass; light is unchanged.
+ *
  * ONE variable gives an app its own colour (COLOR-01), in its own app.css, nothing else (a person may choose their own on the settings page, --accent-person, 0.5.1):
  *   :root { --accent-color: #00e5ff; }     any CSS colour: the accent itself (since 0.4.0)
  *   :root { --accent-hue: 152; }           or only an angle on the colour wheel (0 to 360): the look of 0.3
@@ -78,7 +80,7 @@
   --tertiary-soft: light-dark(oklch(from var(--accent-base) 0.93 min(c, 0.055) calc(h - 55)), oklch(from var(--accent-base) 0.35 min(c, 0.06) calc(h - 55)));
   --on-tertiary-soft: light-dark(oklch(from var(--accent-base) 0.28 min(c, 0.07) calc(h - 55)), oklch(from var(--accent-base) 0.93 min(c, 0.055) calc(h - 55)));
   /* the shadows come from the colour too: --sh is the soft layered shadow of a card, a button or an icon tile (in dark a light top edge and a coloured glow) */
-  --sh-1: light-dark(oklch(from var(--accent-base) 0.42 min(c, 0.14) h / 0.38), oklch(0 0 0 / 0.8));
+  --sh-1: light-dark(oklch(from var(--accent-base) 0.42 min(c, 0.14) h / 0.38), oklch(from var(--accent-base) calc(l * 0.55) c h / 0.7));
   --sh-3: light-dark(oklch(from var(--accent-base) 0.42 min(c, 0.14) h / 0.14), transparent);
 
   /* ---- states: the same in every app (the values of base 0.5.1). Faults are red, warnings amber; the strong amber is for dots, bars and icons next to a text, never for text itself.
@@ -124,7 +126,7 @@
   --blur: blur(20px) saturate(140%);
   --blur-bar: blur(22px) saturate(150%);
   --scrim: light-dark(oklch(from var(--accent-base) 0.2 min(c, 0.03) h / 0.26), oklch(0 0 0 / 0.55));
-  --scrim-block: light-dark(oklch(from var(--accent-base) 0.2 min(c, 0.03) h / 0.42), oklch(0 0 0 / 0.7));       /* behind a blocking dialog (0.5.1): the page is locked, so it is dimmed more */
+  --scrim-block: light-dark(oklch(from var(--accent-base) 0.2 min(c, 0.03) h / 0.42), oklch(from var(--accent-base) calc(l * 0.55) c h / 0.6));       /* behind a blocking dialog (0.5.1): the page is locked, so it is dimmed more */
   --page-bg: radial-gradient(60vmax 40vmax at 10% -5%, var(--blob-1), transparent 70%), radial-gradient(50vmax 40vmax at 100% 100%, var(--blob-2), transparent 70%), linear-gradient(160deg, var(--bg), var(--bg-2));
 
   /* ---- type: Inter Tight, bundled (no other server); the sizes of the Material 3 scale ---- */
@@ -172,7 +174,7 @@
   --shadow-1: none;
   --shadow-2: 0 4px 14px -4px var(--sh-1);
   --shadow-field: none;
-  --shadow-float: var(--sh), 0 24px 50px -22px light-dark(oklch(from var(--accent-base) 0.42 min(c, 0.14) h / 0.45), oklch(0 0 0 / 0.7));     /* what floats */
+  --shadow-float: var(--sh), 0 24px 50px -22px light-dark(oklch(from var(--accent-base) 0.42 min(c, 0.14) h / 0.45), oklch(from var(--accent-base) calc(l * 0.55) c h / 0.6));     /* what floats */
   --shadow-card: var(--sh);     /* a panel: table, chart, folding card */
   --ring: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent-ink);     /* the focus: a clear ring, only where the focus is (:focus-visible) */
   --shadow-btn: 0 1px 2px var(--sh-3), 0 8px 22px -14px var(--sh-1);                                   /* a button at rest */
@@ -203,10 +205,11 @@
   --hair-2: light-dark(oklch(from var(--accent-base) 0.55 min(c, 0.12) h / 0.13), oklch(from var(--accent-base) 0.8 min(c, 0.1) h / 0.13));
   --sh: 0 14px 34px -20px oklch(from var(--shc) l c h / 0.38), 0 2px 8px -4px oklch(from var(--shc) l c h / 0.14);
 }
+/* dark (the owner, 2026-12-03, decision 357): the layered shadows keep their offsets and blur, only the black part is the accent (--sh-1 for the float shadows, --sh here), and the dangerous button is red glass (kit.css) */
 @media (prefers-color-scheme: dark) {
-  :root:not([data-scheme="light"]) { --sh: inset 0 1px 0 oklch(1 0 0 / 0.05), 0 18px 40px -20px oklch(0 0 0 / 0.8), 0 10px 34px -18px oklch(from var(--shc) l c h / 0.55); }
+  :root:not([data-scheme="light"]) { --sh: inset 0 1px 0 oklch(1 0 0 / 0.05), 0 18px 40px -20px oklch(from var(--accent) calc(l * 0.55) c h / 0.55), 0 10px 34px -18px oklch(from var(--accent) l c h / 0.32); }
 }
-:root[data-scheme="dark"] { --sh: inset 0 1px 0 oklch(1 0 0 / 0.05), 0 18px 40px -20px oklch(0 0 0 / 0.8), 0 10px 34px -18px oklch(from var(--shc) l c h / 0.55); }
+:root[data-scheme="dark"] { --sh: inset 0 1px 0 oklch(1 0 0 / 0.05), 0 18px 40px -20px oklch(from var(--accent) calc(l * 0.55) c h / 0.55), 0 10px 34px -18px oklch(from var(--accent) l c h / 0.32); }
 
 @supports (transition-timing-function: linear(0, 1)) {
   :root { --spring: linear(0, 0.2 7%, 0.55 15%, 0.84 25%, 1.03 38%, 1.045 47%, 1.02 60%, 0.997 76%, 1); }

@@ -2292,7 +2292,6 @@ body:has(.sheet.as-page) .shell-main { padding-bottom: var(--s6); }
  * Nothing has a border or a divider: a soft shadow does the work. Only single elements move (a button lifts, a switch knob springs), never a whole card; prefers-reduced-motion stops all of it.
  * ===================================================================== */
 :root { --tile: color-mix(in oklab, var(--accent-ink) 12%, var(--surface)); --tile-danger: color-mix(in oklab, var(--danger) 13%, var(--surface)); }
-@keyframes sheen { 0%, 70% { transform: translateX(-120%); } 100% { transform: translateX(120%); } }
 @keyframes breathe { 50% { opacity: 0.3; transform: scale(0.7); } }
 @keyframes swpop { 40% { transform: scale(1.06); } }
 @keyframes numin { from { transform: translateY(100%); opacity: 0; } to { transform: none; opacity: 1; } }
@@ -2317,7 +2316,7 @@ body { line-height: 1.45; }
 a.tile:hover, button.tile:hover { border: 0; box-shadow: var(--shadow-float); }
 .tile:focus-visible { outline: none; box-shadow: var(--ring); }
 
-/* ---- buttons: a surface on a soft shadow (.btn), the main one the colour itself in a calm gradient with a slow sheen (.go), a dangerous one a soft red surface with red text (.dgo); a light lift, a soft press ---- */
+/* ---- buttons: a surface on a soft shadow (.btn), the main one the colour itself in a calm gradient with no sheen (.go, decision 359), a dangerous one a soft red surface with red text (.dgo); a light lift, a soft press ---- */
 .btn {
   position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex-shrink: 0; height: 52px; min-height: 0; min-width: 52px; padding: 0 16px; border: 0; border-radius: 26px;
   background: var(--surface); color: var(--text); font: inherit; font-weight: 600; letter-spacing: 0.02em; text-decoration: none; white-space: nowrap; user-select: none; cursor: pointer;
@@ -2335,7 +2334,6 @@ a.tile:hover, button.tile:hover { border: 0; box-shadow: var(--shadow-float); }
 .btn.dgo { background: color-mix(in oklab, var(--danger) 13%, var(--surface)); color: var(--danger); box-shadow: 0 1px 2px oklch(0.6 0.2 27 / 0.1), 0 10px 22px -14px var(--danger-glow); }
 .btn.dgo:hover { background: color-mix(in oklab, var(--danger) 18%, var(--surface)); box-shadow: 0 1px 2px oklch(0.6 0.2 27 / 0.1), 0 10px 22px -14px var(--danger-glow); }
 .btn.dgo:active { box-shadow: 0 1px 2px oklch(0.6 0.2 27 / 0.1), 0 10px 22px -14px var(--danger-glow); }
-.btn.go:not(.sm)::after, .btn.dgo:not(.sm)::after { content: ""; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.35) 50%, transparent 65%); transform: translateX(-120%); animation: sheen 3.6s var(--ease) 1.2s infinite; pointer-events: none; }
 .btn.ghost { background: transparent; box-shadow: none; color: var(--accent-ink); }
 .btn.ghost:hover { background: var(--accent-soft); box-shadow: none; transform: none; }
 .btn.ghost.dgo { background: color-mix(in oklab, var(--danger) 13%, var(--surface)); color: var(--danger); box-shadow: none; }
@@ -2804,3 +2802,9 @@ html body .pillbox > nav.pill { display: flex !important; }
 .side > a.on { background: var(--accent-soft); color: var(--accent-ink); }
 .side > a.on:hover { color: var(--accent-ink); }
 .side > a.foot { margin-top: auto; }
+
+/* ---- dark (decision 357): the dangerous button is calm red glass, the danger colour at 14 % behind danger text, with the button's own shadow in that colour ---- */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-scheme="light"]) .btn.dgo:not(.ghost), :root:not([data-scheme="light"]) .btn.dgo:not(.ghost):hover, :root:not([data-scheme="light"]) .btn.dgo:not(.ghost):active { background: oklch(from var(--danger) l c h / 0.14); color: var(--danger); box-shadow: 0 1px 2px oklch(from var(--danger) l c h / 0.12), 0 10px 22px -14px oklch(from var(--danger) l c h / 0.45); }
+}
+:root[data-scheme="dark"] .btn.dgo:not(.ghost), :root[data-scheme="dark"] .btn.dgo:not(.ghost):hover, :root[data-scheme="dark"] .btn.dgo:not(.ghost):active { background: oklch(from var(--danger) l c h / 0.14); color: var(--danger); box-shadow: 0 1px 2px oklch(from var(--danger) l c h / 0.12), 0 10px 22px -14px oklch(from var(--danger) l c h / 0.45); }
