@@ -1,6 +1,6 @@
 # Screenshots
 
-The pictures in the main README, in the look of base 1.1 (English; wide ones 1440x900 in light, phone ones 390x844 in dark; the window as it is, not the whole page). Everything on them is made up: the domains are `example.com` and `example.org`, the services are private addresses of an invented LAN (`192.168.10.x`), the visitors are documentation addresses (`198.51.100.x`, `203.0.113.x`, `192.0.2.x`, `2001:db8::`), the DNS provider is the fake of the test stack and the country data is the small fixture of the test stack (hence the few networks). Names, addresses and the account (`dev`) are the throw-away values of the test stack; nothing here is from a real installation (SEC-06).
+The pictures in the main README, in the look of base 1.3 (English; wide ones 1440x900 in light, phone ones 390x844 in dark; the window as it is, not the whole page). Everything on them is made up: the domains are `example.com` and `example.org`, the services are private addresses of an invented LAN (`192.168.10.x`), the visitors are documentation addresses (`198.51.100.x`, `203.0.113.x`, `192.0.2.x`, `2001:db8::`), the DNS provider is the fake of the test stack and the country data is the small fixture of the test stack (hence the few networks). Names, addresses and the account (`dev`) are the throw-away values of the test stack; nothing here is from a real installation (SEC-06).
 
 | File | Shows |
 |---|---|
