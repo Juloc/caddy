@@ -217,7 +217,7 @@ public sealed class ApplyStaged(ApplyRunner runner, ProxyStore data, RevisionSto
         if (await revisions.AppliedRecentlyAsync(key, Gap, c.Ct)) return Error.Conflict("apply.too_soon", "An apply by a tool at most every 30 seconds.");
         var started = await runner.StartToolAsync(c.UserId, c.Caller.Name, RouteToolHistory.Reason(changes, snapshot, "apply"), c.In.Expect, null, c.Ct);
         // stamped only when an apply really started: a refusal (a locked host, a stale digest) costs nothing
-        if (started.Ok || started.Error!.Code == "apply.running") await revisions.StampAppliedAsync(key, CancellationToken.None);
+        if (started.Ok) await revisions.StampAppliedAsync(key, CancellationToken.None);
         return started;
     }
 }
