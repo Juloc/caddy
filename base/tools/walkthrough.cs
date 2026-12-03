@@ -739,6 +739,8 @@ var skippedBehaviours = new List<string>();
         {
             await Open(address + "/base/catalog");
             await Click("b-dropdown[data-search] .dd-button");
+            // the sheet slides up 24 px (sheet-in); under load it was measured mid-slide, 2 px below the edge, so wait for it to rest
+            await Eval("Promise.all((document.querySelector('.dd-list')?.getAnimations() ?? []).map(a => a.finished)).then(() => 1)");
             var sheet = await Q("(() => { const l = document.querySelector('.dd-list'); if (!l) return null; const b = l.getBoundingClientRect(); return [getComputedStyle(l).position, b.bottom, innerHeight, b.width, innerWidth, document.querySelector('.dd-scrim') !== null, !!l.querySelector('.dd-title')]; })()");
             expect(sheet is not null, "the list did not open");
             expect((string)sheet![0]! == "fixed" && Math.Abs((double)sheet[1]! - (double)sheet[2]!) < 2 && Math.Abs((double)sheet[3]! - (double)sheet[4]!) < 2, $"the list is not a sheet at the bottom of the window ({sheet})");
