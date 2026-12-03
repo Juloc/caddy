@@ -3,7 +3,7 @@
 .dns-toolbar > form { flex: 1 1 16rem; min-width: 0; }
 .dns-toolbar .grow { flex: 1 1 auto; }
 
-.dns-pending .card-title { display: flex; align-items: center; gap: var(--s2); }
+.dns-pending .ct { display: flex; align-items: center; gap: var(--s2); }
 .dns-pending-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
 .dns-pending-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); flex-wrap: wrap; padding-block: var(--s1); border-top: 1px solid var(--hair); }
 .dns-pending-list li:first-child { border-top: 0; }

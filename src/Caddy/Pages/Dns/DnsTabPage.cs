@@ -70,7 +70,7 @@ internal sealed class StagedPanel(Guid domain, string domainName, IReadOnlyList<
     public void Write(ref Html h)
     {
         h.Open(Tag.Section); h.Class("card"u8); h.Class("stack"u8); h.Class("dns-pending"u8); h.Set(Attr.Role, "status");
-        h.Open(Tag.H2); h.Class("card-title"u8); Icon.Write(ref h, Ic.Clock); h.Text(" "); h.Plural("dp.pending", items.Count); h.Close(Tag.H2);
+        h.Open(Tag.H2); h.Class("ct"u8); Icon.Write(ref h, Ic.Clock); h.Text(" "); h.Plural("dp.pending", items.Count); h.Close(Tag.H2);
         h.Open(Tag.Ul); h.Class("dns-pending-list"u8);
         foreach (var item in items)
         {
