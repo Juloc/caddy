@@ -1,0 +1,40 @@
+# What a model reads about Caddy's tools (TOOL-01). English only, written for a model. All of them only read.
+# One line per tool, the key is the name of the tool (the class name in snake case).
+
+read_dns_changes = Lists the recent changes made to the DNS records of one domain, newest first.
+read_dns_change = Reads one DNS change by its id: which records it touched and what they were before and after.
+read_domain_ddns = Lists the dynamic DNS jobs of one domain (a record kept in step with this server's address) with their last state.
+read_ddns_job = Reads one dynamic DNS job by its id: its record, interval and last result.
+read_refused_by = Shows what refused traffic over a period: the protection rules and block lists that turned requests away, with counts.
+read_events_page = Lists the newest protection events (a block, a refusal, a list change), newest first, in pages.
+read_suggestions = Lists the protection's own suggestions, such as addresses worth blocking, from what it has seen lately.
+read_rules = Lists the protection rules with their current values and whether each is on.
+read_rule = Reads one protection rule by name: its value, default and what it does.
+read_exceptions = Lists the addresses and ranges the protection never blocks, with the reason for each.
+read_block = Reads one block entry by its id: the address or range, why it was blocked, when and until when.
+read_front_proxies = Lists the proxies in front of Caddy whose forwarded addresses are trusted.
+read_domain_list = Lists the domains Caddy manages, in pages, with the state of their certificates and records.
+read_domain = Reads one domain by its id: its provider, state and counts.
+read_domain_certs = Lists the certificates of one domain with their expiry dates and state.
+read_domain_routes = Lists the routes (public names pointing at services) that belong to one domain.
+read_dns_history = Lists DNS changes across all domains, filtered by a query, in pages.
+read_ddns_jobs = Lists every dynamic DNS job with its state.
+read_protection = Reads the state of the protection: whether it is on, the counts of blocks and refusals, and its lists.
+read_protection_span = Reads the protection numbers for one period (a day or a number of days).
+read_blocks = Lists the active blocks and the history of past blocks, in pages.
+read_trusted = Lists the addresses marked as trusted.
+read_shield = Reads the state of the shield (country and list based filtering): its lists, update times and counts.
+lookup_country = Looks up the country of one IP address in the shield's country data.
+read_stats = Reads the traffic statistics of the access log for a period, optionally for one host.
+read_stats_hosts = Lists the host names that appear in the access log.
+read_reader_status = Reads the state of the access log reader: whether it runs, what it has read, its sizes and memory use.
+read_proxy_status = Reads the state of the proxy: whether it runs, which configuration it serves and whether changes are waiting.
+read_certificates = Lists all certificates the proxy holds with their hosts, expiry dates and state.
+read_revisions = Lists the saved revisions of the proxy configuration, newest first, in pages.
+read_revision = Reads one saved revision by its id.
+read_routes = Lists the routes (a public name and the service it leads to), filtered by a query, in pages.
+read_route = Reads one route by its id, with the app it belongs to.
+read_history = Lists the history of changes to routes and settings, newest first, in pages.
+count_pending = Counts the changes that are saved but not yet applied to the running proxy.
+read_overview = Reads the overview page: proxy state, today's numbers, certificates that need attention and the newest blocks.
+read_today_numbers = Reads today's request, refusal and error numbers from the access log.
