@@ -1,8 +1,17 @@
-# Route write tools (design, 2026-12-03)
+# Route write tools (2026-12-03)
 
-Status: **design only, nothing built.** Owner's decision of 2026-12-03 (JulOS `docs/DECISIONS.md`): Caddy gets tools to add, change and
+Status: **built on `claude/deploy-tools`, not released, not deployed.** The chief's answers of 2026-12-03 are in (questions 1, 3, 4, 5, 6 as recommended; question 2: the owner said yes on 2026-12-03). Owner's decision of 2026-12-03 (JulOS `docs/DECISIONS.md`): Caddy gets tools to add, change and
 remove routes and to apply them, with its own check; the owner frees them for the chief's agent key. Caddy is the owner's only way to
 the server (JulOS sits behind it), so **a bad apply must never cut him off**.
+
+## What was built, and where it differs from the first design
+
+- Tools (`src/Caddy/Service/RouteToolServices.cs`): `StageRouteCreate`, `StageRouteUpdate`, `StageRouteEnabled`, `StageRouteDelete`, `DiscardStaged`, `PreviewStaged`, `ApplyStaged`, `RollbackToLastGood`; descriptions in `Texts/tools.en.txt`.
+- **No `routes.locked` column.** The locked set is the setting `proxy.lockedHosts` alone, read at every check, so there is no second copy to get out of step. The setting is an instance setting; the tool door has none.
+- **All tools are `Danger.Routine`**, also the apply: the base never frees a dangerous tool, and the owner's decision is that the chief's key is freed (no question per call). What protects is the refusal, the guard and the rollback below, not a question.
+- **The history line** is the door's own (TOOL-05: person, way in, client, tool, result, the id of what it made) plus the apply's revision, whose reason is `tool: apply, N changes: host -> target; ...` (up to 500 characters). Host and target are allowed there by the owner's decision of 2026-12-03, a scoped exception to TOOL-05 for these tools only; secrets never. One flag, `RouteToolHistory.IncludeNames`, switches back to the strict form.
+- A tool apply never rewrites secret files, and is refused when no locked host is set (`apply.no_locked_hosts`) or the live revision is unknown.
+- Tests (`tests/Caddy.Tests/RouteToolTests.cs`): the rule, the refusal of a locked host, the guard, the digest, the rollback after three red rounds, two red rounds not enough, a silent canary. Not tested: the stage services against a database (they skip without one; the refusal logic they call is tested directly).
 
 ## What exists today (read in the code)
 
@@ -12,8 +21,7 @@ the server (JulOS sits behind it), so **a bad apply must never cut him off**.
 - The model is already "stage, then apply" (ARCHITECTURE section 2): an edit changes the database only (a draft); only an apply changes
   Caddy. Apply = lock, read live, build and validate, record, `POST /load` (Caddy provisions everything before it replaces the running
   config), verify (digest + canary + TLS handshake of up to 20 changed routes), seal, or **rollback** to the last applied revision.
-- What is missing for tools: (1) the tool door for these services, (2) a definition of "protected route", (3) a probe of the protected
-  routes after the apply, (4) a rollback that fires on its own after the apply has sealed (today only inside the apply), (5) the history line.
+- What was missing and is now built: the tools, the definition of a locked route, the watch of the locked hosts after the seal, and the rollback that fires after the seal.
 
 ## Tools
 
@@ -24,11 +32,11 @@ Names follow the read tools (`proxy.*`). "Stage" tools change the draft only: th
 | `StageRouteCreate` | domain, label, path prefix, kind `proxy` or `redirect` or `static_response`, upstream host+port (+tls), enabled | stage | normal | Same validator as the page (`RouteInput.Build`). Custom routes (raw Caddy text) are **not** offered. |
 | `StageRouteUpdate` | route id, any of the same fields | stage | normal | Refused on a protected route (below). |
 | `StageRouteEnabled` | route id, on/off | stage | normal | Refused on a protected route. |
-| `StageRouteDelete` | route id | stage | dangerous | Refused on a protected route. Marks for removal; nothing is removed from the live proxy until an apply. |
+| `StageRouteDelete` | route id | stage | normal | Refused on a protected route. Marks for removal; nothing is removed from the live proxy until an apply. |
 | `DiscardStaged` | none | stage | normal | Resets the draft to the live revision's data (the same as "back to this one" for the live revision, without an apply). |
-| `PreviewApply` | none | read | normal | Plain-words changes, warnings, config diff, and the list of protected routes the apply would touch (must be empty). |
-| `ApplyStaged` | `expectDigest` (from the preview), reason (max 200 chars) | **apply** | dangerous | The only tool that reaches the live proxy. Needs the digest of the preview, so a change staged after the preview is not applied unseen. Returns the revision with its steps. |
-| `RollbackToLastGood` | none | **apply** | dangerous | Loads the last good config again (same safety net). Meant for the chief who sees a problem after a green apply. |
+| `PreviewStaged` | none | read | normal | Plain-words changes, warnings, config diff, and the list of protected routes the apply would touch (must be empty). |
+| `ApplyStaged` | `expect` (digest from the preview), reason (max 200 chars) | **apply** | normal (freed) | The only tool that reaches the live proxy. Needs the digest of the preview, so a change staged after the preview is not applied unseen. Returns the revision with its steps. |
+| `RollbackToLastGood` | none | **apply** | normal (freed) | Loads the last good config again (same safety net). Meant for the chief who sees a problem after a green apply. |
 
 Existing read tools are kept: `ReadRoutes`, `ReadRoute`, `ReadProxyStatus`, `ReadRevisions`, `ReadRevision`, `ReadCertificates`.
 
@@ -45,14 +53,13 @@ decides that in the page.
 
 A **protected route** is one the owner reaches the server through. The set is fixed in two parts:
 
-1. **By setting `proxy.protectedHosts`** (instance setting, changed only in the page, never by a tool): the hosts of JulOS, of Caddy's own
+1. **By setting `proxy.lockedHosts`** (instance setting, changed only in the page, never by a tool): the hosts of JulOS, of Caddy's own
    page and of the Docker app (placeholders: `julos.example.com`, `caddy.example.com`, `docker.example.com`). Settings are not writable
    through the tool door.
-2. **By flag on the route row** (`routes.locked`, new column): set for those hosts when the setting is saved, so the check is also a
-   data rule, not only a list in a setting.
+2. **Checked at every call** (no column, see above): by the host of the route, in the stage services and again in the apply.
 
 Rules, enforced in the service (not only in the tool): a locked route cannot be updated, switched off, deleted or retargeted by any tool;
-a staged create for a locked host and path is refused; moving a **domain** that holds a locked route is not a tool at all. `PreviewApply`
+a staged create for a locked host and path is refused; moving a **domain** that holds a locked route is not a tool at all. `PreviewStaged`
 and `ApplyStaged` compare the built config's entries for the protected hosts with the live ones and **refuse** if they differ in anything
 but a no-op. The refusal comes before the load (nothing changed). Changing a protected route stays a job for the owner in the page, where
 the existing apply with rollback still guards him.
@@ -85,37 +92,17 @@ then the machine, not the page (stated in `docs/SWITCH.md`).
 
 ## The history line
 
-One line per tool call, in the table the base already writes for the tool door (TOOL-05). For these tools it holds:
+One line per tool call, written by the door (TOOL-05): when, the person and the key's name, the tool, the result code, and for a stage tool the id of the route it made.
+The apply's revision carries the rest: its digest, its state (`applied`, `rejected`, `rolled_back`, `failed`), its steps (with the failed host named in a rollback), and its reason `tool: apply, N changes: host -> target; ...`, plus the changes in words (as every revision).
+**Host and target are in the history by the owner's decision (2026-12-03), a scoped exception to TOOL-05 for the route tools.** It never holds the key, a secret, DNS credentials, a request body or a probe's answer. The one flag is `RouteToolHistory.IncludeNames`.
 
-- when, the key (the chief's agent key, by its id, never the key), the tool name;
-- for a stage tool and the apply: **host and path** of the route, the **target** (`host:port`, or redirect target) and the **result code**
-  (`ok`, `refused.protected`, `invalid.host`, `rejected`, `applied`, `rolled_back`, `failed`);
-- for an apply: the revision id, the digest of the config (not the config), the count of changes, and for a rollback which host failed.
+## Order of work
 
-It never holds: the key, secrets, DNS credentials, request bodies, custom route text, answers of the proxy or response text of a probe.
-Hosts and targets are the owner's own names; the table is database-only and never leaves the app. The repository holds only
-placeholders (C-06).
+1. The rule, the guard, the watch and the tools, with tests. Done.
+2. Still to do: look at the tools live against the test Caddy with a deliberately broken route (not done: no container was run), the light review (security-relevant slice), then a guarded update on the server by the chief. **Before the first live use the owner sets `proxy.lockedHosts` in the page** (settings, card "Proxy") (JulOS, Caddy's own page, the Docker app); until then a tool apply is refused.
 
-## Order of work (after the owner's answers)
+## Questions
 
-1. The rule: `routes.locked`, `proxy.protectedHosts`, the refusal in the services. Unit tests for the rule (pure logic, security-relevant).
-2. The probe window and the background rollback in the apply, tried against the test Caddy with a deliberately broken route.
-3. The tool door marks and the history line. Then the light review (security-relevant slice), then a guarded update on the server.
+Decided by the chief (2026-12-03): 1 both the tools and the apply protect; 3 a 60 s window (three red rounds of 5 s); 4 never through tools; 5 the apply waits up to 90 s; 6 no watchdog container.
 
-## Open questions for the owner
-
-1. **Who protects the protected routes: the apply or the tools?** *Recommended:* both. The tools refuse a change on a locked route; the
-   apply refuses any config where a protected host differs from live. Alternative: tools only (simpler, but a bug in a stage tool
-   could still reach them).
-2. **Is the history line allowed to hold host and target?** The base rule TOOL-05 says "never writes a value". *Recommended:* yes, for
-   these tools only, host and target names are not secrets; the base chief records the deviation. Alternative: the tool name and result
-   only, and the host stays in the revision's diff.
-3. **How long is the watch window?** *Recommended:* 60 s, three red rounds of 5 s. Alternative: 30 s (the cut-off is shorter, but a
-   slow upstream restart may trigger a rollback).
-4. **Should the chief be able to change a locked route at all?** *Recommended:* never through tools; the owner does it in the page.
-   Alternative: only a plain `Update` of the upstream port after a typed confirmation in the page.
-5. **Does `ApplyStaged` wait for the final state?** *Recommended:* wait up to 90 s and return the result (the chief needs it); the
-   rollback runs in the background anyway. Alternative: return at once, poll.
-6. **No new container or service is planned.** The probe and the rollback run in the app's existing background worker. Should a second,
-   independent watchdog (a tiny container that rolls back even if the Caddy app dies) be built? *Recommended:* no for now; it is one more
-   thing to keep alive, and the guard of the update already covers app updates. Alternative: yes, later, if the owner wants it.
+2. Answered by the owner (2026-12-03): yes, host and target may be in the history line of the route tools. Built so.

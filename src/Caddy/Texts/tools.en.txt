@@ -1,4 +1,4 @@
-# What a model reads about Caddy's tools (TOOL-01). English only, written for a model. All of them only read.
+# What a model reads about Caddy's tools (TOOL-01). English only, written for a model.
 # One line per tool, the key is the name of the tool (the class name in snake case).
 
 read_dns_changes = Lists the recent changes made to the DNS records of one domain, newest first.
@@ -38,3 +38,13 @@ read_history = Lists the history of changes to routes and settings, newest first
 count_pending = Counts the changes that are saved but not yet applied to the running proxy.
 read_overview = Reads the overview page: proxy state, today's numbers, certificates that need attention and the newest blocks.
 read_today_numbers = Reads today's request, refusal and error numbers from the access log.
+
+# The route tools of the chief (docs/ROUTE-TOOLS.md). A change is staged first and reaches the live proxy only through apply_staged.
+stage_route_create = Stages a new route (kind proxy, redirect or answer) for a domain by name. Changes the draft only; the live proxy keeps running as it is. Refused for a locked host.
+stage_route_update = Stages a change to one route by id (any of the fields of stage_route_create). Draft only. Refused for a locked host or a route an app made.
+stage_route_enabled = Stages switching one route on or off. Draft only. Refused for a locked host.
+stage_route_delete = Stages the removal of one route by id. Draft only. Refused for a locked host.
+discard_staged = Drops everything staged and not applied: the draft goes back to the data of the live revision.
+preview_staged = Shows what apply_staged would do: the changes in words, the warnings, the diff, the digest apply_staged needs, which locked hosts would differ (must be none) and whether there are too many changes (more than 20).
+apply_staged = Applies the staged routes to the live proxy. Needs the digest of preview_staged. Refused when a locked host would change. After the load it watches the locked hosts for a minute and rolls back by itself if one stays down; waits up to 90 seconds for the end.
+rollback_to_last_good = Applies the revision that was applied before the live one, with the same guard and watch as apply_staged.

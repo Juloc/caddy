@@ -88,6 +88,9 @@ public sealed class RevisionStore(NpgsqlDataSource db) : IRevisionStore
         return Page<Revision>.From(rows, page.Limit, r => Cursor.Encode(r.Id));
     }
 
+    /// <summary>The applied revision before this one (not an adopt): where "the last good state" is.</summary>
+    public Task<Guid?> PreviousAppliedAsync(Guid id, CancellationToken ct) => db.ScalarAsync<Guid?>("select id from revisions where state = 'applied' and kind <> 'adopt' and id < $1 order by id desc limit 1", ct, id);
+
     /// <summary>The revision that is being applied right now (at most one: an apply holds the lock), or null.</summary>
     public Task<Guid?> ApplyingIdAsync(CancellationToken ct) => db.ScalarAsync<Guid?>("select id from revisions where state = 'applying' and kind <> 'adopt' order by id desc limit 1", ct);
 

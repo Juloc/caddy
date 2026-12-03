@@ -25,6 +25,33 @@ public sealed class ApplyRunner(ApplyEngine engine, RevisionStore revisions, Pro
         }
         else request = new ApplyRequest(actorId, actorName, "", input.Expect, input.AcceptDrift, AfterSealed: _ => { certificates.Trigger(); return Task.CompletedTask; });
 
+        return await RunAsync(request, Wait, ct);
+    }
+
+    /// <summary>How long a tool waits: the engine's watch of the locked hosts takes up to a minute after the load. Replaced in tests.</summary>
+    public TimeSpan ToolWait { get; init; } = TimeSpan.FromSeconds(90);
+
+    /// <summary>
+    /// The apply of a tool (ROUTE-TOOLS.md): the saved state (<paramref name="expect"/> is the digest of the preview) or the state before the live one (<paramref name="back"/>), with the guard of the locked hosts and the watch,
+    /// and never a change of the secret files. The watch and its rollback run in the engine, so they happen also when the tool's caller has gone.
+    /// </summary>
+    public async Task<Result<ApplyStarted>> StartToolAsync(Guid? actorId, string actorName, string reason, string? expect, Guid? back, CancellationToken ct)
+    {
+        ApplyRequest request;
+        if (back is { } id)
+        {
+            var data = await ApplyLogic.BackToData(id, revisions, store, ct);
+            if (!data.Ok) return data.Error!;
+            var snapshot = data.Value;
+            request = new ApplyRequest(actorId, actorName, reason, null, false, false, snapshot, "back_to", id, KeepSecretFiles: true, GuardLocked: true, Watch: true,
+                AfterSealed: async token => { if (await revisions.RestoreDataAsync(snapshot, token) is { Ok: false } failed) throw new InvalidOperationException(failed.Error!.Code); certificates.Trigger(); });
+        }
+        else request = new ApplyRequest(actorId, actorName, reason, expect, false, AfterSealed: _ => { certificates.Trigger(); return Task.CompletedTask; }, KeepSecretFiles: true, GuardLocked: true, Watch: true);
+        return await RunAsync(request, ToolWait, ct);
+    }
+
+    private async Task<Result<ApplyStarted>> RunAsync(ApplyRequest request, TimeSpan wait, CancellationToken ct)
+    {
         // on its own: not tied to the request that asked (a closed tab must not leave a load without its check and its rollback)
         var run = Task.Run<Result<ApplyOutcome>>(async () =>
         {
@@ -37,7 +64,7 @@ public sealed class ApplyRunner(ApplyEngine engine, RevisionStore revisions, Pro
             finally { live.Touch(); }
         }, CancellationToken.None);
 
-        if (await Task.WhenAny(run, Task.Delay(Wait, ct)) == run) return Answer(await run);
+        if (await Task.WhenAny(run, Task.Delay(wait, ct)) == run) return Answer(await run);
         // it still runs: the revision it made (the engine records it before it loads anything), which is what the page of the apply shows
         for (var i = 0; i < 20 && !run.IsCompleted; i++)
         {

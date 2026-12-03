@@ -2,6 +2,10 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
+## Unreleased
+
+- **Route tools for the chief's AI** (`docs/ROUTE-TOOLS.md`): stage a route (create, change, switch, delete), preview, apply and roll back, as tools. A tool never changes a locked host (setting `proxy.lockedHosts`: the ways the owner reaches the server) and a tool's apply is refused when one would differ; after the load the locked hosts are watched for a minute and the apply rolls itself back when one stays down. Not released, not deployed; the setting must be filled in the page before the first use.
+
 ## 0.4.1 (2026-12-03)
 
 - Base 1.3.1, with the password eye, Copy and Download of the recovery codes, and the big code field back.

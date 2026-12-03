@@ -38,7 +38,9 @@ public sealed record ProxySettings(string AcmeIssuer = "acme", string? AcmeEmail
     bool GuardEnabled = true, int GuardRequests = 300, string GuardWindow = "1m", int GuardBurst = 60, string GuardBlock = "15m", IReadOnlyList<string>? GuardTrustedProxy = null, IReadOnlyList<string>? GuardAllowlist = null,
     string GuardBlocklistFile = "/run/caddy/guard/blocklist.txt", string GuardEventLog = "/run/caddy/guard/events.json",
     // block lists and country rules (milestone 8, ARCHITECTURE.md section 12): null = none
-    Caddy.Shield.Shield? Shield = null);
+    Caddy.Shield.Shield? Shield = null,
+    // the hosts the owner reaches the server through (JulOS, Caddy's own page, the Docker app): no tool changes their routes (ROUTE-TOOLS.md)
+    IReadOnlyList<string>? LockedHosts = null);
 
 /// <summary>The document sent to Caddy, in canonical form (keys sorted, no spaces), and its SHA-256.</summary>
 public sealed record ProxyConfig(string Json, string Digest);
