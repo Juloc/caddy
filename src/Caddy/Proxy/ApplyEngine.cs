@@ -15,7 +15,9 @@ public sealed record ApplyRequest(Guid? ActorId, string ActorName, string Reason
     Snapshot? Snapshot = null, string Kind = "apply", Guid? RestoredFrom = null, Func<CancellationToken, Task>? AfterSealed = null,
     ProxySettings? Settings = null,
     Guid? ExpectLiveRevision = null,   // an apply built from a revision (the apply of an app): refused when another revision became live since (apply.stale_base)
-    bool KeepSecretFiles = false);     // an apply of an app never rewrites the secret files: if they would change, it is refused (apply.secrets_changed)
+    bool KeepSecretFiles = false,      // an apply of an app never rewrites the secret files: if they would change, it is refused (apply.secrets_changed)
+    bool GuardLocked = false,          // the apply of a tool (ROUTE-TOOLS.md): refused when a locked host (proxy.lockedHosts) would differ from the live revision, or when none is set
+    bool Watch = false);               // after the seal the locked hosts are probed for a while, and the apply rolls itself back when one stays red
     // an explicit snapshot and settings instead of today's tables: "back to this one" and the apply of an app (ARCHITECTURE.md, section 11)
 
 /// <summary>
@@ -31,6 +33,11 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
     public TimeSpan UnknownWindow { get; init; } = TimeSpan.FromSeconds(30);
     public TimeSpan UnknownInterval { get; init; } = TimeSpan.FromSeconds(1);
     public Func<TimeSpan, CancellationToken, Task> Delay { get; init; } = Task.Delay;
+
+    /// <summary>The watch after the seal of a tool's apply: every <see cref="WatchInterval"/> for <see cref="WatchWindow"/>; <see cref="WatchRedRounds"/> red rounds in a row of one locked host (or of the canary) roll back. Replaced in tests.</summary>
+    public TimeSpan WatchWindow { get; init; } = TimeSpan.FromSeconds(60);
+    public TimeSpan WatchInterval { get; init; } = TimeSpan.FromSeconds(5);
+    public const int WatchRedRounds = 3;
 
     private sealed class Steps
     {
@@ -129,6 +136,15 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
         }
         var candidate = built.Value;
         steps.Add("build", "ok", Detail(("digest", candidate.Digest)));
+        if (req.GuardLocked)
+        {
+            // before anything is recorded or loaded: the hosts the owner reaches the server through are never changed by a tool
+            var locked = LockedRoutes.Hosts(settings);
+            if (locked.Count == 0) return Error.Conflict("apply.no_locked_hosts", "No locked hosts are set (proxy.lockedHosts): a tool does not apply without them.");
+            var liveData = recorded.RevisionId is { } liveRev && !recorded.Adopt ? await revisions.DataAsync(liveRev, ct) : null;
+            if (liveData is null) return Error.Conflict("apply.locked_unknown", "The live revision is not known, so the locked hosts cannot be compared.");
+            if (LockedRoutes.Differences(liveData, data, settings) is { Count: > 0 } moved) return Error.Conflict("apply.locked", "A locked host would change: " + string.Join(", ", moved));
+        }
         if (req.ExpectDigest is not null && req.ExpectDigest != ConfigBuilder.ExpectDigest(data, settings, candidate.Digest)) return Error.Conflict("apply.changed_since_preview", "The data changed after the preview.");
         // the secret files come first: a changed secret does not change the document, but the module reads its files only when a load happens
         var written = await secrets.SyncAsync(data, settings, ct, req.KeepSecretFiles);
@@ -173,6 +189,17 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
         }
         else steps.Add("load", "ok");
 
+        // what runs now, to go back to: the state before this load
+        var back = liveEmpty ? Canonical.Write(new JsonObject { ["admin"] = new JsonObject { ["listen"] = settings.AdminListen } }) : liveCanonical;
+        var backDigest = liveEmpty ? Canonical.Digest(back) : liveDigest;
+        async Task<(bool Restored, string? Message)> RollBack()
+        {
+            var restore = await gateway.LoadAsync(back, false, ct);
+            var restored = restore.Outcome == LoadOutcome.Loaded
+                && await gateway.ReadConfigAsync(ct) is { Ok: true } again && again.Value.Trim() != "null" && Canonical.Digest(Canonical.Normalize(again.Value)) == backDigest
+                && await gateway.CanaryAsync(settings, ct);
+            return (restored, restore.Message);
+        }
         // 4 verify
         var problem = await VerifyAsync(candidate, data, settings, ct);
         if (problem.Failure is null)
@@ -200,27 +227,65 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
                     return await End(ApplyState.Applied, "apply.after_failed", e.Message, problem.Pending);
                 }
             }
+            if (req.Watch && LockedRoutes.Hosts(settings) is { Count: > 0 } watched)
+            {
+                if (await WatchAsync(settings, watched, ct) is { } bad)
+                {
+                    steps.Add("watch", "failed", Detail(("host", bad)));
+                    var (undone, message) = await RollBack();
+                    if (undone)
+                    {
+                        steps.Add("rollback", "ok");
+                        await sync.Restore(CancellationToken.None);
+                        if (recorded.RevisionId is { } before) { try { await revisions.SealAppliedAsync(before, liveDigest, CancellationToken.None); } catch (Exception e) when (e is not OperationCanceledException) { steps.Add("seal", "failed", Detail(("message", e.Message))); } }
+                        await Finish("rolled_back", "watch.host_down", bad);
+                        return await End(ApplyState.RolledBack, "watch.host_down", bad);
+                    }
+                    steps.Add("rollback", "failed", Detail(("message", message)));
+                    await Finish("failed", "rollback.failed", bad);
+                    return await End(ApplyState.Failed, "rollback.failed", bad);
+                }
+                steps.Add("watch", "ok");
+            }
             return await End(ApplyState.Applied, null, null, problem.Pending);
         }
         steps.Add("verify", "failed", Detail(("code", problem.Failure.Value.Code), ("detail", problem.Failure.Value.Detail)));
 
-        // 6 roll back to exactly what ran before
-        var back = liveEmpty ? Canonical.Write(new JsonObject { ["admin"] = new JsonObject { ["listen"] = settings.AdminListen } }) : liveCanonical;
-        var backDigest = liveEmpty ? Canonical.Digest(back) : liveDigest;
-        var restore = await gateway.LoadAsync(back, false, ct);
-        var restored = restore.Outcome == LoadOutcome.Loaded
-            && await gateway.ReadConfigAsync(ct) is { Ok: true } again && again.Value.Trim() != "null" && Canonical.Digest(Canonical.Normalize(again.Value)) == backDigest
-            && await gateway.CanaryAsync(settings, ct);
-        if (restored)
+        // 6 roll back to exactly what ran before (also used by the watch)
+        var (ok, why) = await RollBack();
+        if (ok)
         {
             steps.Add("rollback", "ok");
             await sync.Restore(CancellationToken.None);
             await Finish("rolled_back", problem.Failure.Value.Code, problem.Failure.Value.Detail);
             return await End(ApplyState.RolledBack, problem.Failure.Value.Code, problem.Failure.Value.Detail);
         }
-        steps.Add("rollback", "failed", Detail(("message", restore.Message)));
+        steps.Add("rollback", "failed", Detail(("message", why)));
         await Finish("failed", "rollback.failed", problem.Failure.Value.Detail);
         return await End(ApplyState.Failed, "rollback.failed", problem.Failure.Value.Detail);
+    }
+
+    /// <summary>
+    /// The watch of a tool's apply: the locked hosts (and the canary) are asked every interval for the window. Returns the first host that was red for <see cref="WatchRedRounds"/> rounds in a row ("canary" for the canary), or null.
+    /// Red = no handshake or a 5xx (a sign-in redirect is fine). One red round is a restarting upstream, three are a cut-off.
+    /// </summary>
+    private async Task<string?> WatchAsync(ProxySettings settings, IReadOnlyCollection<string> hosts, CancellationToken ct)
+    {
+        var rounds = Math.Max(1, (int)(WatchWindow / (WatchInterval <= TimeSpan.Zero ? TimeSpan.FromSeconds(1) : WatchInterval)));
+        var red = new Dictionary<string, int>();
+        for (var i = 0; i < rounds; i++)
+        {
+            if (i > 0) await Delay(WatchInterval, ct);
+            foreach (var host in hosts.Append("canary"))
+            {
+                bool green;
+                if (host == "canary") green = await gateway.CanaryAsync(settings, ct);
+                else { var p = await gateway.ProbeAsync(settings, host, "/", ct); green = p.Handshake && p.Status is { } st && st < 500; }
+                red[host] = green ? 0 : red.GetValueOrDefault(host) + 1;
+                if (red[host] >= WatchRedRounds) return host;
+            }
+        }
+        return null;
     }
 
     private enum Seen { Candidate, Old, Nothing }
