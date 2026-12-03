@@ -156,7 +156,7 @@ internal sealed class ListRow(ShieldListView l, FormState state, bool canWrite) 
         else if (l.Live) { h.Class("ok"u8); h.T("sh.state.live"); }
         else { h.Class("warn"u8); h.T("sh.state.waits"); }
         h.Close(Tag.Span);
-        h.Open(Tag.A); h.Class("btn"u8); h.Class("mini"u8); h.Class("quiet"u8); h.Set(Attr.Href, l.Home); h.NewTab();
+        h.Open(Tag.A); h.Class("btn"u8); h.Class("sm"u8); h.Class("quiet"u8); h.Set(Attr.Href, l.Home); h.NewTab();
         Icon.Write(ref h, "external"); h.T("sh.source"); h.Close(Tag.A);
         h.Close(Tag.Div);
         h.Close(Tag.Div);

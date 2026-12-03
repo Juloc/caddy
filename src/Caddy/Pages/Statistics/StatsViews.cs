@@ -167,7 +167,7 @@ internal sealed class StatsViewBody(StatsView v, ReaderLine? reader, StatsParams
             h.Close(Tag.Span);
             h.Open(Tag.Span); h.Class("st-num"u8); h.Text(number(r)); h.Close(Tag.Span);
             h.Open(Tag.Span); h.Class("st-two"u8);
-            if (kind == "clients" && r.BlockAddress is not null) { h.Open(Tag.A); h.Class("btn"u8); h.Class("mini"u8); h.Class("quiet"u8); h.Set(Attr.Href, "/statistics/block?address=" + Uri.EscapeDataString(r.BlockAddress)); h.T("prot.block"); h.Close(Tag.A); }
+            if (kind == "clients" && r.BlockAddress is not null) { h.Open(Tag.A); h.Class("btn"u8); h.Class("sm"u8); h.Class("quiet"u8); h.Set(Attr.Href, "/statistics/block?address=" + Uri.EscapeDataString(r.BlockAddress)); h.T("prot.block"); h.Close(Tag.A); }
             else Bytes(ref h, r.Bytes);
             h.Close(Tag.Span);
             h.Close(Tag.Li);

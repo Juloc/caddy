@@ -75,7 +75,7 @@ internal sealed class OverviewHead(ProxyLiveView view, bool canApply) : ICompone
         if (fault)
         {
             new PostButton("/overview/recheck", "ov.recheck") { Kind = ButtonKind.Tonal, Mini = false }.Write(ref h);
-            if (s.LiveRevisionId is { } live && canApply) { h.Open(Tag.A); h.Class("btn"u8); h.Class("danger"u8); h.SetUrl(Attr.Href, "/apply/back/", live); h.T("ov.rollback"); h.Close(Tag.A); }
+            if (s.LiveRevisionId is { } live && canApply) { h.Open(Tag.A); h.Class("btn"u8); h.Class("dgo"u8); h.SetUrl(Attr.Href, "/apply/back/", live); h.T("ov.rollback"); h.Close(Tag.A); }
         }
         else if (s.Banner == "empty") { if (canApply) new LinkButton("/apply", "ov.restore", ButtonKind.Primary).Write(ref h); }
         else if (s.PendingChanges > 0 || s.Drift) { if (canApply) new LinkButton("/apply", "ov.apply", ButtonKind.Primary).Write(ref h); }

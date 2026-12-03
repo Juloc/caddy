@@ -197,7 +197,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
     {
         if (n.Route is not { } r)
         {
-            h.Open(Tag.A); h.Class("btn"u8); h.Class("mini"u8); h.Class("quiet"u8); h.Class("icon-only"u8);
+            h.Open(Tag.A); h.Class("btn"u8); h.Class("sm"u8); h.Class("quiet"u8); h.Class("icon-only"u8);
             EditLink(ref h, n); h.AttrT(Attr.AriaLabel, "rt.add_route_here"); h.AttrT(Attr.Title, "rt.add_route_here");
             Icon.Write(ref h, Ic.Plus);
             h.Close(Tag.A);
@@ -206,7 +206,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
         if (r.Label != "*")
         {
             // the public address of the route: a plain link (the page works without script); the person leaves Caddy for it, so it opens in a new tab
-            h.Open(Tag.A); h.Class("btn"u8); h.Class("mini"u8); h.Class("quiet"u8); h.Class("icon-only"u8);
+            h.Open(Tag.A); h.Class("btn"u8); h.Class("sm"u8); h.Class("quiet"u8); h.Class("icon-only"u8);
             h.Set(Attr.Href, "https://" + n.Host + (r.PathPrefix == "/" ? "" : r.PathPrefix)); h.NewTab();
             h.AttrT(Attr.AriaLabel, "rt.open"); h.AttrT(Attr.Title, "rt.open");
             Icon.Write(ref h, "external");
@@ -218,7 +218,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
     private static void GroupButtons(ref Html h, RouteDomain domain, bool canWrite)
     {
         if (!canWrite) return;
-        h.Open(Tag.A); h.Class("btn"u8); h.Class("mini"u8); h.Class("quiet"u8); h.Class("icon-only"u8);
+        h.Open(Tag.A); h.Class("btn"u8); h.Class("sm"u8); h.Class("quiet"u8); h.Class("icon-only"u8);
         h.Set(Attr.Href, "/routes/new?domain=" + domain.Id); h.AttrT(Attr.AriaLabel, "rt.add_route_here"); h.AttrT(Attr.Title, "rt.add_route_here");
         Icon.Write(ref h, Ic.Plus);
         h.Close(Tag.A);
