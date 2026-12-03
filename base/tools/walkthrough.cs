@@ -357,6 +357,7 @@ var skippedBehaviours = new List<string>();
                 await cdp.Send("Emulation.setDeviceMetricsOverride", new JsonObject { ["width"] = view.Width, ["height"] = Math.Clamp((int)m["height"]!, view.Height, pictures.Count > 0 ? 8000 : 6000), ["deviceScaleFactor"] = pictures.Count > 0 ? view.Scale : 1, ["mobile"] = false });
                 await Task.Delay(150);
             }
+            if (pictures.Count > 0 && page.EndsWith("menu")) { await Eval("document.getElementById('person-menu')?.showPopover()"); await Task.Delay(400); }
             if (takePicture)
             {
                 var shot = await cdp.Send("Page.captureScreenshot", new JsonObject { ["format"] = "png" });
