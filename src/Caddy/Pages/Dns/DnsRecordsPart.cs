@@ -84,7 +84,7 @@ public sealed class DnsRecordsPart(ReadDnsListed list, ReadDnsTabState state, Ti
 
     private static void Link(ref Html h, string href, string labelKey, string icon, bool main, bool danger = false)
     {
-        h.Open(Tag.A); h.Class("btn"u8); h.Class("mini"u8);
+        h.Open(Tag.A); h.Class("btn"u8); h.Class("sm"u8);
         if (!main) { h.Class("quiet"u8); h.Class("icon-only"u8); }
         if (danger) h.Class("danger-ink"u8);
         h.Set(Attr.Href, href);

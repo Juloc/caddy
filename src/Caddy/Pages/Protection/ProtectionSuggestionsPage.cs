@@ -44,7 +44,7 @@ public sealed class ProtectionSuggestionsPage(ReadSuggestions read) : Page
     private void Buttons(ref Html h, SuggestionView s)
     {
         if (!_canWrite || s.Hits.Count == 0) return;
-        h.Open(Tag.A); h.Class("btn"u8); h.Class("mini"u8); h.Set(Attr.Href, BlockAddress(h.Texts, s)); h.T("prot.block"); h.Close(Tag.A);
+        h.Open(Tag.A); h.Class("btn"u8); h.Class("sm"u8); h.Set(Attr.Href, BlockAddress(h.Texts, s)); h.T("prot.block"); h.Close(Tag.A);
     }
 
     public override void Define(PageBody page)

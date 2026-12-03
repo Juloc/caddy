@@ -57,7 +57,7 @@ public sealed class ProtectionPage(ReadBlocksPage read, TimeProvider clock) : Pa
         if (!_canWrite) return;
         // "Never block again" first, and an invisible place of the same size where a row has none, so "Release" stands in one column in every row
         if (b.Source == "auto") RowAction.Link(ref h, "/protection/blocks/", b.Id, "/never", "prot.never", "shield");
-        else { h.Open(Tag.Span); h.Class("btn"u8); h.Class("mini"u8); h.Class("quiet"u8); h.Class("icon-only"u8); h.Class("pr-act-gap"u8); h.Set(Attr.AriaHidden, "true"); Icon.Write(ref h, "shield"); h.Close(Tag.Span); }
+        else { h.Open(Tag.Span); h.Class("btn"u8); h.Class("sm"u8); h.Class("quiet"u8); h.Class("icon-only"u8); h.Class("pr-act-gap"u8); h.Set(Attr.AriaHidden, "true"); Icon.Write(ref h, "shield"); h.Close(Tag.Span); }
         RowAction.Post(ref h, "/protection/blocks/", b.Id, "/release", "prot.release", "x", RowKind.Main, "go", "1", _here);       // the main action of a block row: it stays beside the row on a phone (an x: the block is taken away; a tick read as "done")
     }
 

@@ -12,7 +12,7 @@
 @media (max-width: 599px) { .st-host { flex: 1 1 100%; } .st-host .field { flex: 1 1 auto; min-width: 0; } }
 
 /* the four numbers share the width of the column beside the live log: four to a row where they fit (the base's strip asks 190 px a box, which makes three and a lonely fourth) */
-@media (min-width: 600px) { .st-main .number-strip.grid { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); } }
+@media (min-width: 600px) { .st-main .trio.n4 { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); } }
 
 
 .st-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: var(--s4); align-items: start; }

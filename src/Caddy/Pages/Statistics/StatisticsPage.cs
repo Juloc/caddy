@@ -35,7 +35,7 @@ public sealed class StatisticsPage(ReadStatsHosts hosts, ReadLiveLog log) : Page
         page.Title("nav.stats").Layout("stack l");
         page.Add(new StatsFilters(_p, _hosts));
         page.Add(new Grid("st-grid",
-            new Deferred(_p.Href("/statistics/view"), 1720, 2400) { Uses = ["p/StatisticsPage.css", "c/Chart.css", "c/Chart.js", "c/Meter.css"] },
+            new Deferred(_p.Href("/statistics/view"), 1720, 2400) { Uses = ["p/StatisticsPage.css", "c/Chart.js"] },
             new StatsLogFeed(_rows, _p.ShowOwn, _p.Host is not null)));
     }
 }
