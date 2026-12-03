@@ -16,7 +16,7 @@ public sealed class ProxyBackground(IProxyGateway gateway, ApplyEngine engine, I
             try
             {
                 var read = await gateway.ReadConfigAsync(stop);
-                if (read.Ok) await engine.ReconcileAsync(read.Value, stop);
+                if (read.Ok && !engine.Applying) await engine.ReconcileAsync(read.Value, stop);   // not while an apply (and its watch) runs: its lock is held
                 return;
             }
             catch (Exception e) when (e is not OperationCanceledException)

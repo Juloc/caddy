@@ -1508,3 +1508,4 @@ aitool.apply_staged.title = Apply the staged routes
 aitool.apply_staged.text = Applies the staged routes to the live proxy, watches the locked hosts for a minute and goes back by itself if one stays down.
 aitool.rollback_to_last_good.title = Go back to the last good state
 aitool.rollback_to_last_good.text = Applies the revision before the live one, with the same guard and watch.
+err.discard.not_yours = The draft holds changes that were made in the page, not by a tool. A tool does not drop them.
