@@ -200,4 +200,4 @@ Decisions of the base chief for the pilot of base 1.0 (the owner lets the chats 
 - **The reads that call the DNS provider, the raw log lines (client addresses) and a page's own composed views are `[NoTool]`** with that reason; the provider area (accounts, calls) and the apps' access area are kept from the AI as a whole, since they sit next to secrets.
 - **`Danger.Dangerous` on deletes, applies (proxy and DNS), blocks, trusting an address, and the grants of apps**; the staged changes (routes, domains, DNS records) stay `Routine` because nothing reaches the live proxy before an apply, and the apply is `Dangerous`.
 - **The provider pages keep `KeepOnStepUp`** next to base's resume: the post is repeated after the proof (it writes only in the one service that has the step-up), and `KeepOnStepUp` still fills the form if the resume is lost.
-
+- **The tool descriptions live in `src/Caddy/Texts/tools.en.txt`** (one factual line per `[Tool]`, English only, as base 1.3 requires at start), embedded with `WithCulture="false"` so MSBuild does not read `.en` as a language; all 37 tools only read, so no `aitool.*` texts are needed.
