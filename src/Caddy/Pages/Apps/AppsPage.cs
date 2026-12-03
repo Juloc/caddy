@@ -103,7 +103,7 @@ public sealed class AppsPage(ReadAppList read) : Page
         h.Open(Tag.Div); h.Class("ap-detail"u8);
         May(ref h, g);
         h.Open(Tag.Div); h.Class("ap-more"u8);
-        h.Open(Tag.A); h.Class("btn"u8); h.Class("mini"u8); h.SetUrl(Attr.Href, "/apps/", g.Id); h.T("ap.more"); h.Close(Tag.A);
+        h.Open(Tag.A); h.Class("btn"u8); h.Class("sm"u8); h.SetUrl(Attr.Href, "/apps/", g.Id); h.T("ap.more"); h.Close(Tag.A);
         h.Close(Tag.Div);
         h.Close(Tag.Div);
     }

@@ -121,7 +121,7 @@ public sealed class ProtectionRulesPage(ReadRules read) : Page
 
     private void Buttons(ref Html h, RuleDef r)
     {
-        h.Open(Tag.A); h.Class("btn"u8); h.Class("mini"u8); h.Class("quiet"u8); h.Class("icon-only"u8);
+        h.Open(Tag.A); h.Class("btn"u8); h.Class("sm"u8); h.Class("quiet"u8); h.Class("icon-only"u8);
         h.Set(Attr.Href, "/protection/rules/" + r.Key); h.AttrT(Attr.AriaLabel, "rt.edit"); h.AttrT(Attr.Title, "rt.edit");
         Icon.Write(ref h, Ic.Edit);
         h.Close(Tag.A);
