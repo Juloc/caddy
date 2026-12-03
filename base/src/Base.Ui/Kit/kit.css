@@ -2693,12 +2693,12 @@ a.row.danger:hover, button.row.danger:hover { background: color-mix(in oklab, va
 
 /* ---- dark, as the reference redoes it: a plain button is a faint white surface on a black shadow, a card is solid (no blur), the field is a faint white, the pill a deep tone of the colour, a tag a little richer ---- */
 @media (prefers-color-scheme: dark) {
-  :root:not([data-scheme="light"]) .btn:not(.go):not(.dgo):not(.ghost):not(.sm):not(.step > .btn) { background: oklch(1 0 0 / 0.06); box-shadow: 0 10px 24px -14px oklch(0 0 0 / 0.8); }
+  :root:not([data-scheme="light"]) .btn:not(.go):not(.dgo):not(.ghost):not(.sm):not(.step > .btn) { background: oklch(1 0 0 / 0.06); box-shadow: 0 8px 20px -16px oklch(0 0 0 / 0.22); }
   :root:not([data-scheme="light"]) :is(.card, .delrow, .resbox, .block, .side) { backdrop-filter: none; -webkit-backdrop-filter: none; }
   :root:not([data-scheme="light"]) .pill { background: oklch(from var(--accent-base) 0.25 min(c, 0.075) h); }
   :root:not([data-scheme="light"]) .badge { filter: saturate(1.1) brightness(1.08); }
 }
-:root[data-scheme="dark"] .btn:not(.go):not(.dgo):not(.ghost):not(.sm):not(.step > .btn) { background: oklch(1 0 0 / 0.06); box-shadow: 0 10px 24px -14px oklch(0 0 0 / 0.8); }
+:root[data-scheme="dark"] .btn:not(.go):not(.dgo):not(.ghost):not(.sm):not(.step > .btn) { background: oklch(1 0 0 / 0.06); box-shadow: 0 8px 20px -16px oklch(0 0 0 / 0.22); }
 :root[data-scheme="dark"] :is(.card, .delrow, .resbox, .block, .side) { backdrop-filter: none; -webkit-backdrop-filter: none; }
 :root[data-scheme="dark"] .pill { background: oklch(from var(--accent-base) 0.25 min(c, 0.075) h); }
 :root[data-scheme="dark"] .badge { filter: saturate(1.1) brightness(1.08); }
@@ -2797,9 +2797,9 @@ html body .pillbox > nav.pill { display: flex !important; }
 
 /* ---- dark (decision 357): the dangerous button is calm red glass, the danger colour at 14 % behind danger text, with the button's own shadow in that colour ---- */
 @media (prefers-color-scheme: dark) {
-  :root:not([data-scheme="light"]) .btn.dgo:not(.ghost), :root:not([data-scheme="light"]) .btn.dgo:not(.ghost):hover, :root:not([data-scheme="light"]) .btn.dgo:not(.ghost):active { background: oklch(from var(--danger) l c h / 0.14); color: var(--danger); box-shadow: 0 1px 2px oklch(from var(--danger) l c h / 0.12), 0 10px 22px -14px oklch(from var(--danger) l c h / 0.45); }
+  :root:not([data-scheme="light"]) .btn.dgo:not(.ghost), :root:not([data-scheme="light"]) .btn.dgo:not(.ghost):hover, :root:not([data-scheme="light"]) .btn.dgo:not(.ghost):active { background: oklch(from var(--danger) l c h / 0.14); color: var(--danger); box-shadow: 0 1px 2px oklch(0 0 0 / 0.25); }
 }
-:root[data-scheme="dark"] .btn.dgo:not(.ghost), :root[data-scheme="dark"] .btn.dgo:not(.ghost):hover, :root[data-scheme="dark"] .btn.dgo:not(.ghost):active { background: oklch(from var(--danger) l c h / 0.14); color: var(--danger); box-shadow: 0 1px 2px oklch(from var(--danger) l c h / 0.12), 0 10px 22px -14px oklch(from var(--danger) l c h / 0.45); }
+:root[data-scheme="dark"] .btn.dgo:not(.ghost), :root[data-scheme="dark"] .btn.dgo:not(.ghost):hover, :root[data-scheme="dark"] .btn.dgo:not(.ghost):active { background: oklch(from var(--danger) l c h / 0.14); color: var(--danger); box-shadow: 0 1px 2px oklch(0 0 0 / 0.25); }
 
 /* ---- look-13, round 3 (the paddings, measured against "Reference parts"): a list of rows stands in a card with the card's own inner padding (a row reaches 10 px past its content, so a card with none cut the tiles and the tags at its edge); a second line wraps on a phone; a tab bar is as wide as its tabs on a wide screen; a sheet has one inset (blocks 22 px, text 24 px, as the reference's approval sheet) and two equal buttons ---- */
 .card.flush:has(> .list) { padding: 8px 18px 10px; overflow: visible; }
@@ -2816,10 +2816,32 @@ html body .pillbox > nav.pill { display: flex !important; }
 .sheet-foot .btn.ghost:not(.dgo):not(.icon-only) { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px oklch(from var(--shc) l c h / 0.08), 0 8px 22px -14px oklch(from var(--shc) l c h / 0.45); }
 .sheet-foot .btn.ghost:not(.dgo):not(.icon-only):hover { background: var(--surface); transform: translateY(-1px); box-shadow: 0 2px 4px oklch(from var(--shc) l c h / 0.08), 0 14px 28px -14px oklch(from var(--shc) l c h / 0.5); }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-scheme="light"]) .sheet-foot .btn.ghost:not(.dgo):not(.icon-only), :root:not([data-scheme="light"]) .sheet-foot .btn.ghost:not(.dgo):not(.icon-only):hover { background: oklch(1 0 0 / 0.06); box-shadow: 0 10px 24px -14px oklch(0 0 0 / 0.8); }
+  :root:not([data-scheme="light"]) .sheet-foot .btn.ghost:not(.dgo):not(.icon-only), :root:not([data-scheme="light"]) .sheet-foot .btn.ghost:not(.dgo):not(.icon-only):hover { background: oklch(1 0 0 / 0.06); box-shadow: 0 8px 20px -16px oklch(0 0 0 / 0.22); }
 }
-:root[data-scheme="dark"] .sheet-foot .btn.ghost:not(.dgo):not(.icon-only), :root[data-scheme="dark"] .sheet-foot .btn.ghost:not(.dgo):not(.icon-only):hover { background: oklch(1 0 0 / 0.06); box-shadow: 0 10px 24px -14px oklch(0 0 0 / 0.8); }
+:root[data-scheme="dark"] .sheet-foot .btn.ghost:not(.dgo):not(.icon-only), :root[data-scheme="dark"] .sheet-foot .btn.ghost:not(.dgo):not(.icon-only):hover { background: oklch(1 0 0 / 0.06); box-shadow: 0 8px 20px -16px oklch(0 0 0 / 0.22); }
 @media (prefers-color-scheme: dark) { :root:not([data-scheme="light"]) .sheet.as-page .sheet-foot { background: var(--lifted); } }     /* the foot is the sheet's own colour in dark (it was the page's, a darker band) */
 :root[data-scheme="dark"] .sheet.as-page .sheet-foot { background: var(--lifted); }
 .table.rich .t-acts .btn.sm:is(.tick, .done) { margin: 0; }     /* a ticked row stood 4 px wider than an open one: its button carried a 2 px margin of its own */
 .sheet-body > .block + p { margin: 16px 2px 0; }     /* the sentence under the values of a question (confirm dialogs) */
+
+/* ---- dark, the black whisper (decision 361): every shadow is black at a low alpha, the card keeps a trace of the accent (--sh in tokens.css); light is untouched ---- */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-scheme="light"]) .chip:not([aria-pressed="true"]):not(.on):not(.add) { box-shadow: 0 8px 20px -16px oklch(0 0 0 / 0.22); }
+  :root:not([data-scheme="light"]) .step > .btn.btn, :root:not([data-scheme="light"]) .step > .btn.btn:hover { box-shadow: 0 8px 20px -16px oklch(0 0 0 / 0.22); }
+  :root:not([data-scheme="light"]) .mini .thumb, :root:not([data-scheme="light"]) .capsule-item[aria-current="page"], :root:not([data-scheme="light"]) .tabbar-item[aria-current="page"], :root:not([data-scheme="light"]) .tabbar-item[aria-selected="true"] { box-shadow: 0 4px 12px -8px oklch(0 0 0 / 0.22); }
+  :root:not([data-scheme="light"]) .btn.go, :root:not([data-scheme="light"]) .btn.go:hover, :root:not([data-scheme="light"]) .btn.go:active, :root:not([data-scheme="light"]) .btn-split > .split-more, :root:not([data-scheme="light"]) .pill .tab[aria-current="page"], :root:not([data-scheme="light"]) .pill > a.on { box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.22), 0 10px 22px -16px oklch(0 0 0 / 0.20); }
+  :root:not([data-scheme="light"]) .btn.go:focus-visible { box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.22), 0 10px 22px -16px oklch(0 0 0 / 0.20), 0 0 0 4px var(--accent-soft); }
+  :root:not([data-scheme="light"]) .pill { box-shadow: 0 14px 32px -20px oklch(0 0 0 / 0.30); }
+  :root:not([data-scheme="light"]) .switch input:checked + .sw, :root:not([data-scheme="light"]) .switch[aria-checked="true"] > .sw, :root:not([data-scheme="light"]) button.sw[aria-checked="true"] { box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.18), 0 4px 12px -8px oklch(0 0 0 / 0.20); }
+  :root:not([data-scheme="light"]) .sheet, :root:not([data-scheme="light"]) .sheet.as-page, :root:not([data-scheme="light"]) .phone div.sheet { box-shadow: 0 -16px 50px -30px oklch(0 0 0 / 0.25); }
+  @media (min-width: 600px) { :root:not([data-scheme="light"]) :is(.sheet, .sheet.as-page) { box-shadow: 0 24px 70px -34px oklch(0 0 0 / 0.25); } }
+}
+:root[data-scheme="dark"] .chip:not([aria-pressed="true"]):not(.on):not(.add) { box-shadow: 0 8px 20px -16px oklch(0 0 0 / 0.22); }
+:root[data-scheme="dark"] .step > .btn.btn, :root[data-scheme="dark"] .step > .btn.btn:hover { box-shadow: 0 8px 20px -16px oklch(0 0 0 / 0.22); }
+:root[data-scheme="dark"] .mini .thumb, :root[data-scheme="dark"] .capsule-item[aria-current="page"], :root[data-scheme="dark"] .tabbar-item[aria-current="page"], :root[data-scheme="dark"] .tabbar-item[aria-selected="true"] { box-shadow: 0 4px 12px -8px oklch(0 0 0 / 0.22); }
+:root[data-scheme="dark"] .btn.go, :root[data-scheme="dark"] .btn.go:hover, :root[data-scheme="dark"] .btn.go:active, :root[data-scheme="dark"] .btn-split > .split-more, :root[data-scheme="dark"] .pill .tab[aria-current="page"], :root[data-scheme="dark"] .pill > a.on { box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.22), 0 10px 22px -16px oklch(0 0 0 / 0.20); }
+:root[data-scheme="dark"] .btn.go:focus-visible { box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.22), 0 10px 22px -16px oklch(0 0 0 / 0.20), 0 0 0 4px var(--accent-soft); }
+:root[data-scheme="dark"] .pill { box-shadow: 0 14px 32px -20px oklch(0 0 0 / 0.30); }
+:root[data-scheme="dark"] .switch input:checked + .sw, :root[data-scheme="dark"] .switch[aria-checked="true"] > .sw, :root[data-scheme="dark"] button.sw[aria-checked="true"] { box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.18), 0 4px 12px -8px oklch(0 0 0 / 0.20); }
+:root[data-scheme="dark"] .sheet, :root[data-scheme="dark"] .sheet.as-page, :root[data-scheme="dark"] .phone div.sheet { box-shadow: 0 -16px 50px -30px oklch(0 0 0 / 0.25); }
+@media (min-width: 600px) { :root[data-scheme="dark"] :is(.sheet, .sheet.as-page) { box-shadow: 0 24px 70px -34px oklch(0 0 0 / 0.25); } }
