@@ -10,4 +10,4 @@ if (exec 3<>/dev/tcp/127.0.0.1/15432) 2>/dev/null; then   # the database passwor
 else
   echo "no test database on 127.0.0.1:15432: the database tests are skipped"
 fi
-nice -n 10 dotnet test tests/Caddy.Tests "$@"
+if command -v nice >/dev/null 2>&1; then nice -n 10 dotnet test tests/Caddy.Tests "$@"; else dotnet test tests/Caddy.Tests "$@"; fi   # nice where it exists (not in Git Bash on Windows)
