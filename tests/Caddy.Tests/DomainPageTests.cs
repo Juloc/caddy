@@ -162,7 +162,7 @@ public sealed class DomainPageTests
         Assert.Contains("d001.example.com", first);
         Assert.Contains("d025.example.com", first);
         Assert.DoesNotContain("d026.example.com", first);                                         // twenty-five to a page
-        Assert.Contains("class=\"ring ", first);
+        Assert.Contains("class=\"dial ", first);
         Assert.Contains("8 days left", first);                                                     // the certificate that runs out, in the colour of its state
         var next = System.Text.RegularExpressions.Regex.Match(first, "href=\"(/domains\\?after=[^\"]+)\" rel=\"next\"").Groups[1].Value.Replace("&amp;", "&");
         Assert.NotEmpty(next);

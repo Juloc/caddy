@@ -3,7 +3,7 @@ name: caddy
 
 services:
   caddy-app:
-    image: ghcr.io/juloc/caddy:0.4.1
+    image: ghcr.io/juloc/caddy:0.5.0
     restart: unless-stopped
     environment:
       BASE_DB: "Host=db;Database=app;Username=app;Password=caddy"
@@ -28,7 +28,7 @@ services:
       - db:/var/lib/postgresql
 
   caddy:
-    image: ghcr.io/juloc/caddy-proxy:0.4.1
+    image: ghcr.io/juloc/caddy-proxy:0.5.0
     restart: unless-stopped
     ports:
       - "80:80"
