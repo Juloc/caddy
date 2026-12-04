@@ -390,6 +390,10 @@ internal sealed class PageRunner(ObjectFactory make, string[] ownFiles, PageAttr
 
         switch (result.Which)
         {
+            case PageResult.Kind.RedirectOut:
+                await RedirectOutAsync(ctx, scope, caller, result, t0, t1);
+                return;
+
             case PageResult.Kind.Redirect:
                 if (result.SessionToken is { } session)
                     ctx.Response.Cookies.Append(Cookies.SessionName(app, request.IsHttps), session, Cookies.Options(request, TimeSpan.FromDays(Cookies.SessionDays)));
@@ -577,6 +581,25 @@ internal sealed class PageRunner(ObjectFactory make, string[] ownFiles, PageAttr
         if (back is not null) parts.Add("next=" + Uri.EscapeDataString(back));
         if (resumeId is not null) parts.Add("resume=" + resumeId);              // base64url: nothing to escape
         return parts.Count == 0 ? StepUpRule.ConfirmPath : StepUpRule.ConfirmPath + "?" + string.Join('&', parts);
+    }
+
+    /// <summary>
+    /// The answer of <see cref="PageResult.RedirectOut"/>: checked by <see cref="OutRedirect"/> (with the environment: only Development lets a loopback address use http and any port), then a page that moves on to the normalised address (<see cref="GoOn"/>). A refusal is a mistake of the
+    /// code of the page: it is logged (host and path, never the query or the fragment) and the answer is a 500 that names nothing of the address.
+    /// </summary>
+    private async Task RedirectOutAsync(HttpContext ctx, RequestScope scope, Caller? caller, PageResult result, long t0, long t1)
+    {
+        var development = (ctx.RequestServices.GetService<Microsoft.AspNetCore.Hosting.IWebHostEnvironment>() ?? ctx.RequestServices.GetService<Microsoft.Extensions.Hosting.IHostEnvironment>()) is { } env && Microsoft.Extensions.Hosting.HostEnvironmentEnvExtensions.IsDevelopment(env);
+        var to = result.Out;
+        if (OutRedirect.Refusal(to, result.OutHosts, development) is { } why)
+        {
+            log.LogError("Page {Route} wanted to redirect out to {Target}: refused, {Reason}", info.Route, OutRedirect.ForLog(to), why);
+            await Plain(ctx, new Error(ErrorKind.Failed, "failed", "The redirect was refused."), caller);
+            return;
+        }
+        log.LogInformation("Page {Route} redirects out to {Target}", info.Route, OutRedirect.ForLog(to));
+        SetCounts(ctx, scope, 0, t0, t1);
+        await GoOn.WriteAsync(ctx, SetFor(ctx, caller), to!.AbsoluteUri);
     }
 
     private static void SeeOther(HttpContext ctx, RequestScope scope, string to, long t0, long t1)
