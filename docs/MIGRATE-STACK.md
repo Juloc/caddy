@@ -31,7 +31,7 @@ Put the new `docker-compose.yml` (tags set to the released version) into a new f
 cd ~/stacks/caddy && docker compose create && docker volume ls | grep ' caddy_'      # four volumes
 ```
 
-If this says the network `julos-edge` or its address is taken, another stack holds it: the file wants `10.89.1.0/29` with Caddy at `10.89.1.2`.
+If this says the network `julos-edge` or its address is taken, another stack holds it: the file wants `172.30.89.0/29` with Caddy at `172.30.89.2`.
 
 ## 3. Stop the old app and take the data (the old Caddy keeps serving)
 
@@ -118,6 +118,6 @@ On the test stack with made-up data: the new files start from nothing (`docker c
 
 ## Done (2026-11-28)
 
-The owner's server moved with these steps. Differences from the plan: `trial.yml` also kept Caddy off the networks (`networks: !override [default]`), because the old Caddy still held `10.89.1.2` on `julos-edge`; `proxy.trusted` was set to the new stack's subnet plus `proxy` before the first apply; the live revision was applied once through `/api/proxy/apply` (the app saw no drift against the empty Caddy, so the page offered no button). The cut-over was not run detached and dropped the web terminal, see above. Old containers removed afterwards with `docker compose down` (volumes kept).
+The owner's server moved with these steps. Differences from the plan: `trial.yml` also kept Caddy off the networks (`networks: !override [default]`), because the old Caddy still held `172.30.89.2` on `julos-edge`; `proxy.trusted` was set to the new stack's subnet plus `proxy` before the first apply; the live revision was applied once through `/api/proxy/apply` (the app saw no drift against the empty Caddy, so the page offered no button). The cut-over was not run detached and dropped the web terminal, see above. Old containers removed afterwards with `docker compose down` (volumes kept).
 
-After the first restart of the server (2026-11-28) Caddy did not start: JulOS joined `julos-edge` without a fixed address, started first and got `10.89.1.2`, so Caddy's fixed address was taken ("Address already in use"). Fixed in two places: JulOS has the fixed `10.89.1.3` (its stack file in the owner's docker repository), and Caddy's file gives the network `ip_range: 10.89.1.4/30`, so Docker hands out automatic addresses only from `.4`. The range takes effect when the network is created again (it cannot be changed on an existing network).
+After the first restart of the server (2026-11-28) Caddy did not start: JulOS joined `julos-edge` without a fixed address, started first and got `172.30.89.2`, so Caddy's fixed address was taken ("Address already in use"). Fixed in two places: JulOS has the fixed `172.30.89.3` (its stack file in the owner's docker repository), and Caddy's file gives the network `ip_range: 172.30.89.4/30`, so Docker hands out automatic addresses only from `.4`. The range takes effect when the network is created again (it cannot be changed on an existing network).
