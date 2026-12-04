@@ -52,7 +52,7 @@ networks:
     name: julos-edge
     ipam:
       config:
-        - subnet: 172.30.89.0/29
+        - subnet: 172.30.89.0/29   # an example range: take any free private /29 of your server
           ip_range: 172.30.89.4/30   # automatic addresses only from .4: .2 (Caddy) and .3 (JulOS) are never handed to another container
 
 volumes:
