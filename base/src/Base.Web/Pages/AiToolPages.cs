@@ -102,7 +102,7 @@ internal sealed class AiToolPage(ReadFreedTools read, FreeTool free, UnfreeTool 
         if (t is { HasUndo: true }) body.Add(new Muted("aitools.undo_hint"));
         IComponent[] stacked = [new El(Tag.Div, [.. body]).Class("stack")];
         page.Title("aitools.title").AddDialog(new DialogCard("aitools.change_title", AiToolsPage.Address, stacked, [],
-            [new LinkButton(AiToolsPage.Address, "common.cancel", ButtonKind.Quiet), new Button("aitools.save") { FormId = id, IconName = Ic.Check }]));
+            [new LinkButton(AiToolsPage.Address, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("aitools.save") { FormId = id, IconName = Ic.Check }]));
     }
 
     /// <summary>What the person is about to change, as the reference shows what an AI asks for: the words of the tool, and the facts to check in a values box (the tool, how it is now, whether it can be undone).</summary>
