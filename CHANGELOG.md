@@ -4,7 +4,9 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
-- **Route tools for the chief's AI** (`docs/ROUTE-TOOLS.md`): stage a route (create, change, switch, delete), preview, apply and roll back, as tools. A tool never changes a locked host (setting `proxy.lockedHosts`: the ways the owner reaches the server) and a tool's apply is refused when one would differ; after the load the locked hosts are watched for a minute and the apply rolls itself back when one stays down. Not released, not deployed; the setting must be filled in the page before the first use.
+## 0.5.0 (2026-12-04)
+
+- **Route tools for the owner's AI** (`docs/ROUTE-TOOLS.md`): stage a route (create, change, switch, delete), preview, apply and roll back, as tools. A tool never changes a locked host (setting `proxy.lockedHosts`: the ways the owner reaches the server) and a tool's apply is refused when one would differ; after the load the locked hosts are watched for a minute and the apply rolls itself back when one stays down. **When updating:** fill in "Gesperrte Hosts" on the proxy settings page before the AI's first use.
 
 ## 0.4.1 (2026-12-03)
 
