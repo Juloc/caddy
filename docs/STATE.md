@@ -6,6 +6,8 @@ Updated 2026-12-01 (the move to base 1.0 merged, not released; the open faults o
 
 **0.5.0 runs on the owner's server** (base 1.3.1, the route tools; update in `docs/migration-1.0.md`). Next on `dev`, straight to 1.0 with no releases in between (the owner, 2026-12-04): the base's dev branch and its folder layout, the owner's UI points, the list of unknown signed-in addresses, the stores on one connection; 1.0 follows base 2.0.0.
 
+**Folder layout (2026-12-04, branch `base-dev-layout`):** the code is in the base's layout: `Data/<Topic>/`, `Logic/<Topic>/`, `Service/<Topic>/`, `Integrations/` (every HTTP client), `Workers/` (every background job). Older notes below name the old feature folders (`src/Caddy/Proxy/`, `Dns/`, `Gate/`, `Protection/`, `Shield/`, `Statistics/`, `Apps/`, `Live/`): read them as `Logic/<Topic>/`.
+
 ## The move to base 1.0 (branch `migrate-1.0`, 2026-12-01, a worktree of this repository; nothing pushed, nothing deployed)
 
 The pilot of base 1.0 (pages rendered by the server from C# components, services in three layers, no build step) on `base/` **1.0.0-dev.4**. **Every page is moved**: Providers, Domains and the DNS tab, Routes and Apply, Apps and the gate's pages, the Overview with its live regions, Protection with the block lists, Statistics, the person's and the proxy's settings. The 0.x kit is gone (`wwwroot` holds the icons only), the import of the old database is deleted, `base/tools/check.sh` is the one check (result in [migration-1.0.md](migration-1.0.md), "The check on the merged state").

@@ -6,7 +6,7 @@ the server (JulOS sits behind it), so **a bad apply must never cut him off**.
 
 ## What was built, and where it differs from the first design
 
-- Tools (`src/Caddy/Service/RouteToolServices.cs`): `StageRouteCreate`, `StageRouteUpdate`, `StageRouteEnabled`, `StageRouteDelete`, `DiscardStaged`, `PreviewStaged`, `ApplyStaged`, `RollbackToLastGood`; descriptions in `Texts/tools.en.txt`.
+- Tools (`src/Caddy/Service/Routes/RouteToolServices.cs`): `StageRouteCreate`, `StageRouteUpdate`, `StageRouteEnabled`, `StageRouteDelete`, `DiscardStaged`, `PreviewStaged`, `ApplyStaged`, `RollbackToLastGood`; descriptions in `Texts/tools.en.txt`.
 - **No `routes.locked` column.** The locked set is the setting `proxy.lockedHosts` alone, read at every check, so there is no second copy to get out of step. The setting is an instance setting; the tool door has none.
 - **All tools are `Danger.Routine`**, also the apply: the base never frees a dangerous tool, and the owner's decision is that the chief's key is freed (no question per call). What protects is the refusal, the guard and the rollback below, not a question.
 - **The history line** is the door's own (TOOL-05: person, way in, client, tool, result, the id of what it made) plus the apply's revision, whose reason is `tool: apply, N changes: host -> target; ...` (up to 500 characters). Host and target are allowed there by the owner's decision of 2026-12-03, a scoped exception to TOOL-05 for these tools only; secrets never. One flag, `RouteToolHistory.IncludeNames`, switches back to the strict form.
