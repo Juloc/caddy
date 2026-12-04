@@ -30,7 +30,7 @@ public sealed class DomainPageTests
 
         // the form is a dialog page; the post makes the domain (the name in lower case, trimmed) and leads to its page
         var form = await kit.PageAsync("/domains/new", admin);
-        Assert.Contains("<dialog class=\"dialog as-page\"", form);
+        Assert.Contains("<dialog class=\"sheet as-page\"", form);
         Assert.Contains("action=\"/domains/new\"", form);
         var made = await kit.SendAsync("/domains/new", admin, ("name", "  Example.COM "), ("certPlan", "wildcard"), ("coverApex", "1"), ("challenge", "dns"), ("dnsProviderId", providerId.ToString()), ("extraWildcards", "os, Pages"));
         Assert.Equal(HttpStatusCode.SeeOther, made.StatusCode);

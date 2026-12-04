@@ -23,7 +23,7 @@ public sealed class DdnsPageTests
         await using var _ = kit;
         var page = $"/domains/{id}/ddns/new";
         var form = await kit.PageAsync(page, admin);
-        Assert.Contains("<dialog class=\"dialog as-page size-l\"", form);
+        Assert.Contains("<dialog class=\"sheet as-page size-l\"", form);
         Assert.Contains("Look at the first run", form);
         Assert.Equal(0, kit.Dns.Lists + kit.Finder.Asked);                                       // the GET asks nobody
 

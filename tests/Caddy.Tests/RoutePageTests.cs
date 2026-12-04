@@ -225,8 +225,8 @@ public class RoutePageTests
         var (form, html) = await kit.VisitAsync($"/routes/new?domain={d}&label=wiki", admin);
         PageKit.Dump("route-new", html);
         Assert.Equal(HttpStatusCode.OK, form.StatusCode);
-        Assert.Contains("<dialog class=\"dialog as-page size-l\"", html);
-        Assert.Contains("<div class=\"dialog-cols\">", html);
+        Assert.Contains("<dialog class=\"sheet as-page size-l\"", html);
+        Assert.Contains("<div class=\"sheet-cols\">", html);
         Assert.Contains("action=\"/routes/new\"", html);
         Assert.Contains("name=\"then\" value=\"apply\"", html); Assert.Contains("name=\"then\" value=\"save\"", html);
         Assert.Contains("value=\"wiki\"", html);
