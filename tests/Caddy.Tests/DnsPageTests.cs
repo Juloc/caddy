@@ -69,7 +69,7 @@ public sealed partial class DnsPageTests
         Assert.Contains("value=\"203.0.113.21\"", edit);
         Assert.Contains("value=\"app\"", edit);
         var del = await kit.PageAsync($"/domains/{id}/dns/records/2/delete", admin);
-        Assert.Contains("<dialog class=\"dialog as-page", del);
+        Assert.Contains("<dialog class=\"sheet as-page", del);
         Assert.Equal(2, kit.Dns.Lists);
         // a record that is not editable, or not there, leads back to the tab (which reads again)
         Assert.Equal($"/domains/{id}/dns?refresh=1", (await kit.GetAsync($"/domains/{id}/dns/records/4/edit", admin)).Headers.Location!.OriginalString);
