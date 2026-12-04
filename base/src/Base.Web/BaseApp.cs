@@ -23,7 +23,7 @@ internal sealed class WebClientReader : IClientReader
 
 /// <summary>
 /// The four calls of an app (pages, services, Data/Logic/Service): <see cref="AddBase"/>, <see cref="StartBaseAsync"/>, <see cref="UseBase"/>, <see cref="MapBase"/>.
-/// Only these settings come from outside (OPS-02, OPS-03): <c>BASE_DB</c>, <c>BASE_DB_PASSWORD_FILE</c>, <c>BASE_DATA</c>, and for tests <c>BASE_SECRET_KEY</c> and <c>BASE_SETUP_CODE</c>.
+/// Only these settings come from outside (OPS-02, OPS-03): <c>BASE_DB</c>, <c>BASE_DB_PASSWORD_FILE</c>, <c>BASE_DATA</c> (which may hold an <c>install.json</c>, decision 370), and for tests <c>BASE_SECRET_KEY</c> and <c>BASE_SETUP_CODE</c>.
 /// </summary>
 public static class BaseApp
 {
@@ -55,6 +55,21 @@ public static class BaseApp
         ApiDoor.Validate(options.Doors, RawDoors.Reserved);      // an own door (SEC-07) may not lie on what the base serves
         options.Connect?.Check();           // a scope that cannot be used stops the start (CONTRACT-03)
         options.Tools.Check();              // the limits of the tool door (TOOL-05)
+        options.Outside?.Check(Microsoft.Extensions.Hosting.HostEnvironmentEnvExtensions.IsDevelopment(builder.Environment));      // a provider that cannot be used stops the start (decision 367)
+        var standIn = OutsideStandInGuard.From(cfg["BASE_OUTSIDE_STANDIN"], builder.Environment);       // Development only: a made-up provider inside the app, for tests and local runs (decision 367)
+        services.AddSingleton(standIn);
+        services.AddSingleton(new OutsideRegistry([.. (options.Outside?.Providers ?? []).Select(standIn.Swap)]));
+        if (standIn.On && options.Outside is { Enabled: true })
+        {
+            services.AddSingleton<OutsideStandInState>();
+            services.AddHostedService<OutsideStandInCheck>();         // the start stops when a real client is stored
+        }
+        services.TryAddSingleton(_ => OutsideHttp.Create());        // the one client that talks to the providers; a test registers its own first
+        services.AddSingleton<OutsideClient>();
+        services.AddSingleton<OutsideConnect>();
+        services.AddSingleton<OutsideTokens>();            // the access token of a person for the app's workers (refreshed one at a time)
+        services.AddSingleton<OutsideRevoker>();
+        if (options.Outside is { Enabled: true }) services.AddHostedService(sp => sp.GetRequiredService<OutsideRevoker>());      // the queue of tokens to revoke is worked only while the app names a provider
         services.AddSingleton(options);
         services.AddSingleton(info);
         services.AddSingleton(options.Connect ?? ConnectOptions.Off);     // before the accounts, which only add the "off" value when nobody did
@@ -78,6 +93,8 @@ public static class BaseApp
         services.AddSingleton<SessionCookie>();          // the hub's flow writes the session cookie by the same rules as the pages (AUTH-02)
         services.AddBaseAi();                            // the AI through the hub (AI-01): the key store and the one client; no code of it is new in 1.0
         services.AddBaseHub();                           // sign-in through the hub: the flow, its tokens, its stores (AUTH-13, AUTH-14); no code of it is new in 1.0
+        services.AddSingleton(sp => new InstallLink(cfg["BASE_DATA"] ?? "data", sp.GetRequiredService<DataSources>(), sp.GetRequiredService<AppConnectionStore>(), sp.GetRequiredService<HubKeyStore>(), sp.GetRequiredService<HubSettingsStore>(),
+            sp.GetRequiredService<HubDirectory>(), sp.GetRequiredService<ConnectClient>(), sp.GetRequiredService<AuditStore>(), sp.GetRequiredService<ILogger<InstallLink>>()));      // the install link of JulOS's Docker app at the first start (decision 370)
         services.AddSingleton<DoorBrand>();
         services.AddHostedService<IdleTrim>();   // memory back after work, once the app is quiet: the hash of a sign-in needs 64 MiB (LESSONS, 0.4.7)
         services.AddUi(typeof(BaseApp).Assembly, options.Assembly);
@@ -146,6 +163,7 @@ public static class BaseApp
         var info = app.Services.GetRequiredService<AppInfo>();
         log.LogInformation("{Name} {Version} (base {Base})", info.Name, info.Version, info.BaseVersion);
         await Database.MigrateWithRetryAsync(app.Services.GetRequiredService<Migrator>(), log);
+        await app.Services.GetRequiredService<InstallLink>().RunAsync();         // install.json of the data folder, once and deleted at once (decision 370); it never throws
 
         // a freed tool is keyed by its name only: the rows of tools this app does not have (any more) go, so a later tool with the same name never starts out free (TOOL-03, decision 352)
         var removedFreed = await FreedToolStore.RemoveUnknownAsync(app.Services.GetRequiredService<DataSources>().Write, app.Services.GetRequiredService<ToolCatalog>().All.Select(t => t.Name).ToArray(), CancellationToken.None);
@@ -233,6 +251,11 @@ public static class BaseApp
         {
             CheckConnectTexts(app, connect);
             app.MapConnectDoors();         // POST /api/connect/token and DELETE /api/connect/me, only for an app that offers connect (RawDoors.Connect)
+        }
+        if (options.Outside is { Enabled: true })      // POST /outside/{provider}/connect and GET /outside/{provider}/callback, only for an app that names a provider (RawDoors.Outside)
+        {
+            app.MapOutsideDoors();
+            if (app.Services.GetRequiredService<OutsideStandInGuard>().On) app.MapOutsideStandIn();       // /standin/outside/..., 404 under any host but this machine
         }
         app.MapServiceEndpoints();      // the JSON door of a service that something other than a page calls ([ServiceEndpoint]); every address is on the list a test compares (RawDoors, ServiceEndpoints.Declared)
         var assets = app.Services.GetRequiredService<Assets>();
