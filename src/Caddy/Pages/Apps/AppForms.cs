@@ -46,7 +46,7 @@ internal static class AppFormView
         fields.Add(new FormControl("changesPerDay", "ap.changes_per_day", state, ControlKind.Number, start: (g?.ChangesPerDay ?? 100).ToString()).Range("1", "5000").Hints(inputmode: "numeric"));
         return new DialogCard(titleKey, closeHref, [new Form(action, [.. fields]) { Id = FormId }],
             deleteHref is null ? [] : [new LinkButton(deleteHref, "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }],
-            [new LinkButton(closeHref, "common.cancel", ButtonKind.Quiet), new Button(existing ? "common.save" : "ap.connect", ButtonKind.Primary) { FormId = FormId }], 'l');
+            [new LinkButton(closeHref, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button(existing ? "common.save" : "ap.connect", ButtonKind.Primary) { IconName = Ic.Check, FormId = FormId }], 'l');
     }
 
     private const int ProxyValidatorMax = 253;

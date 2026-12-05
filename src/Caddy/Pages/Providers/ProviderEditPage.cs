@@ -38,7 +38,7 @@ public sealed class ProviderEditPage(ReadProvider read, UpdateProvider update, R
         List<IComponent> body = ProviderForm.Fields(Form, p.Label, p.CustomerNumber, p.Endpoint, true, [.. _row.Domains.Select(d => d.Name)]);
         body.Add(new El(Tag.Div,
             new LinkButton($"/providers/{p.Id}/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash },
-            new LinkButton("/providers", "common.cancel", ButtonKind.Quiet),
+            new LinkButton("/providers", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X },
             new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check }).Class("cluster"));
         page.Add(new Card(null, new Form($"/providers/{p.Id}/edit", [.. body])));
     }

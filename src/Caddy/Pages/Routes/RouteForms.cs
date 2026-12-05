@@ -80,7 +80,7 @@ internal static class RouteForm
             new ChoiceTiles("access", "rt.access", state, [new("open", "rt.access.open", "rt.access.open.line"), new("login", "rt.access.login", "rt.access.login.line")], d.Access)).Class("rt-access");
         var form = new Form(action, new DialogCols(left, right), access, new HiddenField("enabled", d.Enabled ? "1" : "0"), new HiddenField("position", d.Position.ToString(System.Globalization.CultureInfo.InvariantCulture)), new HiddenField("note", d.Note)) { Id = FormId };
         return new DialogCard(titleKey, closeHref, [new Styled(form), .. more], start,
-            [new LinkButton(closeHref, "common.cancel", ButtonKind.Quiet), new SplitButton(new SplitChoice("rt.save_apply", Name: "then", Value: "apply"), new SplitChoice("rt.save_only", Name: "then", Value: "save")) { FormId = FormId }], 'l');
+            [new LinkButton(closeHref, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new SplitButton(new SplitChoice("rt.save_apply", Name: "then", Value: "apply", IconName: Ic.Check), new SplitChoice("rt.save_only", Name: "then", Value: "save", IconName: Ic.Bookmark)) { FormId = FormId }], 'l');
     }
 
     /// <summary>

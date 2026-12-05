@@ -51,6 +51,6 @@ public sealed class DnsRecordDeletePage(ReadListedRecord listed, StageDnsDelete 
         }
         page.Title("records.delete_title").AddDialog(new DialogCard("records.delete_title", back,
             [.. body, new Form($"/domains/{_domain}/dns/records/{Uri.EscapeDataString(_record.Id!)}/delete", [.. fields]) { Id = formId, Layout = "" }], [],
-            [new LinkButton(back, "common.cancel", ButtonKind.Quiet), new Button("dp.queue_delete", ButtonKind.Danger) { FormId = formId, IconName = Ic.Trash }], 's'));
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("dp.queue_delete", ButtonKind.Danger) { FormId = formId, IconName = Ic.Trash }], 's'));
     }
 }

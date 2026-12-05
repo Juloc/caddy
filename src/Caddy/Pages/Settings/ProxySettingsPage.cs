@@ -62,6 +62,6 @@ public sealed class ProxySettingsPage(ReadInstallationSettings read, SaveInstall
             // each card is a form with its own id: only the card that was posted shows what was entered and its failure, the others show what is stored
             page.Add(new SettingsGroup(card.TitleKey, card.Fields, _stored, Form, "/settings/proxy?g=" + card.Id) { Id = card.Id });
         }
-        page.Add(new Card("ps.g.protection", new El(Tag.P, new T("ps.protection_note")), new El(Tag.Div, new LinkButton("/protection/rules", "ps.protection_rules", ButtonKind.Neutral), new LinkButton("/protection/lists", "ps.protection_lists", ButtonKind.Neutral)).Class("form-actions")));
+        page.Add(new Card("ps.g.protection", new El(Tag.P, new T("ps.protection_note")), new El(Tag.Div, new LinkButton("/protection/rules", "ps.protection_rules", ButtonKind.Neutral) { IconName = Ic.Shield }, new LinkButton("/protection/lists", "ps.protection_lists", ButtonKind.Neutral) { IconName = Ic.List }).Class("form-actions")));
     }
 }
