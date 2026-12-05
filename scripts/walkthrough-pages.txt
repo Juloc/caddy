@@ -100,6 +100,8 @@
 /protection/exceptions
 /protection/exceptions/new
 /protection/exceptions/own
+/protection/signins
+/protection/signins/add
 /protection/proxies
 /protection/blocks/new
 /protection/blocks/new?address=198.51.100.24&reason=7+requests+for+paths+that+only+scanners+ask+for&minutes=60
