@@ -4,3 +4,20 @@
 .rt-changes li { overflow-wrap: anywhere; }
 .rt-ba { margin-left: var(--s2); color: var(--text-2); overflow-wrap: anywhere; }
 .rt-reason { margin: 0; padding: 0; color: var(--text-2); font-size: var(--text-s); overflow-wrap: anywhere; }
+
+/* A phone (375 px): the rail takes less room so the cards are wider, a long title wraps beside the time instead of pushing it away, and the way back to a state is a full-width button */
+@media (max-width: 599px) {
+  .timeline-item { gap: var(--s3); padding-bottom: var(--s3); }
+  .timeline-node { width: 28px; height: 28px; }
+  .timeline-node .icon { width: 15px; height: 15px; }
+  .timeline-item::before { left: 13px; top: 30px; }
+  .timeline-heading { margin-left: 40px; }
+  .timeline-card { padding: var(--s3); border-radius: 16px; }
+  .timeline-top { align-items: flex-start; gap: var(--s2); }
+  .timeline-top strong { overflow-wrap: anywhere; line-height: 1.3; }
+  .timeline-time { padding-top: 2px; }
+  .timeline-meta { margin-top: 2px; line-height: 1.4; }
+  .timeline-fold { margin-top: var(--s1); }
+  .timeline-actions .btn { flex: 1 1 100%; justify-content: center; }
+  .rt-changes li { line-height: 1.4; }
+}
