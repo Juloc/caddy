@@ -115,7 +115,7 @@ internal sealed class ListsCard(IReadOnlyList<ShieldListView> lists, FormState s
         h.Open(Tag.P); h.Class("pr-note"u8); h.T("sh.lists.note"); h.Close(Tag.P);
         var rows = new IComponent[lists.Count + 1];
         for (var i = 0; i < lists.Count; i++) rows[i] = new ListRow(lists[i], state, canWrite);
-        rows[^1] = canWrite ? new El(Tag.Div, new Button("common.save")).Class("form-actions") : new El(Tag.Div);
+        rows[^1] = canWrite ? new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions") : new El(Tag.Div);
         new Form("/protection/lists", rows).Write(ref h);
         h.Open(Tag.P); h.Class("sh-small"u8); h.T("sh.lists.when"); h.Close(Tag.P);
         h.Close(Tag.Section);
@@ -262,7 +262,7 @@ internal sealed class CountriesCard(ShieldView view, FormState state, bool canWr
         var free = view.Catalog.Where(x => !c.Countries.Contains(x.Code)).Select(x => new Choice(x.Code, "country." + x.Code.ToLowerInvariant())).ToList();
         free.Insert(0, new Choice("", "sh.country.add_choose"));
         inForm.Add(new FormSelect("add", "sh.country.add", state, [.. free]) { Search = true });
-        inForm.Add(new El(Tag.Div, new Button("common.save")).Class("form-actions"));
+        inForm.Add(new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions"));
         new Form("/protection/countries", [.. inForm]) { Id = "countries" }.Write(ref h);
     }
 

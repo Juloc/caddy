@@ -75,7 +75,7 @@ public sealed class DnsUndoPage(ReadDnsChange read, PreviewDnsUndo preview, Undo
         {
             body.Add(new Form(action, [new HiddenField("do", "apply"), new HiddenField("expect", pv.Digest), new PreviewBody(pv, _change.DomainName)]) { Id = "dialog-form", Layout = "stack" });
             page.Title("records.undo_title").AddDialog(new DialogCard("records.undo_title", back, [.. body], [],
-                [new LinkButton(back, "common.cancel", ButtonKind.Quiet), new Button("dn.undo", ButtonKind.Primary) { FormId = "dialog-form", IconName = Ic.Refresh }]));
+                [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("dn.undo", ButtonKind.Primary) { FormId = "dialog-form", IconName = Ic.Refresh }]));
             return;
         }
         if (_error is not null) { page.Title("records.undo_title").AddDialog(new DialogCard("records.undo_title", back, [.. body], [], [new LinkButton(back, "common.back", ButtonKind.Primary) { IconName = Ic.Left }])); return; }
@@ -84,6 +84,6 @@ public sealed class DnsUndoPage(ReadDnsChange read, PreviewDnsUndo preview, Undo
         body.Add(new El(Tag.P, new T("dn.undo.ask")).Class("muted"));
         page.Title("records.undo_title").AddDialog(new DialogCard("records.undo_title", back,
             [.. body, new Form(action, new HiddenField("do", "preview")) { Id = "dialog-form", Layout = "" }], [],
-            [new LinkButton(back, "common.cancel", ButtonKind.Quiet), new Button("dn.undo_look", ButtonKind.Primary) { FormId = "dialog-form", IconName = Ic.Refresh }]));
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("dn.undo_look", ButtonKind.Primary) { FormId = "dialog-form", IconName = Ic.Refresh }]));
     }
 }

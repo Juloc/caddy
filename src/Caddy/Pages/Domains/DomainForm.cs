@@ -30,11 +30,11 @@ internal static class DomainForm
         List<IComponent> start = [];
         if (existing)
         {
-            if (toggleKey is not null) start.Add(new Button(toggleKey, ButtonKind.Quiet) { FormId = FormId, Name = "do", Value = "toggle" });
+            if (toggleKey is not null) start.Add(new Button(toggleKey, ButtonKind.Quiet) { IconName = "power", FormId = FormId, Name = "do", Value = "toggle" });
             if (deleteHref is not null) start.Add(new LinkButton(deleteHref, "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash });
         }
         return new DialogCard(titleKey, closeHref, [new Form(action, fields) { Id = FormId }], [.. start],
-            [new LinkButton(closeHref, "common.cancel", ButtonKind.Quiet), new Button("common.save", ButtonKind.Primary) { FormId = FormId }]);
+            [new LinkButton(closeHref, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = FormId }]);
     }
 
     /// <summary>What the form says, as the request of the service. The part of the form that does not belong to the choice is not sent: a single-name plan keeps its apex setting and has no extra labels, the HTTP proof has no provider.</summary>
