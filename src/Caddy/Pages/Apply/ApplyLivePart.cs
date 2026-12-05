@@ -9,8 +9,6 @@ namespace Caddy.Pages;
 /// What only the proxy can say about an apply, after the page: whether it answers, whether it runs nothing, whether it runs something other than the last apply left (then the person must accept the difference before the apply goes over it), and the
 /// technical change folded. The proxy answers as slowly as it does and the page does not wait for it (PERF-01); without script its place is a plain link to this address (PAGE-01), and a refused apply shows the difference by itself.
 /// </summary>
-// Budget (PERF-04): the Execute services of the stores open their own connections (docs/migration-1.0.md, Stopgaps), and base 1.0.2 counts every connection of a request: the live view reads the state, the plan and the run of the apply on their own connections.
-[Budget(Trips = 21)]
 [Part("/apply/live", "proxy.apply")]
 public sealed class ApplyLivePart(ReadApplyLive read) : Part
 {

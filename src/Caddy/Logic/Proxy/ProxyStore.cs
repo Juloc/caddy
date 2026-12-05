@@ -78,8 +78,8 @@ public sealed class ProxyStore(NpgsqlDataSource db, SecretBox box)
 
     // ---------- domains
 
-    private const string DomainColumns = "id, name, cert_plan, cover_apex, challenge, dns_provider_id, enabled, extra_wildcards";
-    private static DomainData ReadDomain(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetBoolean(3), r.GetString(4), r.IsDBNull(5) ? null : r.GetGuid(5), r.GetBoolean(6), r.GetFieldValue<string[]>(7));
+    internal const string DomainColumns = "id, name, cert_plan, cover_apex, challenge, dns_provider_id, enabled, extra_wildcards";
+    internal static DomainData ReadDomain(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetBoolean(3), r.GetString(4), r.IsDBNull(5) ? null : r.GetGuid(5), r.GetBoolean(6), r.GetFieldValue<string[]>(7));
 
     public Task<List<DomainData>> DomainsAsync(CancellationToken ct = default) =>
         db.QueryAsync($"select {DomainColumns} from domains order by name", ReadDomain, ct);
