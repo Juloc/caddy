@@ -1526,3 +1526,5 @@ pr.si.fixed_note = These addresses are never blocked and never slowed. An IPv6 a
 pr.si.fixed_none = No own address yet
 pr.si.fixed_none_text = Add your addresses, or take them over with "Mine" from the list above.
 pr.si.add = Own address
+err.fixed.full = The fixed list is full. Remove an address first.
+err.fixed.none = The fixed list is not available here.

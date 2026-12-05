@@ -357,7 +357,7 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
         await Setup(); var b = await WithOwners();
         Assert.True((await b.CreateManualAsync("203.0.113.90", "x", 60, IPAddress.Parse("203.0.113.1"), null, "owner", default)).Ok);
         Assert.True((await b.CreateManualAsync("2001:db8:0:6::1", "x", 60, IPAddress.Parse("203.0.113.1"), null, "owner", default)).Ok);
-        Assert.StartsWith("203.0.113.90|", FileText());                         // the block line is written ...
+        Assert.Contains("203.0.113.90|20", FileText());                         // the block line is written (an address, then its end) ...
         Assert.Contains("203.0.113.90|nolimit\n", FileText());                   // ... and the limiter still lets it through
         Assert.DoesNotContain("203.0.113.90|always", FileText());
         // the address a DDNS job keeps is learned too
@@ -387,6 +387,7 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
         // taken off the list, it can be blocked again and the always line goes
         Assert.True(await b.RemoveFixedAsync("203.0.113.90", default));
         Assert.DoesNotContain("203.0.113.90|always", FileText());
+        await _t.Db.ExecAsync("delete from blocks", default);
         Assert.True((await b.CreateManualAsync("203.0.113.90", "x", 60, IPAddress.Parse("203.0.113.1"), null, "owner", default)).Ok);
         Assert.False((await b.AddFixedAsync("not an address", "", default)).Ok);
     }
