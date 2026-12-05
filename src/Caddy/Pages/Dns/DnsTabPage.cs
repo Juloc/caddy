@@ -47,7 +47,7 @@ public sealed class DnsTabPage(ReadDnsTab read) : Page
         DomainFrame.Add(page, head, DomainFrame.Dns, _canEdit);
         if (d.DnsProviderId is null)
         {
-            page.Add(new Card(null, new El(Tag.P, new T("dm.dns.none")).Class("muted"), _canEdit ? new El(Tag.Div, new LinkButton($"/domains/{d.Id}/edit", "dp.connect", ButtonKind.Tonal)).Class("cluster") : new Text("")));
+            page.Add(new Card(null, new El(Tag.P, new T("dm.dns.none")).Class("muted"), _canEdit ? new El(Tag.Div, new LinkButton($"/domains/{d.Id}/edit", "dp.connect", ButtonKind.Tonal) { IconName = Ic.Plus }).Class("cluster") : new Text("")));
             return;
         }
         if (head.Parent is { } parent)

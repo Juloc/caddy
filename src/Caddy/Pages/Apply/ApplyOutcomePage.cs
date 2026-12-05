@@ -41,7 +41,7 @@ public sealed class ApplyOutcomePage(ReadRevisionPage read, TextCatalog catalog)
         // "back to the state before": the data of the applied revision before this one is wanted again (a preview first, like any apply)
         if (_canApply && r.State == "applied" && r.Kind != "adopt" && _data.PreviousApplied is { } before)
             buttons.Add(new LinkButton("/apply/back/" + before, "apply.back_before", ButtonKind.Tonal) { IconName = Ic.Left });
-        buttons.Add(new LinkButton("/routes/history", "common.back", ButtonKind.Quiet));
+        buttons.Add(new LinkButton("/routes/history", "common.back", ButtonKind.Quiet) { IconName = Ic.Left });
         page.Add(new El(Tag.Div, [.. buttons]).Class("cluster"));
     }
 

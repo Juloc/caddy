@@ -76,14 +76,14 @@ public sealed class DdnsJobEditPage(ReadDdnsJob read, PreviewDdnsJob preview, Up
     public override void Define(PageBody page)
     {
         var back = $"/domains/{_job.DomainId}/ddns";
-        List<IComponent> start = [new Button(_job.Enabled ? "dd.pause" : "dd.resume", ButtonKind.Quiet) { FormId = DdnsForm.FormId, Name = "do", Value = "toggle" }, new LinkButton($"/ddns/{_job.Id}/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }];
+        List<IComponent> start = [new Button(_job.Enabled ? "dd.pause" : "dd.resume", ButtonKind.Quiet) { IconName = "pause", FormId = DdnsForm.FormId, Name = "do", Value = "toggle" }, new LinkButton($"/ddns/{_job.Id}/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }];
         IComponent? notice = null;
         if (_job.State == "changed_elsewhere")
             notice = new Notice("warn", new Say("dn.clear.elsewhere", ("name", _job.FullName)), new El(Tag.Div,
-                new Button("dn.clear.take_theirs", ButtonKind.Tonal) { FormId = DdnsForm.FormId, Name = "do", Value = "take_theirs" },
-                new Button("dn.clear.write_mine", ButtonKind.Tonal) { FormId = DdnsForm.FormId, Name = "do", Value = "write_mine" }).Class("cluster"));
+                new Button("dn.clear.take_theirs", ButtonKind.Tonal) { IconName = Ic.Check, FormId = DdnsForm.FormId, Name = "do", Value = "take_theirs" },
+                new Button("dn.clear.write_mine", ButtonKind.Tonal) { IconName = Ic.Check, FormId = DdnsForm.FormId, Name = "do", Value = "write_mine" }).Class("cluster"));
         else if (_job.State is "flapping" or "stopped")
-            notice = new Notice("warn", new T("ddns.state." + _job.State), new El(Tag.Div, new Button("dd.resume", ButtonKind.Tonal) { FormId = DdnsForm.FormId, Name = "do", Value = "resume" }).Class("cluster"));
+            notice = new Notice("warn", new T("ddns.state." + _job.State), new El(Tag.Div, new Button("dd.resume", ButtonKind.Tonal) { IconName = "play", FormId = DdnsForm.FormId, Name = "do", Value = "resume" }).Class("cluster"));
         page.Title("ddns.edit").AddDialog(DdnsForm.Dialog("ddns.edit", $"/ddns/{_job.Id}", back, Form, (_job.FullName, _job.RecordType), _job.RecordType, _job.Name, _every, _keep, _look,
             _look is null ? "common.save" : "ddns.save_confirm", _look is null ? "save" : "confirm", start, notice, _job.DomainName));
     }

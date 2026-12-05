@@ -63,7 +63,7 @@ public abstract class ApplyPreviewBase(PlanApply plan, StartApply start) : Page
         List<IComponent> fields = [new HiddenField("expect", _plan.Digest)];
         if (drift) fields.Add(new Notice("warn", new T("apply.drift")));
         if (drift) fields.Add(new FormCheck("acceptDrift", "apply.drift_accept", Form));
-        fields.Add(new El(Tag.Div, new Button("apply.apply", _plan.Changes.Count > 0 ? ButtonKind.Primary : ButtonKind.Tonal) { IconName = Ic.Check }, new LinkButton(BackHref, "common.cancel", ButtonKind.Quiet)).Class("cluster"));
+        fields.Add(new El(Tag.Div, new Button("apply.apply", _plan.Changes.Count > 0 ? ButtonKind.Primary : ButtonKind.Tonal) { IconName = Ic.Check }, new LinkButton(BackHref, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }).Class("cluster"));
         page.Add(new Form(Action(_back), [.. fields]) { Id = "apply-form" });
     }
 }

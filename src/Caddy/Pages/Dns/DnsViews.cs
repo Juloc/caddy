@@ -44,8 +44,9 @@ internal sealed class ChangeList(IReadOnlyList<DnsChange> changes, string domain
 {
     public void Write(ref Html h)
     {
+        h.Use("p/ApplyPage.css");
         h.Open(Tag.Ul); h.Class("changes"u8);
-        foreach (var c in changes) { h.Open(Tag.Li); DnsText.Change(ref h, c, domainName); h.Close(Tag.Li); }
+        foreach (var c in changes) { h.Open(Tag.Li); h.Open(Tag.Span); DnsText.Change(ref h, c, domainName); h.Close(Tag.Span); h.Close(Tag.Li); }
         h.Close(Tag.Ul);
     }
 }
@@ -87,6 +88,7 @@ internal sealed class ResultBody(DnsApplied applied) : IComponent
     {
         new Notice(applied.Result == "applied" ? "ok" : "danger", new T("records.result." + applied.Result)).Write(ref h);
         if (applied.Differing.Count == 0) return;
+        h.Use("p/ApplyPage.css");
         h.Open(Tag.Ul); h.Class("changes"u8);
         foreach (var d in applied.Differing) { h.Open(Tag.Li); h.Text(d); h.Close(Tag.Li); }
         h.Close(Tag.Ul);

@@ -90,7 +90,7 @@ public sealed class ExceptionNewPage(AddTrusted add) : Page
                 new FormControl("address", "prot.address", Form, ControlKind.Text, 100).Placeholder("pr.address.ph").Raw().Required(),
                 new FormControl("note", "prot.note", Form, ControlKind.Text, 100),
                 new El(Tag.P, new T("prot.trusted_hint")).Class("pr-note"),
-                new El(Tag.Div, new Button("common.save"), new LinkButton("/protection/exceptions", "common.cancel", ButtonKind.Quiet)).Class("form-actions"))));
+                new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }, new LinkButton("/protection/exceptions", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }).Class("form-actions"))));
     }
 }
 
@@ -114,7 +114,7 @@ public sealed class ExceptionOwnNewPage(AddAllowed add) : Page
             new Form("/protection/exceptions/own",
                 new FormControl("address", "prot.address", Form, ControlKind.Text, 60).Placeholder("pr.address.ph").Raw().Required(),
                 new El(Tag.P, new T("pr.ex.own_hint")).Class("pr-note"),
-                new El(Tag.Div, new Button("common.save"), new LinkButton("/protection/exceptions", "common.cancel", ButtonKind.Quiet)).Class("form-actions"))));
+                new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }, new LinkButton("/protection/exceptions", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }).Class("form-actions"))));
     }
 }
 

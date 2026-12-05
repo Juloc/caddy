@@ -19,5 +19,5 @@ internal sealed class AppKeyDialog(string label, string key, string doneHref) : 
             new El(Tag.P, new T("ap.key.address"), new Text(" "), new CopyText(DoorAddress, "ap.key.copy_address")),
             new CopyText(key, "ap.key.copy"),
             new Notice("warn", new T("ap.key.once")),
-        ], [], [new LinkButton(doneHref, "ap.key.done", ButtonKind.Primary)]).Write(ref h);
+        ], [], [new LinkButton(doneHref, "ap.key.done", ButtonKind.Primary) { IconName = Ic.Check }]).Write(ref h);
 }

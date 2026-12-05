@@ -77,7 +77,7 @@ public sealed class DnsClearPage(ReadDnsChange read, RestageDnsChange restage, D
         [
             new Notice("warn", new T("dn.clear.unconfirmed_intro"), new Text(" "), new What(_change)),
             new Form($"/domains/{_domain}/dns/clear/{_change.Id}", new Choice("dn.clear.look", "dn.clear.look_line", "look", true), new Choice("dn.clear.resend", "dn.clear.resend_line2", "resend", false), new Choice("dn.clear.forget", "dn.clear.forget_line", "forget", false)) { Layout = "stack" },
-        ], [], [new LinkButton(back, "common.close", ButtonKind.Quiet)], 'm'));
+        ], [], [new LinkButton(back, "common.close", ButtonKind.Quiet) { IconName = Ic.X }], 'm'));
         _ = name;
     }
 }

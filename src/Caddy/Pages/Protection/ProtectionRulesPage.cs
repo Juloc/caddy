@@ -247,7 +247,7 @@ public sealed class ProtectionRulePage(ReadRule read, SaveProtectionSettings sav
             var minutes = StoredRules.Int(s, _rule.MinutesKey, ProtectionSettings.DefaultAutoMinutes);
             controls.Add(new FormSelect(_rule.MinutesKey, "pr.duration", Form, [.. RuleDef.Minutes.Select(m => new Choice(ProtectionWords.Number(m), "pr.dur." + m))], RuleDef.Minutes.Contains(minutes) ? ProtectionWords.Number(minutes) : "60"));
         }
-        if (_canWrite) controls.Add(new El(Tag.Div, new Button("common.save"), new LinkButton("/protection/rules", "common.cancel", ButtonKind.Quiet)).Class("form-actions"));
+        if (_canWrite) controls.Add(new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }, new LinkButton("/protection/rules", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }).Class("form-actions"));
         page.Add(new Card(null, new Form("/protection/rules/" + _rule.Key, [.. controls])));
         page.Add(new RuleHits(_data.Hits));
     }

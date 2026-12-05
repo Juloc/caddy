@@ -41,6 +41,6 @@ public sealed class ProtectionProxiesPage(ReadFrontProxies read, SaveProtectionS
             new Form("/protection/proxies",
                 new FormControl(ProtectionSettings.GuardTrusted, "pr.proxies.label", Form, ControlKind.Multiline, start: string.Join('\n', _data.Items)).Placeholder("pr.proxies.ph").Raw(),
                 new El(Tag.P, new T("pr.proxies.text")).Class("pr-note"),
-                new El(Tag.Div, new Button("common.save"), new LinkButton("/protection/rules", "common.cancel", ButtonKind.Quiet)).Class("form-actions"))));
+                new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }, new LinkButton("/protection/rules", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }).Class("form-actions"))));
     }
 }

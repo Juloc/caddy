@@ -75,7 +75,7 @@ public sealed class DnsReviewPage(ReadDnsStaged staged, PreviewDnsChange preview
         {
             body.Add(new Form($"/domains/{_domain}/dns/review", [new HiddenField("do", "apply"), new HiddenField("expect", pv.Digest), new PreviewBody(pv, _name)]) { Id = "dialog-form", Layout = "stack" });
             page.Title(title).AddDialog(new DialogCard(title, back, [.. body], [],
-                [new LinkButton(back, "common.cancel", ButtonKind.Quiet), new Button("dn.write", ButtonKind.Primary) { FormId = "dialog-form", IconName = Ic.Check }], 'l'));
+                [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("dn.write", ButtonKind.Primary) { FormId = "dialog-form", IconName = Ic.Check }], 'l'));
             return;
         }
         page.Title(title).AddDialog(new DialogCard(title, back, [.. body], [], [new LinkButton(back, "common.back", ButtonKind.Primary) { IconName = Ic.Left }], 'l'));

@@ -54,7 +54,7 @@ public sealed class BlockNewPage(CreateBlock create) : Page
                 new El(Tag.P, new T("pr.block.what_note")).Class("pr-note"),
                 new El(Tag.P, new T("pr.block.safe")).Class("pr-note"),
                 new El(Tag.P, new T("pr.block.release")).Class("pr-note"),
-                new El(Tag.Div, new Button("prot.block"), new LinkButton("/protection", "common.cancel", ButtonKind.Quiet)).Class("form-actions"))));
+                new El(Tag.Div, new Button("prot.block") { IconName = Ic.Shield }, new LinkButton("/protection", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }).Class("form-actions"))));
     }
 }
 

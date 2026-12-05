@@ -32,7 +32,7 @@ internal static class ProviderForm
         var fields = Fields(state, label, customer, endpoint, existing, usedBy);
         return new DialogCard(titleKey, closeHref, [new Form(action, [.. fields]) { Id = id }],
             deleteHref is null ? [] : [new LinkButton(deleteHref, "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }],
-            [new LinkButton(closeHref, "common.cancel", ButtonKind.Quiet), new Button(saveKey, ButtonKind.Primary) { FormId = id }]);
+            [new LinkButton(closeHref, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button(saveKey, ButtonKind.Primary) { IconName = Ic.Check, FormId = id }]);
     }
 
     /// <summary>A refusal that names no field (a label that is taken) is shown at the field it is about, so the form comes back with what was typed.</summary>

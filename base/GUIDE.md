@@ -359,6 +359,34 @@ public sealed class DeleteItem : Service<Guid, None>
 
 Protocol: JSON-RPC 2.0 over HTTP, stateless, no stream, written by hand: `initialize` (answers the version the client asks for out of `2025-06-18`, `2025-03-26`, `2024-11-05`, else the newest), `notifications/initialized` (202), `ping`, `tools/list`, `tools/call`. A batch is refused with 400, any other method is the JSON-RPC error `-32601` on a 200, a failed tool call is a result with `isError`. The tool's own `readOnlyHint` and `destructiveHint` come from its operation and its danger.
 
+## AI changes: before and after, the archive, the notice (1.4, TOOL-06)
+
+**An AI may change anything the person may; the base records it, keeps what it deletes and tells the administrators once.** Nothing to wire for a tool that only creates or changes data: it gets a plain row on the page "what my AI did". What an app adds, to make that page useful:
+
+1. **Tell what you changed.** In a write tool, after the change: `c.Changed("update", "item", id.ToString("D"), before, after)` (`before` and `after` are `JsonNode`s with the fields a person needs to see; null before a create). `c.Recording` is true only for a call through the tool door, so build the sides only then (`c.Recording ? Shown(...) : null`); a page's own call records nothing and costs nothing. Secrets are taken out of both sides as the answer of a tool is cleaned, and a side over 16000 characters is replaced by a note. The words on the page come from `aiact.entity.<entity>` in your texts (a thing's name, "Entry"); a kind has `aiact.kind.create`, `update`, `delete` from the base.
+2. **Archive what you delete.** A delete tool calls `c.Archive("item", id.ToString("D"), rowAsJson)` in the same transaction (the row may come from `delete ... returning`) and names its restore: `new(Op.Write, "items.write") { Danger = Danger.Dangerous, Restore = typeof(RestoreItem) }`. The base keeps the row exactly as given and records the change `delete` itself, so do not also call `Changed`. The restore is a service `Service<AiArchived, None>` marked `[NoTool("...")]` that writes the row back FOR THE CALLER (`c.UserId`): `AiArchived` has the entity, the id and the row as JSON text. It answers with an error when it cannot (a row with that id exists again). The start checks the shape; at the call, a tool that names a restore and archives nothing, or archives without naming one, is refused and rolled back, and so is a row over 262144 characters or a person whose archive holds 2000 rows. A page's call gets `false` from `Archive`: delete as you did.
+3. **Words:** `err.<code>` for the errors of your restore (the person may meet them), and `aiact.entity.<entity>`.
+
+```csharp
+[Tool(Main = true)]
+public sealed class DeleteItem : Service<Guid, None>
+{
+    public override ServiceInfo Info => new(Op.Write, "items.write") { Danger = Danger.Dangerous, Restore = typeof(RestoreItem) };
+
+    protected override async ValueTask<Result<None>> Run(Call<Guid> c)
+    {
+        var rows = await c.Tx.QueryAsync("delete from sk_items where id = $1 and user_id = $2 returning id, title, note, done, created_at", Row, c.Ct, c.In, c.UserId);
+        if (rows.Count != 1) return Error.NotFound();
+        c.Archive("item", c.In.ToString("D"), rows[0]);       // false and nothing stored for a page
+        return new None();
+    }
+}
+```
+
+**What the person sees and does:** `/settings/ai-activity` lists the changes (and the calls); a change opens a dialog with the values before and after, **Undo** (for a call that was done and told) and **Restore** (for a deleted row). Both are normal posts with the person's own session, once, for their own rows; the restore runs your restore service as them. **Keep time:** the instance setting `ai.keepDays` (default 90, 7 to 365): the archive and the changes older than that are purged by a hosted job; a person keeps at most 500 changes and 2000 archived rows.
+
+**The notice:** at most one per person and 15 minutes, only when something changed, "The AI made N changes" / "Die KI hat N Änderungen gemacht" with the link `/settings/ai-activity`, for the administrators, through `IAiChangeNotifier` (`AiChangeNotice`: the person, the count, the start, the link, the names of the administrators, both texts). The default writes a line to the person's history. To send it elsewhere register your own `IAiChangeNotifier` (it replaces the default; one that throws is tried again next minute). **What breaks:** a delete tool's preview text said "for good"; the start app's now says that a copy is kept. A `ToolWriteFrame` and `WriteHooks` carry a journal; `AuditStore.AddToolCallAsync(tx, ...)` now returns the number of the line.
+
 ## The AI through the hub
 
 An app asks the AI of the hub in one line and gets the text or a fixed code (AI-01): `await ai.AskAsync(person, "tasks.sort", system, text)` (`HubAi`, registered by the base; the start app's question page shows it in a service and a page). The administrator pastes the hub's address and the app key on the connections page of the base (`/settings/connections`); when the AI lives in the system app `ai` at an address of its own (1.0.3), the card "AI at its own address" there takes that address and key instead, and while it is off the AI uses the hub's connection; each person switches the AI on in the account. Without a hub every AI feature says "not available" and everything else works. The prompts and reading the answer stay in the app. The plan and the hub's answers: [docs/AI-CLIENT.md](AI-CLIENT.md).

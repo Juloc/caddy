@@ -28,7 +28,7 @@ internal static class DnsRecordForm
         right.Add(new El(Tag.P, new T("dn.what.readback")));
         right.Add(new El(Tag.P, new T("dn.what.undo")));
         return new DialogCard(titleKey, back, [new Form(action, new DialogCols(left, [.. right])) { Id = FormId, Layout = "" }], [],
-            [new LinkButton(back, "common.cancel", ButtonKind.Quiet), new Button(mainKey, ButtonKind.Primary) { FormId = FormId }], 'l');
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button(mainKey, ButtonKind.Primary) { IconName = Ic.Bookmark, FormId = FormId }], 'l');
     }
 
     /// <summary>A refusal the person can act on is a hint on the tab; a wrong field shows the form again.</summary>
