@@ -65,13 +65,14 @@ public sealed class MaintainStats(StatsMaintenance maintenance) : Service<None, 
 public sealed record ReaderLine(ReaderMeters Meters, StatsSizes Sizes, long CeilingMegabytes, bool Enabled);
 
 [NoTool("a raw log line with client addresses; a page's own view")]
-public sealed class ReadReaderLine(AccessLogReader reader, StatsStore store, SettingsStore settings) : Service<None, ReaderLine>
+public sealed class ReadReaderLine(AccessLogReader reader, StatsStore store, SettingRules rules) : Service<None, ReaderLine>
 {
-    public override ServiceInfo Info => new(Op.Execute, "stats.read", Area.Admin);
+    public override ServiceInfo Info => new(Op.Read, "stats.read", Area.Admin);
 
     protected override async ValueTask<Result<ReaderLine>> Run(Call<None> c)
     {
-        var s = StatsSettings.Read(await settings.GetInstanceAsync(c.Ct));
+        var s = StatsSettings.Read(await c.Sql.InstanceAsync(rules, c.Ct));
+        await c.Sql.ReleaseAsync();                    // the file of the statistics is read next, not the database
         return new ReaderLine(reader.Meters, await store.SizesForViewAsync(c.Ct), s.CeilingMegabytes, s.Enabled);
     }
 }
