@@ -150,6 +150,41 @@ func TestGuardFileAlwaysLinesAreNeverBannedNorLimited(t *testing.T) {
 	}
 }
 
+// A "nolimit" line is never slowed but can still be banned: a line with a time for the same address bans it.
+func TestGuardFileNoLimitLinesAreNeverLimitedButCanBeBanned(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "blocklist.txt")
+	until := time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano)
+	text := "203.0.113.20|nolimit\n203.0.113.21|nolimit\n203.0.113.21|" + until + "|banned by hand\n2001:db8:0:5::/64|nolimit\n"
+	if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	guard := &Guard{Requests: 2, Window: "1m", Burst: 0, Block: "15m", BlocklistFile: file}
+	if err := guard.initialize(); err != nil {
+		t.Fatalf("initialize: %v", err)
+	}
+	if !guard.fileUnlimited("203.0.113.20") || !guard.fileUnlimited("2001:db8:0:5:1::9") || guard.fileUnlimited("203.0.113.22") {
+		t.Fatal("only the nolimit lines (and a whole /64) are unlimited")
+	}
+	if guard.fileAllowed("203.0.113.20") {
+		t.Fatal("nolimit is not always: the bans still apply")
+	}
+	next := caddyhttp.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error { return nil })
+	for index := 0; index < 10; index++ {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("GET", "http://example.com/", nil)
+		r.RemoteAddr = "203.0.113.20:1234"
+		if err := guard.ServeHTTP(w, r, next); err != nil || w.Code != 200 {
+			t.Fatalf("request %d of a nolimit address was refused: %d", index, w.Code)
+		}
+	}
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest("GET", "http://example.com/", nil)
+	r.RemoteAddr = "203.0.113.21:1234"
+	if err := guard.ServeHTTP(w, r, next); err != nil || w.Code != 403 {
+		t.Fatalf("a banned nolimit address must be refused with 403, got %d", w.Code)
+	}
+}
+
 // Every refusal says which rule refused: "rate" for the limiter, "block" for the block file and for a temporary block after repeated violations.
 func TestGuardMarksEveryRefusalWithItsRule(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "blocklist.txt")

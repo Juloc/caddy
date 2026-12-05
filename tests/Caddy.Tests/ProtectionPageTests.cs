@@ -206,11 +206,11 @@ public class ProtectionPageTests
         Assert.True(self.StatusCode is HttpStatusCode.UnprocessableEntity or HttpStatusCode.Conflict, self.StatusCode.ToString());
         Assert.Contains("This is the address you are using now. Blocking it would lock you out.", selfHtml);
         Assert.Equal(0, await kit.CountAsync("blocks"));
-        // an address the owner was seen at (a signed-in device), an exception, the list in the settings: never blocked
-        await kit.Data.ExecAsync("insert into owner_addresses (key, last_seen) values ('198.51.100.40', now())", default);
+        // an address on the fixed list, an exception, the list in the settings: never blocked
+        await kit.Data.ExecAsync("insert into fixed_addresses (key, note) values ('198.51.100.40', 'home')", default);
         await kit.Data.ExecAsync("insert into block_trusted (address, note) values ('198.51.100.41'::inet, 'friend')", default);
         await kit.Data.ExecAsync("insert into instance_settings (key, value) values ('protection.allowlist', '[\"198.51.100.0/28\"]'::jsonb)", default);
-        foreach (var (address, text) in new[] { ("198.51.100.40", "administrator session lately"), ("198.51.100.41", "never blocked"), ("198.51.100.5", "one of your own addresses") })
+        foreach (var (address, text) in new[] { ("198.51.100.40", "fixed list of own addresses"), ("198.51.100.41", "never blocked"), ("198.51.100.5", "one of your own addresses") })
         {
             var (refused, html) = await kit.PostAsync("/protection/blocks/new", admin, ("address", address), ("reason", "x"), ("minutes", "15"));
             Assert.True(refused.StatusCode is HttpStatusCode.UnprocessableEntity or HttpStatusCode.Conflict, $"{address}: {refused.StatusCode}");
