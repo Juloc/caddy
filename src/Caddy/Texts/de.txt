@@ -1526,3 +1526,5 @@ pr.si.fixed_note = Diese Adressen werden nie gesperrt und nie gebremst. Eine IPv
 pr.si.fixed_none = Noch keine eigene Adresse
 pr.si.fixed_none_text = Trage deine Adressen ein oder übernimm sie mit "Meins" aus der Liste oben.
 pr.si.add = Eigene Adresse
+err.fixed.full = Die feste Liste ist voll. Entferne zuerst eine Adresse.
+err.fixed.none = Die feste Liste ist hier nicht verfügbar.
