@@ -11,7 +11,7 @@ namespace Caddy.Protection;
 /// The addresses an administrator was seen at in the last 30 days (IPv6 as its /64): they are never blocked, by a person, a rule or an import, and never written to the guard's
 /// file (review of milestone 4, point 2). Written at most every 10 minutes per address, from a request that already passed the session guard.
 /// </summary>
-public sealed class OwnerAddresses(NpgsqlDataSource db, TimeProvider clock)
+public sealed class OwnerAddresses(NpgsqlDataSource db, TimeProvider clock, SignIns? signIns = null)
 {
     public const int Days = 30;
     private readonly ConcurrentDictionary<string, DateTimeOffset> _written = new();
@@ -37,7 +37,11 @@ public sealed class OwnerAddresses(NpgsqlDataSource db, TimeProvider clock)
         if (_checked.Count > 1000) _checked.Clear();
         _checked[key] = now;
         var admin = await db.QueryAsync("select true from users where id = $1 and $2 = any(roles)", r => r.GetBoolean(0), CancellationToken.None, request.UserId, Roles.Admin);
-        if (admin.Count > 0) await SeenAsync(ip, CancellationToken.None);
+        if (admin.Count > 0)
+        {
+            await SeenAsync(ip, CancellationToken.None);
+            if (signIns is not null) await signIns.NoteAsync(ip, Caddy.Protection.SignIns.OwnHost, CancellationToken.None);   // the tab "Unbekannte Anmeldungen" lists what is not on the fixed list
+        }
     }
 
     /// <summary>The keys of every address that must not be blocked because it is the owner's: an administrator session in the last 30 days, or the address a DDNS job keeps.</summary>

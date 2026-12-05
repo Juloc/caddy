@@ -13,7 +13,7 @@ public sealed record TrustedView(string Address, string Note, DateTimeOffset Cre
 /// The blocks (ARCHITECTURE.md, section 10): by hand, automatic, imported; release; "never block this address again". The table is the truth; the file of the guard module
 /// is written from it after every change. A block always has an end. The owner's own addresses can never be blocked, nor the one the current session comes from.
 /// </summary>
-public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, TimeProvider clock, ILogger<BlockService> log, OwnerAddresses? owners = null)
+public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, TimeProvider clock, ILogger<BlockService> log, OwnerAddresses? owners = null, SignIns? signIns = null)
 {
     public const string DefaultFile = "/run/caddy/guard/blocklist.txt";
     public const int MaxMinutes = 365 * 24 * 60;
@@ -30,14 +30,14 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
     private static string Host(string inet) => inet.Contains('/') ? inet[..inet.IndexOf('/')] : inet;
 
     /// <summary>
-    /// Why an address must never be blocked, whoever asks (a person, a rule, an import): the owner's own list, the never-block list, an administrator session in the last 30 days (IPv6 by /64)
-    /// or the address a DDNS job keeps. Null when it may be blocked.
+    /// Why an address must never be blocked, whoever asks (a person, a rule, an import): the settings' own list, the never-block list or the owner's fixed list of own addresses (IPv6 by /64). Null when it may be blocked.
+    /// The addresses learned from signed-in sessions are not here any more (the owner, 2026-12-04): they are only never rate-limited, see <see cref="ChooseLines"/>.
     /// </summary>
     public async Task<string?> ProtectedReasonAsync(IPAddress ip, ProtectionSettings s, CancellationToken ct)
     {
         if (AddressRules.InNetworks(ip, s.Allowlist) || s.TrustedProxies is { Count: > 0 } tp && AddressRules.InNetworks(ip, tp)) return "block.allowlisted";   // the front proxy is never a client
         if (await IsTrustedAsync(ip, ct)) return "block.trusted";
-        if (owners is not null && (await owners.KeysAsync(ct)).Contains(AddressRules.PrefixKey(ip))) return "block.owner";
+        if (signIns is not null && (await signIns.FixedKeysAsync(ct)).Contains(AddressRules.PrefixKey(ip))) return "block.fixed";
         return null;
     }
 
@@ -176,14 +176,52 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
         var s = await SettingsAsync(ct);
         var trusted = (await TrustedAsync(ct)).Select(t => t.Address).ToHashSet();
         var ownerKeys = await OwnerKeysAsync(ct);
+        var fixedKeys = signIns is null ? [] : await signIns.FixedKeysAsync(ct);
         var active = (await db.QueryAsync("select address::text, expires_at, reason from blocks where released_at is null and expires_at > $1", r => new BlockLine(Host(r.GetString(0)), r.Time(1), r.GetString(2)), ct, now))
-            .Where(l => AddressRules.Normalize(l.Address) is { } ip && !AddressRules.InNetworks(ip, s.Allowlist) && !trusted.Contains(l.Address) && !ownerKeys.Contains(AddressRules.PrefixKey(ip))).ToList();   // the owner's own addresses are never written, whatever the table says
+            .Where(l => AddressRules.Normalize(l.Address) is { } ip && !AddressRules.InNetworks(ip, s.Allowlist) && !trusted.Contains(l.Address) && !fixedKeys.Contains(AddressRules.PrefixKey(ip))).ToList();   // the fixed list is never written as a block, whatever the table says
         // never banned nor limited by the module (the owner, 2026-11-30: an exception or a signed-in device was still stopped by the rate limiter): the exceptions and the owner's own addresses
-        var always = trusted.Concat(ownerKeys).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(MaxAlways).ToList();
-        var error = BlockList.Write(FilePath, active, now, always);
+        var (always, noLimit) = ChooseLines(trusted, fixedKeys, ownerKeys);
+        var error = BlockList.Write(FilePath, active, now, always, noLimit);
         FileError = error;
         if (error is null) { _dirty = false; _nextExpiry = active.Count == 0 ? null : active.Min(l => l.ExpiresAt); _writtenOwners = ownerKeys; }
         else log.LogWarning("The block list could not be written: {Error}", error);
+    }
+
+    /// <summary>
+    /// Which lines the guard gets for the owner's addresses (the owner's decision of 2026-12-04): (a) the exceptions and the fixed list are <c>always</c> (never blocked, never limited); (b) the addresses learned from signed-in sessions are
+    /// <c>nolimit</c> (never limited, but they can be banned), unless they are (a) as well. Pure.
+    /// </summary>
+    public static (List<string> Always, List<string> NoLimit) ChooseLines(IEnumerable<string> trusted, IEnumerable<string> fixedKeys, IEnumerable<string> learnedKeys)
+    {
+        var always = trusted.Concat(fixedKeys).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(MaxAlways).ToList();
+        var noLimit = learnedKeys.Distinct(StringComparer.Ordinal).Except(always, StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(MaxAlways).ToList();
+        return (always, noLimit);
+    }
+
+    /// <summary>The fixed list: the owner's own addresses, never blocked and never limited. The file is written at once.</summary>
+    public async Task<Result> AddFixedAsync(string? address, string? note, CancellationToken ct)
+    {
+        if (signIns is null) return new Error(ErrorKind.Failed, "fixed.none", "The list is not available.");
+        var r = await signIns.AddFixedAsync(address, note, ct);
+        if (!r.Ok) return r.Error!;
+        _dirty = true; await SyncFileAsync(ct);
+        return Result.Success;
+    }
+
+    public async Task<bool> RemoveFixedAsync(string key, CancellationToken ct)
+    {
+        if (signIns is null || !await signIns.RemoveFixedAsync(key, ct)) return false;
+        _dirty = true; await SyncFileAsync(ct);
+        return true;
+    }
+
+    /// <summary>A normal manual block of an address that signed in, from its row on the tab; the row is dismissed.</summary>
+    public async Task<Result<BlockView>> BlockSignInAsync(string host, string key, int minutes, Guid? actorId, string actorName, CancellationToken ct)
+    {
+        if (signIns is null || await signIns.AddressOfAsync(host, key, ct) is not { } address) return Error.NotFound();
+        var r = await CreateManualAsync(address, "unknown sign-in at " + host, minutes, null, actorId, actorName, ct);
+        if (r.Ok || r.Error!.Code == "block.exists") await signIns.DismissAsync(host, key, ct);
+        return r;
     }
 
     /// <summary>At most this many "always" lines (exceptions and the owner's addresses of 30 days are a handful; a bound keeps the file small whatever the tables hold).</summary>
@@ -205,6 +243,7 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
         await db.ExecAsync("delete from security_events where at < $1", ct, limit);
         await db.ExecAsync("delete from refused_counts where hour < $1", ct, limit);   // what the lists and countries refused: counts only, kept as long as the events
         if (owners is not null) await owners.CleanupAsync(ct);
+        if (signIns is not null) await signIns.CleanupAsync(ct);
     }
 }
 

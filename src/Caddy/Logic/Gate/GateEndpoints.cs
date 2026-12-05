@@ -51,7 +51,7 @@ internal static class GateEndpoints
         });
 
         // the hand-off arrives here on the protected host (/__gate/accept is routed to it)
-        app.MapGet(Prefix + "/accept", async (string? t, GateService gate, ISettingsReader settings, HttpContext ctx) =>
+        app.MapGet(Prefix + "/accept", async (string? t, GateService gate, ISettingsReader settings, Caddy.Protection.SignIns signIns, HttpContext ctx) =>
         {
             var appUrl = (await settings.ReadAsync(ctx.RequestAborted)).AppUrl ?? "";
             IResult Denied(string code) => Results.Redirect($"{appUrl}/gate-denied/{Uri.EscapeDataString(code)}");
@@ -61,6 +61,9 @@ internal static class GateEndpoints
             if (!result.Ok) { gate.RecordFailure(client); return Denied(result.Error!.Code); }
             SetCookie(ctx, GateRules.SessionCookie, result.Value.SessionToken, GateRules.SessionLifetime);
             ClearCookie(ctx, GateRules.NonceCookie);
+            // noted for the tab "Unbekannte Anmeldungen" (an address on the fixed list is skipped there); never a reason to fail the sign-in
+            try { if (System.Net.IPAddress.TryParse(client, out var ip) && GateRules.SplitAuthority(ctx.Request.Headers["X-Gate-Host"].FirstOrDefault()) is { } authority) await signIns.NoteAsync(ip, authority.Host, ctx.RequestAborted); }
+            catch (Exception e) when (e is Npgsql.NpgsqlException or OperationCanceledException) { }
             ctx.Response.Headers.CacheControl = "no-store";
             return Results.Redirect(result.Value.ReturnPath);
         });

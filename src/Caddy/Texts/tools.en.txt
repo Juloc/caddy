@@ -23,6 +23,7 @@ read_protection = Reads the state of the protection: whether it is on, the count
 read_protection_span = Reads the protection numbers for one period (a day or a number of days).
 read_blocks = Lists the active blocks and the history of past blocks, in pages.
 read_trusted = Lists the addresses marked as trusted.
+read_sign_ins = Lists sign-ins from addresses that are not on the owner's fixed list, and that list.
 read_shield = Reads the state of the shield (country and list based filtering): its lists, update times and counts.
 lookup_country = Looks up the country of one IP address in the shield's country data.
 read_stats = Reads the traffic statistics of the access log for a period, optionally for one host.
