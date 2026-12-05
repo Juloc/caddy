@@ -6,9 +6,9 @@ namespace Caddy.Pages;
 /// <summary>The form of a provider, shared by the page of a new one and the page of an existing one: name, customer number and the two keys (never shown again; empty keeps the stored ones).</summary>
 internal static class ProviderForm
 {
-    public static DialogCard Dialog(string titleKey, string action, string closeHref, FormState state, string saveKey, string label, string customer, string endpoint, bool existing, IReadOnlyList<string> usedBy, string? deleteHref)
+    /// <summary>The fields of the form (dialog and page alike): name, customer number, the hidden endpoint, the two keys and the notes.</summary>
+    public static List<IComponent> Fields(FormState state, string label, string customer, string endpoint, bool existing, IReadOnlyList<string> usedBy)
     {
-        const string id = "dialog-form";
         var keep = existing ? "pv.keep" : null;
         var key = new FormControl("apiKey", "provider.api_key", state, ControlKind.Password, 200).Hints("off").NoEcho();
         var password = new FormControl("apiPassword", "provider.api_password", state, ControlKind.Password, 200).Hints("off").NoEcho();
@@ -23,6 +23,13 @@ internal static class ProviderForm
             new Notice("", new T("pv.note")),
         ];
         if (usedBy.Count > 0) fields.Add(new Notice("warn", new Say("pv.in_use", ("names", string.Join(", ", usedBy)))));
+        return fields;
+    }
+
+    public static DialogCard Dialog(string titleKey, string action, string closeHref, FormState state, string saveKey, string label, string customer, string endpoint, bool existing, IReadOnlyList<string> usedBy, string? deleteHref)
+    {
+        const string id = "dialog-form";
+        var fields = Fields(state, label, customer, endpoint, existing, usedBy);
         return new DialogCard(titleKey, closeHref, [new Form(action, [.. fields]) { Id = id }],
             deleteHref is null ? [] : [new LinkButton(deleteHref, "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }],
             [new LinkButton(closeHref, "common.cancel", ButtonKind.Quiet), new Button(saveKey, ButtonKind.Primary) { FormId = id }]);
