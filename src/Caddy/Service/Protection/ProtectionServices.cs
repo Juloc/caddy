@@ -1,5 +1,6 @@
 using Base.Core;
 using Base.Service;
+using Base.Web.Settings;
 using Caddy.Protection;
 using Caddy.Proxy;
 using Caddy.Shield;
@@ -116,12 +117,16 @@ public sealed record ShieldView(IReadOnlyList<ShieldListView> Lists, ShieldCount
 
 [ServiceEndpoint("GET", "/api/shield")]
 [Tool]
-public sealed class ReadShield(ShieldService shield, ShieldApplier applier) : Service<None, ShieldView>
+public sealed class ReadShield(ShieldService shield, ShieldApplier applier, SettingRules rules) : Service<None, ShieldView>
 {
-    public override ServiceInfo Info => new(Op.Execute, "shield.read", Area.Admin);
+    public override ServiceInfo Info => new(Op.Read, "shield.read", Area.Admin);
     protected override async ValueTask<Result<ShieldView>> Run(Call<None> c)
     {
-        var s = await shield.StatusAsync(c.Ct);
+        // everything the status needs travels in ONE trip over the request's connection (the first read of a list that is not in memory yet takes its networks with it)
+        var batch = c.Sql.Batch();
+        var reads = shield.AddReads(batch);
+        await batch.RunAsync(c.Ct);
+        var s = await shield.StatusAsync(reads, rules, c.Ct);
         return new ShieldView(s.Lists, s.Country, s.Catalog, s.Continents, s.DevFixtures, applier.Blocked);
     }
 }

@@ -17,23 +17,27 @@ internal static class ApplyLogic
     }
 
     /// <summary>What an apply would do, from the data alone: it builds the document (so a wrong entry is found here, with every wrong field) but asks the proxy nothing, so a page can show it at once.</summary>
-    public static async Task<Result<ApplyPlan>> PlanAsync(Snapshot snapshot, RevisionStore revisions, IProxySettingsSource settingsSource, CancellationToken ct)
+    public static async Task<Result<ApplyPlan>> PlanAsync(Snapshot snapshot, RevisionStore revisions, IProxySettingsSource settingsSource, CancellationToken ct) =>
+        Plan(snapshot, await settingsSource.ReadAsync(ct), await revisions.LiveDataAsync(ct));
+
+    /// <summary>The plan from what a service read already over the request's connection.</summary>
+    public static Result<ApplyPlan> Plan(Snapshot snapshot, ProxySettings settings, Snapshot? before)
     {
-        var settings = await settingsSource.ReadAsync(ct);
         var built = ConfigBuilder.Build(snapshot, settings);
         if (!built.Ok) return built.Error!;
-        var before = await revisions.LiveDataAsync(ct);
         return new ApplyPlan(ConfigBuilder.ExpectDigest(snapshot, settings, built.Value.Digest), Changes.Compute(before, snapshot), Changes.Warnings(before, snapshot));
     }
 
     /// <summary>What only the proxy can say (one read of its live configuration): whether it answers, whether it runs something other than the last apply left, whether it runs nothing, and the technical change.</summary>
-    public static async Task<Result<ApplyLive>> LiveAsync(Snapshot snapshot, RevisionStore revisions, IProxyGateway gateway, IProxySettingsSource settingsSource, CancellationToken ct)
+    public static async Task<Result<ApplyLive>> LiveAsync(Snapshot snapshot, RevisionStore revisions, IProxyGateway gateway, IProxySettingsSource settingsSource, CancellationToken ct) =>
+        await LiveAsync(snapshot, await settingsSource.ReadAsync(ct), await revisions.LiveAsync(ct), gateway, ct);
+
+    /// <summary>The same with the settings and the live state read already.</summary>
+    public static async Task<Result<ApplyLive>> LiveAsync(Snapshot snapshot, ProxySettings settings, LiveState live, IProxyGateway gateway, CancellationToken ct)
     {
-        var settings = await settingsSource.ReadAsync(ct);
         var built = ConfigBuilder.Build(snapshot, settings);
         if (!built.Ok) return built.Error!;
         var read = await gateway.ReadConfigAsync(ct);
-        var live = await revisions.LiveAsync(ct);
         var liveJson = read.Ok && read.Value.Trim() != "null" ? Canonical.Normalize(read.Value) : "null";
         var drift = read.Ok && liveJson != "null" && (live.Digest is not null && Canonical.Digest(liveJson) != live.Digest || live.Adopt);
         var diff = Changes.LineDiff(liveJson == "null" ? "" : Changes.Pretty(liveJson), Changes.Pretty(built.Value.Json));
