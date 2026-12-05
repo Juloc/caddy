@@ -14,7 +14,7 @@ internal sealed class ProtectionStyle : IComponent
 /// <summary>What every protection page shares: the heading and the tabs, one page for each (a tab is a link, so each costs its own read and works without script). The block lists and the countries are two of them, as 0.x had them under one tab.</summary>
 internal static class ProtectionFrame
 {
-    public const string Blocks = "blocks", Suggestions = "suggestions", Events = "events", Rules = "rules", Lists = "lists", Countries = "countries", Exceptions = "exceptions";
+    public const string Blocks = "blocks", Suggestions = "suggestions", Events = "events", Rules = "rules", Lists = "lists", Countries = "countries", Exceptions = "exceptions", SignIns = "signins";
 
     public static void Add(PageBody page, string tab)
     {
@@ -27,7 +27,8 @@ internal static class ProtectionFrame
             new NavLink("/protection/rules", "pr.tab.rules", tab == Rules),
             new NavLink("/protection/lists", "pr.tab.block_lists", tab == Lists),
             new NavLink("/protection/countries", "pr.tab.countries", tab == Countries),
-            new NavLink("/protection/exceptions", "pr.tab.exceptions", tab == Exceptions)));
+            new NavLink("/protection/exceptions", "pr.tab.exceptions", tab == Exceptions),
+            new NavLink("/protection/signins", "pr.tab.signins", tab == SignIns)));
     }
 }
 

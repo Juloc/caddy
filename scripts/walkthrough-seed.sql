@@ -171,3 +171,14 @@ insert into refused_counts (hour, rule, key, requests)
 select date_trunc('hour', now() - g * interval '1 hour'), 'country', (array['CN', 'RU', 'US', 'BR', 'IN', 'VN', 'IR', '??'])[1 + (g + 3 * k) % 8], 2 + (g * 5 + k * 7) % 29
 from generate_series(0, 95) g, generate_series(0, 2) k
 on conflict (hour, rule, key) do nothing;
+
+-- the tab "Unbekannte Anmeldungen" (the fixed list and the sign-ins from addresses that are not on it; made-up documentation addresses, keys of their own: nothing to collide with)
+insert into fixed_addresses (key, note, created_at) values
+  ('198.51.100.7', 'home', now() - interval '20 days'),
+  ('2001:db8:0:1::/64', 'office', now() - interval '12 days')
+on conflict (key) do nothing;
+insert into seen_signins (host, key, address, first_seen, last_seen, count, dismissed) values
+  ('caddy', '198.51.100.201', '198.51.100.201', now() - interval '3 days', now() - interval '2 hours', 14, false),
+  ('app.example.com', '203.0.113.61', '203.0.113.61', now() - interval '1 day', now() - interval '5 hours', 3, false),
+  ('caddy', '203.0.113.62', '203.0.113.62', now() - interval '9 days', now() - interval '8 days', 1, true)
+on conflict (host, key) do nothing;

@@ -4,6 +4,8 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- **Your own addresses.** A fixed list of your own addresses (Protection, tab "Unbekannte Anmeldungen") is never blocked and never slowed, like the exceptions. Addresses learned from your signed-in sessions are now only never slowed: they can be blocked. The new tab lists sign-ins to Caddy and through the gate from addresses that are not on your list, with a hint when one looks like your network, and two buttons per row: Mine (adds it to the list) and Block. Nothing is blocked by itself.
+
 ## 0.5.0 (2026-12-04)
 
 - **Route tools for the owner's AI** (`docs/ROUTE-TOOLS.md`): stage a route (create, change, switch, delete), preview, apply and roll back, as tools. A tool never changes a locked host (setting `proxy.lockedHosts`: the ways the owner reaches the server) and a tool's apply is refused when one would differ; after the load the locked hosts are watched for a minute and the apply rolls itself back when one stays down. **When updating:** fill in "Gesperrte Hosts" on the proxy settings page before the AI's first use.
