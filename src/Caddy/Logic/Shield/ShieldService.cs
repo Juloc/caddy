@@ -106,8 +106,8 @@ public sealed class ShieldService(NpgsqlDataSource db, SettingsStore settings, O
 
     // ---------- fetching the lists
 
-    private sealed record Row(string Source, string Networks, int Count, int Skipped, string? Note, string? Version, string? Digest, DateTimeOffset? FetchedAt, DateTimeOffset? ChangedAt, DateTimeOffset? AttemptedAt, string State, string? Error);
-    private const string RowColumns = "source, networks, network_count, skipped, note, version, digest, fetched_at, changed_at, attempted_at, state, error";
+    internal sealed record Row(string Source, string Networks, int Count, int Skipped, string? Note, string? Version, string? Digest, DateTimeOffset? FetchedAt, DateTimeOffset? ChangedAt, DateTimeOffset? AttemptedAt, string State, string? Error);
+    private const string RowColumns = "source, ''::text, network_count, skipped, note, version, digest, fetched_at, changed_at, attempted_at, state, error";
     private static Row ReadRow(NpgsqlDataReader r) => new(r.GetString(0), r.GetString(1), r.GetInt32(2), r.GetInt32(3), r.TextOrNull(4), r.TextOrNull(5), r.TextOrNull(6),
         r.IsDBNull(7) ? null : r.Time(7), r.IsDBNull(8) ? null : r.Time(8), r.IsDBNull(9) ? null : r.Time(9), r.GetString(10), r.TextOrNull(11));
 
@@ -251,34 +251,50 @@ public sealed class ShieldService(NpgsqlDataSource db, SettingsStore settings, O
 
     // ---------- the shield for the builder
 
-    private sealed record ListCache(string Key, List<IpRange> Merged, List<string> Cidrs, string Digest);
+    private sealed record ListCache(string Key, List<IpRange> Merged, List<string> Cidrs, string Digest, string[] Parts);
     private sealed record CountryCache(string Key, List<IpRange> Merged, List<string> Cidrs, string Digest);
     private ListCache? _lists; private CountryCache? _countries;
     private readonly SemaphoreSlim _build = new(1, 1);
 
+    /// <summary>What a build reads: the digests of the stored lists, the networks of one list (read only when the cached merge is not the one wanted), the digest of the country file, the never-block addresses and the owner's addresses. Lazy where the first way was lazy.</summary>
+    internal sealed record BuildInputs(IReadOnlyDictionary<string, string> ListDigests, Func<string, Task<string?>> NetworksOf, Func<Task<string?>> CountryDigest, Func<Task<IReadOnlyList<string>>> Trusted, Func<Task<IEnumerable<string>>> OwnerKeys);
+
     /// <summary>The ranges and never-block entries for a choice, from what is stored now. Cached by what they were made from; the cost of a call that changed nothing is a few small queries.</summary>
     public async Task<Shield> BuildAsync(ShieldChoice c, CancellationToken ct)
+    {
+        var digests = (await db.QueryAsync("select source, digest from shield_lists where source <> 'dbip' and state <> 'never' and network_count > 0", r => (r.GetString(0), r.TextOrNull(1) ?? ""), ct)).ToDictionary(x => x.Item1, x => x.Item2);
+        return await BuildCoreAsync(c, new BuildInputs(digests,
+            async u => await db.ScalarAsync<string>("select networks from shield_lists where source = $1", ct, u),
+            async () => await db.ScalarAsync<string>("select digest from shield_lists where source = 'dbip' and state = 'ok'", ct),
+            async () => await db.QueryAsync("select address::text from block_trusted", r => r.GetString(0), ct),
+            async () => await owners.KeysAsync(ct)), ct);
+    }
+
+    /// <summary>The same build over what a service read on the request's connection (<see cref="AddReads"/>): no connection of its own and no trip.</summary>
+    public Task<Shield> BuildAsync(ShieldChoice c, Reads reads, CancellationToken ct) => BuildCoreAsync(c, reads.Inputs(ct), ct);
+
+    private async Task<Shield> BuildCoreAsync(ShieldChoice c, BuildInputs input, CancellationToken ct)
     {
         await _build.WaitAsync(ct);
         try
         {
-            var rows = (await db.QueryAsync("select source, digest from shield_lists where source <> 'dbip' and state <> 'never' and network_count > 0", r => (r.GetString(0), r.TextOrNull(1) ?? ""), ct)).ToDictionary(x => x.Item1, x => x.Item2);
+            var rows = input.ListDigests;
             var used = c.Lists.Where(rows.ContainsKey).Order(StringComparer.Ordinal).ToList();
             var lkey = string.Join('|', used.Select(u => u + ":" + rows[u]));
             if (_lists?.Key != lkey)
             {
                 var merged = new List<IpRange>();
                 foreach (var u in used)
-                    if (await db.ScalarAsync<string>("select networks from shield_lists where source = $1", ct, u) is { } text)
+                    if (await input.NetworksOf(u) is { } text)
                         foreach (var line in text.Split('\n', StringSplitOptions.RemoveEmptyEntries)) if (Nets.ParseNetwork(line) is { } r) merged.Add(r);
                 merged = Nets.Merge(merged);
                 var cidrs = merged.SelectMany(Nets.ToCidrs).ToList();
-                _lists = new ListCache(lkey, merged, cidrs, cidrs.Count == 0 ? "" : Nets.Digest(cidrs));
+                _lists = new ListCache(lkey, merged, cidrs, cidrs.Count == 0 ? "" : Nets.Digest(cidrs), [.. used.Select(u => u + ":" + rows[u])]);
             }
             var codes = c.Mode == Shield.Off ? [] : c.Codes;
             // the country table is in memory only while something asks for it: a build whose key (the file's digest and the codes) is unchanged does not need it at all
             var ckey = "";
-            if (codes.Count > 0 && await db.ScalarAsync<string>("select digest from shield_lists where source = 'dbip' and state = 'ok'", ct) is { } fileDigest) ckey = fileDigest + "|" + string.Join(',', codes);
+            if (codes.Count > 0 && await input.CountryDigest() is { } fileDigest) ckey = fileDigest + "|" + string.Join(',', codes);
             if (_countries?.Key != ckey)
             {
                 if (ckey != "") await LoadCountriesAsync(ct);
@@ -292,8 +308,8 @@ public sealed class ShieldService(NpgsqlDataSource db, SettingsStore settings, O
             // the never-block set: the owner's own lists always; the dynamic ones (never-block list, signed-in devices) only when they lie inside a range that could block them
             var never = new List<string>(c.Allowlist.Concat(c.TrustedProxies));
             var dynamic = new List<string>();
-            foreach (var a in await db.QueryAsync("select address::text from block_trusted", r => r.GetString(0), ct)) dynamic.Add(a.Contains('/') ? a[..a.IndexOf('/')] : a);
-            dynamic.AddRange(await owners.KeysAsync(ct));
+            foreach (var a in await input.Trusted()) dynamic.Add(a.Contains('/') ? a[..a.IndexOf('/')] : a);
+            dynamic.AddRange(await input.OwnerKeys());
             var all = c.Mode == Shield.Allow && countryC.Cidrs.Count > 0;
             var blocking = c.Mode == Shield.Block ? Nets.Merge(listC.Merged.Concat(countryC.Merged)) : listC.Merged;
             foreach (var d in dynamic.Distinct(StringComparer.Ordinal).Take(1000))
@@ -302,6 +318,62 @@ public sealed class ShieldService(NpgsqlDataSource db, SettingsStore settings, O
             { ListRanges = listC.Cidrs, CountryRanges = countryC.Cidrs };
         }
         finally { _build.Release(); }
+    }
+
+    /// <summary>
+    /// The statements of a build and of the status (the stored choice, the rows of the lists, the networks of the lists that are on and whose merge is not in memory yet, the country file's digest, the never-block addresses, the owner's addresses and the
+    /// settings the live revision carries) for a batch that a service sends over the request's one connection (PERF-02). After <c>RunAsync</c> hand it to <see cref="BuildAsync(ShieldChoice, Reads, CancellationToken)"/> or <see cref="StatusAsync(Reads, SettingRules, CancellationToken)"/>.
+    /// </summary>
+    public Reads AddReads(SqlBatch batch) => new(batch, clock.GetUtcNow(), _lists?.Parts ?? [], async (u, ct) => await db.ScalarAsync<string>("select networks from shield_lists where source = $1", ct, u));
+
+    public sealed class Reads
+    {
+        private readonly SqlBatch.Rows<(string Key, string Json)> _settings;
+        private readonly SqlBatch.Rows<Row> _rows;
+        private readonly SqlBatch.Rows<(string Source, string Digest, string? Networks)> _networks;
+        private readonly SqlBatch.Rows<string> _trusted, _owners, _ddns, _live;
+        private readonly Func<string, CancellationToken, Task<string?>> _networksOf;
+
+        internal Reads(SqlBatch batch, DateTimeOffset now, string[] cached, Func<string, CancellationToken, Task<string?>> networksOf)
+        {
+            _networksOf = networksOf;
+            _settings = batch.AddInstance();
+            _rows = batch.Add($"select {RowColumns} from shield_lists", ReadRow);
+            // the networks travel only for a list that is switched on and whose digest is not the one the cached merge was made of (a list is on unless its setting says otherwise, as <c>On</c> reads it)
+            _networks = batch.Add("""
+                select l.source, coalesce(l.digest, ''), case when (l.source || ':' || coalesce(l.digest, '')) = any($1) then null else l.networks end
+                from shield_lists l join unnest($2::text[], $3::text[]) as s(id, setting) on s.id = l.source
+                where l.source <> 'dbip' and l.state <> 'never' and l.network_count > 0
+                  and coalesce((select i.value::text from instance_settings i where i.key = s.setting), 'true') = 'true'
+                """, r => (r.GetString(0), r.GetString(1), r.TextOrNull(2)), (object)cached, (object)Sources.Select(x => x.Id).ToArray(), (object)Sources.Select(x => x.Setting).ToArray());
+            _trusted = batch.Add("select address::text from block_trusted", r => r.GetString(0));
+            _owners = batch.Add("select key from owner_addresses where last_seen > $1", r => r.GetString(0), now.AddDays(-OwnerAddresses.Days));
+            _ddns = batch.Add("select last_value from ddns_jobs where last_value is not null", r => r.GetString(0));
+            _live = batch.Add("select r.settings::text from proxy_state p join revisions r on r.id = p.live_revision_id where p.id = 1 and r.kind <> 'adopt' and r.settings is not null", r => r.GetString(0));
+        }
+
+        internal IReadOnlyDictionary<string, string> Stored(SettingRules rules) => SettingsRead.Declared(_settings, rules, SettingScope.Instance);
+        internal Dictionary<string, Row> RowsBySource() => _rows.Items.ToDictionary(x => x.Source);
+        internal string? LiveSettingsJson => _live.Items.Count > 0 ? _live.Items[0] : null;
+
+        internal BuildInputs Inputs(CancellationToken ct)
+        {
+            var digests = _networks.Items.ToDictionary(x => x.Source, x => x.Digest);
+            var networks = _networks.Items.Where(x => x.Networks is not null).ToDictionary(x => x.Source, x => x.Networks!);
+            return new BuildInputs(digests,
+                // a list the cache had is not sent again; when the cache changed under the request (another request, a switch of the lists) its text is read once the first way
+                async u => networks.TryGetValue(u, out var t) ? t : await _networksOf(u, ct),
+                () => Task.FromResult(_rows.Items.FirstOrDefault(x => x.Source == DbIp && x.State == "ok")?.Digest),
+                () => Task.FromResult<IReadOnlyList<string>>(_trusted.Items),
+                () => Task.FromResult<IEnumerable<string>>(OwnerKeysOf()));
+        }
+
+        private HashSet<string> OwnerKeysOf()
+        {
+            var keys = _owners.Items.ToHashSet();
+            foreach (var v in _ddns.Items) if (AddressRules.Normalize(v) is { } ip) keys.Add(AddressRules.PrefixKey(ip));
+            return keys;
+        }
     }
 
     public async Task<Shield> BuildFromSettingsAsync(CancellationToken ct) => await BuildAsync(ChoiceFrom(await settings.GetInstanceAsync(ct)), ct);
@@ -316,6 +388,21 @@ public sealed class ShieldService(NpgsqlDataSource db, SettingsStore settings, O
         var live = await revisions.LiveAsync(ct);
         var liveShield = live.RevisionId is { } id && !live.Adopt ? (await revisions.SettingsAsync(id, ct))?.Shield : null;
         var rows = (await db.QueryAsync($"select {RowColumns} from shield_lists", ReadRow, ct)).ToDictionary(x => x.Source);
+        return StatusOf(stored, choice, shield, liveShield, rows);
+    }
+
+    /// <summary>The same status over what a service read on the request's connection (<see cref="AddReads"/>).</summary>
+    public async Task<ShieldStatus> StatusAsync(Reads reads, SettingRules rules, CancellationToken ct)
+    {
+        var stored = reads.Stored(rules);
+        var choice = ChoiceFrom(stored);
+        var shield = await BuildAsync(choice, reads, ct);
+        var liveShield = reads.LiveSettingsJson is { } json ? JsonSerializer.Deserialize<ProxySettings>(json, Changes.Json)?.Shield : null;
+        return StatusOf(stored, choice, shield, liveShield, reads.RowsBySource());
+    }
+
+    private ShieldStatus StatusOf(IReadOnlyDictionary<string, string> stored, ShieldChoice choice, Shield shield, Shield? liveShield, Dictionary<string, Row> rows)
+    {
         var lists = Sources.Select(s =>
         {
             rows.TryGetValue(s.Id, out var r);
