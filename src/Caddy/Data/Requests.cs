@@ -51,6 +51,7 @@ public sealed record DdnsJobBody(Guid? Id, Guid? DomainId, string? Name, string?
 public sealed record BlockIn(string? Address, string? Reason, int? Minutes, bool? Forever = null);
 public sealed record TrustedIn(string? Address, string? Note);
 public sealed record AddressIn(string? Address);
+public sealed record SignInKeyIn(string? Host, string? Key);
 public sealed record PeriodIn(string? Period);
 
 public sealed record StatsIn(string? Period, string? Host, bool? HideOwn, bool? HideBlocked = null);

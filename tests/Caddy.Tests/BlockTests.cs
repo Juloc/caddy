@@ -25,7 +25,7 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
     {
         _t.SkipIfMissing();
         Directory.CreateDirectory(_dir);
-        await _t.Db.ExecAsync("truncate blocks, block_trusted, security_events, log_checkpoints, instance_settings, ddns_jobs, owner_addresses", default);
+        await _t.Db.ExecAsync("truncate blocks, block_trusted, security_events, log_checkpoints, instance_settings, ddns_jobs, owner_addresses, fixed_addresses, seen_signins", default);
         _settings = new SettingsStore(_t.Db);
         _blocks = new BlockService(_t.Db, _settings, _clock, NullLogger<BlockService>.Instance) { FilePath = BlockFile };
         _protection = new ProtectionService(_t.Db, _blocks, _clock, NullLogger<ProtectionService>.Instance) { EventFile = Path.Combine(_dir, "events.json") };
@@ -296,7 +296,7 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
     }
 
     [Fact]
-    public async Task The_owners_own_addresses_are_always_lines_and_a_new_one_is_written_within_a_minute()
+    public async Task The_owners_learned_addresses_are_nolimit_lines_and_a_new_one_is_written_within_a_minute()
     {
         await Setup();
         var owners = new OwnerAddresses(_t.Db, _clock);
@@ -306,7 +306,7 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
         Assert.Equal("", FileText());
         await owners.SeenAsync(IPAddress.Parse("2001:db8:0:1:aaaa::7"), default);
         await _blocks.TickAsync(default);                                         // the minute's tick sees the new address
-        Assert.Equal("2001:db8:0:1::/64|always\n", FileText());
+        Assert.Equal("2001:db8:0:1::/64|nolimit\n", FileText());
     }
 
     [Fact]
@@ -345,32 +345,89 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
     {
         var clock = now is null ? _clock : new ManualTime(now.Value);
         var owners = new OwnerAddresses(_t.Db, clock);
-        _blocks = new BlockService(_t.Db, _settings, clock, NullLogger<BlockService>.Instance, owners) { FilePath = BlockFile };
+        _blocks = new BlockService(_t.Db, _settings, clock, NullLogger<BlockService>.Instance, owners, new SignIns(_t.Db, clock)) { FilePath = BlockFile };
         await owners.SeenAsync(IPAddress.Parse("203.0.113.90"), default);
         await owners.SeenAsync(IPAddress.Parse("2001:db8:0:5:1234::7"), default);
         return _blocks;
     }
 
     [Fact]
-    public async Task An_address_an_administrator_was_seen_at_is_never_blocked_by_anybody_and_never_written()
+    public async Task An_address_an_administrator_was_seen_at_can_be_blocked_but_stays_unlimited()   // the owner, 2026-12-04: only the fixed list is never blocked
     {
         await Setup(); var b = await WithOwners();
-        Assert.Equal("block.owner", (await b.CreateManualAsync("203.0.113.90", "x", 60, IPAddress.Parse("203.0.113.1"), null, "owner", default)).Error!.Code);
-        Assert.Equal("block.owner", (await b.CreateManualAsync("2001:db8:0:5:ffff::1", "x", 60, IPAddress.Parse("203.0.113.1"), null, "owner", default)).Error!.Code);   // the same /64
-        Assert.True((await b.CreateManualAsync("2001:db8:0:6::1", "x", 60, IPAddress.Parse("203.0.113.1"), null, "owner", default)).Ok);                                   // another /64
-        Assert.Null(await b.AutoBlockAsync(new RuleHit("scanner", "203.0.113.90", 9, 0), 15, default));                                                                 // a rule
-        // a block that was made before the address was seen is not written to the file
-        await _t.Db.ExecAsync("insert into blocks (id, address, reason, source, created_at, expires_at, actor_name) values ($1, '203.0.113.90', 'old', 'manual', now(), now() + interval '1 day', 'x')", default, Guid.NewGuid());
-        await b.SyncFileAsync(default);
-        Assert.DoesNotContain("203.0.113.90", BlockList.Parse(FileText(), _clock.GetUtcNow()).Keys);   // no block line for it
-        Assert.Contains("203.0.113.90|always\n", FileText());                                                 // it is let through instead
-        // the address a DDNS job keeps
+        Assert.True((await b.CreateManualAsync("203.0.113.90", "x", 60, IPAddress.Parse("203.0.113.1"), null, "owner", default)).Ok);
+        Assert.True((await b.CreateManualAsync("2001:db8:0:6::1", "x", 60, IPAddress.Parse("203.0.113.1"), null, "owner", default)).Ok);
+        Assert.StartsWith("203.0.113.90|", FileText());                         // the block line is written ...
+        Assert.Contains("203.0.113.90|nolimit\n", FileText());                   // ... and the limiter still lets it through
+        Assert.DoesNotContain("203.0.113.90|always", FileText());
+        // the address a DDNS job keeps is learned too
         await _t.Db.ExecAsync("truncate ddns_jobs, domains, dns_providers cascade", default);
         var provider = Guid.NewGuid(); var domain = Guid.NewGuid();
         await _t.Db.ExecAsync("insert into dns_providers (id, kind, label, customer_number, endpoint, secret_box) values ($1, 'netcup', 'p', '1', '', $2)", default, provider, Array.Empty<byte>());
         await _t.Db.ExecAsync("insert into domains (id, name, cert_plan, cover_apex, challenge, dns_provider_id, enabled) values ($1, 'example.com', 'single', true, 'dns', $2, true)", default, domain, provider);
         await _t.Db.ExecAsync("insert into ddns_jobs (id, domain_id, provider_id, name, record_type, interval_seconds, last_value) values ($1, $2, $3, 'home', 'A', 300, '198.51.100.77')", default, Guid.NewGuid(), domain, provider);
-        Assert.Equal("block.owner", (await b.CreateManualAsync("198.51.100.77", "x", 60, null, null, "owner", default)).Error!.Code);
+        Assert.True((await b.CreateManualAsync("198.51.100.77", "x", 60, null, null, "owner", default)).Ok);
+    }
+
+    [Fact]
+    public async Task An_address_on_the_fixed_list_is_never_blocked_nor_written_as_a_block_and_is_an_always_line()
+    {
+        await Setup(); var b = await WithOwners();
+        var r = await b.AddFixedAsync("203.0.113.90", "home", default);
+        Assert.True(r.Ok);
+        Assert.Equal("block.fixed", (await b.CreateManualAsync("203.0.113.90", "x", 60, IPAddress.Parse("203.0.113.1"), null, "owner", default)).Error!.Code);
+        Assert.Null(await b.AutoBlockAsync(new RuleHit("scanner", "203.0.113.90", 9, 0), 15, default));
+        Assert.True((await b.AddFixedAsync("2001:db8:0:5:aaaa::1", "", default)).Ok);                                                                          // a /64
+        Assert.Equal("block.fixed", (await b.CreateManualAsync("2001:db8:0:5:ffff::1", "x", 60, IPAddress.Parse("203.0.113.1"), null, "owner", default)).Error!.Code);
+        // a block made before it was listed is not written, and the learned line gives way to the always line
+        await _t.Db.ExecAsync("insert into blocks (id, address, reason, source, created_at, expires_at, actor_name) values ($1, '203.0.113.90', 'old', 'manual', now(), now() + interval '1 day', 'x')", default, Guid.NewGuid());
+        await b.SyncFileAsync(default);
+        Assert.DoesNotContain("203.0.113.90", BlockList.Parse(FileText(), _clock.GetUtcNow()).Keys);
+        Assert.Contains("203.0.113.90|always\n", FileText()); Assert.DoesNotContain("203.0.113.90|nolimit", FileText());
+        // taken off the list, it can be blocked again and the always line goes
+        Assert.True(await b.RemoveFixedAsync("203.0.113.90", default));
+        Assert.DoesNotContain("203.0.113.90|always", FileText());
+        Assert.True((await b.CreateManualAsync("203.0.113.90", "x", 60, IPAddress.Parse("203.0.113.1"), null, "owner", default)).Ok);
+        Assert.False((await b.AddFixedAsync("not an address", "", default)).Ok);
+    }
+
+    [Fact]
+    public async Task A_sign_in_is_noted_once_per_window_not_for_the_fixed_list_and_can_be_marked_as_mine_or_blocked()
+    {
+        await Setup();
+        await _t.Db.ExecAsync("truncate seen_signins, fixed_addresses", default);
+        var signIns = new SignIns(_t.Db, _clock);
+        _blocks = new BlockService(_t.Db, _settings, _clock, NullLogger<BlockService>.Instance, null, signIns) { FilePath = BlockFile };
+        Assert.True((await _blocks.AddFixedAsync("198.51.100.5", "home", default)).Ok);
+        await signIns.NoteAsync(IPAddress.Parse("198.51.100.5"), "caddy", default);                  // on the list: nothing
+        await signIns.NoteAsync(IPAddress.Parse("198.51.100.9"), "caddy", default);
+        await signIns.NoteAsync(IPAddress.Parse("198.51.100.9"), "caddy", default);                  // within ten minutes: the same row, no second count
+        await signIns.NoteAsync(IPAddress.Parse("203.0.113.40"), "app.example.com", default);
+        Assert.Equal(2, await _t.Db.ScalarAsync<long>("select count(*) from seen_signins", default));
+        Assert.Equal(1, await _t.Db.ScalarAsync<int>("select count from seen_signins where key = '198.51.100.9'", default));
+        var mine = await _blocks.AddFixedAsync("203.0.113.40", "marked", default);                   // "Meins": the row has no more to say
+        Assert.True(mine.Ok);
+        Assert.Contains("203.0.113.40|always\n", FileText());
+        var blocked = await _blocks.BlockSignInAsync("caddy", "198.51.100.9", 60, null, "owner", default);   // "Sperren": a normal manual block, the row is dismissed
+        Assert.True(blocked.Ok); Assert.Equal("manual", blocked.Value.Source);
+        Assert.Contains("198.51.100.9|", FileText());
+        Assert.Equal(0, await _t.Db.ScalarAsync<long>("select count(*) from seen_signins s where not dismissed and not exists (select 1 from fixed_addresses f where f.key = s.key)", default));
+        Assert.False((await _blocks.BlockSignInAsync("caddy", "192.0.2.1", 60, null, "owner", default)).Ok);   // no such row
+    }
+
+    [Theory]
+    [InlineData("198.51.100.200", true)] [InlineData("198.51.101.5", false)] [InlineData("2001:db8:1:ffff::1", true)] [InlineData("2001:db8:2::1", false)] [InlineData("203.0.113.1", false)]
+    public void An_address_that_shares_a_prefix_with_a_listed_one_looks_like_the_owners_network(string address, bool expected) =>
+        Assert.Equal(expected, SignIns.LooksLikeYours(IPAddress.Parse(address), ["198.51.100.7", "2001:db8:1:5::/64"]));
+
+    [Fact]
+    public void The_lines_for_the_guard_are_always_for_the_exceptions_and_the_fixed_list_and_nolimit_for_the_learned_ones()
+    {
+        var (always, noLimit) = BlockService.ChooseLines(["198.51.100.9"], ["203.0.113.5", "198.51.100.9"], ["203.0.113.5", "203.0.113.6", "2001:db8:0:1::/64"]);
+        Assert.Equal(["198.51.100.9", "203.0.113.5"], always);
+        Assert.Equal(["2001:db8:0:1::/64", "203.0.113.6"], noLimit);                          // a learned address that is also on the list is only always
+        Assert.Equal("198.51.100.9|always\n203.0.113.5|always\n2001:db8:0:1::/64|nolimit\n203.0.113.6|nolimit\n", BlockList.Format([], always, noLimit));
+        Assert.Equal(["2001:db8:0:1::/64", "203.0.113.6"], BlockList.ParseNoLimit(BlockList.Format([], always, noLimit)).Order().ToArray());
     }
 
     [Fact]
