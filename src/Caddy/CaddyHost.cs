@@ -103,6 +103,7 @@ public static class CaddyHost
         // TryAdd: a test that registered its own provider client (and address finder) before the app's registrations keeps it; a real start has none
         services.TryAddSingleton<IDnsClient>(sp => new LoggedDnsClient(new NetcupClient(), sp.GetRequiredService<ProviderCallLog>()));
         services.AddSingleton<DnsService>();
+        services.AddSingleton<SignIns>();
         services.AddSingleton<OwnerAddresses>();
         services.AddSingleton<BlockService>();
         services.AddSingleton(sp => { var p = ActivatorUtilities.CreateInstance<ProtectionService>(sp); sp.GetRequiredService<BlockService>().Changed += p.MarkLiveDirty; return p; });

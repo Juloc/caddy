@@ -44,6 +44,7 @@ type Guard struct {
 	allowedNetworks []*net.IPNet
 	fileBans        map[string]fileBan
 	fileAlways      map[string]bool // lines "key|always": the owner's exceptions and signed-in devices, never banned and never limited (Caddy app 1.0)
+	fileNoLimit     map[string]bool // lines "key|nolimit": never rate-limited, but the bans still apply (the owner's learned addresses)
 	blocklistMTime  time.Time
 	lastBlockCheck  time.Time
 	eventCooldown   map[string]time.Time
@@ -155,6 +156,10 @@ func (g *Guard) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddyhttp
 		g.emitLimited("blocked", "warning", clientIP, r, reason, retry)
 		writeBlocked(w, http.StatusForbidden, retry, "block")
 		return nil
+	}
+
+	if g.fileUnlimited(clientIP) {
+		return next.ServeHTTP(w, r)
 	}
 
 	allowed, retry, reason := g.rateAllowed(clientIP)
@@ -295,6 +300,14 @@ func (g *Guard) fileAllowed(clientIP string) bool {
 	return g.fileAlways[clientIP] || g.fileAlways[limiterKey(clientIP)]
 }
 
+// fileUnlimited: the file names this address (or its IPv6 /64) with "nolimit". It is asked after the bans and before the limiter: such an address can be banned but is never slowed.
+func (g *Guard) fileUnlimited(clientIP string) bool {
+	g.refreshBlocklist()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.fileNoLimit[clientIP] || g.fileNoLimit[limiterKey(clientIP)]
+}
+
 func (g *Guard) refreshBlocklist() {
 	if g.BlocklistFile == "" {
 		return
@@ -314,6 +327,7 @@ func (g *Guard) refreshBlocklist() {
 			g.mu.Lock()
 			g.fileBans = make(map[string]fileBan)
 			g.fileAlways = make(map[string]bool)
+			g.fileNoLimit = make(map[string]bool)
 			g.blocklistMTime = time.Time{}
 			g.mu.Unlock()
 		}
@@ -333,6 +347,7 @@ func (g *Guard) refreshBlocklist() {
 	defer file.Close()
 	bans := make(map[string]fileBan)
 	always := make(map[string]bool)
+	noLimit := make(map[string]bool)
 	scanner := bufio.NewScanner(file)
 	for scanner.Scan() {
 		parts := strings.SplitN(scanner.Text(), "|", 3)
@@ -341,6 +356,10 @@ func (g *Guard) refreshBlocklist() {
 		}
 		if strings.TrimSpace(parts[1]) == "always" {
 			always[strings.TrimSpace(parts[0])] = true
+			continue
+		}
+		if strings.TrimSpace(parts[1]) == "nolimit" {
+			noLimit[strings.TrimSpace(parts[0])] = true
 			continue
 		}
 		expires, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(parts[1]))
@@ -356,6 +375,7 @@ func (g *Guard) refreshBlocklist() {
 	g.mu.Lock()
 	g.fileBans = bans
 	g.fileAlways = always
+	g.fileNoLimit = noLimit
 	g.blocklistMTime = info.ModTime()
 	g.mu.Unlock()
 }

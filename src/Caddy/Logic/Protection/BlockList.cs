@@ -26,10 +26,13 @@ public static class BlockList
     }
 
     public const string Always = "always";
+    /// <summary>The second kind of line: never rate-limited, but the bans still apply (the owner's learned addresses).</summary>
+    public const string NoLimit = "nolimit";
 
-    public static string Format(IEnumerable<BlockLine> lines, IEnumerable<string>? always = null) =>
+    public static string Format(IEnumerable<BlockLine> lines, IEnumerable<string>? always = null, IEnumerable<string>? noLimit = null) =>
         string.Concat(lines.OrderBy(l => l.Address, StringComparer.Ordinal).Select(l => $"{l.Address}|{l.ExpiresAt.UtcDateTime:yyyy-MM-ddTHH:mm:ss.fffffffZ}|{CleanReason(l.Reason)}\n"))
-        + string.Concat((always ?? []).Where(IsKey).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(k => $"{k}|{Always}\n"));
+        + string.Concat((always ?? []).Where(IsKey).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(k => $"{k}|{Always}\n"))
+        + string.Concat((noLimit ?? []).Where(IsKey).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(k => $"{k}|{NoLimit}\n"));
 
     /// <summary>A key the module takes: an address, or an IPv6 network with exactly /64 (the module's <c>validBanKey</c>).</summary>
     public static bool IsKey(string key) =>
@@ -37,8 +40,13 @@ public static class BlockList
         : key.EndsWith("/64", StringComparison.Ordinal) && IPAddress.TryParse(key[..^3], out var n) && n.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 && AddressRules.PrefixKey(n) == key;
 
     /// <summary>The keys of the "always" lines, read the way the module reads them.</summary>
-    public static HashSet<string> ParseAlways(string text) =>
-        text.Split('\n').Select(l => l.Split('|', 3)).Where(p => p.Length >= 2 && p[1].Trim() == Always && IsKey(p[0].Trim())).Select(p => p[0].Trim()).ToHashSet(StringComparer.Ordinal);
+    public static HashSet<string> ParseAlways(string text) => ParseKind(text, Always);
+
+    /// <summary>The keys of the "nolimit" lines, read the way the module reads them.</summary>
+    public static HashSet<string> ParseNoLimit(string text) => ParseKind(text, NoLimit);
+
+    private static HashSet<string> ParseKind(string text, string kind) =>
+        text.Split('\n').Select(l => l.Split('|', 3)).Where(p => p.Length >= 2 && p[1].Trim() == kind && IsKey(p[0].Trim())).Select(p => p[0].Trim()).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>Reads a file the way the module does: a line with fewer than two parts, an address that does not parse, an expiry that does not parse or is past is skipped.</summary>
     public static Dictionary<string, BlockLine> Parse(string text, DateTimeOffset now)
@@ -68,14 +76,15 @@ public static class BlockList
     }
 
     /// <summary>Writes the file and checks it. Returns null when the file read back holds exactly these entries, else a short reason; on a mismatch the previous file is put back.</summary>
-    public static string? Write(string path, IReadOnlyList<BlockLine> lines, DateTimeOffset now, IReadOnlyCollection<string>? always = null)
+    public static string? Write(string path, IReadOnlyList<BlockLine> lines, DateTimeOffset now, IReadOnlyCollection<string>? always = null, IReadOnlyCollection<string>? noLimit = null)
     {
         var dir = Path.GetDirectoryName(path)!;
         var temp = path + "." + Guid.NewGuid().ToString("N")[..12] + ".tmp";   // a name of its own: two writers never share a temporary file
         // two rows for one address are one line, the later end wins
         lines = [.. lines.GroupBy(l => l.Address).Select(g => g.OrderByDescending(l => l.ExpiresAt).First())];
         always = [.. (always ?? []).Where(IsKey).Distinct(StringComparer.Ordinal)];
-        var written = Encoding.UTF8.GetBytes(Format(lines, always));
+        noLimit = [.. (noLimit ?? []).Where(IsKey).Distinct(StringComparer.Ordinal)];
+        var written = Encoding.UTF8.GetBytes(Format(lines, always, noLimit));
         var previous = File.Exists(path) ? File.ReadAllBytes(path) : null;
         try
         {
@@ -93,7 +102,7 @@ public static class BlockList
         var back = Parse(text, now);
         var wanted = lines.Where(l => l.ExpiresAt > now).ToDictionary(l => l.Address);
         var same = back.Count == wanted.Count && wanted.All(w => back.TryGetValue(w.Key, out var b) && Math.Abs((b.ExpiresAt - w.Value.ExpiresAt).TotalMilliseconds) < 1);
-        if (same && ParseAlways(text).SetEquals(always)) return null;
+        if (same && ParseAlways(text).SetEquals(always) && ParseNoLimit(text).SetEquals(noLimit)) return null;
         // what the module reads must be what was meant, or what it read before: put back by a temporary file and a rename, never by writing into the live file.
         // Only when the file is still the one written here: another writer may have replaced it since, and its newer file must not be overwritten by an older one.
         if (!File.Exists(path) || !File.ReadAllBytes(path).AsSpan().SequenceEqual(written)) return "parse-back differs";
