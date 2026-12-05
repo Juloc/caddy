@@ -142,6 +142,6 @@ public sealed class SignInAddPage(AddFixedAddress add) : Page
                 new FormControl("address", "prot.address", Form, ControlKind.Text, 60).Placeholder("pr.address.ph").Raw().Required(),
                 new FormControl("note", "prot.note", Form, ControlKind.Text, 100),
                 new El(Tag.P, new T("pr.si.fixed_note")).Class("pr-note"),
-                new El(Tag.Div, new Button("common.save"), new LinkButton("/protection/signins", "common.cancel", ButtonKind.Quiet)).Class("form-actions"))));
+                new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }, new LinkButton("/protection/signins", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }).Class("form-actions"))));
     }
 }

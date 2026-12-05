@@ -43,6 +43,6 @@ public sealed class AppKeyPage(ReadAppForm read, RotateGrantKey rotate) : Page
                     new El(Tag.P, new Say("ap.rotate.for", ("name", g.Label))).Class("muted"),
                     new El(Tag.P, new T("ap.rotate.text")).Class("muted"),
                     new Form($"/apps/{g.Id}/key", new ChoiceTiles("overlap", "ap.rotate.old", Form, [new Tile("yes", "ap.rotate.overlap", "ap.rotate.overlap.line"), new Tile("no", "ap.rotate.now", "ap.rotate.now.line")], "yes")) { Id = id }).Class("stack"),
-            ], [], [new LinkButton($"/apps/{g.Id}", "common.cancel", ButtonKind.Quiet), new Button("ap.new_key", ButtonKind.Primary) { FormId = id, IconName = Ic.Key }], 's'));
+            ], [], [new LinkButton($"/apps/{g.Id}", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("ap.new_key", ButtonKind.Primary) { FormId = id, IconName = Ic.Key }], 's'));
     }
 }

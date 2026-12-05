@@ -43,6 +43,6 @@ internal static class DdnsForm
         if (notice is not null) body.Add(notice);
         body.Add(new DialogCols([.. left], [.. right]));
         return new DialogCard(titleKey, closeHref, [new Form(action, [.. body]) { Id = FormId }], [.. start],
-            [new LinkButton(closeHref, "common.cancel", ButtonKind.Quiet), new Button(mainKey, ButtonKind.Primary) { FormId = FormId, Name = "do", Value = mainDo }], 'l');
+            [new LinkButton(closeHref, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button(mainKey, ButtonKind.Primary) { IconName = mainKey == "dd.look" ? Ic.Eye : Ic.Check, FormId = FormId, Name = "do", Value = mainDo }], 'l');
     }
 }

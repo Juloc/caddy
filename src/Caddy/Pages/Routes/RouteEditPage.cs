@@ -42,7 +42,7 @@ public sealed class RouteEditPage(ReadRouteForm read, CheckCustomRoute check, Cr
         ];
         if (r.MadeBy is not null)
         {
-            page.AddDialog(new DialogCard("route.edit", "/routes", [new AppRouteView(_route, _domains), toggle], start, [new LinkButton("/routes", "common.close", ButtonKind.Primary)]));
+            page.AddDialog(new DialogCard("route.edit", "/routes", [new AppRouteView(_route, _domains), toggle], start, [new LinkButton("/routes", "common.close", ButtonKind.Primary) { IconName = Ic.X }]));
             return;
         }
         var dialog = RouteForm.Dialog("route.edit", $"/routes/{r.Id}", "/routes", Form, RouteDraft.Of(r), _domains, start, toggle);
