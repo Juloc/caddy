@@ -893,3 +893,15 @@ aiact.restored_hint = Das wurde zurückgelegt.
 aiact.gone = Nicht mehr aufbewahrt
 aiact.gone_hint = Deine KI hat das gelöscht. Die Kopie wird nicht mehr aufbewahrt, deshalb lässt es sich nicht wiederherstellen.
 history.ai.notice = Hinweis: Die KI hat Änderungen gemacht
+
+outside.title = Fremde Konten
+outside.intro = Die Clients der Anbieter, mit denen diese App Personen verbindet. Das Geheimnis wird verschlüsselt gespeichert und nie wieder angezeigt.
+outside.card = {name}
+outside.enter = Trage diese Adresse beim Anbieter als Weiterleitungs-Adresse des Clients ein und gib dann die Client-ID und das Geheimnis ein, die er dir gibt.
+outside.callback = Weiterleitungs-Adresse
+outside.client_id = Client-ID
+outside.secret = Client-Geheimnis
+outside.secret_hint = Wird verschlüsselt gespeichert und nie wieder angezeigt.
+outside.secret_kept = Ein Geheimnis ist gespeichert. Leer lassen, um es zu behalten.
+outside.confirm_first = Um einen Client zu speichern, bestätige zuerst, dass du es bist.
+stepup.for.outside.client = Ein Client-Geheimnis erlaubt dieser App, beim Anbieter zu handeln. Bestätige, dass du es bist, bevor es gespeichert wird.

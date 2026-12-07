@@ -893,3 +893,15 @@ aiact.restored_hint = This was put back.
 aiact.gone = No longer kept
 aiact.gone_hint = Your AI deleted this. The copy is no longer kept, so it cannot be restored.
 history.ai.notice = Notice: the AI made changes
+
+outside.title = Outside accounts
+outside.intro = The clients of the providers this app connects people to. The secret is stored encrypted and never shown again.
+outside.card = {name}
+outside.enter = Register this address at the provider as the redirect address of the client, then enter the client id and the secret it gives.
+outside.callback = Redirect address
+outside.client_id = Client id
+outside.secret = Client secret
+outside.secret_hint = Stored encrypted and never shown again.
+outside.secret_kept = A secret is stored. Leave empty to keep it.
+outside.confirm_first = To save a client, first confirm that it is you.
+stepup.for.outside.client = A client secret lets this app act at the provider. Confirm that it is you before it is saved.
