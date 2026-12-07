@@ -60,8 +60,9 @@ internal static class RouteRows
         order by w.d_name, w.lk, w.s_label, w.pk, w.s_path, w.s_id
         """;
 
-    // the ordinals of what follows the 23 columns of the route
-    public const int DId = 23, DName = 24, DOn = 25, DCount = 26, MadeLabel = 27, EligibleCol = 28, CertDays = 29, Lk = 30, SLabel = 31, Pk = 32, SPath = 33, SId = 34, LiveJson = 35;
+    // the ordinals of what follows the columns of the route
+    private const int N = ProxyStore.RouteColumnCount;
+    public const int DId = N, DName = N + 1, DOn = N + 2, DCount = N + 3, MadeLabel = N + 4, EligibleCol = N + 5, CertDays = N + 6, Lk = N + 7, SLabel = N + 8, Pk = N + 9, SPath = N + 10, SId = N + 11, LiveJson = N + 12;
 
     public const string Meta = "select (select count(*) from routes where made_by is not null)::int, exists (select 1 from routes), exists (select 1 from domains), (select value::text from instance_settings where key = 'cert.warnDays')";
 
@@ -139,7 +140,7 @@ public sealed class ReadRoute : Service<ById, RouteWithApp>
 
     protected override async ValueTask<Result<RouteWithApp>> Run(Call<ById> c)
     {
-        var rows = await c.Sql.QueryAsync($"select {ProxyStore.RouteColumns}, (select label from app_grants where id = routes.made_by) from routes where id = $1", r => new RouteWithApp(ProxyStore.ReadRoute(r), r.TextOrNull(23)), c.Ct, c.In.Id);
+        var rows = await c.Sql.QueryAsync($"select {ProxyStore.RouteColumns}, (select label from app_grants where id = routes.made_by) from routes where id = $1", r => new RouteWithApp(ProxyStore.ReadRoute(r), r.TextOrNull(ProxyStore.RouteColumnCount)), c.Ct, c.In.Id);
         return rows.Count == 1 ? rows[0] : Error.NotFound();
     }
 }
@@ -153,7 +154,7 @@ public sealed class ReadRouteForm : Service<RouteFormQuery, RouteForm>
     protected override async ValueTask<Result<RouteForm>> Run(Call<RouteFormQuery> c)
     {
         var batch = c.Sql.Batch();
-        var route = batch.Add($"select {ProxyStore.RouteColumns}, (select label from app_grants where id = routes.made_by) from routes where id = $1", r => new RouteWithApp(ProxyStore.ReadRoute(r), r.TextOrNull(23)), c.In.Id);
+        var route = batch.Add($"select {ProxyStore.RouteColumns}, (select label from app_grants where id = routes.made_by) from routes where id = $1", r => new RouteWithApp(ProxyStore.ReadRoute(r), r.TextOrNull(ProxyStore.RouteColumnCount)), c.In.Id);
         var domains = batch.Add("select id, name from domains order by name limit 200", r => new RouteDomainChoice(r.GetGuid(0), r.GetString(1)));
         await batch.RunAsync(c.Ct);
         if (c.In.Id is not null && route.Items.Count == 0) return Error.NotFound();
@@ -253,7 +254,7 @@ public sealed class UpdateRoute : Service<RouteSave, RouteWithApp>
     {
         try
         {
-            var rows = await tx.QueryAsync($"update routes set enabled = $2, updated_at = now() where id = $1 returning {ProxyStore.RouteColumns}, (select label from app_grants where id = routes.made_by)", r => new RouteWithApp(ProxyStore.ReadRoute(r), r.TextOrNull(23)), ct, id, enabled);
+            var rows = await tx.QueryAsync($"update routes set enabled = $2, updated_at = now() where id = $1 returning {ProxyStore.RouteColumns}, (select label from app_grants where id = routes.made_by)", r => new RouteWithApp(ProxyStore.ReadRoute(r), r.TextOrNull(ProxyStore.RouteColumnCount)), ct, id, enabled);
             return rows.Count == 1 ? rows[0] : Error.NotFound();
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("route.duplicate", "A route for this host and prefix exists."); }
