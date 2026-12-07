@@ -1,6 +1,6 @@
 # Caddy: working rules
 
-Built on the shared base of the app family. base version: **2.0.0-dev.1 (base dev 8fff168)** (the copy in `base/`).
+Built on the shared base of the app family. base version: **2.0.0-dev.3** (the copy in `base/`).
 
 0. **Scope first, and the owner's ground rules on top** (the agent rules: English, the three-part summary, approvals, nothing private, look versions up live, lessons; on the owner's machine they load from `~/.claude/CLAUDE.md`). Read [docs/SCOPE.md](docs/SCOPE.md) before starting: one milestone is open at a time, the design is in `docs/ARCHITECTURE.md` before any feature code, new ideas go into [docs/IDEAS.md](docs/IDEAS.md). **The real proxy is production: development touches only the test Caddy.** The state of the move to base 1.0 is in [docs/migration-1.0.md](docs/migration-1.0.md) and [docs/STATE.md](docs/STATE.md).
 1. **The rulebook is [base/RULES.md](base/RULES.md).** Every rule there applies here; cite the numbers (`AUTH-03`) in comments and reviews. A SHOULD rule that this app does not follow is written down with its reason in `docs/DECISIONS.md`. How a page, a service and a component are written: [base/GUIDE.md](base/GUIDE.md).
