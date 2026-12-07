@@ -858,6 +858,10 @@ The flag is a column of the route, part of its data in a revision (`homeOnly`), 
 
 The normal protection of every route is in front of it, unchanged: the guard (limiter, blocks), the block lists and the country rules (section 12); a protected route has the gate (section 4). Nothing of that is added here.
 
+### A risk to check on the server (Opus review, 2026-12-07)
+
+"Home" trusts the client address Caddy sees. When Docker hands a connection over through its userland proxy (for example IPv6 on a published port without ip6tables, or a port published by a proxy container), Caddy sees the Docker gateway (a `172.16.0.0/12` address) for every client, and a home-only route would then be open to everyone. Before the first home-only route on the real server: look at the client addresses in Statistik for a visit from outside (mobile data); they must be public addresses, never `172.x`. Not checked yet.
+
 ### Not built (here)
 
 The confirmation by the owner in the Docker app or JulOS, the catalog entry that carries the default reach and the choice of the gate, the DNS records for the new name (the domain's plan covers the certificate; a name outside a wildcard domain needs its record as ever), a statistics marker for refusals by the home network (the answer is a plain 403 in the access log), and the installer's own "home" definition per route. The learned owner addresses are not home addresses (see above).
