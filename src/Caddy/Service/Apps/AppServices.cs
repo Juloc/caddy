@@ -82,6 +82,8 @@ public sealed class ReadApp(AppApplier applier, TimeProvider clock) : Service<By
         limit {MaxRoutes + 1}
         """;
 
+    private const int N = ProxyStore.RouteColumnCount;
+
     private sealed record Held(AppRouteRow Row, bool? LiveOn, bool? LiveProtected, CertificateInfo? Certificate);
 
     protected override async ValueTask<Result<AppDetail>> Run(Call<ById> c)
@@ -89,8 +91,8 @@ public sealed class ReadApp(AppApplier applier, TimeProvider clock) : Service<By
         var batch = c.Sql.Batch();
         var grant = batch.Add(AppRows.One, AppRows.Grant, c.In.Id);
         var domains = batch.Add(AppRows.OneDomains, AppRows.Domain, c.In.Id);
-        var routes = batch.Add(Routes, static r => new Held(new AppRouteRow(ProxyStore.ReadRoute(r), r.GetString(25), r.GetBoolean(23), r.GetFieldValue<DateTimeOffset>(24)), r.IsDBNull(26) ? null : r.GetBoolean(26), r.IsDBNull(27) ? null : r.GetBoolean(27),
-            r.IsDBNull(29) && r.IsDBNull(28) ? null : new CertificateInfo(r.TextOrNull(28), r.IsDBNull(29) ? null : r.GetFieldValue<DateTimeOffset>(29), r.IsDBNull(30) ? null : r.GetFieldValue<DateTimeOffset>(30), r.IsDBNull(31) ? [] : r.GetFieldValue<string[]>(31), r.TextOrNull(32))), c.In.Id);
+        var routes = batch.Add(Routes, static r => new Held(new AppRouteRow(ProxyStore.ReadRoute(r), r.GetString(N + 2), r.GetBoolean(N), r.GetFieldValue<DateTimeOffset>(N + 1)), r.IsDBNull(N + 3) ? null : r.GetBoolean(N + 3), r.IsDBNull(N + 4) ? null : r.GetBoolean(N + 4),
+            r.IsDBNull(N + 6) && r.IsDBNull(N + 5) ? null : new CertificateInfo(r.TextOrNull(N + 5), r.IsDBNull(N + 6) ? null : r.GetFieldValue<DateTimeOffset>(N + 6), r.IsDBNull(N + 7) ? null : r.GetFieldValue<DateTimeOffset>(N + 7), r.IsDBNull(N + 8) ? [] : r.GetFieldValue<string[]>(N + 8), r.TextOrNull(N + 9))), c.In.Id);
         var refused = batch.Add($"select host, reason, at from app_removed where grant_id = $1 order by at desc limit {MaxRefused}", r => new RefusedRow(r.GetString(0), r.GetString(1), r.GetFieldValue<DateTimeOffset>(2)), c.In.Id);
         var audit = batch.Add($"select id, at, key_id, address, call, host, result from app_audit where grant_id = $1 order by at desc, id desc limit {MaxCalls}",
             r => new AuditRow(r.GetInt64(0), r.GetFieldValue<DateTimeOffset>(1), r.GetString(2), r.GetString(3), r.GetString(4), r.TextOrNull(5), r.GetString(6)), c.In.Id);

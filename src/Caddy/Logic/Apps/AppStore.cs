@@ -131,7 +131,7 @@ public sealed class AppStore(NpgsqlDataSource db, SettingsStore settings, TimePr
     public Task<List<AppRouteRow>> AllAppRoutesAsync(CancellationToken ct = default) =>
         db.QueryAsync($"select {RouteRowColumns} from routes where made_by is not null order by created_at, id", ReadRouteRow, ct);
 
-    private static AppRouteRow ReadRouteRow(NpgsqlDataReader r) => new(ProxyStore.ReadRoute(r), r.GetString(25), r.GetBoolean(23), r.Time(24));
+    private static AppRouteRow ReadRouteRow(NpgsqlDataReader r) => new(ProxyStore.ReadRoute(r), r.GetString(ProxyStore.RouteColumnCount + 2), r.GetBoolean(ProxyStore.RouteColumnCount), r.Time(ProxyStore.RouteColumnCount + 1));
 
     public Task<List<RefusedRow>> RefusedOfAsync(Guid grantId, CancellationToken ct = default) =>
         db.QueryAsync("select host, reason, at from app_removed where grant_id = $1 order by at desc", r => new RefusedRow(r.GetString(0), r.GetString(1), r.Time(2)), ct, grantId);
