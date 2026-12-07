@@ -22,15 +22,21 @@ internal static class AppFormView
         var names = state.Value("names", g is { AnyName: true } ? "any" : "list");
         List<IComponent> fields = [];
         if (existing)
-            fields.Add(new Notice("", new Say("ap.fixed", ("name", g!.Name), ("target", g.UpstreamHost + ":" + g.UpstreamPort), ("mode", Text(g.Mode)))));
+            fields.Add(new Notice("", g!.IsInstaller ? new Say("ap.fixed_installer", ("name", g.Name)) : new Say("ap.fixed", ("name", g.Name), ("target", g.UpstreamHost + ":" + g.UpstreamPort), ("mode", Text(g.Mode)))));
         else
+        {
+            fields.Add(new ChoiceTiles("kind", "ap.kind", state, [new Tile("app", "ap.kind.app", "ap.kind.app.line"), new Tile("installer", "ap.kind.installer", "ap.kind.installer.line")], "app"));
             fields.Add(new FormControl("name", "ap.name", state, maxLength: 40).Required().Placeholder("ap.name.ph").Hint("ap.name.hint").Hints("off").Raw());
+        }
         fields.Add(new FormControl("label", "ap.label", state, maxLength: 100, start: g?.Label ?? "").Required().Placeholder("ap.label.ph").Hints("off"));
         if (!existing)
         {
-            fields.Add(new FormControl("upstreamHost", "ap.upstream", state, maxLength: ProxyValidatorMax).Required().Placeholder("ap.upstream.ph").Hint("ap.upstream.hint").Hints("off").Raw());
-            fields.Add(new FormControl("upstreamPort", "route.upstream_port", state, ControlKind.Number).Required().Range("1", "65535").Hints(inputmode: "numeric"));
-            fields.Add(new FormSwitch("upstreamTls", "rt.tls", state));
+            // not asked of an installation (it says it with every route): hidden by the choice above where the browser knows :has(), the service ignores them for an installer either way
+            fields.Add(new El(Tag.Div,
+                new AppsStyle(),
+                new FormControl("upstreamHost", "ap.upstream", state, maxLength: ProxyValidatorMax).Placeholder("ap.upstream.ph").Hint("ap.upstream.hint").Hints("off").Raw(),
+                new FormControl("upstreamPort", "route.upstream_port", state, ControlKind.Number).Range("1", "65535").Hints(inputmode: "numeric"),
+                new FormSwitch("upstreamTls", "rt.tls", state)).Class("ap-for-app"));
         }
         // the boxes are the base's CheckList; the posted ids are checked by the service against the real domains (grant.domain_missing), which is the set that counts here
         var have = g is null ? new HashSet<string>() : g.Domains.Select(d => d.Id.ToString()).ToHashSet();
@@ -40,7 +46,7 @@ internal static class AppFormView
         fields.Add(new El(Tag.P, new T("ap.any.warn")).Class("field-hint").Class("ap-any-note"));     // a plain note at its choice: with a browser that has :has() it shows only for "any free name"
         fields.Add(new FormControl("patterns", "ap.patterns", state, maxLength: 1500, start: g is null ? "" : string.Join(", ", g.Patterns)).Placeholder("ap.patterns.ph").Hint("ap.patterns.hint").Hints("off").Raw());
         if (!existing)
-            fields.Add(new ChoiceTiles("mode", "ap.mode", state, [new Tile("public", "ap.mode.public", "ap.mode.public.line"), new Tile("protected", "ap.mode.protected", "ap.mode.protected.line")], "public"));
+            fields.Add(new El(Tag.Div, new ChoiceTiles("mode", "ap.mode", state, [new Tile("public", "ap.mode.public", "ap.mode.public.line"), new Tile("protected", "ap.mode.protected", "ap.mode.protected.line")], "public")).Class("ap-for-app"));
         fields.Add(new FormControl("maxRoutes", "ap.max_routes", state, ControlKind.Number, start: (g?.MaxRoutes ?? 20).ToString()).Range("1", "1000").Hints(inputmode: "numeric"));
         fields.Add(new FormControl("newNamesPerDay", "ap.new_per_day", state, ControlKind.Number, start: (g?.NewNamesPerDay ?? 20).ToString()).Range("1", "1000").Hints(inputmode: "numeric"));
         fields.Add(new FormControl("changesPerDay", "ap.changes_per_day", state, ControlKind.Number, start: (g?.ChangesPerDay ?? 100).ToString()).Range("1", "5000").Hints(inputmode: "numeric"));
@@ -61,7 +67,7 @@ internal static class AppFormView
         var domainIds = form.GetAll("domainIds").Select(v => Guid.TryParse(v, out var d) ? d : Guid.Empty).ToArray();
         string[] patterns = any ? [] : [.. form.Get("patterns").Split([',', ' ', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
         return new GrantRequest(creating ? form.Get("name") : null, form.Get("label"), creating ? form.Get("upstreamHost") : null, creating ? Number("upstreamPort") : null, creating ? form.Get("upstreamTls") == "1" : null,
-            creating ? form.Get("mode") : null, domainIds, patterns, any, Number("maxRoutes"), Number("newNamesPerDay"), Number("changesPerDay"), id);
+            creating ? form.Get("mode") : null, domainIds, patterns, any, Number("maxRoutes"), Number("newNamesPerDay"), Number("changesPerDay"), id, creating ? form.Get("kind") : null);
     }
 
     /// <summary>A refusal that names no field is shown at the field it is about, so the form comes back with what was typed.</summary>

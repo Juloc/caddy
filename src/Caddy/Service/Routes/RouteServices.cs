@@ -39,7 +39,7 @@ internal static class RouteRows
                left join routes r on r.domain_id = d.id
                where (r.id is not null or ($1::text is null and $2::text is null))
                  and ($1::text is null or strpos(lower({Host} || r.path_prefix), lower($1)) > 0)
-                 and ($2::text is null or ($2 = 'login' and r.protected) or ($2 = 'apps' and r.made_by is not null) or ($2 = 'off' and (not r.enabled or not d.enabled)) or ($2 = 'wait' and r.id = any($3::uuid[]))))
+                 and ($2::text is null or ($2 = 'login' and r.protected) or ($2 = 'apps' and r.made_by is not null) or ($2 = 'home' and r.home_only) or ($2 = 'off' and (not r.enabled or not d.enabled)) or ($2 = 'wait' and r.id = any($3::uuid[]))))
         select {Cols}, d.id as d_id, d.name as d_name, d.enabled as d_on, coalesce(cnt.n, 0) as d_n, g.label as made_label,
                (r.id is not null and not r.removal_asked and (r.made_by is null or coalesce(g.enabled, false))) as eligible,
                case when r.path_prefix = '/' then
@@ -64,7 +64,7 @@ internal static class RouteRows
     private const int N = ProxyStore.RouteColumnCount;
     public const int DId = N, DName = N + 1, DOn = N + 2, DCount = N + 3, MadeLabel = N + 4, EligibleCol = N + 5, CertDays = N + 6, Lk = N + 7, SLabel = N + 8, Pk = N + 9, SPath = N + 10, SId = N + 11, LiveJson = N + 12;
 
-    public const string Meta = "select (select count(*) from routes where made_by is not null)::int, exists (select 1 from routes), exists (select 1 from domains), (select value::text from instance_settings where key = 'cert.warnDays')";
+    public const string Meta = "select (select count(*) from routes where made_by is not null)::int, exists (select 1 from routes), exists (select 1 from domains), (select value::text from instance_settings where key = 'cert.warnDays'), (select count(*) from routes where home_only)::int";
 
     /// <summary>The routes an apply would take (not those an app asked to delete, not those of an app that is switched off): what "waiting" is measured on.</summary>
     public static readonly string EligibleRoutes = $"select {ProxyStore.RouteColumns} from routes where not removal_asked and (made_by is null or exists (select 1 from app_grants g where g.id = routes.made_by and g.enabled))";
@@ -96,7 +96,7 @@ public sealed class ReadRoutes : Service<RouteListQuery, RouteList>
     {
         var q = (c.In.Q ?? "").Trim();
         if (q.Length > 100) q = q[..100];
-        var filter = c.In.Filter is "wait" or "login" or "apps" or "off" ? c.In.Filter : null;
+        var filter = c.In.Filter is "wait" or "login" or "apps" or "home" or "off" ? c.In.Filter : null;
         var waiting = new HashSet<Guid>();
         if (filter == "wait")
         {
@@ -112,7 +112,7 @@ public sealed class ReadRoutes : Service<RouteListQuery, RouteList>
         var batch = c.Sql.Batch();
         var window = batch.Add(RouteRows.Window, RouteRows.ReadRow, q.Length == 0 ? null : q, filter, (object)waiting.ToArray(),
             cursor[0], cursor[1] is null ? null : int.Parse(cursor[1]!, System.Globalization.CultureInfo.InvariantCulture), cursor[2], cursor[3] is null ? null : int.Parse(cursor[3]!, System.Globalization.CultureInfo.InvariantCulture), cursor[4], cursor[5], RouteRows.PerPage + 1);
-        var meta = batch.Add(RouteRows.Meta, r => (FromApps: r.GetInt32(0), AnyRoute: r.GetBoolean(1), AnyDomain: r.GetBoolean(2), Warn: r.TextOrNull(3)));
+        var meta = batch.Add(RouteRows.Meta, r => (FromApps: r.GetInt32(0), AnyRoute: r.GetBoolean(1), AnyDomain: r.GetBoolean(2), Warn: r.TextOrNull(3), Home: r.GetInt32(4)));
         await batch.RunAsync(c.Ct);
 
         var more = window.Items.Count > RouteRows.PerPage;
@@ -129,7 +129,7 @@ public sealed class ReadRoutes : Service<RouteListQuery, RouteList>
         var pending = filter == "wait" ? waiting : RoutePending.Ids(onPage, twins, domains.Values.Select(d => (d.Id, d.Name)));
         var m = meta.Items[0];
         var warn = int.TryParse(m.Warn, out var days) ? days : ProxySettingRules.DefaultWarnDays;
-        return new RouteList([.. kept.Select(x => new RouteListRow(x.Domain, x.Route, x.MadeLabel, x.Route is not null && pending.Contains(x.Route.Id), x.CertDays))], next, m.FromApps, m.AnyRoute, m.AnyDomain, warn);
+        return new RouteList([.. kept.Select(x => new RouteListRow(x.Domain, x.Route, x.MadeLabel, x.Route is not null && pending.Contains(x.Route.Id), x.CertDays))], next, m.FromApps, m.AnyRoute, m.AnyDomain, warn, m.Home);
     }
 }
 
