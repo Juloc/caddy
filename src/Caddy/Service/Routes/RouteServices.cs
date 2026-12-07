@@ -188,8 +188,8 @@ public sealed class CreateRoute : Service<RouteSave, RouteData>
         return await Insert(c.Tx, route!, c.Ct);
     }
 
-    /// <summary>The insert of a route that was built and checked (also the tool's).</summary>
-    internal static async Task<Result<RouteData>> Insert(SqlTx tx, RouteData r, CancellationToken ct)
+    /// <summary>The insert of a route that was built and checked (also the tool's). <paramref name="id"/> is given only by the restore of a route a tool deleted, which comes back under its old id.</summary>
+    internal static async Task<Result<RouteData>> Insert(SqlTx tx, RouteData r, CancellationToken ct, Guid? id = null)
     {
         try
         {
@@ -199,7 +199,7 @@ public sealed class CreateRoute : Service<RouteSave, RouteData>
                                      preserve_host, redirect_target, redirect_permanent, custom_text, custom_adapted, answer_status, answer_body, note, protected, access_group_id)
                  values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::text::jsonb, $18, $19, $20, $21, $22)
                  returning {ProxyStore.RouteColumns}
-                 """, ProxyStore.ReadRoute, ct, Ids.New(), r.DomainId, r.Label, r.PathPrefix, r.Kind, r.Position, r.Enabled, r.CertSource, r.UpstreamHost, r.UpstreamPort, r.UpstreamTls,
+                 """, ProxyStore.ReadRoute, ct, id ?? Ids.New(), r.DomainId, r.Label, r.PathPrefix, r.Kind, r.Position, r.Enabled, r.CertSource, r.UpstreamHost, r.UpstreamPort, r.UpstreamTls,
                 r.UpstreamTlsSkipVerify, r.PreserveHost, r.RedirectTarget, r.RedirectPermanent, r.CustomText, r.CustomAdapted?.ToJsonString(), r.AnswerStatus, r.AnswerBody, r.Note, r.Protected, r.AccessGroupId);
             return rows[0];
         }

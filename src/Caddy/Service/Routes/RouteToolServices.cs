@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.Json.Nodes;
 using Base.Core;
 using Base.Data;
 using Base.Service;
@@ -70,6 +71,43 @@ internal static class RouteToolRules
         held?.Protected, held?.Id);
 }
 
+/// <summary>
+/// What the base records of a route a tool changed (TOOL-06). <see cref="Shown"/> is what the person reads on "what my AI did": the host and the target as the history names them (never a path, a query or the body of an answer).
+/// <see cref="Row"/> is the whole route of a delete, kept in the base's archive so <see cref="RestoreStagedRoute"/> can put it back; a tool never deletes a custom route or one an app made, so those fields are not in it.
+/// </summary>
+internal static class RouteToolRecord
+{
+    public const string Entity = "route";
+
+    public static JsonNode Shown(DomainData? d, RouteData r) => new JsonObject
+    {
+        ["host"] = d is null ? r.Label : ProxyValidator.HostOf(d, r), ["path"] = r.PathPrefix, ["kind"] = r.Kind, ["target"] = RouteToolHistory.Target(r), ["enabled"] = r.Enabled,
+    };
+
+    public static JsonNode Row(RouteData r) => new JsonObject
+    {
+        ["id"] = r.Id.ToString("D"), ["domainId"] = r.DomainId.ToString("D"), ["label"] = r.Label, ["pathPrefix"] = r.PathPrefix, ["kind"] = r.Kind, ["position"] = r.Position, ["enabled"] = r.Enabled,
+        ["certSource"] = r.CertSource, ["upstreamHost"] = r.UpstreamHost, ["upstreamPort"] = r.UpstreamPort, ["upstreamTls"] = r.UpstreamTls, ["upstreamTlsSkipVerify"] = r.UpstreamTlsSkipVerify,
+        ["preserveHost"] = r.PreserveHost, ["redirectTarget"] = r.RedirectTarget, ["redirectPermanent"] = r.RedirectPermanent, ["answerStatus"] = r.AnswerStatus, ["answerBody"] = r.AnswerBody,
+        ["note"] = r.Note, ["protected"] = r.Protected,
+    };
+
+    /// <summary>The archived row as a route, or null when it is not one of ours (the text comes back from the base's archive, so it is read as carefully as any input).</summary>
+    public static RouteData? Read(string json)
+    {
+        try
+        {
+            if (JsonNode.Parse(json) is not JsonObject o || !Guid.TryParse((string?)o["id"], out var id) || !Guid.TryParse((string?)o["domainId"], out var domain)) return null;
+            var kind = (string?)o["kind"];
+            if (kind is null || !RouteToolRules.Kinds.Contains(kind)) return null;
+            return new RouteData(id, domain, (string?)o["label"] ?? "", (string?)o["pathPrefix"] ?? "/", kind, (int?)o["position"] ?? 0, (bool?)o["enabled"] ?? true, (string?)o["certSource"] ?? "inherit",
+                (string?)o["upstreamHost"], (int?)o["upstreamPort"], (bool?)o["upstreamTls"] ?? false, (bool?)o["upstreamTlsSkipVerify"] ?? false, (bool?)o["preserveHost"] ?? false,
+                (string?)o["redirectTarget"], (bool?)o["redirectPermanent"] ?? false, null, null, (int?)o["answerStatus"], (string?)o["answerBody"], (string?)o["note"] ?? "", (bool?)o["protected"] ?? false);
+        }
+        catch (Exception e) when (e is System.Text.Json.JsonException or InvalidOperationException or FormatException) { return null; }
+    }
+}
+
 [Tool]
 public sealed class StageRouteCreate(IProxySettingsSource settings) : Service<StageRouteIn, RouteData>
 {
@@ -86,7 +124,9 @@ public sealed class StageRouteCreate(IProxySettingsSource settings) : Service<St
         if (error is not null) return error;
         if (RouteToolRules.Refused(await settings.ReadAsync(c.Ct), ProxyValidator.HostOf(domain, route!)) is { } locked) return locked;
         var made = await CreateRoute.Insert(c.Tx, route!, c.Ct);
-        if (made.Ok) await RouteToolRules.Staged(c.Tx, made.Value.Id, c.Ct);
+        if (!made.Ok) return made;
+        await RouteToolRules.Staged(c.Tx, made.Value.Id, c.Ct);
+        if (c.Recording) c.Changed("create", RouteToolRecord.Entity, made.Value.Id.ToString("D"), null, RouteToolRecord.Shown(domain, made.Value));
         return made;
     }
 }
@@ -104,7 +144,7 @@ public sealed class StageRouteUpdate(IProxySettingsSource settings) : Service<St
         var held = (await c.Tx.QueryAsync($"select {ProxyStore.RouteColumns} from routes where id = $1 for update", ProxyStore.ReadRoute, c.Ct, i.Id!.Value)).FirstOrDefault();
         if (held is null) return Error.NotFound();
         if (held.MadeBy is not null) return Error.Conflict("route.made_by_app", "A route made by an app belongs to the app.");
-                var s = await settings.ReadAsync(c.Ct);
+        var s = await settings.ReadAsync(c.Ct);
         var oldDomain = await RouteToolRules.DomainAsync(c.Tx, held.DomainId, c.Ct);
         if (oldDomain is not null && RouteToolRules.Refused(s, ProxyValidator.HostOf(oldDomain, held), held.Kind) is { } was) return was;
         var domain = i.Domain is { Length: > 0 } name ? await RouteToolRules.DomainByNameAsync(c.Tx, name, c.Ct) : oldDomain;
@@ -115,6 +155,7 @@ public sealed class StageRouteUpdate(IProxySettingsSource settings) : Service<St
         var saved = await UpdateRoute.Save(c.Tx, route!, c.Ct);
         if (!saved.Ok) return saved.Error!;
         await RouteToolRules.Staged(c.Tx, held.Id, c.Ct);
+        if (c.Recording) c.Changed("update", RouteToolRecord.Entity, held.Id.ToString("D"), RouteToolRecord.Shown(oldDomain, held), RouteToolRecord.Shown(domain, saved.Value.Route));
         return saved.Value.Route;
     }
 }
@@ -134,6 +175,7 @@ public sealed class StageRouteEnabled(IProxySettingsSource settings) : Service<A
         var done = await UpdateRoute.Switch(c.Tx, c.In.Id, c.In.Enabled, c.Ct);
         if (!done.Ok) return done.Error!;
         await RouteToolRules.Staged(c.Tx, c.In.Id, c.Ct);
+        if (c.Recording) c.Changed("update", RouteToolRecord.Entity, held.Id.ToString("D"), RouteToolRecord.Shown(domain, held), RouteToolRecord.Shown(domain, done.Value.Route));
         return done.Value.Route;
     }
 }
@@ -141,7 +183,7 @@ public sealed class StageRouteEnabled(IProxySettingsSource settings) : Service<A
 [Tool]
 public sealed class StageRouteDelete(IProxySettingsSource settings) : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
+    public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin) { Restore = typeof(RestoreStagedRoute) };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
@@ -152,7 +194,29 @@ public sealed class StageRouteDelete(IProxySettingsSource settings) : Service<By
         if (domain is not null && RouteToolRules.Refused(await settings.ReadAsync(c.Ct), ProxyValidator.HostOf(domain, held), held.Kind) is { } locked) return locked;
         await c.Tx.QueryAsync(RouteInput.DeleteSql, r => r.GetInt64(0), c.Ct, (object)new[] { c.In.Id });
         await RouteToolRules.Staged(c.Tx, c.In.Id, c.Ct);
+        c.Archive(RouteToolRecord.Entity, held.Id.ToString("D"), RouteToolRecord.Row(held));   // the base keeps the route and records the delete itself (TOOL-06); a page's call archives nothing
         return default(None);
+    }
+}
+
+/// <summary>
+/// Puts a route back that a tool deleted (TOOL-06): the person's own act on the page "what my AI did", with their session and their permission. The route comes back into the draft with its old id, checked as any route is;
+/// nothing runs until the person applies. Refused when its domain is gone, when a route with that id exists again, or when another route took its host and path.
+/// </summary>
+[NoTool("puts back a route a tool deleted: only the person does that, from the page of what the AI did")]
+public sealed class RestoreStagedRoute : Service<AiArchived, None>
+{
+    public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
+
+    protected override async ValueTask<Result<None>> Run(Call<AiArchived> c)
+    {
+        if (c.In.Entity != RouteToolRecord.Entity || RouteToolRecord.Read(c.In.Json) is not { } row) return Error.Invalid("route.restore_unreadable", "The kept route cannot be read.");
+        if (await RouteToolRules.DomainAsync(c.Tx, row.DomainId, c.Ct) is not { } domain) return Error.Conflict("route.restore_domain_gone", "The domain of this route is gone.");
+        if ((await c.Tx.QueryAsync("select 1 from routes where id = $1", r => r.GetInt32(0), c.Ct, row.Id)).Count > 0) return Error.Conflict("route.restore_exists", "This route exists again.");
+        var (route, error) = RouteInput.Build(row.Id, RouteToolRules.Request(new StageRouteIn(), row.DomainId, row), domain, null);
+        if (error is not null) return error;
+        var made = await CreateRoute.Insert(c.Tx, route!, c.Ct, row.Id);
+        return made.Ok ? default(None) : made.Error!;
     }
 }
 
