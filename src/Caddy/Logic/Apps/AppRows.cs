@@ -10,10 +10,10 @@ namespace Caddy;
 internal static class AppRows
 {
     /// <summary>The routes of the live revision by id, with the two facts a state needs (the revision's data is read once for the statement).</summary>
-    public const string Live = "live as materialized (select e.elem ->> 'id' as id, (e.elem ->> 'enabled')::boolean as en, (e.elem ->> 'protected')::boolean as pr from proxy_state ps join revisions rv on rv.id = ps.live_revision_id and rv.kind <> 'adopt', jsonb_array_elements(rv.data -> 'routes') as e(elem) where ps.id = 1)";
+    public const string Live = "live as materialized (select e.elem ->> 'id' as id, (e.elem ->> 'enabled')::boolean as en, (e.elem ->> 'protected')::boolean as pr, coalesce((e.elem ->> 'homeOnly')::boolean, false) as ho, e.elem ->> 'upstreamHost' as uh, (e.elem ->> 'upstreamPort')::int as up from proxy_state ps join revisions rv on rv.id = ps.live_revision_id and rv.kind <> 'adopt', jsonb_array_elements(rv.data -> 'routes') as e(elem) where ps.id = 1)";
 
     /// <summary>True for a route (<c>r</c>) of an app (<c>g</c>) that waits for an apply.</summary>
-    public const string Waits = "(r.removal_asked or (g.enabled and r.enabled and not exists (select 1 from live l where l.id = r.id::text and l.en and l.pr = r.protected)))";
+    public const string Waits = "(r.removal_asked or (g.enabled and r.enabled and not exists (select 1 from live l where l.id = r.id::text and l.en and l.pr = r.protected and l.ho = r.home_only and l.uh is not distinct from r.upstream_host and l.up is not distinct from r.upstream_port)))";
 
     public const int PerPage = 20;   // a row folds open to the rules of the app (no more statements): twenty rows and the shell stay far under the 100 kB of the budget
 
