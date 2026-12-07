@@ -76,6 +76,10 @@ Nothing here is built until the owner says go (only two chats build at once). Th
 - **Base 0.4.12 before 1.0.**
 - **1.0 waits for base 0.5.1** (switch, tables, chart axes on the phone), so it ships without Caddy's two stopgaps.
 
+## Wave 1: addresses for installed apps (the owner's decisions of 2026-12-07)
+
+The Docker app asks for an address when it installs an app of the family; Caddy proposes one (the app's id on the domain for proposals), makes route, certificate and protection when told, and the Docker app deletes it on uninstall. Built here: the installer grant, `GET /api/apps/v1/proposal/{app}`, `PUT` with upstream and reach, the home-only route, the setting `apps.proposalDomain`, the owner's pages for them (design: [ARCHITECTURE.md](ARCHITECTURE.md), section 13). Not built here: the confirmation in the Docker app and its catalog.
+
 ## Rules that are special to this app
 
 They come on top of the rulebook of the base (`base/RULES.md`) and the working rules in [CLAUDE.md](../CLAUDE.md).
