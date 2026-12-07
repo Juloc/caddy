@@ -175,7 +175,8 @@ public class OverviewPageTests
         var (_, html) = await kit.VisitAsync("/overview", admin);
         var mapped = kit.App.Services.GetRequiredService<Base.Web.LiveStreams>().Mapped.Select(m => m.Path).ToList();
         Assert.Contains("/api/live/overview", mapped); Assert.Contains("/api/live/log", mapped); Assert.Contains("/api/live/log-all", mapped);
-        Assert.Equal(3, mapped.Count);                                                                          // the one list of the streams the app maps (SEC-03)
+        Assert.Contains(Base.Ui.NotifyHost.Stream, mapped);                                                 // the base maps the stream of the bell for every app
+        Assert.Equal(4, mapped.Count);                                                                          // the one list of the streams the app maps (SEC-03)
         var stream = Regex.Match(html, "data-stream=\"([^\"]+)\"").Groups[1].Value;
         Assert.Contains(stream, mapped);
         var regions = Regex.Matches(html, "data-region=\"([a-z]+)\" data-src=\"([^\"]+)\"").Select(m => (Name: m.Groups[1].Value, Src: m.Groups[2].Value)).ToList();
