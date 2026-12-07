@@ -19,13 +19,17 @@ public static class AppStates
     /// <param name="refused">A row of a host that was refused, failed or removed by the owner.</param>
     /// <param name="blocked">The apply of apps is blocked because the live proxy has drifted: an ask stays asked and says so.</param>
     /// <param name="certificateValid">The certificate for the name is there and not expired.</param>
+    /// <summary>Does the live route have what the saved one says: the login rule, the reach and where it leads?</summary>
+    public static bool SameAsLive(RouteData saved, RouteData live) =>
+        live.Protected == saved.Protected && live.HomeOnly == saved.HomeOnly && live.UpstreamHost == saved.UpstreamHost && live.UpstreamPort == saved.UpstreamPort;
+
     public static HostState? Of(bool grantEnabled, AppRouteRow? route, RouteData? live, RefusedRow? refused, bool blocked, bool certificateValid)
     {
         if (route is null) return refused is null ? null : new(Refused, refused.Reason);
         if (route.RemovalAsked) return new(Removing, null);
         if (!grantEnabled) return new(Refused, AppReasons.GrantDisabled);
         if (!route.Route.Enabled) return new(Refused, AppReasons.RemovedByOwner);   // the owner switched this route off
-        if (live is null || !live.Enabled || live.Protected != route.Route.Protected) return new(Asked, blocked ? AppReasons.BlockedByDrift : null);
+        if (live is null || !live.Enabled || !SameAsLive(route.Route, live)) return new(Asked, blocked ? AppReasons.BlockedByDrift : null);
         return new(certificateValid ? Active : CertPending, null);
     }
 }
@@ -78,7 +82,7 @@ public static class AppApplyPlan
             if (!t.Enabled) continue;   // switched off by the owner: that is the owner's change and goes with the owner's apply
             if (at >= 0)
             {
-                if (routes[at].Protected != t.Protected || !routes[at].Enabled) { routes[at] = routes[at] with { Protected = t.Protected, Enabled = true }; items.Add(new(Changed, grant, row.Host, t.Protected)); }
+                if (!AppStates.SameAsLive(t, routes[at]) || !routes[at].Enabled) { routes[at] = routes[at] with { Protected = t.Protected, Enabled = true, HomeOnly = t.HomeOnly, UpstreamHost = t.UpstreamHost, UpstreamPort = t.UpstreamPort }; items.Add(new(Changed, grant, row.Host, t.Protected)); }
                 continue;
             }
             // a new route needs its domain in the live data (a domain the owner made but did not apply yet waits for the owner's apply)

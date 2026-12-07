@@ -70,7 +70,7 @@ public sealed class ReadApp(AppApplier applier, TimeProvider clock) : Service<By
 
     private static readonly string Routes = $"""
         with {AppRows.Live}
-        select {Cols}, r.removal_asked, r.updated_at, (case when r.label = '' then d.name else r.label || '.' || d.name end) as host, l.en, l.pr, c.issuer, c.not_before, c.not_after, c.names, c.error
+        select {Cols}, r.removal_asked, r.updated_at, (case when r.label = '' then d.name else r.label || '.' || d.name end) as host, l.en, l.pr, c.issuer, c.not_before, c.not_after, c.names, c.error, l.ho, l.uh, l.up
         from routes r
         join domains d on d.id = r.domain_id
         left join live l on l.id = r.id::text
@@ -84,7 +84,7 @@ public sealed class ReadApp(AppApplier applier, TimeProvider clock) : Service<By
 
     private const int N = ProxyStore.RouteColumnCount;
 
-    private sealed record Held(AppRouteRow Row, bool? LiveOn, bool? LiveProtected, CertificateInfo? Certificate);
+    private sealed record Held(AppRouteRow Row, bool? LiveOn, bool? LiveProtected, CertificateInfo? Certificate, bool LiveHome = false, string? LiveHost = null, int? LivePort = null);
 
     protected override async ValueTask<Result<AppDetail>> Run(Call<ById> c)
     {
@@ -92,7 +92,7 @@ public sealed class ReadApp(AppApplier applier, TimeProvider clock) : Service<By
         var grant = batch.Add(AppRows.One, AppRows.Grant, c.In.Id);
         var domains = batch.Add(AppRows.OneDomains, AppRows.Domain, c.In.Id);
         var routes = batch.Add(Routes, static r => new Held(new AppRouteRow(ProxyStore.ReadRoute(r), r.GetString(N + 2), r.GetBoolean(N), r.GetFieldValue<DateTimeOffset>(N + 1)), r.IsDBNull(N + 3) ? null : r.GetBoolean(N + 3), r.IsDBNull(N + 4) ? null : r.GetBoolean(N + 4),
-            r.IsDBNull(N + 6) && r.IsDBNull(N + 5) ? null : new CertificateInfo(r.TextOrNull(N + 5), r.IsDBNull(N + 6) ? null : r.GetFieldValue<DateTimeOffset>(N + 6), r.IsDBNull(N + 7) ? null : r.GetFieldValue<DateTimeOffset>(N + 7), r.IsDBNull(N + 8) ? [] : r.GetFieldValue<string[]>(N + 8), r.TextOrNull(N + 9))), c.In.Id);
+            r.IsDBNull(N + 6) && r.IsDBNull(N + 5) ? null : new CertificateInfo(r.TextOrNull(N + 5), r.IsDBNull(N + 6) ? null : r.GetFieldValue<DateTimeOffset>(N + 6), r.IsDBNull(N + 7) ? null : r.GetFieldValue<DateTimeOffset>(N + 7), r.IsDBNull(N + 8) ? [] : r.GetFieldValue<string[]>(N + 8), r.TextOrNull(N + 9)), r.IsDBNull(N + 10) ? false : r.GetBoolean(N + 10), r.TextOrNull(N + 11), r.IsDBNull(N + 12) ? null : r.GetInt32(N + 12)), c.In.Id);
         var refused = batch.Add($"select host, reason, at from app_removed where grant_id = $1 order by at desc limit {MaxRefused}", r => new RefusedRow(r.GetString(0), r.GetString(1), r.GetFieldValue<DateTimeOffset>(2)), c.In.Id);
         var audit = batch.Add($"select id, at, key_id, address, call, host, result from app_audit where grant_id = $1 order by at desc, id desc limit {MaxCalls}",
             r => new AuditRow(r.GetInt64(0), r.GetFieldValue<DateTimeOffset>(1), r.GetString(2), r.GetString(3), r.GetString(4), r.TextOrNull(5), r.GetString(6)), c.In.Id);
@@ -108,7 +108,7 @@ public sealed class ReadApp(AppApplier applier, TimeProvider clock) : Service<By
         var list = new List<AppRoute>();
         foreach (var held in routes.Items.Take(MaxRoutes))
         {
-            var twin = held.LiveOn is { } on ? held.Row.Route with { Enabled = on, Protected = held.LiveProtected ?? false } : null;
+            var twin = held.LiveOn is { } on ? held.Row.Route with { Enabled = on, Protected = held.LiveProtected ?? false, HomeOnly = held.LiveHome, UpstreamHost = held.LiveHost, UpstreamPort = held.LivePort } : null;
             var valid = CertificateRules.State(held.Certificate, held.Row.Host, now, warn, critical) is CertificateRules.Ok or CertificateRules.Warning or CertificateRules.Critical;
             if (AppStates.Of(g.Enabled, held.Row, twin, null, blocked, valid) is { } state) list.Add(new AppRoute(held.Row.Host, held.Row.Route.Protected, state.State, state.Reason, held.Row.UpdatedAt, held.Row.Route.HomeOnly, g.IsInstaller ? $"{held.Row.Route.UpstreamHost}:{held.Row.Route.UpstreamPort}" : null));
         }

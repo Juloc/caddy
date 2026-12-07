@@ -229,4 +229,33 @@ public class InstallerRuleTests
         var (_, kindError) = GrantChecks.Check(new Caddy.GrantRequest("x", "X", null, null, null, null, ids, [], true, null, null, Kind: "root"), domains, true);
         Assert.Contains("kind", kindError!.Fields!.Keys);
     }
+
+    // ---------- a change of reach or upstream goes live and is waited for until it does
+
+    private static RouteData Route(bool home, string host = "todo", int port = 8080) =>
+        new(Guid.Parse("00000000-0000-7000-8000-0000000000f1"), Example.Id, "todo", "/", "proxy", 0, true, "inherit", host, port, false, false, true, null, false, null, null, null, null, MadeBy: G, HomeOnly: home);
+
+    [Fact]
+    public void A_state_waits_for_the_apply_until_reach_and_upstream_are_live_too()
+    {
+        var saved = new AppRouteRow(Route(home: true), "todo.example.com", false, DateTimeOffset.UtcNow);
+        Assert.Equal(AppStates.CertPending, AppStates.Of(true, saved, Route(home: true), null, false, false)!.State);
+        Assert.Equal(AppStates.Asked, AppStates.Of(true, saved, Route(home: false), null, false, true)!.State);               // the reach changed
+        Assert.Equal(AppStates.Asked, AppStates.Of(true, saved, Route(home: true, port: 9090), null, false, true)!.State);     // the upstream changed
+        Assert.Equal(AppStates.Asked, AppStates.Of(true, saved, Route(home: true, host: "todo-web"), null, false, true)!.State);
+        Assert.Equal(AppStates.Active, AppStates.Of(true, saved, Route(home: true), null, false, true)!.State);
+    }
+
+    [Fact]
+    public void The_apply_of_apps_takes_a_new_reach_and_a_new_upstream_into_the_live_route()
+    {
+        var live = new Snapshot([], [Example], [Route(home: false)]);
+        var saved = new AppRouteRow(Route(home: true, host: "todo-web", port: 9000), "todo.example.com", false, DateTimeOffset.UtcNow);
+        var plan = AppApplyPlan.Build(live, [saved], new Dictionary<Guid, bool> { [G] = true });
+        var route = plan.Data.Routes.Single();
+        Assert.Equal((true, "todo-web", 9000), (route.HomeOnly, route.UpstreamHost, route.UpstreamPort));
+        Assert.Equal(AppApplyPlan.Changed, plan.Items.Single().Kind);
+        // nothing differs: nothing to apply
+        Assert.Empty(AppApplyPlan.Build(new Snapshot([], [Example], [saved.Route]), [saved], new Dictionary<Guid, bool> { [G] = true }).Items);
+    }
 }
