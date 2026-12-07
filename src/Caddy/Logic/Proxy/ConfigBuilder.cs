@@ -61,6 +61,7 @@ public static class ConfigBuilder
         if (!Protection.ProtectionSettings.PairOk(settings.GuardWindow, settings.GuardBlock)) return Error.Invalid("guard.pair", "The block lasts too long for this window.");
         if (settings.GuardEnabled && (settings.GuardRequests < Protection.ProtectionSettings.MinGuardRequests || settings.GuardBurst < Protection.ProtectionSettings.MinGuardBurst)) return Error.Invalid("guard.floor", "The limiter is set lower than it may be.");
         if (settings.GuardAllowlist?.Any(x => !Protection.AddressRules.IsAddressOrNetwork(x)) == true || settings.GuardTrustedProxy?.Any(x => !Protection.AddressRules.IsAddressOrNetwork(x)) == true) return Error.Invalid("settings.invalid", "An address list is not valid.");
+        if (settings.HomeAddresses?.Any(x => !Protection.AddressRules.IsAddressOrNetwork(x)) == true) return Error.Invalid("settings.invalid", "An address list is not valid.");
         if (!CustomRoutes.PlainDial(settings.AppUpstream)) return Error.Invalid("settings.invalid", "The address of the app is not a host and a port.");
         if (!settings.DevSetup)   // plain http to a provider is the development setup of the host (CADDY_DEVELOPMENT), never a setting that somebody can store (review of milestone 4, point 12)
         {
@@ -142,7 +143,12 @@ public static class ConfigBuilder
         // the block lists and the country rules: before the gate's doors and every route of the owner (section 12)
         foreach (var shieldRoute in ShieldRoutes(settings.Shield)) list.Add(shieldRoute);
         foreach (var host in ordered.Where(x => x.Route.Protected).Select(x => x.Host).Distinct(StringComparer.Ordinal)) foreach (var gateRoute in GateRoutes(host, settings)) list.Add(gateRoute);
-        foreach (var (r, _, host) in ordered) list.Add(RouteJson(r, host, settings, protectedHosts));
+        var home = HomeRanges(settings);
+        foreach (var (r, _, host) in ordered)
+        {
+            if (r.HomeOnly) list.Add(HomeRefusal(r, host, home));   // before the route (and so before its gate): a client from outside never gets as far as a sign-in
+            list.Add(RouteJson(r, host, settings, protectedHosts));
+        }
         list.Add(new JsonObject { ["handle"] = new JsonArray(Static(404, "Not found")) });   // a host nobody owns
         StripMarker(list);
 
@@ -182,6 +188,22 @@ public static class ConfigBuilder
             server["client_ip_headers"] = new JsonArray("X-Forwarded-For");
         }
         return server;
+    }
+
+    /// <summary>The ranges of the home network (section 13): the private and loopback ranges, then the owner's own addresses; sorted and without doubles, so the same data gives the same bytes.</summary>
+    public static readonly string[] PrivateRanges = ["10.0.0.0/8", "127.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "::1/128", "fc00::/7"];
+
+    public const string HomeOnlyText = "Only reachable from the home network.";
+
+    internal static string[] HomeRanges(ProxySettings s) => [.. PrivateRanges.Concat(s.HomeAddresses ?? []).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+
+    /// <summary>A route that only the home network may use: the same host (and path) as the route, for a client that is in none of the home ranges, 403 and nothing else. <c>client_ip</c> honours the trusted front proxies like every other matcher of the document.</summary>
+    private static JsonObject HomeRefusal(RouteData r, string host, string[] ranges)
+    {
+        var matcher = new JsonObject { ["host"] = new JsonArray(host) };
+        if (r.PathPrefix != "/") matcher["path"] = new JsonArray(r.PathPrefix, r.PathPrefix + "/*");
+        matcher["not"] = new JsonArray(new JsonObject { ["client_ip"] = new JsonObject { ["ranges"] = new JsonArray(ranges.Select(x => (JsonNode)x).ToArray()) } });
+        return new JsonObject { ["match"] = new JsonArray(matcher), ["handle"] = new JsonArray(Static(403, HomeOnlyText)), ["terminal"] = true };
     }
 
     /// <summary>The limit of a limiter that is switched off: so high that nobody meets it.</summary>

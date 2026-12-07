@@ -10,14 +10,14 @@ namespace Caddy;
 internal static class AppRows
 {
     /// <summary>The routes of the live revision by id, with the two facts a state needs (the revision's data is read once for the statement).</summary>
-    public const string Live = "live as materialized (select e.elem ->> 'id' as id, (e.elem ->> 'enabled')::boolean as en, (e.elem ->> 'protected')::boolean as pr from proxy_state ps join revisions rv on rv.id = ps.live_revision_id and rv.kind <> 'adopt', jsonb_array_elements(rv.data -> 'routes') as e(elem) where ps.id = 1)";
+    public const string Live = "live as materialized (select e.elem ->> 'id' as id, (e.elem ->> 'enabled')::boolean as en, (e.elem ->> 'protected')::boolean as pr, coalesce((e.elem ->> 'homeOnly')::boolean, false) as ho, e.elem ->> 'upstreamHost' as uh, (e.elem ->> 'upstreamPort')::int as up from proxy_state ps join revisions rv on rv.id = ps.live_revision_id and rv.kind <> 'adopt', jsonb_array_elements(rv.data -> 'routes') as e(elem) where ps.id = 1)";
 
     /// <summary>True for a route (<c>r</c>) of an app (<c>g</c>) that waits for an apply.</summary>
-    public const string Waits = "(r.removal_asked or (g.enabled and r.enabled and not exists (select 1 from live l where l.id = r.id::text and l.en and l.pr = r.protected)))";
+    public const string Waits = "(r.removal_asked or (g.enabled and r.enabled and not exists (select 1 from live l where l.id = r.id::text and l.en and l.pr = r.protected and l.ho = r.home_only and l.uh is not distinct from r.upstream_host and l.up is not distinct from r.upstream_port)))";
 
     public const int PerPage = 20;   // a row folds open to the rules of the app (no more statements): twenty rows and the shell stay far under the 100 kB of the budget
 
-    private const string Columns = "g.id, g.name, g.label, g.upstream_host, g.upstream_port, g.upstream_tls, g.mode, g.patterns, g.any_name, g.max_routes, g.new_names_per_day, g.enabled, g.key_id, g.last_call_at, g.created_at, g.changes_per_day";
+    private const string Columns = "g.id, g.name, g.label, g.upstream_host, g.upstream_port, g.upstream_tls, g.mode, g.patterns, g.any_name, g.max_routes, g.new_names_per_day, g.enabled, g.key_id, g.last_call_at, g.created_at, g.changes_per_day, g.kind";
 
     /// <summary>The page of grants: $1 and $2 the cursor (label, name), $3 the limit. The columns of <see cref="Grant"/>, then the routes the app holds, the routes that wait and whether anything of any app waits.</summary>
     public static readonly string Page = $"""
@@ -57,8 +57,8 @@ internal static class AppRows
     public sealed record GrantRowRead(GrantView Grant, bool AnyWaiting, Guid? LiveRevision);
 
     /// <summary>A row of <see cref="Page"/> or <see cref="One"/>; its domains are put in by <see cref="WithDomains"/>.</summary>
-    public static GrantRowRead Grant(NpgsqlDataReader r) => new(new GrantView(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetInt32(4), r.GetBoolean(5), r.GetString(6), r.GetFieldValue<string[]>(7), r.GetBoolean(8), r.GetInt32(9), r.GetInt32(10),
-        r.GetBoolean(11), r.GetString(12), [], r.GetInt32(16), r.IsDBNull(13) ? null : r.GetFieldValue<DateTimeOffset>(13), r.GetFieldValue<DateTimeOffset>(14), r.GetInt32(17), r.GetInt32(15)), r.GetBoolean(18), r.IsDBNull(19) ? null : r.GetGuid(19));
+    public static GrantRowRead Grant(NpgsqlDataReader r) => new(new GrantView(r.GetGuid(0), r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3), r.IsDBNull(4) ? null : r.GetInt32(4), r.GetBoolean(5), r.GetString(6), r.GetFieldValue<string[]>(7), r.GetBoolean(8), r.GetInt32(9), r.GetInt32(10),
+        r.GetBoolean(11), r.GetString(12), [], r.GetInt32(17), r.IsDBNull(13) ? null : r.GetFieldValue<DateTimeOffset>(13), r.GetFieldValue<DateTimeOffset>(14), r.GetInt32(18), r.GetInt32(15), r.GetString(16)), r.GetBoolean(19), r.IsDBNull(20) ? null : r.GetGuid(20));
 
     public static (Guid Grant, GrantDomain Domain) Domain(NpgsqlDataReader r) => (r.GetGuid(0), new GrantDomain(r.GetGuid(1), r.GetString(2)));
 

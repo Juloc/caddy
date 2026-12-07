@@ -222,3 +222,19 @@ Decisions of the base chief for the pilot of base 1.0 (the owner lets the chats 
 - **`/apply/live` declares `[Budget(Trips = 8)]`:** base 2 counts every connection, and the shield's build reads list networks and the country digest on its own connections when its cache lacks them (a stopgap of the stores).
 - **`BlockListFileTests` tolerates a Windows sharing violation in its concurrent-writers loop:** the rename-over-an-open-file lock is the platform's; the server runs on Linux.
 - **The undo question button says "Vorschau ansehen" (was "Rückgängigmachen ansehen"):** with its icon the long label pushed the sheet foot to 389 px on a 375 px phone (MOBILE-02).
+
+## Addresses for installed apps (2026-12-07)
+
+- **The installer is a kind of grant, not a new door.** The key, limits, audit, switch and rotation already exist and are tested; a second door would repeat them.
+- **An installer has no upstream and the mode `any`, each route carries its own upstream and reach.** One Docker app installs many apps, each at its own service; the database checks both shapes so a mix is never stored.
+- **The proposal is the app's id, then `-2` to `-9`, and no more.** A readable name the owner can keep; nine tries bound the search, and an owner with nine of one app is better served by an answer than by a number nobody can read.
+- **A proposal reserves nothing and runs the same `AppRules.Check` as a create.** It is free when made; the create is the one place that decides, so a name taken in between is refused there with the same code.
+- **The domain for proposals is an instance setting, one place on the proxy's settings page;** the grant's first domain is the fallback so an installation works before the owner chooses.
+- **The upstream of an installer's ask is a service name, never an address or `localhost`, and not this app's own alias.** A key that can point a public name at any address of the network could reach what the proxy reaches (the app itself, the database, the admin socket); a name on the shared Docker network is what an install means.
+- **`protected` with `home` is invalid.** The gate's sign-in is for people who come from outside; at home the network is the check.
+- **Home is the private ranges plus the owner's own addresses (the fixed list and the allow-list), not the learned ones.** The learned addresses change by themselves and would change the document without an apply; the listed ones are the owner's word.
+- **The own addresses are part of a revision's settings (`ProxySettings.HomeAddresses`).** An apply of an app builds from the live revision's data and settings, so a home-only route must not read today's tables; storing them makes an app apply and "back to this revision" build the same configuration.
+- **The refusal stands before the route (and its gate) in the same host, using Caddy's `client_ip`.** The trusted front proxies are honoured as everywhere else, and nobody from outside reaches a sign-in of a home-only route.
+- **`reach` is in every answer, `upstream` only for an installer's routes.** An app knows where its own routes lead; an installer set each one and reads it back.
+- **The kind and the reach are part of what must be live** (state, plan and the "waits" statement compare them with the live route): otherwise a changed ask would be answered `active` while the proxy still ran the old one.
+

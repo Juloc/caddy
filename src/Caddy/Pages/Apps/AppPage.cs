@@ -17,7 +17,7 @@ public sealed class AppPage(ReadApp read) : Page
     private static readonly Column<AppRoute>[] RouteColumns =
     [
         new("ap.col.host", static (ref Html h, AppRoute r) => { h.Open(Tag.Code); h.Text(r.Host); h.Close(Tag.Code); }),
-        new("ap.mode", static (ref Html h, AppRoute r) => { h.Open(Tag.Span); h.Class("badge"u8); h.T(r.Protected ? "ap.mode.protected" : "ap.mode.public"); h.Close(Tag.Span); }) { From = ColumnFrom.M, PhoneHide = true },
+        new("ap.mode", static (ref Html h, AppRoute r) => { h.Open(Tag.Span); h.Class("badge"u8); h.T(r.Protected ? "ap.mode.protected" : "ap.mode.public"); h.Close(Tag.Span); if (r.Home) { h.Text(" "); h.Open(Tag.Span); h.Class("badge"u8); h.T("rt.home"); h.Close(Tag.Span); } }) { From = ColumnFrom.M, PhoneHide = true },
         new("ap.col.state", static (ref Html h, AppRoute r) => StateBadge(ref h, r)) { OwnLine = true },
         new("ap.col.since", static (ref Html h, AppRoute r) => { h.Ago(r.Since); }) { From = ColumnFrom.M, PhoneHide = true },
     ];
@@ -50,7 +50,7 @@ public sealed class AppPage(ReadApp read) : Page
     }
 
     /// <summary>The calls of the door as they are written in the audit, and the key of their words (a key cannot hold a slash or a brace).</summary>
-    private static string? CallKey(string call) => call switch { "PUT /routes/{host}" => "ap.call.put", "GET /routes/{host}" => "ap.call.get", "GET /routes" => "ap.call.list", "GET /grant" => "ap.call.grant", "DELETE /routes/{host}" => "ap.call.delete", _ => null };
+    private static string? CallKey(string call) => call switch { "PUT /routes/{host}" => "ap.call.put", "GET /routes/{host}" => "ap.call.get", "GET /routes" => "ap.call.list", "GET /grant" => "ap.call.grant", "GET /proposal/{app}" => "ap.call.proposal", "DELETE /routes/{host}" => "ap.call.delete", _ => null };
 
     private static void CallCell(ref Html h, AuditRow a)
     {

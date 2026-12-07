@@ -28,3 +28,8 @@
 }
 
 /* the line above the list: whether anything waits for an apply (arrives after the page, in a box of its own height) */
+
+/* the list on a wide screen is dense: no divider lines; rows of a block keep the kit's own block colour */
+@container t-table (min-width: 800px) {
+  .rt-dense .table.rich td { border-top-color: transparent; }
+}

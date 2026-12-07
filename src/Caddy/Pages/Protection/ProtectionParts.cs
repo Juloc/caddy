@@ -51,8 +51,8 @@ public sealed class ProtectionChartPart(ReadProtectionChart read) : Part
 }
 
 /// <summary>Whether the configuration that runs in the proxy has the guard at all: if an old apply or a hand edit removed it, no block holds and no limit counts, and the page says so. It asks the proxy, so it is a part.</summary>
-// Budget (PERF-04): the Execute services of the stores open their own connections (docs/migration-1.0.md, Stopgaps), and base 1.0.2 counts every connection of a request: the proxy gateway reads the running configuration with the settings that build it.
-[Budget(Trips = 7)]
+// Budget (PERF-04): the Execute services of the stores open their own connections (docs/migration-1.0.md, Stopgaps), and base 1.0.2 counts every connection of a request: the proxy gateway reads the running configuration with the settings that build it, and the settings read the owner's own addresses (the home network, ARCHITECTURE 13) in one more statement.
+[Budget(Trips = 8)]
 [Part("/protection/guard", "protection.read")]
 public sealed class GuardStatePart(ReadGuardState read) : Part
 {

@@ -6,7 +6,8 @@ using Caddy.Proxy;
 
 namespace Caddy.Apps;
 
-public sealed record AskBody(bool? Protected);
+/// <summary>What a PUT carries: an app only says <c>protected</c>; an installer also says where the route leads (<c>upstream</c>) and who may reach it (<c>reach</c>).</summary>
+public sealed record AskBody(bool? Protected, string? Upstream = null, string? Reach = null);
 
 /// <summary>The check of the door: a key, nothing else. Never the session cookie, never X-Base (SEC-07). It writes the audit row of a call it refuses.</summary>
 public sealed class AppDoor(AppStore store, AppLimiter limiter, TimeProvider clock)
@@ -95,6 +96,7 @@ internal static class AppEndpoints
             AskBody? body;
             try { body = await JsonSerializer.DeserializeAsync<AskBody>(ctx.Request.Body, DoorJson, ctx.RequestAborted); }
             catch (JsonException) { body = null; }
+            if (Who(ctx).Grant.View.IsInstaller) return await Run(ctx, who => apps.PutInstallerAsync(who, host, body is null ? null : new InstallerBody(body.Upstream, body.Reach, body.Protected), ctx.RequestAborted));
             if (body?.Protected is not { } wanted)
             {
                 var who = Who(ctx);
@@ -104,6 +106,7 @@ internal static class AppEndpoints
             return await Run(ctx, who => apps.PutAsync(who, host, wanted, ctx.RequestAborted));
         }).WithDisplayName("PUT /routes/{host}");
 
+        door.MapGet("/proposal/{app}", (string app, HttpContext ctx, AppService apps) => Run(ctx, who => apps.ProposalAsync(who, app, ctx.RequestAborted))).WithDisplayName("GET /proposal/{app}");
         door.MapGet("/routes/{host}", (string host, HttpContext ctx, AppService apps) => Run(ctx, who => apps.GetAsync(who, host, ctx.RequestAborted))).WithDisplayName("GET /routes/{host}");
         door.MapGet("/routes", (HttpContext ctx, AppService apps) => Run(ctx, who => apps.ListAsync(who, ctx.RequestAborted))).WithDisplayName("GET /routes");
         door.MapGet("/grant", (HttpContext ctx, AppService apps) => Run(ctx, who => apps.GrantAsync(who, ctx.RequestAborted))).WithDisplayName("GET /grant");

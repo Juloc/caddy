@@ -4,6 +4,8 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- **Addresses for installed apps.** The Docker app can be connected as an "Installation" (Apps, new): it asks for a proposed address for each app it installs (the app's id on the domain you choose in Settings > Proxy > "Adressen für neue Apps", `todo-2` and so on when it is taken), makes the route with the service it installs and removes it again on uninstall. A route can be limited to the home network (private addresses and your own addresses from Protection): everyone else gets a short 403 before anything else. Such routes show "Heimnetz" in the list and have their own filter; the list is dense on wide screens, without divider lines. Everything an installation makes has the normal protection, and you can still only switch its routes off or delete them. **When updating:** nothing to do; choose the domain for proposals once.
+
 - **Your own addresses.** A fixed list of your own addresses (Protection, tab "Unbekannte Anmeldungen") is never blocked and never slowed, like the exceptions. Addresses learned from your signed-in sessions are now only never slowed: they can be blocked. The new tab lists sign-ins to Caddy and through the gate from addresses that are not on your list, with a hint when one looks like your network, and two buttons per row: Mine (adds it to the list) and Block. Nothing is blocked by itself.
 
 ## 0.5.0 (2026-12-04)

@@ -39,13 +39,16 @@ public sealed class AppsPage(ReadAppList read) : Page
         h.Open(Tag.Span); h.Class("ap-mark"u8); h.Text(Initial(g.Label)); h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("ap-app-text"u8);
         h.Open(Tag.Strong); h.Text(g.Label); h.Close(Tag.Strong);
-        h.Open(Tag.Span); h.Class("muted"u8); h.Text(g.Name); h.Text(" · "); h.T("ap.target"); h.Text(" "); h.Open(Tag.Span); h.Class("ap-target"u8); h.Text(g.UpstreamHost); h.Text(":"); h.Text(Port(g)); h.Close(Tag.Span); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("muted"u8); h.Text(g.Name); h.Text(" · ");
+        if (g.IsInstaller) h.T("ap.kind.installer.short");
+        else { h.T("ap.target"); h.Text(" "); h.Open(Tag.Span); h.Class("ap-target"u8); h.Text(g.UpstreamHost!); h.Text(":"); h.Text(Port(g)); h.Close(Tag.Span); }
+        h.Close(Tag.Span);
         h.Close(Tag.Span);
         h.Close(Tag.Span);
     }
 
     /// <summary>A port is written as it is typed, never with a thousands separator.</summary>
-    private static string Port(GrantView g) => g.UpstreamPort.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    private static string Port(GrantView g) => (g.UpstreamPort ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     private static string Initial(string label) => label.Length == 0 ? "?" : char.ToUpperInvariant(label[0]).ToString();
 
@@ -54,9 +57,11 @@ public sealed class AppsPage(ReadAppList read) : Page
         h.Open(Tag.Span); h.Class("ap-rules"u8);
         foreach (var d in g.Domains) Pill(ref h, d.Name);
         if (g.AnyName) { h.Open(Tag.Span); h.Class("ap-pill"u8); h.T("ap.any_name"); h.Close(Tag.Span); } else if (g.Patterns.Count > 0) Pill(ref h, string.Join(", ", g.Patterns));
-        h.Open(Tag.Span); h.Class("ap-pill"u8); h.T(g.Mode == "protected" ? "ap.mode.protected" : "ap.mode.public"); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("ap-pill"u8); h.T(ModeKey(g)); h.Close(Tag.Span);
         h.Close(Tag.Span);
     }
+
+    private static string ModeKey(GrantView g) => g.Mode switch { "protected" => "ap.mode.protected", "any" => "ap.mode.any", _ => "ap.mode.public" };
 
     private static void Pill(ref Html h, string text) { h.Open(Tag.Span); h.Class("ap-pill"u8); h.Text(text); h.Close(Tag.Span); }
 
@@ -85,9 +90,10 @@ public sealed class AppsPage(ReadAppList read) : Page
         h.Open(Tag.Dl); h.Class("facts"u8);
         Fact(ref h, "ap.domains", static (ref Html w, GrantView x) => { if (x.Domains.Count == 0) w.T("ap.no_domains"); for (var i = 0; i < x.Domains.Count; i++) { if (i > 0) w.Text(", "); w.Text(x.Domains[i].Name); } }, g);
         Fact(ref h, "ap.names", static (ref Html w, GrantView x) => { if (x.AnyName) w.T("ap.names.any"); else if (x.Patterns.Count > 0) w.Text(string.Join(", ", x.Patterns)); else w.T("ap.no_domains"); }, g);
-        Fact(ref h, "ap.mode", static (ref Html w, GrantView x) => w.T(x.Mode == "protected" ? "ap.mode.protected" : "ap.mode.public"), g);
+        Fact(ref h, "ap.mode", static (ref Html w, GrantView x) => w.T(ModeKey(x)), g);
         Fact(ref h, "ap.limits", static (ref Html w, GrantView x) => w.T("ap.limits_line", ("max", x.MaxRoutes), ("new", x.NewNamesPerDay), ("changes", x.ChangesPerDay)), g);
-        Fact(ref h, "ap.target_full", static (ref Html w, GrantView x) => { w.Open(Tag.Code); w.Text(x.UpstreamHost); w.Text(":"); w.Text(Port(x)); w.Close(Tag.Code); if (x.UpstreamTls) { w.Text(" · "); w.T("rt.tls"); } }, g);
+        Fact(ref h, "ap.kind", static (ref Html w, GrantView x) => w.T(x.IsInstaller ? "ap.kind.installer" : "ap.kind.app"), g);
+        if (!g.IsInstaller) Fact(ref h, "ap.target_full", static (ref Html w, GrantView x) => { w.Open(Tag.Code); w.Text(x.UpstreamHost!); w.Text(":"); w.Text(Port(x)); w.Close(Tag.Code); if (x.UpstreamTls) { w.Text(" · "); w.T("rt.tls"); } }, g);
         Fact(ref h, "ap.key_id", static (ref Html w, GrantView x) => { w.Open(Tag.Code); w.Text(x.KeyId); w.Close(Tag.Code); }, g);
         h.Close(Tag.Dl);
     }

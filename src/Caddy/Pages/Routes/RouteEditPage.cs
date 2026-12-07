@@ -67,6 +67,8 @@ public sealed class RouteEditPage(ReadRouteForm read, CheckCustomRoute check, Cr
             h.Close(Tag.Dd);
             h.Open(Tag.Dt); h.T("rt.access"); h.Close(Tag.Dt);
             h.Open(Tag.Dd); h.T(r.Protected ? "ap.mode.protected" : "ap.mode.public"); h.Close(Tag.Dd);
+            h.Open(Tag.Dt); h.T("rt.reach"); h.Close(Tag.Dt);
+            h.Open(Tag.Dd); h.T(r.HomeOnly ? "rt.reach.home" : "rt.reach.internet"); h.Close(Tag.Dd);
             h.Open(Tag.Dt); h.T("rt.app.made_by"); h.Close(Tag.Dt);
             h.Open(Tag.Dd); h.Text(route.MadeByLabel ?? ""); h.Close(Tag.Dd);
             h.Close(Tag.Dl);
