@@ -22,7 +22,8 @@ public sealed record RouteData(
     string? RedirectTarget, bool RedirectPermanent,
     string? CustomText, JsonNode? CustomAdapted,
     int? AnswerStatus, string? AnswerBody, string Note = "", bool Protected = false, Guid? AccessGroupId = null,
-    Guid? MadeBy = null);   // milestone 7: the grant of the app that made this route (null = by hand)
+    Guid? MadeBy = null,   // milestone 7: the grant of the app that made this route (null = by hand)
+    bool HomeOnly = false);   // section 13: a client outside the home network is answered 403 before anything else
 
 /// <summary>The wanted state at one moment: what a revision stores as its data, and the whole input of the pure builder.</summary>
 public sealed record Snapshot(IReadOnlyList<ProviderData> Providers, IReadOnlyList<DomainData> Domains, IReadOnlyList<RouteData> Routes);
@@ -40,7 +41,10 @@ public sealed record ProxySettings(string AcmeIssuer = "acme", string? AcmeEmail
     // block lists and country rules (milestone 8, ARCHITECTURE.md section 12): null = none
     Caddy.Shield.Shield? Shield = null,
     // the hosts the owner reaches the server through (JulOS, Caddy's own page, the Docker app): no tool changes their routes (ROUTE-TOOLS.md)
-    IReadOnlyList<string>? LockedHosts = null);
+    IReadOnlyList<string>? LockedHosts = null,
+    // section 13: the owner's own addresses (the fixed list of the Protection pages and the allow-list), canonical, for the routes that answer the home network only. They are part of a revision's settings,
+    // so an apply of an app and "back to this revision" build the same configuration.
+    IReadOnlyList<string>? HomeAddresses = null);
 
 /// <summary>The document sent to Caddy, in canonical form (keys sorted, no spaces), and its SHA-256.</summary>
 public sealed record ProxyConfig(string Json, string Digest);

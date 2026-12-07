@@ -15,7 +15,7 @@ namespace Caddy.Services;
 public sealed record AppList(Page<GrantView> Apps, bool Blocked);
 
 /// <summary>One route of an app (or a host it asked for and was refused) in the words of its state.</summary>
-public sealed record AppRoute(string Host, bool Protected, string State, string? Reason, DateTimeOffset Since);
+public sealed record AppRoute(string Host, bool Protected, string State, string? Reason, DateTimeOffset Since, bool Home = false, string? Upstream = null);
 
 public sealed record AppDetail(GrantView Grant, IReadOnlyList<AppRoute> Routes, bool MoreRoutes, IReadOnlyList<AuditRow> Audit, bool Blocked);
 
@@ -70,7 +70,7 @@ public sealed class ReadApp(AppApplier applier, TimeProvider clock) : Service<By
 
     private static readonly string Routes = $"""
         with {AppRows.Live}
-        select {Cols}, r.removal_asked, r.updated_at, (case when r.label = '' then d.name else r.label || '.' || d.name end) as host, l.en, l.pr, c.issuer, c.not_before, c.not_after, c.names, c.error
+        select {Cols}, r.removal_asked, r.updated_at, (case when r.label = '' then d.name else r.label || '.' || d.name end) as host, l.en, l.pr, c.issuer, c.not_before, c.not_after, c.names, c.error, l.ho, l.uh, l.up
         from routes r
         join domains d on d.id = r.domain_id
         left join live l on l.id = r.id::text
@@ -82,15 +82,17 @@ public sealed class ReadApp(AppApplier applier, TimeProvider clock) : Service<By
         limit {MaxRoutes + 1}
         """;
 
-    private sealed record Held(AppRouteRow Row, bool? LiveOn, bool? LiveProtected, CertificateInfo? Certificate);
+    private const int N = ProxyStore.RouteColumnCount;
+
+    private sealed record Held(AppRouteRow Row, bool? LiveOn, bool? LiveProtected, CertificateInfo? Certificate, bool LiveHome = false, string? LiveHost = null, int? LivePort = null);
 
     protected override async ValueTask<Result<AppDetail>> Run(Call<ById> c)
     {
         var batch = c.Sql.Batch();
         var grant = batch.Add(AppRows.One, AppRows.Grant, c.In.Id);
         var domains = batch.Add(AppRows.OneDomains, AppRows.Domain, c.In.Id);
-        var routes = batch.Add(Routes, static r => new Held(new AppRouteRow(ProxyStore.ReadRoute(r), r.GetString(25), r.GetBoolean(23), r.GetFieldValue<DateTimeOffset>(24)), r.IsDBNull(26) ? null : r.GetBoolean(26), r.IsDBNull(27) ? null : r.GetBoolean(27),
-            r.IsDBNull(29) && r.IsDBNull(28) ? null : new CertificateInfo(r.TextOrNull(28), r.IsDBNull(29) ? null : r.GetFieldValue<DateTimeOffset>(29), r.IsDBNull(30) ? null : r.GetFieldValue<DateTimeOffset>(30), r.IsDBNull(31) ? [] : r.GetFieldValue<string[]>(31), r.TextOrNull(32))), c.In.Id);
+        var routes = batch.Add(Routes, static r => new Held(new AppRouteRow(ProxyStore.ReadRoute(r), r.GetString(N + 2), r.GetBoolean(N), r.GetFieldValue<DateTimeOffset>(N + 1)), r.IsDBNull(N + 3) ? null : r.GetBoolean(N + 3), r.IsDBNull(N + 4) ? null : r.GetBoolean(N + 4),
+            r.IsDBNull(N + 6) && r.IsDBNull(N + 5) ? null : new CertificateInfo(r.TextOrNull(N + 5), r.IsDBNull(N + 6) ? null : r.GetFieldValue<DateTimeOffset>(N + 6), r.IsDBNull(N + 7) ? null : r.GetFieldValue<DateTimeOffset>(N + 7), r.IsDBNull(N + 8) ? [] : r.GetFieldValue<string[]>(N + 8), r.TextOrNull(N + 9)), r.IsDBNull(N + 10) ? false : r.GetBoolean(N + 10), r.TextOrNull(N + 11), r.IsDBNull(N + 12) ? null : r.GetInt32(N + 12)), c.In.Id);
         var refused = batch.Add($"select host, reason, at from app_removed where grant_id = $1 order by at desc limit {MaxRefused}", r => new RefusedRow(r.GetString(0), r.GetString(1), r.GetFieldValue<DateTimeOffset>(2)), c.In.Id);
         var audit = batch.Add($"select id, at, key_id, address, call, host, result from app_audit where grant_id = $1 order by at desc, id desc limit {MaxCalls}",
             r => new AuditRow(r.GetInt64(0), r.GetFieldValue<DateTimeOffset>(1), r.GetString(2), r.GetString(3), r.GetString(4), r.TextOrNull(5), r.GetString(6)), c.In.Id);
@@ -106,9 +108,9 @@ public sealed class ReadApp(AppApplier applier, TimeProvider clock) : Service<By
         var list = new List<AppRoute>();
         foreach (var held in routes.Items.Take(MaxRoutes))
         {
-            var twin = held.LiveOn is { } on ? held.Row.Route with { Enabled = on, Protected = held.LiveProtected ?? false } : null;
+            var twin = held.LiveOn is { } on ? held.Row.Route with { Enabled = on, Protected = held.LiveProtected ?? false, HomeOnly = held.LiveHome, UpstreamHost = held.LiveHost, UpstreamPort = held.LivePort } : null;
             var valid = CertificateRules.State(held.Certificate, held.Row.Host, now, warn, critical) is CertificateRules.Ok or CertificateRules.Warning or CertificateRules.Critical;
-            if (AppStates.Of(g.Enabled, held.Row, twin, null, blocked, valid) is { } state) list.Add(new AppRoute(held.Row.Host, held.Row.Route.Protected, state.State, state.Reason, held.Row.UpdatedAt));
+            if (AppStates.Of(g.Enabled, held.Row, twin, null, blocked, valid) is { } state) list.Add(new AppRoute(held.Row.Host, held.Row.Route.Protected, state.State, state.Reason, held.Row.UpdatedAt, held.Row.Route.HomeOnly, g.IsInstaller ? $"{held.Row.Route.UpstreamHost}:{held.Row.Route.UpstreamPort}" : null));
         }
         var hosts = routes.Items.Select(x => x.Row.Host).ToHashSet();
         foreach (var x in refused.Items) if (!hosts.Contains(x.Host)) list.Add(new AppRoute(x.Host, false, AppStates.Refused, x.Reason, x.At));
@@ -135,6 +137,16 @@ public sealed class ReadAppForm : Service<AppFormQuery, AppForm>
         var g = grant.Items.Count == 0 ? null : AppRows.WithDomains(grant.Items[0].Grant, granted.Items.ToLookup(x => x.Grant, x => x.Domain));
         return new AppForm(g, [.. domains.Items.Take(MaxDomains)], domains.Items.Count > MaxDomains);
     }
+}
+
+/// <summary>The domains that are on, by name, for the choice of the domain a proposal is made on (the card "Addresses for new apps" of the proxy's settings); at most two hundred are offered.</summary>
+[NoTool("a choice for the settings page")]
+public sealed class ReadAddressDomains : Service<None, IReadOnlyList<string>>
+{
+    public const int Max = 200;
+    public override ServiceInfo Info => new(Op.Read, Base.Accounts.BasePermissions.Settings, Area.Admin);
+    protected override async ValueTask<Result<IReadOnlyList<string>>> Run(Call<None> c) =>
+        await c.Sql.QueryAsync($"select name from domains where enabled order by name limit {Max}", r => r.GetString(0), c.Ct);
 }
 
 /// <summary>The one time the whole key is shown.</summary>

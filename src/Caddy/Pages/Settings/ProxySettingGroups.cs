@@ -27,6 +27,8 @@ internal static class ProxySettingGroups
          ProtectionSettings.ScannerOn, ProtectionSettings.ScannerHits, ProtectionSettings.ScannerExtra, ProtectionSettings.AgentOn, ProtectionSettings.AgentMin,
          .. ProtectionSettings.RuleNames.SelectMany(r => new[] { ProtectionSettings.MinutesKey(r), ProtectionSettings.ActionKey(r) })];
 
+    private static readonly Choice None = new("", "ps.proposal_none");
+
     public static readonly IReadOnlyList<SettingCard> Cards =
     [
         SettingCard.Of("certs", "ps.g.certs",
@@ -54,7 +56,14 @@ internal static class ProxySettingGroups
             SettingField.Switch(StatsSettings.EnabledKey, "ps.stats_enabled", true, "ps.stats_enabled_hint"),
             SettingField.Number(StatsSettings.MaxKey, "ps.stats_max", StatsSettings.MinMegabytes, StatsSettings.MaxMegabytes, StatsSettings.DefaultMegabytes, "ps.stats_max_hint")),
         SettingCard.Of("apps", "ps.g.apps", SettingField.List(Caddy.Apps.AppStore.ReservedKey, "ps.reserved", 50, 63, "ps.reserved_hint")),
+        // the domain a new app's address is proposed on (ARCHITECTURE.md, section 13); the choices are the domains that are on, put in by the page (<see cref="WithDomains"/>)
+        SettingCard.Of(AddressesCard, "ps.g.addresses", SettingField.OneOf(Caddy.Apps.AppStore.ProposalDomainKey, "ps.proposal_domain", [None], "", "ps.proposal_domain_hint")),
     ];
+
+    public const string AddressesCard = "addresses";
+    /// <summary>The card with the domains to choose from (the domain stored but no longer on stays a choice, so a form that shows it can be saved as it is).</summary>
+    public static SettingCard WithDomains(SettingCard card, IEnumerable<string> domains, string? stored) =>
+        card.Id != AddressesCard ? card : card with { Fields = [.. card.Fields.Select(f => f with { Choices = [None, .. domains.Concat(stored is { Length: > 0 } ? [stored] : []).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(d => new Choice(d, "", null, d))] })] };
 
     /// <summary>Every key a card shows.</summary>
     public static IEnumerable<string> Keys => Cards.SelectMany(c => c.Fields.Select(f => f.Key));

@@ -2,6 +2,10 @@
 
 Updated 2026-12-01 (the move to base 1.0 merged, not released; the open faults of the pilot closed: scripts, the two settings' pages, memory measured, 972 tests). Every session updates this page at the end of its work.
 
+## 2026-12-07: addresses for installed apps (wave 1, on `claude/project-thread-346ctm`, not pushed)
+
+Built as ARCHITECTURE section 13 says: migration 027 (installer grants, `routes.home_only`), the proposal and the installer's `PUT` on the apps door, `ProxySettings.HomeAddresses` and the refusal in the builder, the owner's pages (kind in the apps form, "Heimnetz" mark and filter in the routes list, the card "Adressen für neue Apps"), the setting `apps.proposalDomain`. Tested by the pure tables and the flow against PostgreSQL (full suite 1123 tests green on a local PostgreSQL 16). **Not checked:** the pages in a browser (375 px and wide, light and dark, with and without script; the dense list on wide screens is CSS that nobody has looked at), `base/tools/check.sh` and the walkthrough (no Docker on the build machine), a real proxy answering 403 outside the home ranges (only the shape of the configuration is tested), and the confirmation in the Docker app (not built here). Next: look at the pages, run `check.sh`, then the Docker app's side.
+
 ## Live (2026-12-04)
 
 **0.5.0 runs on the owner's server** (base 1.3.1, the route tools; update in `docs/migration-1.0.md`). Next on `dev`, straight to 1.0 with no releases in between (the owner, 2026-12-04): the base's dev branch and its folder layout, the owner's UI points, the list of unknown signed-in addresses, the stores on one connection; 1.0 follows base 2.0.0.
