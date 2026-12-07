@@ -104,7 +104,7 @@ public sealed class ServiceTests : IDisposable
         var builder = WebApplication.CreateSlimBuilder(); builder.Services.AddSingleton<AppService>(_ => null!); var app = builder.Build(); app.MapAppDoor();
         found.AddRange(((IEndpointRouteBuilder)app).DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>());
         Assert.All(found, e => Assert.StartsWith("/api/apps/v1", e.RoutePattern.RawText));                                                // the whole door lives under its prefix
-        Assert.Equal(["DELETE /api/apps/v1/routes/{host}", "GET /api/apps/v1/grant", "GET /api/apps/v1/routes", "GET /api/apps/v1/routes/{host}", "PUT /api/apps/v1/routes/{host}"],
+        Assert.Equal(["DELETE /api/apps/v1/routes/{host}", "GET /api/apps/v1/grant", "GET /api/apps/v1/proposal/{app}", "GET /api/apps/v1/routes", "GET /api/apps/v1/routes/{host}", "PUT /api/apps/v1/routes/{host}"],
             found.Where(e => e.Metadata.GetMetadata<HttpMethodMetadata>() is { } m && m.HttpMethods.Count == 1).Select(e => $"{e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods[0]} {e.RoutePattern.RawText}").Order().ToArray());
     }
 }

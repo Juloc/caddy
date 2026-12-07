@@ -7,8 +7,8 @@ namespace Caddy.Apps;
 
 public sealed record CertificateAnswer(string State, DateTimeOffset? NotAfter);
 /// <summary>The answer of the door for one host (ARCHITECTURE.md, section 11): <c>reason</c> only with a refusal (or with "asked" while the apply is blocked), <c>certificate</c> once the route is live.</summary>
-public sealed record RouteAnswer(string Host, bool Protected, string State, string? Reason, DateTimeOffset? Since, CertificateAnswer? Certificate);
-public sealed record GrantAnswer(string Name, string Label, string Mode, IReadOnlyList<string> Domains, IReadOnlyList<string> Patterns, bool AnyName, int Max, int Used, int NewNamesPerDay, bool Enabled);
+public sealed record RouteAnswer(string Host, bool Protected, string State, string? Reason, DateTimeOffset? Since, CertificateAnswer? Certificate, string? Reach = null, string? Upstream = null);
+public sealed record GrantAnswer(string Name, string Label, string Mode, IReadOnlyList<string> Domains, IReadOnlyList<string> Patterns, bool AnyName, int Max, int Used, int NewNamesPerDay, bool Enabled, string Kind = GrantKinds.App);
 
 /// <summary>What the door answers: the status, a body (none for 204 and for errors of the shape of the base) and what is written in the audit.</summary>
 public sealed record DoorResult(int Status, object? Body, string? Audit, string? Host = null, int RetryAfter = 0);
@@ -50,12 +50,23 @@ public sealed class AppService(AppStore store, AppLimiter limiter, AppApplier ap
         }
         var of = AppStates.Of(grant.View.Enabled, route, liveRoute, refused, blocked, valid);
         if (of is null) return null;
-        return new RouteAnswer(host, route?.Route.Protected ?? false, of.State, of.Reason, route?.UpdatedAt ?? refused?.At, certificate);
+        return new RouteAnswer(host, route?.Route.Protected ?? false, of.State, of.Reason, route?.UpdatedAt ?? refused?.At, certificate, route is null ? null : route.Route.HomeOnly ? InstallerRules.Home : InstallerRules.Internet,
+            route is not null && grant.View.IsInstaller ? $"{route.Route.UpstreamHost}:{route.Route.UpstreamPort}" : null);
     }
 
     // ---------- PUT
 
-    public async Task<DoorResult> PutAsync(AppPrincipal who, string host, bool wantProtected, CancellationToken ct)
+    public Task<DoorResult> PutAsync(AppPrincipal who, string host, bool wantProtected, CancellationToken ct) => PutAsync(who, host, wantProtected, null, ct);
+
+    /// <summary>An installer's ask (ARCHITECTURE.md, section 13): the shape of the body is checked first, then the same rules as for any ask.</summary>
+    public async Task<DoorResult> PutInstallerAsync(AppPrincipal who, string host, InstallerBody? body, CancellationToken ct)
+    {
+        var own = (await settings.ReadAsync(ct)).AppUpstream.Split(':')[0];
+        if (InstallerRules.Parse(body, own) is not { } ask) return new(400, new { state = AppStates.Refused, reason = AppReasons.InvalidRequest }, "invalid");
+        return await PutAsync(who, host, ask.Protected, ask, ct);
+    }
+
+    private async Task<DoorResult> PutAsync(AppPrincipal who, string host, bool wantProtected, InstallerAsk? ask, CancellationToken ct)
     {
         if (!IsHost(host)) return Invalid(host, wantProtected);
         var grant = await store.FindRowAsync(who.Grant.Id, ct) ?? who.Grant;
@@ -72,7 +83,7 @@ public sealed class AppService(AppStore store, AppLimiter limiter, AppApplier ap
         var domain = AppRules.DomainOf(world.Domains.Where(d => grant.Rule.DomainIds.Contains(d.Id)), host)!;
         var label = host[..^(domain.Name.Length + 1)];
         var retry = 0;
-        var result = await store.PutRouteAsync(grant.View, domain, label, wantProtected, () => limiter.Change(who.KeyId, out retry), who.KeyId, who.Address, ct);
+        var result = await store.PutRouteAsync(grant.View, domain, label, wantProtected, () => limiter.Change(who.KeyId, out retry), who.KeyId, who.Address, ct, ask);
         switch (result)
         {
             case AppStore.PutResult.GrantDisabled:   // switched off between the rules and the lock
@@ -89,6 +100,18 @@ public sealed class AppService(AppStore store, AppLimiter limiter, AppApplier ap
                 applier.Poke();
                 return new(result == AppStore.PutResult.Created ? 201 : 200, await StateOfAsync(grant, host, ct), null, host);   // the audit row was written with the change
         }
+    }
+
+    // ---------- the proposal (installer grants only)
+
+    /// <summary>A free name for a new app (ARCHITECTURE.md, section 13): nothing is reserved, so the name can be gone when the installer comes back; the PUT says so then (name_unavailable).</summary>
+    public async Task<DoorResult> ProposalAsync(AppPrincipal who, string app, CancellationToken ct)
+    {
+        var grant = await store.FindRowAsync(who.Grant.Id, ct) ?? who.Grant;
+        if (!grant.View.IsInstaller) return new(404, null, "not_found");
+        var world = await store.WorldAsync(grant, await settings.ReadAsync(ct), await revisions.LiveDataAsync(ct), ct);
+        var answer = InstallerRules.Propose(grant.Rule, app, await store.ProposalDomainAsync(ct), world);
+        return new(200, answer, answer.Host is null ? "proposal:" + answer.Reason : "proposal", answer.Host);
     }
 
     // ---------- GET
@@ -116,7 +139,7 @@ public sealed class AppService(AppStore store, AppLimiter limiter, AppApplier ap
     {
         var grant = await store.FindRowAsync(who.Grant.Id, ct) ?? who.Grant;
         var v = grant.View;
-        return new(200, new GrantAnswer(v.Name, v.Label, v.Mode, [.. v.Domains.Select(d => d.Name)], v.Patterns, v.AnyName, v.MaxRoutes, v.RoutesUsed, v.NewNamesPerDay, v.Enabled), "ok");
+        return new(200, new GrantAnswer(v.Name, v.Label, v.Mode, [.. v.Domains.Select(d => d.Name)], v.Patterns, v.AnyName, v.MaxRoutes, v.RoutesUsed, v.NewNamesPerDay, v.Enabled, v.Kind), "ok");
     }
 
     // ---------- DELETE

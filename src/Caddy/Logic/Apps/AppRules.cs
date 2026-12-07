@@ -3,7 +3,7 @@ using Caddy.Proxy;
 namespace Caddy.Apps;
 
 /// <summary>What the pure rules need to know about a grant (not the key, not the upstream).</summary>
-public sealed record GrantRule(Guid Id, bool Enabled, string Mode, IReadOnlyList<Guid> DomainIds, IReadOnlyList<string> Patterns, bool AnyName, int MaxRoutes, int NewNamesPerDay);
+public sealed record GrantRule(Guid Id, bool Enabled, string Mode, IReadOnlyList<Guid> DomainIds, IReadOnlyList<string> Patterns, bool AnyName, int MaxRoutes, int NewNamesPerDay, string Kind = GrantKinds.App);
 
 /// <summary>A host of a route that exists (live, asked or switched off) and who made it: null = the owner, by hand. A wildcard route is written "*.example.com".</summary>
 public sealed record WorldRoute(string Host, Guid? MadeBy);
@@ -18,7 +18,8 @@ public sealed record AppWorld(IReadOnlyList<DomainData> Domains, IReadOnlyList<W
 public static class AppReasons
 {
     public const string InvalidHost = "invalid_host", GrantDisabled = "grant_disabled", NotInGrant = "not_in_grant", DomainDisabled = "domain_disabled", ModeNotAllowed = "mode_not_allowed",
-        NameNotAllowed = "name_not_allowed", NameUnavailable = "name_unavailable", LimitReached = "limit_reached", RemovedByOwner = "removed_by_owner", ApplyFailed = "apply_failed", BlockedByDrift = "blocked_by_drift";
+        NameNotAllowed = "name_not_allowed", NameUnavailable = "name_unavailable", LimitReached = "limit_reached", RemovedByOwner = "removed_by_owner", ApplyFailed = "apply_failed", BlockedByDrift = "blocked_by_drift",
+        InvalidRequest = "invalid_request", NoDomain = "no_domain", InvalidApp = "invalid_app";
 }
 
 /// <summary>
@@ -44,8 +45,8 @@ public static class AppRules
         // 3 and 4 the domain
         if (domain is null) return AppReasons.NotInGrant;
         if (!domain.Enabled) return AppReasons.DomainDisabled;
-        // 5 public or protected: one of the two
-        if (wantProtected != (grant.Mode == "protected")) return AppReasons.ModeNotAllowed;
+        // 5 public or protected: one of the two (an installer takes both: the choice is made per route)
+        if (grant.Kind != GrantKinds.Installer && wantProtected != (grant.Mode == "protected")) return AppReasons.ModeNotAllowed;
         // 6 the name fits a pattern (or the owner ticked "any free name")
         var label = host[..^(domain.Name.Length + 1)];
         if (!Matches(grant.Patterns, grant.AnyName, label)) return AppReasons.NameNotAllowed;

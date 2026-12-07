@@ -1,0 +1,80 @@
+using System.Net;
+using System.Text.RegularExpressions;
+
+namespace Caddy.Apps;
+
+/// <summary>The body of a PUT of an installer grant (ARCHITECTURE.md, section 13): where the app listens, who may reach it, and whether the gate stands in front.</summary>
+public sealed record InstallerBody(string? Upstream, string? Reach, bool? Protected);
+
+/// <summary>What an installer's ask means once it passed the shape checks.</summary>
+public sealed record InstallerAsk(string UpstreamHost, int UpstreamPort, bool HomeOnly, bool Protected)
+{
+    public string Reach => HomeOnly ? InstallerRules.Home : InstallerRules.Internet;
+    public string Upstream => $"{UpstreamHost}:{UpstreamPort}";
+}
+
+/// <summary>The answer to a proposal: a host, or none with the reason (a stable English code).</summary>
+public sealed record ProposalAnswer([property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.Never)] string? Host, string? Label, string? Domain, string? Reason);
+
+/// <summary>
+/// The pure rules of the installer's calls: the shape of an ask and the search for a free name (TEST-01). The rules of the name itself are <see cref="AppRules.Check"/>, the same as for a route that is made,
+/// so a proposal is free at the moment it is made.
+/// </summary>
+public static class InstallerRules
+{
+    public const string Home = "home", Internet = "internet";
+    public const int MaxSuffix = 9;
+
+    private static readonly Regex AppId = new("^[a-z0-9][a-z0-9-]{0,39}$", RegexOptions.CultureInvariant);
+    private static readonly Regex ServiceName = new("^[a-z0-9][a-z0-9_.-]{0,62}$", RegexOptions.CultureInvariant);
+
+    public static bool IsAppId(string? app) => app is not null && AppId.IsMatch(app);
+
+    /// <summary>A Docker service or container name: no address (any spelling that an address parser takes, "127.1" and "0x7f.1" too), not "localhost", not this app's own alias.</summary>
+    public static bool IsServiceName(string? name, string ownAlias) =>
+        name is not null && ServiceName.IsMatch(name) && !IPAddress.TryParse(name, out _) && !name.All(c => char.IsAsciiDigit(c) || c == '.')
+        && name != "localhost" && !name.EndsWith(".localhost", StringComparison.Ordinal) && !string.Equals(name, ownAlias, StringComparison.Ordinal);
+
+    /// <summary>The ask as data, or null when it is not valid: <c>upstream</c> "name:port", <c>reach</c> home or internet, <c>protected</c> optional (false) and never with the home network (the gate lives on the internet side).</summary>
+    public static InstallerAsk? Parse(InstallerBody? body, string ownAlias)
+    {
+        if (body?.Upstream is not { Length: > 0 and <= 80 } up || body.Reach is not (Home or Internet)) return null;
+        var colon = up.LastIndexOf(':');
+        if (colon <= 0 || colon == up.Length - 1) return null;
+        var (name, port) = (up[..colon], up[(colon + 1)..]);
+        if (port.Length > 5 || port[0] == '0' || !port.All(char.IsAsciiDigit) || !int.TryParse(port, out var number) || number > 65535) return null;
+        if (!IsServiceName(name, ownAlias.ToLowerInvariant())) return null;
+        var prot = body.Protected ?? false;
+        if (prot && body.Reach == Home) return null;
+        return new InstallerAsk(name, number, body.Reach == Home, prot);
+    }
+
+    /// <summary>The names to try for an app: its id, then <c>-2</c> to <c>-9</c>.</summary>
+    public static IEnumerable<string> Labels(string app)
+    {
+        yield return app;
+        for (var n = 2; n <= MaxSuffix; n++) yield return $"{app}-{n}";
+    }
+
+    /// <summary>
+    /// The name proposed for an app. The domain is <paramref name="preferred"/> (the setting) when the grant lists it and it is on, else the first of the grant's domains that is on, by name. A name that passes the
+    /// rules of an ask is free; one that is taken or does not fit the grant's patterns is skipped, any other reason (the grant is off, the limits are used up) ends the search with that reason.
+    /// </summary>
+    public static ProposalAnswer Propose(GrantRule grant, string app, string? preferred, AppWorld world)
+    {
+        if (!IsAppId(app)) return new(null, null, null, AppReasons.InvalidApp);
+        var usable = world.Domains.Where(d => grant.DomainIds.Contains(d.Id) && d.Enabled).OrderBy(d => d.Name, StringComparer.Ordinal).ToList();
+        var domain = usable.FirstOrDefault(d => d.Name == preferred) ?? usable.FirstOrDefault();
+        if (domain is null) return new(null, null, null, grant.Enabled ? AppReasons.NoDomain : AppReasons.GrantDisabled);
+        var last = AppReasons.NameUnavailable;
+        foreach (var label in Labels(app))
+        {
+            var host = $"{label}.{domain.Name}";
+            var reason = AppRules.Check(grant, host, false, world);
+            if (reason is null) return new(host, label, domain.Name, null);
+            if (reason is not (AppReasons.NameUnavailable or AppReasons.NameNotAllowed)) return new(null, null, null, reason);
+            last = reason;
+        }
+        return new(null, null, null, last);
+    }
+}

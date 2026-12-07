@@ -17,7 +17,7 @@ internal static class AppRows
 
     public const int PerPage = 20;   // a row folds open to the rules of the app (no more statements): twenty rows and the shell stay far under the 100 kB of the budget
 
-    private const string Columns = "g.id, g.name, g.label, g.upstream_host, g.upstream_port, g.upstream_tls, g.mode, g.patterns, g.any_name, g.max_routes, g.new_names_per_day, g.enabled, g.key_id, g.last_call_at, g.created_at, g.changes_per_day";
+    private const string Columns = "g.id, g.name, g.label, g.upstream_host, g.upstream_port, g.upstream_tls, g.mode, g.patterns, g.any_name, g.max_routes, g.new_names_per_day, g.enabled, g.key_id, g.last_call_at, g.created_at, g.changes_per_day, g.kind";
 
     /// <summary>The page of grants: $1 and $2 the cursor (label, name), $3 the limit. The columns of <see cref="Grant"/>, then the routes the app holds, the routes that wait and whether anything of any app waits.</summary>
     public static readonly string Page = $"""
@@ -57,8 +57,8 @@ internal static class AppRows
     public sealed record GrantRowRead(GrantView Grant, bool AnyWaiting, Guid? LiveRevision);
 
     /// <summary>A row of <see cref="Page"/> or <see cref="One"/>; its domains are put in by <see cref="WithDomains"/>.</summary>
-    public static GrantRowRead Grant(NpgsqlDataReader r) => new(new GrantView(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetInt32(4), r.GetBoolean(5), r.GetString(6), r.GetFieldValue<string[]>(7), r.GetBoolean(8), r.GetInt32(9), r.GetInt32(10),
-        r.GetBoolean(11), r.GetString(12), [], r.GetInt32(16), r.IsDBNull(13) ? null : r.GetFieldValue<DateTimeOffset>(13), r.GetFieldValue<DateTimeOffset>(14), r.GetInt32(17), r.GetInt32(15)), r.GetBoolean(18), r.IsDBNull(19) ? null : r.GetGuid(19));
+    public static GrantRowRead Grant(NpgsqlDataReader r) => new(new GrantView(r.GetGuid(0), r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3), r.IsDBNull(4) ? null : r.GetInt32(4), r.GetBoolean(5), r.GetString(6), r.GetFieldValue<string[]>(7), r.GetBoolean(8), r.GetInt32(9), r.GetInt32(10),
+        r.GetBoolean(11), r.GetString(12), [], r.GetInt32(17), r.IsDBNull(13) ? null : r.GetFieldValue<DateTimeOffset>(13), r.GetFieldValue<DateTimeOffset>(14), r.GetInt32(18), r.GetInt32(15), r.GetString(16)), r.GetBoolean(19), r.IsDBNull(20) ? null : r.GetGuid(20));
 
     public static (Guid Grant, GrantDomain Domain) Domain(NpgsqlDataReader r) => (r.GetGuid(0), new GrantDomain(r.GetGuid(1), r.GetString(2)));
 

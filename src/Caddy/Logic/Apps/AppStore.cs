@@ -22,19 +22,19 @@ public sealed class AppStore(NpgsqlDataSource db, SettingsStore settings, TimePr
     private const string GrantColumns =
         """
         g.id, g.name, g.label, g.upstream_host, g.upstream_port, g.upstream_tls, g.mode, g.patterns, g.any_name, g.max_routes, g.new_names_per_day, g.enabled, g.key_id,
-        g.last_call_at, g.created_at, g.key_hash, g.prev_key_hash, g.prev_key_until, (select count(*) from routes r where r.made_by = g.id), g.changes_per_day
+        g.last_call_at, g.created_at, g.key_hash, g.prev_key_hash, g.prev_key_until, (select count(*) from routes r where r.made_by = g.id), g.changes_per_day, g.kind
         """;
 
     private async Task<List<GrantRow>> ReadGrantsAsync(string where, CancellationToken ct, params object?[] args)
     {
         var rows = await db.QueryAsync($"select {GrantColumns} from app_grants g {where}", r => (
-            r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetInt32(4), r.GetBoolean(5), r.GetString(6), r.GetFieldValue<string[]>(7), r.GetBoolean(8), r.GetInt32(9), r.GetInt32(10),
+            r.GetGuid(0), r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3), r.IsDBNull(4) ? (int?)null : r.GetInt32(4), r.GetBoolean(5), r.GetString(6), r.GetFieldValue<string[]>(7), r.GetBoolean(8), r.GetInt32(9), r.GetInt32(10),
             r.GetBoolean(11), r.GetString(12), r.IsDBNull(13) ? (DateTimeOffset?)null : r.Time(13), r.Time(14), r.GetFieldValue<byte[]>(15), r.IsDBNull(16) ? null : r.GetFieldValue<byte[]>(16),
-            r.IsDBNull(17) ? (DateTimeOffset?)null : r.Time(17), (int)r.GetInt64(18), r.GetInt32(19)), ct, args);
+            r.IsDBNull(17) ? (DateTimeOffset?)null : r.Time(17), (int)r.GetInt64(18), r.GetInt32(19), r.GetString(20)), ct, args);
         if (rows.Count == 0) return [];
         var domains = (await db.QueryAsync("select gd.grant_id, d.id, d.name from app_grant_domains gd join domains d on d.id = gd.domain_id order by d.name", r => (r.GetGuid(0), new GrantDomain(r.GetGuid(1), r.GetString(2))), ct))
             .ToLookup(x => x.Item1, x => x.Item2);
-        return [.. rows.Select(x => new GrantRow(new GrantView(x.Item1, x.Item2, x.Item3, x.Item4, x.Item5, x.Item6, x.Item7, x.Item8, x.Item9, x.Item10, x.Item11, x.Item12, x.Item13, [.. domains[x.Item1]], x.Item19, x.Item14, x.Item15, 0, x.Item20),
+        return [.. rows.Select(x => new GrantRow(new GrantView(x.Item1, x.Item2, x.Item3, x.Item4, x.Item5, x.Item6, x.Item7, x.Item8, x.Item9, x.Item10, x.Item11, x.Item12, x.Item13, [.. domains[x.Item1]], x.Item19, x.Item14, x.Item15, 0, x.Item20, x.Item21),
             x.Item16, x.Item17, x.Item18))];
     }
 
@@ -55,9 +55,9 @@ public sealed class AppStore(NpgsqlDataSource db, SettingsStore settings, TimePr
             {
                 await conn.ExecAsync(tx,
                     """
-                    insert into app_grants (id, name, label, upstream_host, upstream_port, upstream_tls, mode, patterns, any_name, max_routes, new_names_per_day, key_id, key_hash, created_at, updated_at, changes_per_day)
-                    values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $14, $15)
-                    """, ct, id, g.Name, g.Label, g.UpstreamHost, g.UpstreamPort, g.UpstreamTls, g.Mode, g.Patterns.ToArray(), g.AnyName, g.MaxRoutes, g.NewNamesPerDay, keyId, hash, now, g.ChangesPerDay);
+                    insert into app_grants (id, name, label, upstream_host, upstream_port, upstream_tls, mode, patterns, any_name, max_routes, new_names_per_day, key_id, key_hash, created_at, updated_at, changes_per_day, kind)
+                    values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $14, $15, $16)
+                    """, ct, id, g.Name, g.Label, g.UpstreamHost, g.UpstreamPort, g.UpstreamTls, g.Mode, g.Patterns.ToArray(), g.AnyName, g.MaxRoutes, g.NewNamesPerDay, keyId, hash, now, g.ChangesPerDay, g.Kind);
                 foreach (var d in g.DomainIds.Distinct()) await conn.ExecAsync(tx, "insert into app_grant_domains (grant_id, domain_id) values ($1, $2)", ct, id, d);
             }, ct);
         }
@@ -178,7 +178,15 @@ public sealed class AppStore(NpgsqlDataSource db, SettingsStore settings, TimePr
     public static IReadOnlyList<SettingRule> Rules { get; } =
     [
         SettingRule.TextList(ReservedKey, SettingScope.Instance, 50, 63, s => s == s.ToLowerInvariant() && s.All(c => char.IsAsciiLetterOrDigit(c) || c == '-') && !s.StartsWith('-') && !s.EndsWith('-')),
+        // the domain a proposal for a new app is made on (ARCHITECTURE.md, section 13): a domain name, empty = none chosen (the grant's first domain is used)
+        new(ProposalDomainKey, SettingScope.Instance, v => v.ValueKind == System.Text.Json.JsonValueKind.String && v.GetString() is { } s && (s.Length == 0 || s.Length <= 253 && s == s.ToLowerInvariant() && ProxyValidator.IsDomainName(s)) ? JsonSerializer.Serialize(s) : null),
     ];
+
+    public const string ProposalDomainKey = "apps.proposalDomain";
+
+    /// <summary>The domain proposals are made on, or null.</summary>
+    public async Task<string?> ProposalDomainAsync(CancellationToken ct = default) =>
+        (await settings.GetInstanceAsync(ct)).TryGetValue(ProposalDomainKey, out var json) && JsonSerializer.Deserialize<string>(json) is { Length: > 0 } d ? d : null;
     public static readonly string[] DefaultReserved = ["www", "mail"];
 
     private static string? FirstLabel(string? url) => Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Host.Split('.')[0] is { Length: > 0 } l ? l.ToLowerInvariant() : null;
@@ -203,9 +211,11 @@ public sealed class AppStore(NpgsqlDataSource db, SettingsStore settings, TimePr
     /// (the rules before it read them without it). The audit row of a change is written in the same transaction. Routes made for an app always pass the visitor's own Host to the
     /// upstream (preserve_host) and use the grant's upstream. <paramref name="mayChange"/> is asked only when something would change (the limit of changes per minute).
     /// </summary>
-    public async Task<PutResult> PutRouteAsync(GrantView grant, DomainData domain, string label, bool wantProtected, Func<bool> mayChange, string keyId, string address, CancellationToken ct = default)
+    public async Task<PutResult> PutRouteAsync(GrantView grant, DomainData domain, string label, bool wantProtected, Func<bool> mayChange, string keyId, string address, CancellationToken ct = default, InstallerAsk? ask = null)
     {
         var host = $"{label}.{domain.Name}";
+        // an installer says where each route leads and who may reach it; an app's routes lead where its grant says and are open to everybody who can reach the proxy
+        var (upHost, upPort, home) = ask is null ? (grant.UpstreamHost, grant.UpstreamPort, false) : (ask.UpstreamHost, ask.UpstreamPort, ask.HomeOnly);
         var now = clock.GetUtcNow(); var since = now - TimeSpan.FromDays(1);
         try
         {
@@ -216,17 +226,18 @@ public sealed class AppStore(NpgsqlDataSource db, SettingsStore settings, TimePr
                 await using (var r = await cmd.ExecuteReaderAsync(ct))
                     if (await r.ReadAsync(ct)) g = (r.GetBoolean(0), r.GetInt32(1), r.GetInt32(2), r.GetInt32(3));
                 if (g is not { } lim || !lim.Enabled) return PutResult.GrantDisabled;
-                (Guid Id, bool Protected, bool Enabled, bool Removing)? held = null;
-                await using (var cmd = conn.Cmd(tx, "select id, protected, enabled, removal_asked from routes where made_by = $1 and domain_id = $2 and label = $3 and path_prefix = '/' for update", grant.Id, domain.Id, label))
+                (Guid Id, bool Protected, bool Enabled, bool Removing, string? Host, int? Port, bool Home)? held = null;
+                await using (var cmd = conn.Cmd(tx, "select id, protected, enabled, removal_asked, upstream_host, upstream_port, home_only from routes where made_by = $1 and domain_id = $2 and label = $3 and path_prefix = '/' for update", grant.Id, domain.Id, label))
                 await using (var r = await cmd.ExecuteReaderAsync(ct))
-                    if (await r.ReadAsync(ct)) held = (r.GetGuid(0), r.GetBoolean(1), r.GetBoolean(2), r.GetBoolean(3));
+                    if (await r.ReadAsync(ct)) held = (r.GetGuid(0), r.GetBoolean(1), r.GetBoolean(2), r.GetBoolean(3), r.IsDBNull(4) ? null : r.GetString(4), r.IsDBNull(5) ? (int?)null : r.GetInt32(5), r.GetBoolean(6));
                 var changesToday = (long)(await conn.Cmd(tx, "select count(*) from app_audit where grant_id = $1 and at > $2 and result in ('created', 'changed', 'removing', 'deleted')", grant.Id, since).ExecuteScalarAsync(ct))!;
                 if (held is { } h)
                 {
-                    if (h.Protected == wantProtected && h.Enabled && !h.Removing) return PutResult.Unchanged;
+                    if (h.Protected == wantProtected && h.Enabled && !h.Removing && (ask is null || (h.Host, h.Port, h.Home) == (upHost, upPort, home))) return PutResult.Unchanged;
                     if (changesToday >= lim.ChangesPerDay) return PutResult.LimitReached;
                     if (!mayChange()) return PutResult.RateLimited;
-                    await conn.ExecAsync(tx, "update routes set protected = $2, enabled = true, removal_asked = false, updated_at = now() where id = $1", ct, h.Id, wantProtected);
+                    await conn.ExecAsync(tx, "update routes set protected = $2, enabled = true, removal_asked = false, upstream_host = coalesce($3, upstream_host), upstream_port = coalesce($4, upstream_port), home_only = coalesce($5, home_only), updated_at = now() where id = $1", ct,
+                        h.Id, wantProtected, ask?.UpstreamHost, ask?.UpstreamPort, ask?.HomeOnly);
                     await conn.ExecAsync(tx, "delete from app_removed where grant_id = $1 and host = $2", ct, grant.Id, host);
                     await conn.ExecAsync(tx, "insert into app_audit (at, grant_id, key_id, address, call, host, result) values ($1, $2, $3, $4, 'PUT /routes/{host}', $5, 'changed')", ct, now, grant.Id, keyId, address, host);
                     await conn.ExecAsync(tx, "update app_grants set last_call_at = $2 where id = $1", ct, grant.Id, now);
@@ -239,9 +250,9 @@ public sealed class AppStore(NpgsqlDataSource db, SettingsStore settings, TimePr
                 if (!mayChange()) return PutResult.RateLimited;
                 await conn.ExecAsync(tx,
                     """
-                    insert into routes (id, domain_id, label, path_prefix, kind, position, enabled, cert_source, upstream_host, upstream_port, upstream_tls, upstream_tls_skip_verify, preserve_host, note, protected, made_by)
-                    values ($1, $2, $3, '/', 'proxy', 0, true, 'inherit', $4, $5, $6, false, true, '', $7, $8)
-                    """, ct, Ids.New(), domain.Id, label, grant.UpstreamHost, grant.UpstreamPort, grant.UpstreamTls, wantProtected, grant.Id);
+                    insert into routes (id, domain_id, label, path_prefix, kind, position, enabled, cert_source, upstream_host, upstream_port, upstream_tls, upstream_tls_skip_verify, preserve_host, note, protected, made_by, home_only)
+                    values ($1, $2, $3, '/', 'proxy', 0, true, 'inherit', $4, $5, $6, false, true, '', $7, $8, $9)
+                    """, ct, Ids.New(), domain.Id, label, upHost, upPort, grant.UpstreamTls, wantProtected, grant.Id, home);
                 await conn.ExecAsync(tx, "delete from app_removed where grant_id = $1 and host = $2", ct, grant.Id, host);
                 await conn.ExecAsync(tx, "insert into app_audit (at, grant_id, key_id, address, call, host, result) values ($1, $2, $3, $4, 'PUT /routes/{host}', $5, 'created')", ct, now, grant.Id, keyId, address, host);
                 await conn.ExecAsync(tx, "update app_grants set last_call_at = $2 where id = $1", ct, grant.Id, now);

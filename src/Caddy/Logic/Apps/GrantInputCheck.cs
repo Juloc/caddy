@@ -12,10 +12,14 @@ internal static class GrantChecks
         var name = creating ? v.Text("name", b.Name, 40).ToLowerInvariant() : "";
         if (creating && v.Ok && !System.Text.RegularExpressions.Regex.IsMatch(name, "^[a-z0-9][a-z0-9-]{0,39}$")) v.Fail("name", Validator.NotValid);
         var label = v.Text("label", b.Label, 100);
-        var host = creating ? v.Text("upstreamHost", b.UpstreamHost, ProxyValidator.MaxHost).ToLowerInvariant() : "";
-        if (creating && v.Ok && !ProxyValidator.IsUpstreamHost(host)) v.Fail("upstreamHost", Validator.NotValid);
-        var port = creating ? v.Int("upstreamPort", b.UpstreamPort, 1, 65535) : 0;
-        var mode = creating ? v.OneOf("mode", b.Mode, ["public", "protected"]) : "";
+        // an installer (the Docker app) has no target and no access of its own: each route it asks for says where it leads and who may reach it (ARCHITECTURE.md, section 13)
+        var kind = creating ? v.OneOf("kind", string.IsNullOrEmpty(b.Kind) ? GrantKinds.App : b.Kind, [GrantKinds.App, GrantKinds.Installer]) : GrantKinds.App;
+        var installer = creating && kind == GrantKinds.Installer;
+        var app = creating && !installer;
+        var host = app ? v.Text("upstreamHost", b.UpstreamHost, ProxyValidator.MaxHost).ToLowerInvariant() : "";
+        if (app && v.Ok && !ProxyValidator.IsUpstreamHost(host)) v.Fail("upstreamHost", Validator.NotValid);
+        var port = app ? v.Int("upstreamPort", b.UpstreamPort, 1, 65535) : 0;
+        var mode = installer ? "any" : creating ? v.OneOf("mode", b.Mode, ["public", "protected"]) : "";
         var ids = (b.DomainIds ?? []).Distinct().ToList();
         if (ids.Count == 0) v.Fail("domainIds", Validator.Required);
         else if (ids.Any(i => domains.All(d => d.Id != i))) v.Fail("domainIds", Validator.NotValid);
@@ -27,6 +31,6 @@ internal static class GrantChecks
         var max = v.Int("maxRoutes", b.MaxRoutes ?? 20, 1, 1000);
         var perDay = v.Int("newNamesPerDay", b.NewNamesPerDay ?? 20, 1, 1000);
         var changes = v.Int("changesPerDay", b.ChangesPerDay ?? 100, 1, 5000);
-        return v.Error is { } e ? (null, e) : (new GrantInput(name, label, host, port, creating && (b.UpstreamTls ?? false), mode, ids, patterns, anyName, max, perDay, changes), null);
+        return v.Error is { } e ? (null, e) : (new GrantInput(name, label, installer ? null : host, installer ? null : port, app && (b.UpstreamTls ?? false), mode, ids, patterns, anyName, max, perDay, changes, kind), null);
     }
 }
