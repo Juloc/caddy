@@ -20,7 +20,7 @@ public sealed record RouteDomain(Guid Id, string Name, bool Enabled, int Routes)
 public sealed record RouteListRow(RouteDomain Domain, RouteData? Route, string? MadeByLabel, bool Pending, int? CertDays);
 
 /// <summary>One page of the list of routes with what the bar above it needs: how many routes apps made (the filter says it), whether any route or domain exists (the empty state), and the days before a certificate counts as running out.</summary>
-public sealed record RouteList(IReadOnlyList<RouteListRow> Rows, string? Next, int FromApps, bool AnyRoute, bool AnyDomain, int WarnDays);
+public sealed record RouteList(IReadOnlyList<RouteListRow> Rows, string? Next, int FromApps, bool AnyRoute, bool AnyDomain, int WarnDays, int HomeOnly = 0);
 
 /// <summary>What the form of a route needs: the route (null for a new one) and the domains to choose from.</summary>
 public sealed record RouteFormQuery(Guid? Id = null);

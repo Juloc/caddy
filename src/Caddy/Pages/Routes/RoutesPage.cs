@@ -46,7 +46,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
         _canWrite = c.Allows("proxy.write");
         _q = (c.Query("q") ?? "").Trim();
         if (_q.Length > 100) _q = _q[..100];
-        _filter = c.Query("f") is "wait" or "login" or "apps" or "off" ? c.Query("f") : null;
+        _filter = c.Query("f") is "wait" or "login" or "apps" or "home" or "off" ? c.Query("f") : null;
         _after = c.Query("after");
         _here = c.Here;
         var result = await c.Run(read, new RouteListQuery(_q, _filter, _after));
@@ -148,7 +148,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
     {
         var r = n.Route!;
         var certMark = n.CertDays is not null && n.Kind == "host";
-        if (n.MadeBy is null && !r.Protected && !certMark) return;
+        if (n.MadeBy is null && !r.Protected && !r.HomeOnly && !certMark) return;
         h.Open(Tag.Span); h.Class("rt-marks"u8);     // one box for the marks: on a phone they stand together on the line under the name
         if (n.MadeBy is { } app)
         {
@@ -157,6 +157,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
             h.Close(Tag.Span);
         }
         if (r.Protected) Mark(ref h, "lock"u8, "rt.mark.login", Ic.Lock);
+        if (r.HomeOnly) { h.Open(Tag.Span); h.Class("ap-made"u8); h.Class("rt-home"u8); h.AttrT(Attr.Title, "rt.mark.home_title"); Icon.Write(ref h, "home"); h.Open(Tag.Span); h.T("rt.mark.home"); h.Close(Tag.Span); h.Close(Tag.Span); }
         if (n.CertDays is { } days && n.Kind == "host")
         {
             h.Open(Tag.Span); h.Class("rt-mark"u8); h.Class("clock"u8); h.AttrT(Attr.Title, "rt.mark.cert_title");
@@ -253,12 +254,13 @@ public sealed class RoutesPage(ReadRoutes read) : Page
         page.Add(new Toolbar("rt.search", "/routes") { SearchValue = _q, SearchPlaceholderKey = "rt.search", Keep = _filter is null ? [] : [("f", _filter)] });
         List<Chip> chips = [new(Address(null, null), "route.filter.all", _filter is null), new(Address("wait", null), "rt.filter.wait", _filter == "wait"), new(Address("login", null), "rt.filter.login", _filter == "login", IconName: Ic.Lock)];
         if (_list.FromApps > 0 || _filter == "apps") chips.Add(new(Address("apps", null), "rt.filter.apps", _filter == "apps", IconName: "grid"));
+        if (_list.HomeOnly > 0 || _filter == "home") chips.Add(new(Address("home", null), "rt.filter.home", _filter == "home", IconName: "home"));
         chips.Add(new(Address("off", null), "route.filter.off", _filter == "off"));
         page.Add(new Chips("route.filter", [.. chips]));
         page.Add(RoutesPendingPart.Bar());
         var filtered = _q.Length > 0 || _filter is not null;
         var here = _here;
-        page.Add(new Table<RouteNode>(new TableGroups<RouteNode>(_groups), Columns, "routes.none.title")
+        page.Add(new El(Tag.Div, new Table<RouteNode>(new TableGroups<RouteNode>(_groups), Columns, "routes.none.title")
         {
             LabelKey = "nav.routes",
             Children = static n => n.Kids,
@@ -267,7 +269,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
             Active = _canWrite ? new TableActive<RouteNode>("rt.active", static n => n.Route?.Enabled ?? true, static n => n.Route?.Id ?? Guid.Empty, "/routes/", "/active", here) { Has = static n => n.Route is not null } : null,
             Selection = _canWrite ? new TableSelection<RouteNode>("/routes/bulk", "id", static (ref Html h, RouteNode n) => h.SetValue(Attr.Value, n.Route?.Id ?? Guid.Empty),
                 new BulkAction("rt.enable", "enable", Ic.Check), new BulkAction("rt.disable", "disable", "power"), new BulkAction("common.delete", "delete", Ic.Trash, ButtonKind.QuietDanger)) { Choosable = static n => n.Route is not null } : null,
-        });
+        }).Class("rt-dense"));
         page.Add(new Pager(_list.Next is { } next ? Address(_filter, next) : null));
         if (!_list.AnyRoute && !filtered)
             page.Add(new EmptyState(Ic.Globe, "routes.empty.title", "routes.empty.text", _canWrite ? "/routes/new" : null, "route.new"));

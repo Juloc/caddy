@@ -113,6 +113,13 @@ insert into routes (id, domain_id, label, path_prefix, kind, upstream_host, upst
   ('00000000-0000-7000-8000-0000000d0102', '00000000-0000-7000-8000-0000000000c2', 'site-x', '/', 'proxy', 'pages-app', 8081, false, true, false, true, '00000000-0000-7000-8000-0000000d0001', false),
   ('00000000-0000-7000-8000-0000000d0103', '00000000-0000-7000-8000-0000000000c1', 'minis', '/', 'proxy', 'mini-sites-host-with-a-long-name', 8080, true, true, true, true, '00000000-0000-7000-8000-0000000d0002', true),
   ('00000000-0000-7000-8000-0000000d0104', '00000000-0000-7000-8000-0000000000c2', 'tool', '/', 'proxy', 'old-tool', 9000, false, false, false, true, '00000000-0000-7000-8000-0000000d0003', false);
+-- Addresses for installed apps (ids of this group: 0e...): the installation (the Docker app) with its routes, one for the home network only and one for the internet, so the routes list shows the mark, the filter and the app's page the reach.
+insert into app_grants (id, name, label, upstream_host, upstream_port, mode, patterns, any_name, max_routes, enabled, key_id, key_hash, kind, last_call_at) values
+  ('00000000-0000-7000-8000-0000000e0001', 'installer', 'Installation', null, null, 'any', '{}', true, 20, true, 'wt-e01', '\x00', 'installer', now() - interval '1 hour');
+insert into app_grant_domains (grant_id, domain_id) values ('00000000-0000-7000-8000-0000000e0001', '00000000-0000-7000-8000-0000000000c1');
+insert into routes (id, domain_id, label, path_prefix, kind, upstream_host, upstream_port, enabled, protected, preserve_host, made_by, home_only) values
+  ('00000000-0000-7000-8000-0000000e0101', '00000000-0000-7000-8000-0000000000c1', 'todo', '/', 'proxy', 'todo', 8080, true, false, true, '00000000-0000-7000-8000-0000000e0001', true),
+  ('00000000-0000-7000-8000-0000000e0102', '00000000-0000-7000-8000-0000000000c1', 'notes-2', '/', 'proxy', 'notes', 8080, true, true, true, '00000000-0000-7000-8000-0000000e0001', false);
 insert into app_removed (grant_id, host, reason, at) values
   ('00000000-0000-7000-8000-0000000d0001', 'www.example.com', 'name_not_allowed', now() - interval '3 hours'),
   ('00000000-0000-7000-8000-0000000d0001', 'blog.example.org', 'name_unavailable', now() - interval '1 day');
