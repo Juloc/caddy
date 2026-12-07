@@ -21,3 +21,5 @@
 form:has(input[name="names"][value="list"]:checked) .ap-any-note { display: none; }
 /* an installation has no target and no access of its own: those fields are not asked (the service ignores them either way) */
 form:has(input[name="kind"][value="installer"]:checked) .ap-for-app { display: none; }
+/* the wrapper keeps the form's own gap between its fields */
+.ap-for-app { display: flex; flex-direction: column; gap: var(--s3); }

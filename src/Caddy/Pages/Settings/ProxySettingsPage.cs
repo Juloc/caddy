@@ -76,7 +76,7 @@ public sealed class ProxySettingsPage(ReadInstallationSettings read, SaveInstall
             page.Add(new SettingsGroup(shown.TitleKey, shown.Fields, _stored, Form, "/settings/proxy?g=" + shown.Id) { Id = shown.Id });
             // what "the home network" is, said once where the addresses of new apps are chosen (the owner's own addresses are kept on the protection pages)
             if (card.Id == ProxySettingGroups.AddressesCard)
-                page.Add(new El(Tag.P, new T("ps.home_note"), new LinkButton("/protection/signins", "ps.home_own", ButtonKind.Quiet) { IconName = Ic.Shield }).Class("field-hint"));
+                page.Add(new El(Tag.P, new T("ps.home_note"), new Text(" "), new El(Tag.A, new T("ps.home_own")).Set(Attr.Href, "/protection/signins")).Class("field-hint"));
         }
         page.Add(new Card("ps.g.protection", new El(Tag.P, new T("ps.protection_note")), new El(Tag.Div, new LinkButton("/protection/rules", "ps.protection_rules", ButtonKind.Neutral) { IconName = Ic.Shield }, new LinkButton("/protection/lists", "ps.protection_lists", ButtonKind.Neutral) { IconName = Ic.List }).Class("form-actions")));
     }
