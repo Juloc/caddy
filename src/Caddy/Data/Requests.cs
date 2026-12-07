@@ -56,7 +56,7 @@ public sealed record PeriodIn(string? Period);
 
 public sealed record StatsIn(string? Period, string? Host, bool? HideOwn, bool? HideBlocked = null);
 
-public sealed record GrantRequest(string? Name, string? Label, string? UpstreamHost, int? UpstreamPort, bool? UpstreamTls, string? Mode, Guid[]? DomainIds, string?[]? Patterns, bool? AnyName, int? MaxRoutes, int? NewNamesPerDay, int? ChangesPerDay = null, Guid? Id = null);
+public sealed record GrantRequest(string? Name, string? Label, string? UpstreamHost, int? UpstreamPort, bool? UpstreamTls, string? Mode, Guid[]? DomainIds, string?[]? Patterns, bool? AnyName, int? MaxRoutes, int? NewNamesPerDay, int? ChangesPerDay = null, Guid? Id = null, string? Kind = null);
 public sealed record EnabledIn(Guid Id, bool? Enabled);
 public sealed record RotateIn(Guid Id, bool? Overlap);
 public sealed record TicketIn(string? Host, string? Return, string? Nonce);

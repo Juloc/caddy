@@ -15,7 +15,7 @@ namespace Caddy.Services;
 public sealed record AppList(Page<GrantView> Apps, bool Blocked);
 
 /// <summary>One route of an app (or a host it asked for and was refused) in the words of its state.</summary>
-public sealed record AppRoute(string Host, bool Protected, string State, string? Reason, DateTimeOffset Since);
+public sealed record AppRoute(string Host, bool Protected, string State, string? Reason, DateTimeOffset Since, bool Home = false, string? Upstream = null);
 
 public sealed record AppDetail(GrantView Grant, IReadOnlyList<AppRoute> Routes, bool MoreRoutes, IReadOnlyList<AuditRow> Audit, bool Blocked);
 
@@ -110,7 +110,7 @@ public sealed class ReadApp(AppApplier applier, TimeProvider clock) : Service<By
         {
             var twin = held.LiveOn is { } on ? held.Row.Route with { Enabled = on, Protected = held.LiveProtected ?? false } : null;
             var valid = CertificateRules.State(held.Certificate, held.Row.Host, now, warn, critical) is CertificateRules.Ok or CertificateRules.Warning or CertificateRules.Critical;
-            if (AppStates.Of(g.Enabled, held.Row, twin, null, blocked, valid) is { } state) list.Add(new AppRoute(held.Row.Host, held.Row.Route.Protected, state.State, state.Reason, held.Row.UpdatedAt));
+            if (AppStates.Of(g.Enabled, held.Row, twin, null, blocked, valid) is { } state) list.Add(new AppRoute(held.Row.Host, held.Row.Route.Protected, state.State, state.Reason, held.Row.UpdatedAt, held.Row.Route.HomeOnly, g.IsInstaller ? $"{held.Row.Route.UpstreamHost}:{held.Row.Route.UpstreamPort}" : null));
         }
         var hosts = routes.Items.Select(x => x.Row.Host).ToHashSet();
         foreach (var x in refused.Items) if (!hosts.Contains(x.Host)) list.Add(new AppRoute(x.Host, false, AppStates.Refused, x.Reason, x.At));
@@ -137,6 +137,16 @@ public sealed class ReadAppForm : Service<AppFormQuery, AppForm>
         var g = grant.Items.Count == 0 ? null : AppRows.WithDomains(grant.Items[0].Grant, granted.Items.ToLookup(x => x.Grant, x => x.Domain));
         return new AppForm(g, [.. domains.Items.Take(MaxDomains)], domains.Items.Count > MaxDomains);
     }
+}
+
+/// <summary>The domains that are on, by name, for the choice of the domain a proposal is made on (the card "Addresses for new apps" of the proxy's settings); at most two hundred are offered.</summary>
+[NoTool("a choice for the settings page")]
+public sealed class ReadAddressDomains : Service<None, IReadOnlyList<string>>
+{
+    public const int Max = 200;
+    public override ServiceInfo Info => new(Op.Read, Base.Accounts.BasePermissions.Settings, Area.Admin);
+    protected override async ValueTask<Result<IReadOnlyList<string>>> Run(Call<None> c) =>
+        await c.Sql.QueryAsync($"select name from domains where enabled order by name limit {Max}", r => r.GetString(0), c.Ct);
 }
 
 /// <summary>The one time the whole key is shown.</summary>
