@@ -390,6 +390,47 @@ internal static partial class CatalogueExamples
         // end
     }
 
+    [Example("Frame", "Search results and sources", "The search of the desk (SHELL-03, decision 398): a field (a GET form, so it works without script), the hits grouped by source, and the form that switches the sources of the person. The live panel of the desk fetches the same groups from the server.", typeof(SearchField), typeof(SearchResults), typeof(SearchSourceForm))]
+    private static IComponent SearchExample()
+    {
+        // show
+        var hits = new SearchGroup[]
+        {
+            new("apps", "catalog.search.apps", [new SearchHit("Calendar", "/base/catalog") { Image = "/icon.svg", Sub = "App" }]),
+            new("settings", "catalog.search.settings", [new SearchHit("Calendar settings", "/base/catalog") { Icon = Ic.Sliders }, new SearchHit("Time zone", "/base/catalog") { Icon = Ic.Clock, Sub = "Account" }]),
+        };
+        return new El(Tag.Div,
+            new SearchField("/base/catalog", "cal"),
+            new SearchResults("cal", hits),
+            new SearchSourceForm("/base/catalog", "cal", [new("apps", "catalog.search.apps", true), new("settings", "catalog.search.settings", true), new("contents", "catalog.search.contents", false)])).Class("stack");
+        // end
+    }
+
+    [Example("Messages", "Notifications", "What the bell opens, the centre of the desk and the page of the notifications: the entries grouped by app, newest first, an unread one with a dot, a warning or a danger tinted, a link in the title, and two small forms per entry (mark as read, dismiss) that work without script. The toast is the short line of a new one; it stays a few seconds and then fades.", typeof(NoticeList), typeof(NoticeToast), typeof(NoticeEntry))]
+    private static IComponent NoticeListExample()
+    {
+        // show
+        var now = new DateTimeOffset(2026, 12, 7, 10, 0, 0, TimeSpan.Zero);
+        var entries = new NoticeEntry[]
+        {
+            new(3, "Todo", "One entry ticked off", "Well done.", "/", "ok", now.AddMinutes(-5), false),
+            new(2, "Todo", "The backup is late", "It has not run since yesterday evening.", null, "warn", now.AddHours(-3), false),
+            new(1, "Calendar", "The calendar could not be read", "", "https://calendar.example/status", "danger", now.AddDays(-1), true),
+        };
+        return new El(Tag.Div, new NoticeList(entries, "/base/catalog"), new El(Tag.Div, new NoticeToast(entries[0])).Class("toast-demo")).Class("stack");
+        // end
+    }
+
+    [Example("Messages", "State tag", "The state of an entry in a list: a soft tag with an icon, so the colour is never the only sign. Five states with their icon (active, attention, blocked, hidden, waiting); the words and the icon can be replaced.", typeof(StateTag))]
+    private static IComponent StateTagExample()
+    {
+        // show
+        return new El(Tag.Div,
+            new StateTag("ok"), new StateTag("warn"), new StateTag("blocked"), new StateTag("hidden"), new StateTag("waiting"),
+            new StateTag("ok") { Icon = Ic.Key, TextKey = "catalog.badge.done" }).Class("cluster");
+        // end
+    }
+
     [Example("Messages", "Hint", "The short line a page shows once after an action. It is a text key the previous request left in a cookie; the pipeline places it, a page does not. It may carry whole numbers for its text ({changed}, {kept}: checked as numbers when read, never words or data) and one link of the own server (Undo). Send any form of this page to see it at the bottom.", typeof(Hint), typeof(HintAction))]
     private static IComponent HintExample()
     {

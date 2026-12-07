@@ -39,6 +39,42 @@ public sealed class Badge(string textKey, string kind = "") : IComponent
 }
 
 /// <summary>
+/// The state of an entry in a list as a soft tag with an icon (decision 397): <c>ok</c> (check in a circle), <c>warn</c> (alert), <c>blocked</c> (lock, danger), <c>hidden</c> (eye crossed, quiet) or <c>waiting</c> (clock).
+/// It is a <see cref="Badge"/> with an icon in it (no dot), so the colour is never the only sign; the colours are the badge's, from the tokens. The words default to <c>state.&lt;state&gt;</c>;
+/// <see cref="TextKey"/> or <see cref="Text"/> replace them, <see cref="Icon"/> replaces the icon. A number or a different shape of state is a <see cref="Badge"/> or a <see cref="StateChip"/>.
+/// </summary>
+public sealed class StateTag(string state) : IComponent
+{
+    /// <summary>A text key for the words, instead of <c>state.&lt;state&gt;</c>.</summary>
+    public string? TextKey { get; init; }
+
+    /// <summary>The words as they are (a fact of the page, written encoded), instead of a key.</summary>
+    public string? Text { get; init; }
+
+    /// <summary>An icon of the one icon file, instead of the default of the state.</summary>
+    public string? Icon { get; init; }
+
+    private static (string Kind, string Icon) Of(string state) => state switch
+    {
+        "ok" => ("ok", Ic.CheckCircle),
+        "warn" => ("gone", Ic.Alert),
+        "blocked" => ("danger", Ic.Lock),
+        "hidden" => ("no", Ic.EyeOff),
+        "waiting" => ("wait", Ic.Clock),
+        _ => throw new ArgumentException("A state tag has no state '" + state + "' (ok, warn, blocked, hidden or waiting).", nameof(state)),
+    };
+
+    public void Write(ref Html h)
+    {
+        var (kind, icon) = Of(state);
+        h.Open(Tag.Span); h.Class("badge"u8); h.Class(kind);
+        Base.Ui.Icon.Write(ref h, Icon ?? icon);
+        if (Text is not null) h.Text(Text); else h.T(TextKey ?? "state." + state);
+        h.Close(Tag.Span);
+    }
+}
+
+/// <summary>
 /// What a list or a page shows when there is nothing yet: says what belongs here and offers the first step as a link (LIST-02, <c>emptyState()</c> of 0.x). Without an
 /// <paramref name="actionHref"/> there is no button (a viewer who may not write has no first step).
 /// </summary>
@@ -60,14 +96,19 @@ public sealed class EmptyState(string icon, string titleKey, string? textKey = n
     }
 }
 
-/// <summary>A card (<c>section.card</c>) with an optional title, its children stacked. <see cref="Flush"/> takes the padding away (a table or a list inside).</summary>
+/// <summary>
+/// A card (<c>section.card</c>) with an optional title, its children stacked. <see cref="Flush"/> takes the padding away (a table or a list inside). <see cref="Variant"/> names this card's own look
+/// (<see cref="CardVariant"/>, written as the class <c>v-flat</c> and so on, decision 387); null leaves it to the app's default (<c>data-cards</c> on the page).
+/// </summary>
 public sealed class Card(string? titleKey, params IComponent[] children) : IComponent
 {
     public bool Flush { get; init; }
+    public CardVariant? Variant { get; init; }
 
     public void Write(ref Html h)
     {
         h.Open(Tag.Section); h.Class("card"u8); if (!Flush) h.Class("pad"u8); h.Class(Flush ? "flush"u8 : "stack"u8);
+        if (Variant is { } v) h.Class(Look.CardClasses[(int)v]);
         if (titleKey is not null) { h.Open(Tag.H2); h.Class("ct"u8); h.T(titleKey); h.Close(Tag.H2); }
         foreach (var c in children) c.Write(ref h);
         h.Close(Tag.Section);
