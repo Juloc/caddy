@@ -2802,6 +2802,10 @@ a.row.danger:hover, button.row.danger:hover { background: color-mix(in oklab, va
 .ct { flex: 0 1 auto; }
 .card-head > .ct { flex: 1 1 auto; }
 .pill .tab-pill { width: 20px; height: 20px; }
+/* the names under the icons of the phone's pill (the owner, 8 Dec: icons alone are not enough); many places swipe sideways, the row never wraps */
+.pill .tab { width: auto; min-width: 58px; height: 52px; padding: 5px 8px 4px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; }
+.pill .tab > span:last-child { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; font-size: 11px; line-height: 1.1; font-weight: 500; }
+.pill .shell-tabs { min-width: 0; }
 .switch-text { gap: 0; }
 .switch-text .field-hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sheet.as-page { animation: rise 0.6s var(--spring) backwards; }
