@@ -51,7 +51,7 @@ public sealed class PageAttribute : Attribute
 
     /// <summary>
     /// The fields of this page's form that are kept when a post is answered with "confirm it is you first" and shown again when the person comes back (AUTH-15). Nothing is kept unless it is named here: the page says on purpose which fields are
-    /// plain text of the person's own (a name, a note, a host). A password, a control that shows no value (<c>NoEcho</c>) or a hidden field can never be named: the page fails when it is written.
+    /// plain text of the person's own (a name, a note, a host). A password, a control that shows no value (<c>NoEcho</c>) or a hidden field can never be named: the page fails when it is written. An entry that ends with <c>*</c> names every field that starts with it (<c>"want_hub_*"</c>), for fields that come from a list of the app.
     /// </summary>
     public string[] KeepOnStepUp { get; init; } = [];
 

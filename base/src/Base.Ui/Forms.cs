@@ -42,7 +42,7 @@ public sealed class FormState
     /// <summary>The names the page keeps across a step-up (<see cref="PageAttribute.KeepOnStepUp"/>); a control with one of these names must be plain text of the person's own.</summary>
     internal IReadOnlySet<string>? Keep { get; set; }
 
-    internal bool IsKept(string name) => Keep is not null && Keep.Contains(name);
+    internal bool IsKept(string name) => Keep is not null && StepUpMemory.Allows(Keep, name);
     private bool _problemRead, _noticeClaimed;
 
     /// <summary>

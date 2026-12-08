@@ -125,6 +125,9 @@ class BPasskey extends HTMLElement {
 
   /** The autofill of the user name field (conditional UI): the browser offers the passkeys of this address in the field, and a pick signs in. */
   async #autofill() {
+    // only where the page has a field that asks for it (the sign-in page writes autocomplete="username webauthn" only while the app has an address): elsewhere, such as the catalogue, nothing is asked of the door, so a page
+    // never meets a 503 passkey.unavailable it did not ask for by a press
+    if (!document.querySelector('input[autocomplete~="webauthn"]')) return;
     if (!window.PublicKeyCredential.isConditionalMediationAvailable || !await window.PublicKeyCredential.isConditionalMediationAvailable()) return;
     this.#conditional = new AbortController();
     const signal = this.#conditional.signal;
