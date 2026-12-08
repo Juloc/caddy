@@ -186,6 +186,7 @@ var skippedBehaviours = new List<string>();
         if (r.Script && r.DeferredFailed > 0) Fault($"{r.DeferredFailed} deferred part(s) failed to load");
         if (!r.Script && r.DeferredNoLink > 0) Fault($"{r.DeferredNoLink} deferred part(s) show no plain link without script (PAGE-01)");
         foreach (var form in r.FormsWithoutSubmit.Distinct()) Fault($"the form '{form}' has no way to be sent without script (PAGE-01)");
+        if (r.FillCards > 1) Fault($"{r.FillCards} cards have the accent fill, at most one per page (decision 387)");
         foreach (var b in r.ButtonsWithoutIcon.Distinct()) Fault($"the button '{b}' in an action row has no icon at its start (KIT-03)");
         foreach (var x in r.Console.Distinct()) Fault("console: " + x);
         foreach (var x in r.Requests.Distinct()) Fault("request: " + x);
@@ -334,12 +335,14 @@ var skippedBehaviours = new List<string>();
                   const bare = [...document.querySelectorAll('.sheet-foot .btn, .form-actions .btn, .btn-split .btn, .action-bar .btn')]
                     .filter((b) => !b.classList.contains('icon-only') && !b.closest('.bulk-tools') && !b.hasAttribute('aria-pressed') && b.textContent.trim().length > 0 && !b.querySelector('svg.icon') && (b.getClientRects().length > 0 || b.closest('.split-pop')))
                     .map((b) => b.textContent.trim().slice(0, 30));
+                  // decision 387: at most one card with the accent fill on a page (its own v-fill, or every plain card when the app's default is fill); the delete row is no card of this kind
+                  const fills = document.documentElement.dataset.cards === 'fill' ? document.querySelectorAll('.card:not(.delrow):not([class*="v-"]), .card.v-fill').length : document.querySelectorAll('.card.v-fill').length;
                   const parts = [...document.querySelectorAll('b-deferred')];
                   const deferred = { total: parts.length, srcs: parts.map((e) => e.dataset.src),
                     pending: parts.filter((e) => e.dataset.state !== 'done' && e.dataset.state !== 'failed').length, failed: parts.filter((e) => e.dataset.state === 'failed').length,
                     noLink: parts.filter((e) => { const a = e.querySelector('a.deferred-link'); if (!a) return true; const b = a.getBoundingClientRect(); return b.width === 0 || b.height === 0; }).length };
                   return JSON.stringify({ width: Math.max(d.scrollWidth, document.body ? document.body.scrollWidth : 0), view: w, shift: window.__shift || 0, shiftInfo: (window.__shiftInfo || []).join(' | ') + ' || font: ' + performance.getEntriesByType('resource').filter((e) => e.name.includes('.woff2')).map((e) => Math.round(e.startTime) + '-' + Math.round(e.responseEnd)).join(',') + ' paint: ' + performance.getEntriesByType('paint').map((e) => e.name + '@' + Math.round(e.startTime)).join(','), tables: loose, height: Math.max(d.scrollHeight, window.innerHeight),
-                    content: main.innerText.trim().length, title: document.title.trim().length > 0 && !!heading && heading.innerText.trim().length > 0, unsent, bare, deferred });
+                    fills, content: main.innerText.trim().length, title: document.title.trim().length > 0 && !!heading && heading.innerText.trim().length > 0, unsent, bare, deferred });
                 })()
                 """))!;
             current = null;
@@ -348,6 +351,7 @@ var skippedBehaviours = new List<string>();
             r.Tables = (int)m["tables"]!;
             r.Shift = (double)m["shift"]!;
             if ((r.Shift > ShiftLimit && Environment.GetEnvironmentVariable("WALK_SHIFTINFO") == "1") || Environment.GetEnvironmentVariable("WALK_SHIFTINFO") == "all") Console.Error.WriteLine($"shift {page} {view.Name} {r.Shift:0.000}: {(string)m["shiftInfo"]!}");
+            r.FillCards = (int)m["fills"]!;
             r.HasContent = (int)m["content"]! > 0;
             r.HasTitle = (bool)m["title"]!;
             r.FormsWithoutSubmit.AddRange(m["unsent"]!.AsArray().Select(n => (string)n!));
@@ -1237,6 +1241,8 @@ sealed class View(string page, string name, int width)
     public bool HasTitle { get; set; } = true;
     public List<string> FormsWithoutSubmit { get; } = [];
     public List<string> ButtonsWithoutIcon { get; } = [];
+    /// <summary>How many cards have the accent fill (decision 387): more than one is a fault, the fill is for the one number that matters.</summary>
+    public int FillCards { get; set; }
     /// <summary>The deferred parts of the page (step 5): how many, how many had not arrived when the page was at rest, how many failed, how many have no plain link, and their addresses.</summary>
     public int Deferred { get; set; }
     public int DeferredPending { get; set; }
