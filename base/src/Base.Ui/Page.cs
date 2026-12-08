@@ -38,6 +38,14 @@ public sealed class PageAttribute : Attribute
     /// </summary>
     public bool NeverFramed { get; init; }
 
+    /// <summary>
+    /// The workspace this page shows, one of the four that are script by nature (PAGE-01, decision 389); none for every other page. A page that shows a <see cref="WorkspaceStart"/> must name it here, and only these pages
+    /// may need script. The answer carries <c>X-Base-Workspace</c> with its name.
+    /// </summary>
+    public Workspace Workspace { get; init; }
+
+    public bool IsWorkspace => Workspace != 0;
+
     /// <summary>The query field that marks a visit as already bounced once.</summary>
     public const string BounceMark = "_bounced";
 
@@ -246,6 +254,24 @@ public sealed class PageBody
     internal string LayoutClasses { get; private set; } = "stack";
     internal bool IsDialog { get; private set; }
     internal bool NoHead { get; private set; }
+
+    /// <summary>The desktop shell this page is framed by instead of the SHELL-01 frame (<see cref="DeskFrame"/>, SHELL-03). Only a page that names <c>Workspace.Desktop</c> may; the frame fails the request when it does not.</summary>
+    internal DeskFrame? DesktopFrame { get; private set; }
+
+    public PageBody Desktop(DeskFrame frame)
+    {
+        DesktopFrame = frame;
+        return this;
+    }
+
+    /// <summary>The page is its parts alone, with no shell, no head and no main (a widget in a frame, SHELL-04).</summary>
+    internal bool IsBare { get; private set; }
+
+    internal PageBody Bare()
+    {
+        IsBare = true;
+        return this;
+    }
 
     /// <summary>The frame of the door: the page is one card in the middle of an empty page (<c>main.auth</c>), as sign-in and setup have always looked.</summary>
     internal bool IsDoor { get; private set; }

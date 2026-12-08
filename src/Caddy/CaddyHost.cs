@@ -124,6 +124,7 @@ public static class CaddyHost
         services.AddSingleton<Caddy.Statistics.StatsMaintenance>();
         services.AddHostedService(sp => sp.GetRequiredService<Caddy.Statistics.StatsMaintenance>());
         services.TryAddSingleton<IAddressFinder, AddressFinder>();
+        services.AddSingleton<DdnsStore>();
         services.AddSingleton<DdnsRunner>();
         services.AddHostedService<DdnsBackground>();
         services.AddSingleton<GateService>();

@@ -135,7 +135,7 @@ internal sealed class ConnectionsPage(ReadConnections read, SaveHubSettings save
             model is "" or "default" ? SettingChange.Reset(HubAi.ModelKey) : SettingChange.Text(HubAi.ModelKey, model),
             effort.Length == 0 ? SettingChange.Reset(HubAi.EffortKey) : SettingChange.Text(HubAi.EffortKey, effort),
             cap.Length == 0 ? SettingChange.Reset(HubAi.CapKey) : new SettingChange(HubAi.CapKey, cap),
-            form.Get("ai_person_header") == "1" ? SettingChange.Flag(HubAi.PersonHeaderKey, true) : SettingChange.Reset(HubAi.PersonHeaderKey),
+            form.Get("ai_person_header") == "1" ? SettingChange.Reset(HubAi.PersonHeaderKey) : SettingChange.Flag(HubAi.PersonHeaderKey, false),     // on is the default, so only "off" is stored
         };
         var saved = await c.Run(saveLevel, new SaveSettingsInput(changes));
         if (saved.Ok) return PageResult.Redirect(Address, "settings.saved");
@@ -199,6 +199,15 @@ internal sealed class ConnectionsPage(ReadConnections read, SaveHubSettings save
             new EnterLine("hub.logout_address", _origin + HubPaths.BackChannelLogout),
             new El(Tag.P, new RolesLine(roles)).Class("field-hint")));
 
+        // ---- the messages to people through the hub (decision 404): only for an app that sends them; plain text, no script ----
+        if (_view.Messages is { } messages)
+            page.Add(new Card("hubmsg.title",
+                new Muted("hubmsg.intro"),
+                messages.Connected ? new Notice("ok", new T("hubmsg.state_ready")) : new Notice("warn", new T("hubmsg.state_off")),
+                new El(Tag.P, new Say("hubmsg.waiting", ("count", messages.Waiting.ToString(System.Globalization.CultureInfo.InvariantCulture)))),
+                messages.LastCode is { } code ? new El(Tag.P, new Say("hubmsg.last", ("code", code))) : new Nothing(),
+                messages.Connected ? new Nothing() : new El(Tag.Div, new LinkButton(ConnectAskPage.Address, "hubmsg.connect", ButtonKind.Outline)).Class("form-actions")));
+
         if (pages is not null && !pages.Set.HasFlag(BasePageSet.Ai)) return;     // an app that is itself the AI gateway: no AI through the centre
 
         // ---- the hub for the AI ----
@@ -252,7 +261,7 @@ internal sealed class ConnectionsPage(ReadConnections read, SaveHubSettings save
                 new ModelSelect(Form, _models, Plain(modelJson) ?? "default"),
                 new FormSelect("ai_effort", "conn.effort", Form, EffortChoices, Plain(effortJson) ?? "") { Dropdown = true },
                 new FormControl("ai_cap", "conn.cap", Form, ControlKind.Number, start: cap ?? "").Hint("conn.cap_hint").Range("1", "1000").Placeholder("conn.cap_placeholder"),
-                new FormSwitch("ai_person_header", "conn.person_header", Form, level.TryGetValue(HubAi.PersonHeaderKey, out var ph) && ph == "true", "conn.person_header_hint"),
+                new FormSwitch("ai_person_header", "conn.person_header", Form, !(level.TryGetValue(HubAi.PersonHeaderKey, out var ph) && ph == "false"), "conn.person_header_hint"),
                 new El(Tag.Div, new Button("conn.save_level") { Name = "do", Value = "level-save", IconName = Ic.Check }).Class("form-actions"))));
     }
 
