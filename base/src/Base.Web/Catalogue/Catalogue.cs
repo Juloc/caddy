@@ -33,7 +33,7 @@ internal static class Catalogue
     public static IEnumerable<Type> Required(Assembly ui) =>
         ui.GetExportedTypes().Where(t => !t.IsInterface && (!t.IsAbstract || t.IsSealed) && (t.GetInterfaces().Contains(typeof(IComponent)) || Extra.Contains(t.Name)) && !t.IsAssignableTo(typeof(Attribute)));
 
-    private static readonly HashSet<string> Extra = ["RowAction", "Ic", "IconSprite", "IconSet", "Qr", "AccentPresets", "ErrorPages", "ButtonKind", "ColumnFrom", "RowKind", "ControlKind", "Choice", "NavLink", "FormState", "TableSelection", "BulkAction", "CardVariant", "ListVariant"];
+    private static readonly HashSet<string> Extra = ["RowAction", "Ic", "IconSprite", "IconSet", "Qr", "AccentPresets", "ErrorPages", "ButtonKind", "ColumnFrom", "RowKind", "ControlKind", "Choice", "NavLink", "FormState", "TableSelection", "BulkAction", "TableSort", "TablePanel", "TableMenu", "CardVariant", "ListVariant"];
 
     private static readonly Lazy<IReadOnlyList<Entry>> All = new(Build);
 
@@ -157,7 +157,7 @@ internal sealed class CatalogueView(string? only = null) : IComponent
 /// (any role). English only. A sent form of the page comes back to it with a hint, so the forms and the hint can be tried.
 /// </summary>
 [Page("/base/catalog", Permissions.Session)]
-[Budget(Kb = 440)]   // a developer's page: every component, both icon packs (about 190 symbols) and the code of each example; it is not a page of an app's people
+[Budget(Kb = 470)]   // (470 with the explorer table, the action pill and the settings areas, decisions 421 and 422) a developer's page: every component, both icon packs (about 190 symbols) and the code of each example; it is not a page of an app's people
 internal sealed class CataloguePage : Page
 {
     private string? _only;

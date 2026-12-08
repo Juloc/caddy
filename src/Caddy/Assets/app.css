@@ -1,6 +1,10 @@
 /* The app's own styles. The look comes from the base; here stands only what is special to this app.
  * The colour of the app is ONE variable (COLOR-01): --accent-hue (an angle on the colour wheel, 0 to 360) or --accent-color (any colour, e.g. #00e5ff). */
-:root { --accent-color: #23a6a4; }
+:root { --accent-color: #1f1f1f; }
+/* graphite on light, near white on dark (the owner's choice of 2026-12-08), set per scheme because a relative colour cannot read through light-dark() */
+@media (prefers-color-scheme: dark) { :root { --accent-color: #e8e8e8; } }
+:root[data-scheme="dark"] { --accent-color: #e8e8e8; }
+:root[data-scheme="light"] { --accent-color: #1f1f1f; }
 
 /* faults are raspberry, not the base's red (the same colour as in 0.x; the one more variable COLOR-01 allows) */
 :root { --danger-hue: 5; }
