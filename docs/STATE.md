@@ -10,6 +10,8 @@ Every session updates this page at the end of its work. Short on purpose; the fu
 - Milestones 1 to 8 are built and reviewed (routes and apply, gate and groups, DNS and DDNS, protection, statistics in DuckDB, the switch, apps of the family, block lists and countries, README); the move to base 1.0 is done on `dev`: every page is a server page. Every independent review is worked off; the tables are in the history file, the designs in ARCHITECTURE.md. Scope: [SCOPE.md](SCOPE.md) ("Before 1.0: still to do"); ideas: [IDEAS.md](IDEAS.md).
 - Last full check at the handover of 2026-12-05: suite 1037 of 1038 (1 opt-in skipped), walkthrough 1224 views with 1 fault (apply-back 33 ms: `ConfigBuilder.Build` over 2 010 test routes, PERF-01), `go test ./guard/...` ok.
 
+- **2026-12-08 (branch `claude/project-thread-cmehkj`):** base 2.0.0-dev.32 (the new look) and the accent graphite (`#1f1f1f`, `#e8e8e8` on dark; the owner's choice). Suite 1123 green; the walkthrough ran in a cloud session with a local PostgreSQL in place of Docker: 1236 views, 6 faults, all in the base's catalogue (a thumbnail 404 without script, the base's). Not yet: the images in Docker, the rehearsal on a copy of the live database, the deploy (owner's yes).
+
 ## Next step, in order
 
 1. Look at the wave-1 pages (375 px and wide, light and dark, with and without script; the dense routes list on wide screens is CSS nobody has looked at), run `base/tools/check.sh` and the walkthrough, then the Docker app's side of the confirmation (not built here).
