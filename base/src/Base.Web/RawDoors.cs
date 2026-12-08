@@ -58,8 +58,6 @@ public static class RawDoors
         new("POST", PasskeyPaths.LoginFinish, DoorProof.Origin),
         new("POST", PasskeyPaths.RegisterBegin, DoorProof.Session),
         new("POST", PasskeyPaths.RegisterFinish, DoorProof.Session),
-        new("POST", PasskeyPaths.ConfirmBegin, DoorProof.Session),
-        new("POST", PasskeyPaths.ConfirmFinish, DoorProof.Session),
         new("POST", PushPaths.Key, DoorProof.Session),
         new("POST", PushPaths.Subscribe, DoorProof.Session),
         new("POST", PushPaths.Unsubscribe, DoorProof.Session),
