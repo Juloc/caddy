@@ -33,7 +33,7 @@ public static class CaddyHost
     {
         Description = new Localized("Manages a Caddy reverse proxy: domains, routes and certificates.", "Verwaltet einen Caddy-Reverse-Proxy: Domains, Routen und Zertifikate."),
         Icon = "shield",
-        AccentColor = "#23a6a4",                          // the same colour as --accent-color in Assets/app.css (COLOR-01)
+        AccentColor = "#1f1f1f",                          // the same colour as --accent-color in Assets/app.css (COLOR-01)
         Start = "/overview",                              // the overview is the start page; "/" leads to it (Pages/StartPage.cs)
         Roles = [new AppRole(Roles.Admin, new Localized("Administrator", "Administration"))],
         Migrations = [Migrations],

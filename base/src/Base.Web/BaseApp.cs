@@ -5,6 +5,7 @@ using Base.Service;
 using Base.Ui;
 using Base.Web.Auth;
 using Base.Web.Door;
+using Base.Web.Files;
 using Base.Web.Pages;
 using Base.Web.Settings;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -55,6 +56,7 @@ public static class BaseApp
         Base.Web.RawDoors.Check(options);        // the app's own raw doors (decision 400): a wrong declaration stops the start
         ApiDoor.Validate(options.Doors, Base.Web.RawDoors.ReservedFor(options));      // an own door (SEC-07) may not lie on what the base serves or on a raw door of the app
         options.Connect?.Check();           // a scope that cannot be used stops the start (CONTRACT-03)
+        AskRules.CheckHubScopes(options);   // the extra rights of the hub (decision 416): a wrong list stops the start
         options.Tools.Check();              // the limits of the tool door (TOOL-05)
         options.Outside?.Check(Microsoft.Extensions.Hosting.HostEnvironmentEnvExtensions.IsDevelopment(builder.Environment));      // a provider that cannot be used stops the start (decision 367)
         var standIn = OutsideStandInGuard.From(cfg["BASE_OUTSIDE_STANDIN"], builder.Environment);       // Development only: a made-up provider inside the app, for tests and local runs (decision 367)
@@ -90,8 +92,13 @@ public static class BaseApp
             services.AddSingleton<Base.Web.Desk.ISearchSource, Base.Web.Desk.AppsSource>();
             services.AddSingleton<Base.Web.Desk.ISearchSource, Base.Web.Desk.SettingsSource>();
         }
+        if (options.Desk?.AppIcons is { } appIcons)
+        {
+            services.TryAddSingleton(_ => Base.Web.Desk.DeskIconHttp.Create());       // a test puts in its own (a fake handler) before AddBase
+            services.AddSingleton(sp => new Base.Web.Desk.DeskIcons(appIcons, sp.GetRequiredService<Base.Web.Desk.DeskIconHttp>(), sp.GetRequiredService<TimeProvider>()));
+        }
         services.AddSingleton(sp => new Base.Web.Desk.SearchSources(sp.GetServices<Base.Web.Desk.ISearchSource>()));
-        services.AddSingleton(new SettingRules([.. SettingRules.OfTheBase, .. (options.Desk is null ? [] : Base.Web.Desk.DeskRules.All), .. (options.Registration is null ? [] : SettingRules.OfRegistration), .. options.Settings]));
+        services.AddSingleton(new SettingRules([.. SettingRules.OfTheBase, .. (options.Files is null ? [] : SettingRules.OfFiles), .. (options.Desk is null ? [] : Base.Web.Desk.DeskRules.All), .. (options.Registration is null ? [] : SettingRules.OfRegistration), .. options.Settings]));
         services.AddSingleton<SettingsStore>();
         services.AddServices<SessionAccess>(options.Id, PermissionTable(options.Roles), typeof(AccountsModule).Assembly, typeof(BaseApp).Assembly, options.Assembly);
         services.AddSingleton<IClientReader, WebClientReader>();
@@ -107,6 +114,15 @@ public static class BaseApp
         services.AddSingleton<HealthState>();
         services.AddSingleton(sp => ToolCatalog.Build(sp.GetServices<IService>()));      // the tools of the app, made once; a tool without a description stops the start (MapBase asks for it)
         services.AddSingleton<RateLimit>();
+        services.AddSingleton(new Base.Web.Files.FileDisk(cfg["BASE_DATA"] ?? "data"));      // where the bytes of the files are (FILE-01): the data folder's own subfolder
+        services.AddSingleton<Base.Web.Files.FileUploads>();
+        if (options.Files is not null)
+        {
+            services.AddSingleton<Base.Web.Files.FileThumbnails>();      // the thumbnails of pictures (FILE-06): an observer with its own background worker
+            services.AddSingleton<Base.Web.Files.IFileObserver>(sp => sp.GetRequiredService<Base.Web.Files.FileThumbnails>());
+            services.AddHostedService(sp => sp.GetRequiredService<Base.Web.Files.FileThumbnails>());
+        }
+        if (options.Files is not null) services.AddHostedService<Base.Web.Files.FilePurgeWorker>();      // the purge, the sweep of the disk and the temporary files; only for an app that has the file part
         services.AddSingleton<SessionCookie>();          // the hub's flow writes the session cookie by the same rules as the pages (AUTH-02)
         services.AddBaseAi();                            // the AI through the hub (AI-01): the key store and the one client; no code of it is new in 1.0
         services.AddBaseHub();                           // sign-in through the hub: the flow, its tokens, its stores (AUTH-13, AUTH-14); no code of it is new in 1.0
@@ -148,15 +164,19 @@ public static class BaseApp
         var places = new List<Place>(own.Where(p => !p.Foot));
         if (options.BaseApp.HasFlag(BasePageSet.People) && own.All(p => p.Path != "/people")) places.Add(new Place("/people", "people.title", Ic.User, BasePermissions.People));
         places.AddRange(own.Where(p => p.Foot));
-        if (options.BaseApp.HasFlag(BasePageSet.Account) && own.All(p => p.Path != "/account")) places.Add(new Place("/account", "account.title", Ic.Shield, Permissions.Session, MenuOnly: true));
+        // the SETTINGS AREAS (decision 422): the places of the base's own pages under the settings. They stand in no menu of places; under the settings the side menu shows them instead of the places. The groups: what is the person's own (their look,
+        // their account, their AI) and what is the installation's. People stay a place of work (a person who manages people does it often), so they are no area.
+        const string Person = "settings.group.person", System = "settings.group.system";
+        if (options.BaseApp.HasFlag(BasePageSet.Settings) && own.All(p => p.Path != AppearanceCard.Address)) places.Add(new Place(AppearanceCard.Address, "settings.appearance", Ic.Eye, Permissions.Session, SettingsGroup: Person, SubKey: "settings.sub.appearance"));
+        if (options.BaseApp.HasFlag(BasePageSet.Account) && own.All(p => p.Path != "/account")) places.Add(new Place("/account", "account.title", Ic.Shield, Permissions.Session, MenuOnly: true, SettingsGroup: Person, SubKey: "settings.sub.account"));
         // the tool door is in every app (1.3), so its two pages of the person are too, whatever pages of the base the app shows (TOOL-03)
         // one entry "AI" for the three pages of a person about their AI (tools, what it did, access tokens): they are its tabs, so a member's menu has two entries of the base, not five
-        if (own.All(p => p.Path != AiToolsPage.Address)) places.Add(new Place(AiToolsPage.Address, "aimenu.title", Ic.Bolt, Permissions.Session, Also: [AiActivityPage.Address, AccessTokensPage.Address], MenuOnly: true));
-        if (options.BaseApp.HasFlag(BasePageSet.Settings) && own.All(p => p.Path != "/settings/installation")) places.Add(new Place("/settings/installation", "install.title", Ic.Sliders, BasePermissions.Settings, MenuOnly: true));
-        if (options.BaseApp.HasFlag(BasePageSet.Settings) && own.All(p => p.Path != "/settings/connections")) places.Add(new Place("/settings/connections", "conn.title", Ic.Globe, BasePermissions.Settings, MenuOnly: true));
-        if (options.BaseApp.HasFlag(BasePageSet.Settings) && own.All(p => p.Path != ConnectAskPage.Address)) places.Add(new Place(ConnectAskPage.Address, "linkto.title", Ic.Key, BasePermissions.Settings, MenuOnly: true));
-        if (options.BaseApp.HasFlag(BasePageSet.Settings) && options.Connect is { Enabled: true } && own.All(p => p.Path != "/settings/connected-apps")) places.Add(new Place("/settings/connected-apps", "connect.apps_title", Ic.Key, BasePermissions.Settings, MenuOnly: true));
-        if (options.BaseApp.HasFlag(BasePageSet.Settings) && options.Outside is { Enabled: true } && own.All(p => p.Path != OutsideClientsPage.Address)) places.Add(new Place(OutsideClientsPage.Address, "outside.title", Ic.Key, BasePermissions.Settings, MenuOnly: true));
+        if (own.All(p => p.Path != AiToolsPage.Address)) places.Add(new Place(AiToolsPage.Address, "aimenu.title", Ic.Bolt, Permissions.Session, Also: [AiActivityPage.Address, AccessTokensPage.Address, AiCard.Address], MenuOnly: true, SettingsGroup: Person, SubKey: "settings.sub.ai"));
+        if (options.BaseApp.HasFlag(BasePageSet.Settings) && own.All(p => p.Path != "/settings/installation")) places.Add(new Place("/settings/installation", "install.title", Ic.Sliders, BasePermissions.Settings, MenuOnly: true, SettingsGroup: System, SubKey: "settings.sub.install"));
+        if (options.BaseApp.HasFlag(BasePageSet.Settings) && own.All(p => p.Path != "/settings/connections")) places.Add(new Place("/settings/connections", "conn.title", Ic.Globe, BasePermissions.Settings, MenuOnly: true, SettingsGroup: System, SubKey: "settings.sub.connections"));
+        if (options.BaseApp.HasFlag(BasePageSet.Settings) && own.All(p => p.Path != ConnectAskPage.Address)) places.Add(new Place(ConnectAskPage.Address, "linkto.title", Ic.Key, BasePermissions.Settings, MenuOnly: true, SettingsGroup: System, SubKey: "settings.sub.linkto"));
+        if (options.BaseApp.HasFlag(BasePageSet.Settings) && options.Connect is { Enabled: true } && own.All(p => p.Path != "/settings/connected-apps")) places.Add(new Place("/settings/connected-apps", "connect.apps_title", Ic.Key, BasePermissions.Settings, MenuOnly: true, SettingsGroup: System, SubKey: "settings.sub.connected_apps"));
+        if (options.BaseApp.HasFlag(BasePageSet.Settings) && options.Outside is { Enabled: true } && own.All(p => p.Path != OutsideClientsPage.Address)) places.Add(new Place(OutsideClientsPage.Address, "outside.title", Ic.Key, BasePermissions.Settings, MenuOnly: true, SettingsGroup: System, SubKey: "settings.sub.outside"));
         return places;
     }
 
@@ -174,6 +194,7 @@ public static class BaseApp
         var shown = options.BaseApp;
         if (route == "/desk/search" || route.StartsWith("/desk/search/", StringComparison.Ordinal)) return options.Desk is not null;       // the search of the desk exists only for an app that has a desk (decision 398)
         if (route.StartsWith(AiToolsPage.Address, StringComparison.Ordinal) || route == AiActivityPage.Address) return true;         // the tool door is in every app, and so are the pages of the person about it (TOOL-03)
+        if (route == FilePaths.List || route.StartsWith("/files/", StringComparison.Ordinal)) return options.Files is not null && (options.Files.Share || !route.Contains("/share") && !route.Contains("/links/"));       // the pages of the file part exist only for an app that sets Files; the pages of the links only with Share (decision 407)
         if (route == "/register") return options.Registration is not null;           // a stranger's registration, only for an app that takes people in by itself (decision 401)
         if (options.Registration is null && (route == "/people/invite" || IsApprovalRoute(route))) return false;      // the member's invitation and the approval are part of it (decision 401)
         if (route == "/connect/back") return shown.HasFlag(BasePageSet.Settings);           // the way back of a connect this app asked for (the asking half) belongs to the settings pages
@@ -303,6 +324,8 @@ public static class BaseApp
             app.MapOutsideDoors();
             if (app.Services.GetRequiredService<OutsideStandInGuard>().On) app.MapOutsideStandIn();       // /standin/outside/..., 404 under any host but this machine
         }
+        if (options.Files is { } files) app.MapFileDoors(files);       // POST /files/upload, GET /files/{id} and, with Share, GET /f/{token}; only for an app that sets Files (RawDoors.Files)
+        if (options.Desk?.AppIcons is not null) Base.Web.Desk.DeskIconDoor.MapDeskIconDoor(app);       // GET /desk/icons/{id}.png, only for a host that sets DeskOptions.AppIcons (RawDoors.Desk)
         app.MapLiveStream(Base.Ui.NotifyHost.Stream, Permissions.Session, caller => Base.Web.Notifications.Notifier.Topic(caller.UserId));      // the bell and the toast (decision 399): the person's own topic
         app.MapServiceEndpoints();      // the JSON door of a service that something other than a page calls ([ServiceEndpoint]); every address is on the list a test compares (RawDoors, ServiceEndpoints.Declared)
         var assets = app.Services.GetRequiredService<Assets>();
