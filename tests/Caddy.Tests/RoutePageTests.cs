@@ -109,6 +109,24 @@ public class RoutePageTests
     }
 
     [Fact]
+    public async Task The_panel_by_the_part_and_the_page_say_the_same_about_waiting_and_the_certificate_as_the_list_does()
+    {
+        await using var kit = await AppKit.StartAsync();
+        var admin = await kit.AdminAsync();
+        var d = await kit.DomainAsync("example.com");
+        var wiki = await kit.RouteAsync(d, "");   // saved and never applied: it waits; its host has a certificate that runs out soon
+        await kit.Data.ExecAsync("insert into certificate_checks (subject, probed_host, issuer, not_before, not_after, names, error, checked_at) values ('example.com', 'example.com', 'Test CA', now() - interval '80 days', now() + interval '10 days 12 hours', '{example.com}', null, now())", default);
+        string Facts(string html) { var i = html.IndexOf("rt-facts", StringComparison.Ordinal); return html[i..html.IndexOf("</dl>", i, StringComparison.Ordinal)]; }
+        var list = (await kit.VisitAsync("/routes", admin)).Html;
+        var page = Facts((await kit.VisitAsync($"/routes?panel={wiki}", admin)).Html);
+        var part = Facts((await kit.VisitAsync($"/routes/{wiki}/panel", admin)).Html);
+        Assert.Contains("Waiting", list);
+        Assert.Contains("Waiting", part);
+        Assert.Contains("<span class=\"rt-quiet\">10 d</span>", part);
+        Assert.Equal(page, part);   // one rule (RoutePending.For, MarkedDays), however the panel is fetched
+    }
+
+    [Fact]
     public async Task The_search_and_the_filters_keep_only_what_matches_and_a_search_that_finds_nothing_says_so()
     {
         await using var kit = await AppKit.StartAsync();

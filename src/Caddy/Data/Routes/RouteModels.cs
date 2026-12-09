@@ -73,3 +73,6 @@ public sealed record ApplyStarted(Guid? RevisionId, ApplyOutcome? Done);
 
 /// <summary>How many changes wait for an apply.</summary>
 public sealed record PendingCount(int Count);
+
+/// <summary>One route for its side panel: the route, its domain, the app that made it, whether a change waits for an apply and the days of its certificate when they are worth a mark (the list's rules).</summary>
+public sealed record RouteFacts(RouteData Route, RouteDomain Domain, string? MadeByLabel, bool Pending, int? CertDays);
