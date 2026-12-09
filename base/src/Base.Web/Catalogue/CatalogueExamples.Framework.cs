@@ -243,9 +243,12 @@ internal static partial class CatalogueExamples
     private static IComponent SettingsFormExample()
     {
         // show
-        return new SettingsForm(
-            [new SettingsSection("catalog.p7d.set.title", [ProxyFields[0], ProxyFields[1]]) { NoteKey = "catalog.p7d.set.warn_hint" }, new SettingsSection("catalog.p7d.set.title", [ProxyFields[2], ProxyFields[3]])],
-            new Dictionary<string, string>(), FormState.Empty, "/base/catalog");
+        // the page's action pill holds the button that sends the form: it names it, so the form works without script (PAGE-01)
+        return new El(Tag.Div,
+            new SettingsForm(
+                [new SettingsSection("catalog.p7d.set.title", [ProxyFields[0], ProxyFields[1]]) { NoteKey = "catalog.p7d.set.warn_hint" }, new SettingsSection("catalog.p7d.set.title", [ProxyFields[2], ProxyFields[3]])],
+                new Dictionary<string, string>(), FormState.Empty, "/base/catalog"),
+            new ActionBar(null, null, new Button("common.save") { FormId = SettingsForm.DefaultId, IconName = Ic.Check }) { Pill = true }).Class("stack");
         // end
     }
 

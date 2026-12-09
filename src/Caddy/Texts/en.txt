@@ -1547,6 +1547,7 @@ ps.proposal_domain = Domain for proposals
 ps.proposal_domain_hint = A new app is proposed as its id on this domain, for example todo.example.com. Empty: the first domain of the installation's grant.
 ps.proposal_none = None chosen
 ps.home_note = The home network is the private address ranges (10.x, 172.16 to 172.31, 192.168.x, the loopback addresses and fc00::/7) and your own addresses.
+ps.home_own = Own addresses
 rt.col.state = State
 rt.col.protect = Access
 rt.col.origin = Origin

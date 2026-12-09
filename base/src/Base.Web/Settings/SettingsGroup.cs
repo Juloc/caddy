@@ -202,10 +202,21 @@ public sealed class SettingsGroup(string titleKey, IReadOnlyList<SettingField> f
     }
 }
 
-/// <summary>One card of a <see cref="SettingsForm"/>: a title (a text key) and its fields; <see cref="NoteKey"/> is a short line under the card (a hint that belongs to the group, not to a field).</summary>
+/// <summary>One card of a <see cref="SettingsForm"/>: a title (a text key) and its fields; <see cref="NoteKey"/> is a short line under the card (a hint that belongs to the group, not to a field).
+/// The note may hold words of the data (<see cref="NoteWords"/>, as <see cref="Say"/>) and end in one link to a page of this app (<see cref="NoteLinkKey"/> is the text of the link, <see cref="NoteHref"/> its path; a path that is not of this server writes no link).</summary>
 public sealed record SettingsSection(string TitleKey, IReadOnlyList<SettingField> Fields)
 {
     public string? NoteKey { get; init; }
+    public (string Name, string Value)[] NoteWords { get; init; } = [];
+    public string? NoteLinkKey { get; init; }
+    public string? NoteHref { get; init; }
+
+    internal IComponent Note()
+    {
+        var text = new Say(NoteKey!, NoteWords);
+        if (NoteLinkKey is null || !RequestChecks.IsLocalPath(NoteHref)) return new El(Tag.P, text).Class("field-hint");
+        return new El(Tag.P, text, new Text(" "), new El(Tag.A, new T(NoteLinkKey)).Set(Attr.Href, NoteHref!)).Class("field-hint");
+    }
 }
 
 /// <summary>
@@ -237,7 +248,7 @@ public sealed class SettingsForm(IReadOnlyList<SettingsSection> sections, IReadO
             var controls = new List<IComponent>(section.Fields.Count);
             foreach (var f in section.Fields) controls.Add(SettingsGroup.Control(f, stored, state));
             parts.Add(new Card(section.TitleKey, new El(Tag.Div, controls.ToArray()).Class("stack")));
-            if (section.NoteKey is { } note) parts.Add(new El(Tag.P, new T(note)).Class("field-hint"));
+            if (section.NoteKey is not null) parts.Add(section.Note());
         }
         if (Save) parts.Add(new El(Tag.Div, new Button(SaveKey) { IconName = Ic.Check }).Class("form-actions"));
         new Form(action, parts.ToArray()) { Id = Id }.Write(ref h);

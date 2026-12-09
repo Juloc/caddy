@@ -47,11 +47,10 @@ internal static class RoutePanel
 }
 
 /// <summary>
-/// The panel of one route for the script (it fetches this part when a row is clicked). The route and its domain come from their own services (one trip each); whether a change of the route waits for an apply and the days of its certificate are the list's to say, so the panel written by this part
-/// leaves them out (the page's own panel, <c>?panel=</c>, has them from its rows).
+/// The panel of one route for the script (it fetches this part when a row is clicked). One service gives the route with what the list's cells say too (whether a change waits for an apply, the days of its certificate), computed by the same rules as the list (SVC-01).
 /// </summary>
 [Part("/routes/{id:guid}/panel", "proxy.read")]
-public sealed class RoutePanelPart(ReadRoute readRoute, ReadDomain readDomain) : Part
+public sealed class RoutePanelPart(ReadRouteFacts read) : Part
 {
     private RouteNode _node = null!;
     private bool _canWrite;
@@ -61,13 +60,10 @@ public sealed class RoutePanelPart(ReadRoute readRoute, ReadDomain readDomain) :
     public override async ValueTask Load(PageContext c)
     {
         _canWrite = c.Allows("proxy.write");
-        var route = await c.Run(readRoute, new ById(c.RouteGuid("id") ?? Guid.Empty));
-        if (!route.Ok) { c.Fail(route.Error!); return; }
-        var r = route.Value.Route;
-        var domain = await c.Run(readDomain, new ById(r.DomainId));
-        if (!domain.Ok) { c.Fail(domain.Error!); return; }
-        var d = domain.Value.Domain;
-        _node = new RouteNode(r.PathPrefix == "/" ? "host" : "path", new RouteDomain(d.Id, d.Name, d.Enabled, domain.Value.Routes), r.Label, r, route.Value.MadeByLabel, false, null);
+        var result = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
+        if (!result.Ok) { c.Fail(result.Error!); return; }
+        var f = result.Value;
+        _node = new RouteNode(f.Route.PathPrefix == "/" ? "host" : "path", f.Domain, f.Route.Label, f.Route, f.MadeByLabel, f.Pending, f.CertDays);
     }
 
     public override IComponent Define() => RoutePanel.Build(_node, _canWrite, "/routes");

@@ -19,6 +19,19 @@ internal static class RoutePending
         return [.. changes.Where(c => c.Id is not null && c.Code.StartsWith("route.", StringComparison.Ordinal)).Select(c => c.Id!.Value)];
     }
 
+    /// <summary>
+    /// Whether ONE route waits for an apply: the list's rule and the panel's, the same function. <paramref name="eligible"/> is whether an apply would take the route at all (not asked to be removed, not of an app that is off); <paramref name="liveJson"/> its twin in the live revision, if any.
+    /// </summary>
+    public static bool For(RouteData route, bool eligible, string? liveJson, Guid domainId, string domainName)
+    {
+        if (!eligible) return false;
+        var twin = FromJson(liveJson);
+        return Ids([route], twin is null ? [] : [twin], [(domainId, domainName)]).Contains(route.Id);
+    }
+
+    /// <summary>The days of a certificate that are worth a mark: they are shown only when the certificate runs out within the days the settings say (the list's rule and the panel's).</summary>
+    public static int? MarkedDays(int? days, int warnDays) => days is { } d && d <= warnDays ? d : null;
+
     /// <summary>A route as the live revision stores it (the JSON of its data), or null when the text is not one.</summary>
     public static RouteData? FromJson(string? json)
     {

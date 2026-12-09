@@ -1547,6 +1547,7 @@ ps.proposal_domain = Domain für Vorschläge
 ps.proposal_domain_hint = Eine neue App wird mit ihrer Kennung auf dieser Domain vorgeschlagen, zum Beispiel todo.example.com. Leer: die erste Domain der Berechtigung der Installation.
 ps.proposal_none = Keine gewählt
 ps.home_note = Das Heimnetz sind die privaten Adressbereiche (10.x, 172.16 bis 172.31, 192.168.x, die Loopback-Adressen und fc00::/7) und deine eigenen Adressen.
+ps.home_own = Eigene Adressen
 rt.col.state = Zustand
 rt.col.protect = Zugang
 rt.col.origin = Herkunft

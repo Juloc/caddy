@@ -13,7 +13,12 @@ internal sealed record SettingCard(string Id, string TitleKey, IReadOnlyList<Set
     public static SettingCard Of(string id, string titleKey, params SettingField[] fields) => new(id, titleKey, fields);
 
     /// <summary>The card as a section of the base's <c>SettingsForm</c>; what "the home network" is, is said once under the card where the addresses of new apps are chosen.</summary>
-    public SettingsSection ToSection() => new(TitleKey, Fields) { NoteKey = Id == ProxySettingGroups.AddressesCard ? "ps.home_note" : null };
+    public SettingsSection ToSection() => new(TitleKey, Fields) 
+    {
+        NoteKey = Id == ProxySettingGroups.AddressesCard ? "ps.home_note" : null,
+        NoteLinkKey = Id == ProxySettingGroups.AddressesCard ? "ps.home_own" : null,
+        NoteHref = Id == ProxySettingGroups.AddressesCard ? "/protection/signins" : null,
+    };
 }
 
 /// <summary>
