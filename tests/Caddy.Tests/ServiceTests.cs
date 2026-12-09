@@ -29,7 +29,7 @@ public sealed class ServiceTests : IDisposable
 
     /// <summary>The reads that 0.x left open to every signed-in person (no role on the endpoint): the data of the installation that the pages and forms of every role may show. Everything else of Caddy is for the administrator.</summary>
     private static readonly string[] OpenReads =
-        ["ReadDomains", "ReadRoutes", "ReadRoute", "ReadProxyStatus", "ReadCertificates", "ReadRevisions", "ReadRevision", "ReadDdnsJobs", "ReadStatsHosts", "ReadProviders"];
+        ["ReadDomains", "ReadRoutes", "ReadRoute", "ReadRouteFacts", "ReadProxyStatus", "ReadCertificates", "ReadRevisions", "ReadRevision", "ReadDdnsJobs", "ReadStatsHosts", "ReadProviders"];
 
     /// <summary>The reads of the pages of the domains (group A of the pilot): the data of the installation that 0.x left open to every signed-in person (the list of domains, the certificates, the jobs and the routes of a domain).</summary>
     private static readonly string[] OpenReadsOfDomains = ["ReadDomainList", "ReadDomain", "ReadDomainCerts", "ReadDomainRoutes", "ReadDomainDdns"];
