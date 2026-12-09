@@ -239,6 +239,16 @@ internal static partial class CatalogueExamples
         // end
     }
 
+    [Example("Forms", "Settings under one form", "Several cards under ONE form and no button of their own: the page's action pill saves it (a Button with FormId = SettingsForm.DefaultId). A section may have a note under its card. SettingsForm { Save = true } puts a Save at the end instead.", typeof(SettingsForm), typeof(SettingsSection))]
+    private static IComponent SettingsFormExample()
+    {
+        // show
+        return new SettingsForm(
+            [new SettingsSection("catalog.p7d.set.title", [ProxyFields[0], ProxyFields[1]]) { NoteKey = "catalog.p7d.set.warn_hint" }, new SettingsSection("catalog.p7d.set.title", [ProxyFields[2], ProxyFields[3]])],
+            new Dictionary<string, string>(), FormState.Empty, "/base/catalog");
+        // end
+    }
+
     [Example("Forms", "Settings groups on one page", "Several cards, each with its own form id (SettingsGroup.Id): the post says which card was sent, so only that card shows what was entered and its failure and the other keeps its own values. Here the first card was sent and has a wrong number.", typeof(SettingsGroup))]
     private static IComponent SettingsGroupsExample()
     {
