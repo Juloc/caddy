@@ -38,17 +38,18 @@
 .ov-sub { font-size: var(--text-s); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ov-tile.warn .ov-sub, .ov-tile.bad .ov-sub { color: inherit; }
 .ov-figure .spark { flex: none; width: 46%; max-width: 220px; height: 52px; }
-.ov-list { list-style: none; margin: 0; padding: 0; min-height: calc(3 * 52px); }
+.ov-list { display: flex; flex-direction: column; flex: 1 1 auto; list-style: none; margin: 0; padding: 0; min-height: calc(3 * 52px); }
 /* one tile under the other (a phone): an empty tile is only as tall as its sentence; side by side the lists keep one height so the tiles line up */
 @media (max-width: 799px) { .ov-list { min-height: 0; } .ov-top { height: auto; gap: var(--s3); } }
-.ov-row { display: flex; align-items: center; gap: var(--s3); min-height: 52px; padding: 6px var(--s5); border-top: 1px solid var(--hair); }
+.ov-row { flex: 1 1 52px; display: flex; align-items: center; gap: var(--s3); min-height: 52px; padding: 6px var(--s5); }
+.ov-row:nth-child(even) { background: var(--surface-1); }     /* a tint on every second row, no lines (UI-07) */
 .ov-row-main { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; font-size: var(--text-s); }
 .ov-row-main.mono, .ov-row-main > .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; word-break: normal; }
 .ov-row-sub { font-size: var(--text-xs); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ov-row-end { flex: none; font-size: var(--text-s); font-variant-numeric: tabular-nums; color: var(--text-2); }
 .ov-row.warn .ov-row-end { color: var(--on-warn-soft); font-weight: 700; }
 .ov-row.bad .ov-row-end, .ov-row.bad .ov-row-main { color: var(--danger); }
-.ov-row.block .ov-row-end { color: var(--danger); font-weight: 700; }
-.ov-empty { padding: var(--s4) var(--s5); border-top: 1px solid var(--hair); font-size: var(--text-s); color: var(--text-2); }
-.ov-recent-more { display: flex; justify-content: flex-end; }
+.ov-row.turned .ov-row-end { color: var(--danger); font-weight: 700; }
+/* an empty list fills its room with its sentence, so a tile beside a full one is not half empty (UI-03, UI-24) */
+.ov-empty { display: grid; flex: 1 1 auto; place-items: center; padding: var(--s4) var(--s5); text-align: center; font-size: var(--text-s); color: var(--text-2); }
 @media (max-width: 599px) { .ov-head-text span, .ov-sub { white-space: normal; } }   /* on a phone the status line and the tile's line wrap instead of ending in "…" (the review of 2026-12-02) */
