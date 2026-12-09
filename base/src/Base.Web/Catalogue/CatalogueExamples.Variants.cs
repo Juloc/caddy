@@ -93,7 +93,7 @@ internal static partial class CatalogueExamples
             LabelKey = "catalog.p7d.table.label",
             Explorer = true,
             Head = head,
-            Status = new TableStatus(new Say("catalog.p7d.table.changes", ("n", "26")), "/base/catalog", "catalog.p7d.table.review"),
+            Status = new TableStatus(new Say("catalog.p7d.table.changes", ("n", "26")), "/base/catalog", "catalog.p7d.table.review", 16),
             Sort = new TableSort("name", false, "/base/catalog"),
             Selection = new TableSelection<Route>("/base/catalog", "route", static (ref Html h, Route r) => h.SetValue(Attr.Value, r.Id), new BulkAction("common.delete", "delete", Ic.Trash, ButtonKind.QuietDanger)),
             // one "⋯" in every row holds the actions (a right click opens it too); an app that needs one inline action writes it with Actions

@@ -2222,6 +2222,24 @@ b-table { display: block; }
 .table-status-text .deferred-box .skeleton:not(:first-child) { display: none; }
 .table-status-text .deferred-hold { display: inline; height: auto; padding: 0; border: 0; background: none; }
 .table-status-text .deferred-note { display: none; }
+/* a reserved width of the text (TableStatus.TextCh): the room is there before the text is, the text stands against the action (SHELL-02) */
+.table-status-text[class*="tsw-"] { display: inline-block; text-align: right; }
+.table-status-text[class*="tsw-"] .deferred-box .skeleton { margin-left: auto; }
+.tsw-4 { min-width: 4ch; }
+.tsw-8 { min-width: 8ch; }
+.tsw-12 { min-width: 12ch; }
+.tsw-16 { min-width: 16ch; }
+.tsw-20 { min-width: 20ch; }
+.tsw-24 { min-width: 24ch; }
+.tsw-28 { min-width: 28ch; }
+.tsw-32 { min-width: 32ch; }
+.tsw-36 { min-width: 36ch; }
+.tsw-40 { min-width: 40ch; }
+.tsw-44 { min-width: 44ch; }
+.tsw-48 { min-width: 48ch; }
+.tsw-52 { min-width: 52ch; }
+.tsw-56 { min-width: 56ch; }
+.tsw-60 { min-width: 60ch; }
 .table-status-text .deferred-link { display: inline; padding: 0; font: inherit; }
 @media (scripting: enabled) { @container t-table (max-width: 639px) { .t-explorer .t-select { display: inline-flex; margin-left: auto; } .t-explorer .t-select + .table-status { margin-left: 0; } } }
 @container t-table (max-width: 639px) {
