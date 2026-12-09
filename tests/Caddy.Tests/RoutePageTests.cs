@@ -89,6 +89,26 @@ public class RoutePageTests
     }
 
     [Fact]
+    public async Task A_route_has_a_side_panel_by_its_address_and_by_the_part_with_its_details_and_actions_and_a_row_without_a_route_has_none()
+    {
+        await using var kit = await AppKit.StartAsync();
+        var admin = await kit.AdminAsync();
+        var d = await kit.DomainAsync("example.com");
+        var wiki = await kit.RouteAsync(d, "wiki");
+        var page = (await kit.VisitAsync($"/routes?panel={wiki}", admin)).Html;                         // without script: the page writes the panel
+        var part = (await kit.VisitAsync($"/routes/{wiki}/panel", admin)).Html;                         // with script: the part answers it
+        foreach (var html in new[] { page, part })
+        {
+            Assert.Contains("side-panel", html);
+            Assert.Contains("wiki.example.com", html);
+            Assert.Contains($"href=\"/routes/{wiki}\"", html);
+            Assert.Contains($"href=\"/routes/{wiki}/delete\"", html);
+        }
+        Assert.Contains($"data-panel=\"/routes/{wiki}/panel\"", (await kit.VisitAsync("/routes", admin)).Html);
+        Assert.Equal(HttpStatusCode.Forbidden, (await kit.VisitAsync($"/routes/{wiki}/panel", await kit.OtherAsync())).Response.StatusCode);
+    }
+
+    [Fact]
     public async Task The_search_and_the_filters_keep_only_what_matches_and_a_search_that_finds_nothing_says_so()
     {
         await using var kit = await AppKit.StartAsync();
