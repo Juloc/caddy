@@ -69,11 +69,13 @@ public class RoutePageTests
         foreach (var id in new[] { apex, api, www, wwwPath, onlyPaths, locked, inOff, other }) Assert.Contains($"href=\"/routes/{id}\"", html);
         foreach (var id in new[] { apex, api, www, wwwPath, locked, inOff, other }) Assert.Contains($"action=\"/routes/{id}/active\"", html);
         Assert.Contains("site:9000", html);                                                             // what a route does is in its row
-        Assert.Contains("<span class=\"rt-quiet\">no route of its own</span>", html);                    // the domain without a route says so and offers the first step
-        Assert.Contains($"href=\"/routes/new?domain=", html);
-        Assert.Contains("aria-label=\"Sign-in required\"", html);                                        // the mark of a protected route is a symbol with words
-        Assert.Contains("<span>10 d</span>", html);                                                      // the certificate of admin.example.com runs out in ten days
-        Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "rt-mark clock"));
+        Assert.Contains($"href=\"/routes/new?domain=", html);                                           // the domain's menu offers the first step
+        Assert.Contains("<span class=\"rt-quiet\">Sign-in</span>", html);                                // who may reach a route is a column with words (UI-18)
+        Assert.Contains("<span class=\"rt-quiet\">10 d</span>", html);                                   // the certificate of admin.example.com runs out in ten days
+        Assert.Contains("rt-quiet\">Everyone<", html);
+        Assert.Contains("table-bar", html); Assert.Contains("table-status", html);                       // ONE bar above the table holds the search, the filters and what waits for an apply (UI-20)
+        Assert.Contains("badge wait fixed", html); Assert.Contains("badge no fixed", html);                                                         // the state is a tag with an icon and a word (UI-08, UI-18)
+        Assert.DoesNotContain("rt-mark", html);
         Assert.Contains("<tr class=\"t-row off", html);                                                  // a route that is off is grey
         // the bulk form stands beside the table; the check boxes belong to it; without script the buttons are under the table
         Assert.Contains("action=\"/routes/bulk\"", html);
@@ -279,7 +281,7 @@ public class RoutePageTests
         await kit.Data.ExecAsync("insert into app_grants (id, name, label, upstream_host, upstream_port, mode, key_id, key_hash, enabled) values ($1, 'notes', 'Notes', 'notes-app', 8080, 'public', 'k1', 'x', true)", default, grant);
         var made = await kit.RouteAsync(d, "notes", madeBy: grant);
         var list = (await kit.VisitAsync("/routes?f=apps", admin)).Html;
-        Assert.Contains("from Notes", list);
+        Assert.Contains("<span class=\"rt-quiet\">Notes</span>", list);    // the origin is a column
         Assert.Contains("href=\"/routes?f=apps\"", (await kit.VisitAsync("/routes", admin)).Html);   // the filter shows up as soon as an app made a route
         var page = (await kit.VisitAsync($"/routes/{made}", admin)).Html;
         Assert.Contains("Notes made this route.", page);
@@ -306,14 +308,16 @@ public class RoutePageTests
             $$"""{"providers":[],"domains":[],"routes":[{{Route(same, "same", 9000)}},{{Route(moved, "moved", 9001)}}]}""");
         await kit.Data.ExecAsync("update proxy_state set live_revision_id = $1, live_digest = 'live' where id = 1", default, rev);
 
-        var list = (await kit.VisitAsync("/routes", admin)).Html;
-        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(list, "aria-label=\"Not applied yet\"").Count);           // moved and fresh
+        var list = PageKit.Dump("routes-wait", (await kit.VisitAsync("/routes", admin)).Html);
+        Assert.Equal(4, System.Text.RegularExpressions.Regex.Matches(list, "badge wait fixed").Count);                          // moved and fresh say "Waiting" (twice a row: the cell and the phone line)
         var waiting = (await kit.VisitAsync("/routes?f=wait", admin)).Html;
         Assert.Contains($"href=\"/routes/{moved}\"", waiting); Assert.Contains($"href=\"/routes/{fresh}\"", waiting);
         Assert.DoesNotContain($"href=\"/routes/{same}\"", waiting);
         // the part above the list counts every change that waits, for the domain and the providers too
         var words = PageKit.Plain((await kit.PartAsync("/routes/pending", admin)).Html);
         Assert.Contains("changes", words); Assert.Contains("Review", words);
+        var status = PageKit.Plain((await kit.PartAsync("/routes/pending-status", admin)).Html);    // the same news at the right end of the table's one bar
+        Assert.Contains("changes", status); Assert.Contains("Review changes", status);
     }
 
     [Fact]

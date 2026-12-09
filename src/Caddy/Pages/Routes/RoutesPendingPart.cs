@@ -47,3 +47,44 @@ public sealed class RoutesPendingPart(CountPending count) : Part
         }
     }
 }
+
+/// <summary>
+/// The same news in the shape of the routes table's one bar (UI-20): a short status at its right end ("3 changes" or "Nothing waits") and, when something waits and the person may apply, the button "Review changes". It arrives after the page like the bar above
+/// (PERF-01), in a room of a fixed width (SHELL-02).
+/// </summary>
+[Budget(Trips = 7)]
+[Part("/routes/pending-status", "proxy.read")]
+public sealed class RoutesPendingStatusPart(CountPending count) : Part
+{
+    /// <summary>The place of the status in the bar of a table (a box of a fixed size that the part replaces).</summary>
+    public static Deferred Place() => new("/routes/pending-status", 40) { Uses = ["p/RoutesPending.css"] };
+
+    private int _count;
+    private bool _canApply;
+
+    public override async ValueTask Load(PageContext c)
+    {
+        _canApply = c.Allows("proxy.apply");
+        var result = await c.Run(count, default(None));
+        if (!result.Ok) { c.Fail(result.Error!); return; }
+        _count = result.Value.Count;
+    }
+
+    public override string TitleKey => "nav.routes";
+
+    public override IComponent Define() => new Line(_count, _canApply);
+
+    private sealed class Line(int count, bool canApply) : IComponent
+    {
+        public void Write(ref Html h)
+        {
+            h.Use("p/RoutesPending.css");
+            h.Open(Tag.Span); h.Class("rt-status"u8); if (count > 0) h.Class("wait"u8);
+            h.Open(Tag.Span); h.Class("rt-status-text"u8);
+            if (count > 0) h.Plural("apply.pending", count); else h.T("rt.pending.none");
+            h.Close(Tag.Span);
+            if (count > 0 && canApply) new LinkButton("/apply", "rt.review", ButtonKind.Primary).Write(ref h);
+            h.Close(Tag.Span);
+        }
+    }
+}
