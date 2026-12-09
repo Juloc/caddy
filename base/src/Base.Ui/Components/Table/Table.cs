@@ -90,8 +90,15 @@ public sealed record TableMenu<TRow>(Func<TRow, Guid> Id, params MenuItem[] Item
 
 /// <summary>
 /// What the app says at the right end of an explorer's one bar (decision 424): a short status (<c>"26 changes"</c>, a <see cref="Say"/> or any component) and, beside it, one action (<c>"Review"</c>) as a link. Plain text and a link, no card of its own.
+/// <paramref name="TextCh"/> reserves the width of the text in characters (a multiple of 4, 4 to 60; 0 = as wide as it is): a text that comes later (a <see cref="Deferred"/>) fills the room and the bar does not move (SHELL-02); the text stands at the right, against the action.
 /// </summary>
-public readonly record struct TableStatus(IComponent Text, string? ActionHref = null, string? ActionKey = null);
+public readonly record struct TableStatus(IComponent Text, string? ActionHref = null, string? ActionKey = null, int TextCh = 0)
+{
+    public const int ChStep = 4, ChMin = 4, ChMax = 60;
+
+    /// <summary>Whether a reserved width of the text is allowed: a multiple of 4 from 4 to 60 characters (a class of the stylesheet; a page may not write a style, SEC-02), or 0 for none.</summary>
+    public static bool IsCh(int ch) => ch == 0 || (ch is >= ChMin and <= ChMax && ch % ChStep == 0);
+}
 
 /// <summary>From which width of its own panel a column shows (a container query, as in 0.x: <c>m</c> 800 px, <c>l</c> 1000 px, <c>xl</c> 1200 px); below 640 px the rows have two lines.</summary>
 public enum ColumnFrom { Always, M, L, Xl }
@@ -429,7 +436,8 @@ public sealed class Table<TRow> : IComponent
         if (Status is { } status)
         {
             h.Open(Tag.Div); h.Class("table-status"u8);
-            h.Open(Tag.Span); h.Class("table-status-text"u8); status.Text.Write(ref h); h.Close(Tag.Span);
+            if (!TableStatus.IsCh(status.TextCh)) throw new ArgumentOutOfRangeException(nameof(status), "A reserved width is a multiple of 4 characters from 4 to 60.");
+            h.Open(Tag.Span); h.Class("table-status-text"u8); if (status.TextCh > 0) h.Class("tsw-" + status.TextCh); status.Text.Write(ref h); h.Close(Tag.Span);
             if (status.ActionHref is not null && status.ActionKey is not null)
             { h.Open(Tag.A); h.Class("btn"u8); h.Class("sm"u8); h.Set(Attr.Href, status.ActionHref); h.T(status.ActionKey); h.Close(Tag.A); }
             h.Close(Tag.Div);
