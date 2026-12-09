@@ -209,7 +209,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
             Explorer = true,
             Key = "routes",
             Head = head,
-            Status = new TableStatus(RoutesPendingStatusPart.Place(), TextCh: 36),
+            Status = new TableStatus(RoutesPendingStatusPart.Place(), TextCh: 40),
             Foot = new Pager(_list.Next is { } next ? Address(_filter, next) : null),
             Empty = new EmptyState(Ic.Search, "routes.none.title", "routes.none.text"),
             // a click on a row opens its panel beside the table (UI-22); a row that is no route (a placeholder of a group) has none. The row's name is the link to its page without script (PAGE-01)
