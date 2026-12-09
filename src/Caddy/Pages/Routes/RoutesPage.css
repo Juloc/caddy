@@ -1,35 +1,13 @@
-/* The routes page (ported from the Routen part of the 0.x app.css). Tokens only (COLOR-01). */
-.rt-host { white-space: normal; display: inline-flex; align-items: center; gap: var(--s3); min-width: 0; flex-wrap: wrap; }
-.rt-icon { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 10px; background: var(--accent-soft); color: var(--on-accent-soft); }
-.rt-icon.quiet { background: var(--surface-3); color: var(--text-2); }
+/* The routes table. Tokens only (COLOR-01). A name never wraps: it ends in dots and the whole name is in the row's menu and page (UI-06). */
+.rt-host { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
+.rt-icon { display: grid; place-items: center; flex: none; color: var(--text-2); }
 .rt-icon .icon { width: 16px; height: 16px; }
-.rt-name { display: inline-flex; align-items: center; min-width: 0; flex-wrap: wrap; overflow-wrap: anywhere; }
-.rt-name strong { font-weight: 700; min-width: 0; overflow-wrap: anywhere; }
-.rt-host > * { min-width: 0; }
-.rt-dom { color: var(--text-2); }
-.rt-quiet { margin-left: var(--s2); color: var(--text-2); font-size: var(--text-xs); }
-.rt-pseudo .rt-name { color: var(--text-2); }
-.rt-mark { display: inline-flex; align-items: center; gap: 3px; flex: none; color: var(--text-2); font: 700 var(--text-xs)/1 var(--font); }
-.rt-mark .icon { width: 15px; height: 15px; }
-.rt-name .rt-mark.dot { margin-left: var(--s2); }
-.rt-mark.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 25%, transparent); }
-.rt-mark.clock { color: var(--on-warn-soft); padding: 3px 6px; border-radius: 8px; background: var(--warn-soft); }
-.rt-target { color: var(--text-2); font-family: var(--font-mono); font-size: var(--text-xs); overflow-wrap: anywhere; }
-.rt-marks { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--s2) var(--s3); min-width: 0; }
-.ap-made { display: inline-flex; flex: 0 1 auto; min-width: 0; max-width: 100%; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--on-accent-soft); font: 700 var(--text-xs)/1.4 var(--font); white-space: nowrap; }
-.ap-made .icon { flex: none; width: 13px; height: 13px; }
-.ap-made > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* on a phone: the icon beside the name, the marks on the line under it (the table panel is the container, as in the base) */
-@container t-table (max-width: 639px) {
-  .rt-host { display: grid; grid-template-columns: 30px minmax(0, 1fr); align-items: start; column-gap: var(--s3); row-gap: 4px; width: 100%; }
-  .rt-host > .rt-name { grid-column: 2; align-self: center; }
-  .rt-host > .rt-marks { grid-column: 2; }
-  .rt-host > .rt-icon { grid-row: 1; }
-}
-
-/* the line above the list: whether anything waits for an apply (arrives after the page, in a box of its own height) */
-
-/* the list on a wide screen is dense: no divider lines; rows of a block keep the kit's own block colour */
+.rt-name { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rt-name strong { font-weight: 600; }
+.rt-dom { margin-left: var(--s2); color: var(--text-2); }
+.rt-quiet { color: var(--text-2); }
+.rt-target { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font-family: var(--font-mono); font-size: var(--text-xs); }
+/* the name column takes a third, so the target, state and access have room; the table's own rule gives it 44% */
 @container t-table (min-width: 800px) {
-  .rt-dense .table.rich td { border-top-color: transparent; }
+  .rt-list .t-explorer .table.rich th.c-title { width: 32%; }
 }

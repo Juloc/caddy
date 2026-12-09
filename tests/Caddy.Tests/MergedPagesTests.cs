@@ -25,7 +25,7 @@ public partial class MergedPagesTests
         Assert.Contains($"/routes/{route}", seen);                 // a domain's routes tab and the list lead to the route's page
         Assert.Contains("/routes/new?domain=" + domain, seen);     // and the tab and the list's "add" lead to the new-route form of that domain
         Assert.Contains($"/domains/{domain}", seen);               // the list's domain menu leads to the domain's page
-        foreach (var link in seen)
+        foreach (var link in seen.Where(l => !l.Contains('{')))     // the row menu of a table is a template: its "{id}" is filled in by script
         {
             var r = (await kit.VisitAsync(link, admin)).Response;
             Assert.True(r.StatusCode is HttpStatusCode.OK || (r.StatusCode == HttpStatusCode.SeeOther && r.Headers.Location!.OriginalString.StartsWith('/')), $"{link} answered {(int)r.StatusCode}");
@@ -63,7 +63,7 @@ public partial class MergedPagesTests
                 if (!href.StartsWith("/sign-out") && !href.StartsWith("/api/") && !href.StartsWith("/base/") && !href.StartsWith("/assets")) seen.Add(href);
             }
         foreach (var must in new[] { "/protection", "/statistics", "/apps", "/settings", "/routes", "/domains", "/overview" }) Assert.Contains(seen, l => l == must || l.StartsWith(must + "?") || l.StartsWith(must + "/"));
-        foreach (var link in seen)
+        foreach (var link in seen.Where(l => !l.Contains('{')))     // the row menu of a table is a template: its "{id}" is filled in by script
         {
             var r = (await kit.VisitAsync(link, admin)).Response;
             Assert.True(r.StatusCode is HttpStatusCode.OK || (r.StatusCode == HttpStatusCode.SeeOther && r.Headers.Location!.OriginalString.StartsWith('/')), $"{link} answered {(int)r.StatusCode}");

@@ -74,9 +74,13 @@ public sealed class SettingsPageTests
         PageKit.Dump("settings-proxy", html);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Contains("<h1 class=\"page-title\">Proxy settings</h1>", html);
-        foreach (var card in Cards) Assert.Contains($"action=\"/settings/proxy?g={card}\"", html);
+        // one form for the whole page (UI-26) and its one save in the action pill, which names the form: no button of its own in a card
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "<form [^>]*action=\"/settings/proxy\""));
+        Assert.Contains("id=\"proxy-settings\"", html);
+        Assert.Contains("form=\"proxy-settings\"", html);
+        Assert.Contains("action-pill", html);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "form=\"proxy-settings\""));
         foreach (var key in ProxySettingGroups.Keys) Assert.Contains($"name=\"{key}\"", html);
-        Assert.Equal(Cards.Length, System.Text.RegularExpressions.Regex.Matches(html, "<form [^>]*action=\"/settings/proxy\\?g=").Count);
     }
 
     [Fact]
@@ -111,18 +115,18 @@ public sealed class SettingsPageTests
         var admin = await kit.AdminAsync();
         await kit.PostAsync("/settings/proxy?g=stats", admin, ("stats.enabled", "1"), ("stats.maxMegabytes", "5000"));
         await kit.PostAsync("/settings/proxy?g=gate", admin, ("gate.appUrl", "https://caddy.example.com/"), ("gate.publicPort", "8443"));
-        var (bad, html) = await kit.PostAsync("/settings/proxy?g=certs", admin, ("_form", "certs"), ("acme.issuer", "acme"), ("acme.email", "not an address"), ("acme.directory", "javascript:x"), ("cert.warnDays", "1"), ("cert.criticalDays", "many"));
+        var (bad, html) = await kit.PostAsync("/settings/proxy", admin, ("_form", "proxy-settings"), ("stats.enabled", "1"), ("stats.maxMegabytes", "5000"), ("gate.appUrl", "https://caddy.example.com/"), ("gate.publicPort", "8443"), ("acme.issuer", "acme"), ("acme.email", "not an address"), ("acme.directory", "javascript:x"), ("cert.warnDays", "1"), ("cert.criticalDays", "many"));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, bad.StatusCode);
         foreach (var field in new[] { "acme.email", "acme.directory", "cert.warnDays", "cert.criticalDays" }) Assert.Contains($"id=\"f-{field}-error\"", html);
         Assert.Contains("value=\"not an address\"", html);                                     // what was typed stays
         Assert.Contains("value=\"many\"", html);
         Assert.Equal(0, await kit.Data.ScalarAsync<long>("select count(*) from instance_settings where key like 'acme.%' or key like 'cert.%'", default));
-        // the cards that were not posted show what is stored, not the empty answer of a form they never saw
+        // the cards of the same form that were right show what the form held, which is what is stored
         Assert.Contains("value=\"5000\"", html);
-        Assert.Contains("value=\"https://caddy.example.com\"", html);                          // the rule wrote it without the slash
+        Assert.Contains("value=\"https://caddy.example.com/\"", html);                         // the form holds what was typed (the rule writes it without the slash when it is saved)
         Assert.Contains("value=\"8443\"", html);
         // a number outside its range is refused by the rule of the setting, not by the page
-        var (range, rangeHtml) = await kit.PostAsync("/settings/proxy?g=stats", admin, ("_form", "stats"), ("stats.enabled", "1"), ("stats.maxMegabytes", "0"));
+        var (range, rangeHtml) = await kit.PostAsync("/settings/proxy?g=stats", admin, ("_form", "proxy-settings"), ("stats.enabled", "1"), ("stats.maxMegabytes", "0"));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, range.StatusCode);
         Assert.Contains("id=\"f-stats.maxMegabytes-error\"", rangeHtml);
         // a choice that is none, and a card that does not exist (the limiter is no card of this page: its form is on the protection's)
@@ -130,7 +134,8 @@ public sealed class SettingsPageTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, choice.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await kit.PostAsync("/settings/proxy?g=limiter", admin, ("guard.enabled", "1"))).Response.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await kit.PostAsync("/settings/proxy?g=nothing", admin, ("a", "b"))).Response.StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await kit.PostAsync("/settings/proxy", admin, ("a", "b"))).Response.StatusCode);
+        // the whole form (no group) saves every card by the same rules: a switch it leaves out is off, a number it leaves out takes the default back
+        Assert.Equal(HttpStatusCode.SeeOther, (await kit.PostAsync("/settings/proxy", admin, ("acme.issuer", "acme"), ("stats.maxMegabytes", "300"))).Response.StatusCode);
     }
 
     /// <summary>Every setting of the installation as stored, by key (the whole table: a card must leave every key of every other card as it was).</summary>

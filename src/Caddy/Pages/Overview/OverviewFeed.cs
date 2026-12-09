@@ -23,8 +23,5 @@ internal sealed class RecentChanges(IReadOnlyList<Revision> revisions) : ICompon
         var rows = new List<FeedItem>(revisions.Count);
         foreach (var r in revisions) rows.Add(RevisionFeed.Item(h.Texts, r));
         new LiveFeed("ov.recent", rows) { TitleKey = "ov.recent", Stream = CaddyLive.OverviewPath, Max = 6 }.Write(ref h);
-        h.Open(Tag.Div); h.Class("ov-recent-more"u8);
-        new LinkButton("/routes/history", "ov.recent.all", ButtonKind.Quiet).Write(ref h);
-        h.Close(Tag.Div);
     }
 }
