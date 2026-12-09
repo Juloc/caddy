@@ -9,5 +9,6 @@
 .rt-target { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font-family: var(--font-mono); font-size: var(--text-xs); }
 /* the name column takes a third, so the target, state and access have room; the table's own rule gives it 44% */
 @container t-table (min-width: 800px) {
-  .rt-list .t-explorer .table.rich th.c-title { width: 32%; }
+  .rt-list .t-explorer .table.rich th.c-title { width: 28%; }
+  .rt-list .t-explorer .table.rich th.c-title + th { width: 20%; }     /* the target is read, not guessed: it gets room before the quieter columns */
 }
