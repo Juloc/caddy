@@ -90,7 +90,7 @@ public sealed record TableMenu<TRow>(Func<TRow, Guid> Id, params MenuItem[] Item
 
 /// <summary>
 /// What the app says at the right end of an explorer's one bar (decision 424): a short status (<c>"26 changes"</c>, a <see cref="Say"/> or any component) and, beside it, one action (<c>"Review"</c>) as a link. Plain text and a link, no card of its own.
-/// <paramref name="TextCh"/> reserves the width of the text in characters (a multiple of 4, 4 to 60; 0 = as wide as it is): a text that comes later (a <see cref="Deferred"/>) fills the room and the bar does not move (SHELL-02); the text stands at the right, against the action.
+/// <paramref name="TextCh"/> reserves the width of the text in characters (a multiple of 4, 4 to 60; 0 = as wide as it is; a deferred status that brings its own button counts the button's word too, and the height of a small button is always kept): a text that comes later (a <see cref="Deferred"/>) fills the room and the bar does not move (SHELL-02); the text stands at the right, against the action.
 /// </summary>
 public readonly record struct TableStatus(IComponent Text, string? ActionHref = null, string? ActionKey = null, int TextCh = 0)
 {

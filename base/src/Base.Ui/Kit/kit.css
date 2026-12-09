@@ -2213,7 +2213,8 @@ b-table { display: block; }
 .t-explorer .table-bar .chips.swipe.more-left { -webkit-mask-image: linear-gradient(90deg, transparent, black 24px, black calc(100% - 24px), transparent); mask-image: linear-gradient(90deg, transparent, black 24px, black calc(100% - 24px), transparent); }
 .t-explorer .table-bar .chip { flex: none; white-space: nowrap; }
 .t-explorer .t-select { display: none; flex: none; }
-.table-status { display: flex; flex: none; align-items: center; gap: var(--s3); margin-left: auto; color: var(--text-2); font-size: var(--text-s); white-space: nowrap; }
+.table-status { display: flex; flex: none; align-items: center; gap: var(--s3); margin-left: auto; color: var(--text-2); font-size: var(--text-s); white-space: nowrap; min-height: 32px; }
+/* the status keeps the height of a small button from the start, so a deferred status that brings its own button (text AND action) does not push the bar down when it arrives (SHELL-02, found by Caddy); its width is TextCh */
 .table-status .btn.sm { min-height: 32px; }
 /* a Deferred in the status text is sized to the line it sits in (decision 432): no box, no padding, one short skeleton as high as the text, so no page needs a rule of its own for it */
 .table-status-text b-deferred { display: inline-block; vertical-align: middle; }
@@ -2223,7 +2224,7 @@ b-table { display: block; }
 .table-status-text .deferred-hold { display: inline; height: auto; padding: 0; border: 0; background: none; }
 .table-status-text .deferred-note { display: none; }
 /* a reserved width of the text (TableStatus.TextCh): the room is there before the text is, the text stands against the action (SHELL-02) */
-.table-status-text[class*="tsw-"] { display: inline-block; text-align: right; }
+.table-status-text[class*="tsw-"] { display: inline-flex; align-items: center; justify-content: flex-end; min-height: 32px; text-align: right; }
 .table-status-text[class*="tsw-"] .deferred-box .skeleton { margin-left: auto; }
 .tsw-4 { min-width: 4ch; }
 .tsw-8 { min-width: 8ch; }
