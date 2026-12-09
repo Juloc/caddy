@@ -69,6 +69,9 @@ public readonly record struct TablePanel<TRow>(string Start, string End, Func<TR
 
     /// <summary>Which row is open now (a static lambda); null: none is marked.</summary>
     public Func<TRow, bool>? IsOpen { get; init; }
+
+    /// <summary>Which rows have a panel (a static lambda); null: all. A row without one (a placeholder row of a group, a row of a kind that has no details) has no panel address and a click follows its link, as in a table without a panel (decision 432).</summary>
+    public Func<TRow, bool>? Has { get; init; }
 }
 
 /// <summary>
@@ -93,6 +96,9 @@ public readonly record struct TableStatus(IComponent Text, string? ActionHref = 
 /// <summary>From which width of its own panel a column shows (a container query, as in 0.x: <c>m</c> 800 px, <c>l</c> 1000 px, <c>xl</c> 1200 px); below 640 px the rows have two lines.</summary>
 public enum ColumnFrom { Always, M, L, Xl }
 
+/// <summary>The width of a column on a wide explorer table (decision 431): <see cref="Auto"/> shares what is left (the title takes 44 % then); <see cref="Narrow"/> 8rem for a short value (a place, a number), <see cref="Medium"/> 12rem for a date and time or a short word. The title column with a width no longer takes 44 %; the columns left on Auto share the rest.</summary>
+public enum ColumnWidth { Auto, Narrow, Medium }
+
 /// <summary>
 /// A column: the key of its header text, and how a row writes its cell. <see cref="Link"/> turns the cell into a link to the row's page; <see cref="From"/> shows the column only from a width on;
 /// <see cref="End"/> aligns numbers to the right; <see cref="PhoneHide"/> keeps a column out of the second line of a phone row; <see cref="OwnLine"/> gives a column a line of its own there. The first column is the title of a phone row, the others its second line.
@@ -106,6 +112,12 @@ public readonly record struct Column<TRow>(string HeaderKey, Cell<TRow> Write)
     public ColumnFrom From { get; init; }
     public bool End { get; init; }
     public bool PhoneHide { get; init; }
+
+    /// <summary>The column holds a <see cref="StateTag"/> (<c>StateTag.Write</c>): on a wide table it is as wide as the fixed tag plus the cell's padding, so a tag is never cut by a narrow column (UI-08, decision 429).</summary>
+    public bool State { get; init; }
+
+    /// <summary>A fixed width on a wide explorer table (decision 431); the columns left on <see cref="ColumnWidth.Auto"/> share the rest. Also for the first column.</summary>
+    public ColumnWidth Width { get; init; }
 
     /// <summary>The key of this column in the sort (letters, digits, dashes): its header becomes a link that sorts by it (see <see cref="TableSort"/>). Null: not sortable.</summary>
     public string? SortKey { get; init; }
@@ -334,6 +346,8 @@ public sealed class Table<TRow> : IComponent
             if (c == 0) h.Class("c-title"u8);
             if (col.End) h.Class("r"u8);
             if (col.PhoneHide) h.Class("m-hide"u8);
+            if (col.State && c > 0) h.Class("c-state"u8);
+            if (col.Width == ColumnWidth.Narrow) h.Class("c-w-n"u8); else if (col.Width == ColumnWidth.Medium) h.Class("c-w-m"u8);
             if (c > 0) { var from = FromClass(col.From); if (!from.IsEmpty) h.Class(from); }
             if (col.SortKey is { } sortKey && Sort is { } sort)
             {
@@ -438,19 +452,34 @@ public sealed class Table<TRow> : IComponent
     /// </summary>
     private bool _acts, _switch;      // the end columns of this write: set by Write, read by the heads and the rows
 
+    private int FromColumns()
+    {
+        var n = 0;
+        for (var c = 1; c < columns.Length; c++) if (columns[c].From != ColumnFrom.Always) n++;
+        return n;
+    }
+
     private void WriteGroupHead(ref Html h, TableGroup<TRow> group, int cells)
     {
         // the head has the cells of the rows' own columns at its right end, so a group's buttons and switch stand in the same columns as the switch and the "⋯" of its rows (decision 424, C5)
         var hasActs = _acts;
         var tail = (hasActs ? 1 : 0) + (_switch ? 1 : 0);
         h.Open(Tag.Tr); h.Class("t-group"u8); if (group.Off) h.Class("off"u8); if (group.Open && group.Rows.Count > 0) h.Class("t-open"u8);
-        var lead = cells - tail;
+        // the name spans only the columns that are always there; each column that shows only from a width gets an empty cell of its own with the same class,
+        // so a container query hides it with the column and the buttons and the switch stay in the last visible cells at every width (decision 432)
+        var lead = cells - tail - FromColumns();
         h.Open(Tag.Td); h.Class("c-gname"u8); h.Set(Attr.Colspan, lead < Levels.Length ? Levels[lead] : "9");
         h.Open(Tag.Div); h.Class("t-ghead"u8);
         FoldButton(ref h, group.Open, group.Title);
         h.Open(Tag.Span); h.Class("t-gname"u8); h.Text(group.Title); h.Close(Tag.Span);
         if (group.Count is { } count) { h.Open(Tag.Span); h.Class("t-gcount"u8); h.Number(count); h.Close(Tag.Span); }
         h.Close(Tag.Div); h.Close(Tag.Td);
+        for (var c = 1; c < columns.Length; c++)
+        {
+            var from = FromClass(columns[c].From);
+            if (from.IsEmpty) continue;
+            h.Open(Tag.Td); h.Class(from); h.Close(Tag.Td);
+        }
         if (hasActs)
         {
             h.Open(Tag.Td); h.Class("c-act"u8); h.Open(Tag.Div); h.Class("t-acts"u8);
@@ -523,7 +552,8 @@ public sealed class Table<TRow> : IComponent
     {
         h.Open(Tag.Tr); h.Class("t-row"u8);
         if (off) h.Class("off"u8);
-        if (Panel is { IsOpen: { } isOpen } && isOpen(row)) h.Class("opened"u8);
+        var panelOf = Panel is { } p && (p.Has is not { } hasPanel || hasPanel(row)) ? Panel : null;
+        if (panelOf is { IsOpen: { } isOpen } && isOpen(row)) h.Class("opened"u8);
         if (level > 0)
         {
             h.Class("t-child"u8);
@@ -534,7 +564,7 @@ public sealed class Table<TRow> : IComponent
             if (l > 1 && a < 1) h.Class("t-end1"u8);
             h.Set(DataLevel, Levels[Math.Min(level, Levels.Length - 1)]);
         }
-        if (Panel is { } panel) { var id = panel.Id(row); h.SetUrl(DataPanel, panel.Start, id, panel.End); h.SetValue(DataId, id); }
+        if (panelOf is { } panel) { var id = panel.Id(row); h.SetUrl(DataPanel, panel.Start, id, panel.End); h.SetValue(DataId, id); }
         else if (RowMenu is { } menuOf) h.SetValue(DataId, menuOf.Id(row));
         if (Selection is { } choose)
         {
@@ -551,6 +581,7 @@ public sealed class Table<TRow> : IComponent
             h.Open(Tag.Td);
             if (c == 0) h.Class("c-title"u8); else h.Class("c-col"u8);
             if (col.End) h.Class("r"u8);
+            if (c > 0 && col.State) h.Class("c-state"u8);
             // on a two-line row the other columns stand in the second line of the first cell, so their own cells are hidden there
             if (c > 0) h.Class("m-hide"u8);
             if (c > 0) { var from = FromClass(col.From); if (!from.IsEmpty) h.Class(from); }
@@ -620,6 +651,7 @@ public sealed class Table<TRow> : IComponent
             }
             if (!opened) { h.Open(Tag.Div); h.Class("t-sub-m"u8); opened = true; }
             h.Open(Tag.Span);
+            if (columns[c].State) h.Class("c-state"u8);     // the tag keeps its word; the other parts give way (decision 430)
             WriteCell(ref h, columns[c], row, withLink: false);
             h.Close(Tag.Span);
         }
