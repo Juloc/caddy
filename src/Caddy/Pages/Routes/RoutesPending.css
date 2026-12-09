@@ -3,7 +3,7 @@
 .rt-pending .icon { flex: none; width: 18px; height: 18px; }
 .rt-pending.wait { background: var(--accent-soft); color: var(--on-accent-soft); font-weight: 600; }
 .rt-pending .btn { margin-block: 2px; }
-/* the same news inside the one bar of the routes table: a short text and a button. TextCh holds the text's room; the button's room is held here until the base's TableStatus can hold text and a button (told to base) */
+/* the same news inside the one bar of the routes table: a short text and a button. The base's room (dev.42, TextCh) still let /routes jump (CLS 0.054-0.097, told to base), so the room is held here too */
 .table-status .deferred-box, .table-status .deferred-hold { height: 32px; min-width: 200px; }
 .rt-status { display: inline-flex; align-items: center; gap: var(--s3); color: var(--text-2); font-size: var(--text-s); white-space: nowrap; }
 .rt-status.wait .rt-status-text { color: var(--text); font-weight: 600; }
