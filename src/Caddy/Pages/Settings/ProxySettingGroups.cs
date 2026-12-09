@@ -7,10 +7,13 @@ using Caddy.Statistics;
 
 namespace Caddy.Pages;
 
-/// <summary>One card of the proxy's settings: the settings that go together, drawn by the base's <c>SettingsGroup</c> (plain settings and lists, one to a line), each card one form that posts to <c>/settings/proxy?g=&lt;id&gt;</c>.</summary>
+/// <summary>One card of the proxy's settings: the settings that go together, one section of the base's <c>SettingsForm</c> (plain settings and lists, one to a line); <c>?g=&lt;id&gt;</c> on the page's post saves one card alone.</summary>
 internal sealed record SettingCard(string Id, string TitleKey, IReadOnlyList<SettingField> Fields)
 {
     public static SettingCard Of(string id, string titleKey, params SettingField[] fields) => new(id, titleKey, fields);
+
+    /// <summary>The card as a section of the base's <c>SettingsForm</c>; what "the home network" is, is said once under the card where the addresses of new apps are chosen.</summary>
+    public SettingsSection ToSection() => new(TitleKey, Fields) { NoteKey = Id == ProxySettingGroups.AddressesCard ? "ps.home_note" : null };
 }
 
 /// <summary>
