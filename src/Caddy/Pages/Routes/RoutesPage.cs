@@ -31,6 +31,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
     private RouteList _list = new([], null, 0, false, false, 21);
     private string _q = "", _here = "/routes";
     private string? _filter, _after;
+    private Guid? _open;
     private bool _canWrite;
     private List<TableGroup<RouteNode>> _groups = [];
 
@@ -52,6 +53,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
         if (_q.Length > 100) _q = _q[..100];
         _filter = c.Query("f") is "wait" or "login" or "apps" or "home" or "off" ? c.Query("f") : null;
         _after = c.Query("after");
+        _open = Guid.TryParse(c.Query(TablePanel<RouteNode>.Query), out var panel) ? panel : null;
         _here = c.Here;
         var result = await c.Run(read, new RouteListQuery(_q, _filter, _after));
         if (!result.Ok) { c.Fail(result.Error!); return; }
@@ -127,14 +129,14 @@ public sealed class RoutesPage(ReadRoutes read) : Page
     }
 
     /// <summary>The state in words (KIT-05, UI-08): off, waiting for an apply, or active. A tag with an icon, all of one width.</summary>
-    private static void State(ref Html h, RouteNode n)
+    internal static void State(ref Html h, RouteNode n)
     {
         if (!n.Route!.Enabled) StateTag.Write(ref h, "hidden", "rt.state.off");
         else if (n.Pending) StateTag.Write(ref h, "waiting", "rt.state.wait");
         else StateTag.Write(ref h, "ok", "rt.state.on");
     }
 
-    private static void Protection(ref Html h, RouteNode n)
+    internal static void Protection(ref Html h, RouteNode n)
     {
         var r = n.Route!;
         h.Open(Tag.Span); h.Class("rt-quiet"u8);
@@ -142,7 +144,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
         h.Close(Tag.Span);
     }
 
-    private static void Origin(ref Html h, RouteNode n)
+    internal static void Origin(ref Html h, RouteNode n)
     {
         h.Open(Tag.Span); h.Class("rt-quiet"u8);
         if (n.MadeBy is { } app) h.Text(app); else h.T("rt.origin.manual");
@@ -150,7 +152,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
     }
 
     /// <summary>The days a certificate has left, when it runs out soon (from the days the settings say); a dash otherwise.</summary>
-    private static void Cert(ref Html h, RouteNode n)
+    internal static void Cert(ref Html h, RouteNode n)
     {
         h.Open(Tag.Span); h.Class("rt-quiet"u8);
         if (n.CertDays is not { } days || n.Kind != "host") h.Text("–");
@@ -210,7 +212,9 @@ public sealed class RoutesPage(ReadRoutes read) : Page
             Status = new TableStatus(RoutesPendingStatusPart.Place()),
             Foot = new Pager(_list.Next is { } next ? Address(_filter, next) : null),
             Empty = new EmptyState(Ic.Search, "routes.none.title", "routes.none.text"),
-            // one "⋯" in every row (and a right click) holds edit and delete; the row's name is the link to its page without script (UI-19, UI-22)
+            // a click on a row opens its panel beside the table (UI-22); a row that is no route (a placeholder of a group) has none. The row's name is the link to its page without script (PAGE-01)
+            Panel = new TablePanel<RouteNode>("/routes/", "/panel", static n => n.Route?.Id ?? Guid.Empty) { IsOpen = n => n.Route?.Id == _open, Has = static n => n.Route is not null },
+            // one "⋯" in every row (and a right click) holds edit and delete (UI-19)
             RowMenu = _canWrite ? new TableMenu<RouteNode>(static n => n.Route!.Id,
                 MenuItem.Link("rt.edit", "/routes/" + TableMenu<RouteNode>.IdMark, Ic.Edit),
                 MenuItem.Separator(),
@@ -219,6 +223,9 @@ public sealed class RoutesPage(ReadRoutes read) : Page
             Selection = _canWrite ? new TableSelection<RouteNode>("/routes/bulk", "id", static (ref Html h, RouteNode n) => h.SetValue(Attr.Value, n.Route?.Id ?? Guid.Empty),
                 new BulkAction("rt.enable", "enable", Ic.Check), new BulkAction("rt.disable", "disable", "power"), new BulkAction("common.delete", "delete", Ic.Trash, ButtonKind.QuietDanger)) { Choosable = static n => n.Route is not null } : null,
         }).Class("rt-list"));
+        // without script the page writes the panel itself, from the rows it has (the same builder as the part's)
+        if (_open is { } id && _groups.SelectMany(g => g.Rows).FirstOrDefault(n => n.Route?.Id == id) is { } node)
+            page.Add(RoutePanel.Build(node, _canWrite, Address(_filter, _after)));
         if (!_list.AnyRoute && !filtered)
             page.Add(new EmptyState(Ic.Globe, "routes.empty.title", "routes.empty.text", _canWrite ? "/routes/new" : null, "route.new"));
     }

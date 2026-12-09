@@ -73,8 +73,8 @@ public sealed class ProxySettingsPage(ReadInstallationSettings read, SaveInstall
     {
         // one column of about 720 px (UI-27): the groups are cards under each other, in ONE form, and the one save is the button of the action pill (UI-25, UI-26)
         page.Title("ps.title").Sub("ps.sub").Back("/settings").Layout("narrow stack");
-        page.Add(new ProxySettingsForm([.. ProxySettingGroups.Cards.Select(card => ProxySettingGroups.WithDomains(card, _domains, StoredDomain))], _stored, Form, "/settings/proxy"));
+        page.Add(new SettingsForm([.. ProxySettingGroups.Cards.Select(card => ProxySettingGroups.WithDomains(card, _domains, StoredDomain).ToSection())], _stored, Form, "/settings/proxy"));
         page.Add(new Card("ps.g.protection", new El(Tag.P, new T("ps.protection_note")), new El(Tag.Div, new LinkButton("/protection/rules", "ps.protection_rules", ButtonKind.Neutral) { IconName = Ic.Shield }, new LinkButton("/protection/lists", "ps.protection_lists", ButtonKind.Neutral) { IconName = Ic.List }).Class("form-actions")));
-        page.Add(new ActionBar(null, null, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = ProxySettingsForm.FormId }) { Pill = true });
+        page.Add(new ActionBar(null, null, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = SettingsForm.DefaultId }) { Pill = true });
     }
 }

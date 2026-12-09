@@ -76,10 +76,10 @@ public sealed class SettingsPageTests
         Assert.Contains("<h1 class=\"page-title\">Proxy settings</h1>", html);
         // one form for the whole page (UI-26) and its one save in the action pill, which names the form: no button of its own in a card
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "<form [^>]*action=\"/settings/proxy\""));
-        Assert.Contains("id=\"proxy-settings\"", html);
-        Assert.Contains("form=\"proxy-settings\"", html);
+        Assert.Contains("id=\"settings-form\"", html);
+        Assert.Contains("form=\"settings-form\"", html);
         Assert.Contains("action-pill", html);
-        Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "form=\"proxy-settings\""));
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "form=\"settings-form\""));
         foreach (var key in ProxySettingGroups.Keys) Assert.Contains($"name=\"{key}\"", html);
     }
 
@@ -115,7 +115,7 @@ public sealed class SettingsPageTests
         var admin = await kit.AdminAsync();
         await kit.PostAsync("/settings/proxy?g=stats", admin, ("stats.enabled", "1"), ("stats.maxMegabytes", "5000"));
         await kit.PostAsync("/settings/proxy?g=gate", admin, ("gate.appUrl", "https://caddy.example.com/"), ("gate.publicPort", "8443"));
-        var (bad, html) = await kit.PostAsync("/settings/proxy", admin, ("_form", "proxy-settings"), ("stats.enabled", "1"), ("stats.maxMegabytes", "5000"), ("gate.appUrl", "https://caddy.example.com/"), ("gate.publicPort", "8443"), ("acme.issuer", "acme"), ("acme.email", "not an address"), ("acme.directory", "javascript:x"), ("cert.warnDays", "1"), ("cert.criticalDays", "many"));
+        var (bad, html) = await kit.PostAsync("/settings/proxy", admin, ("_form", "settings-form"), ("stats.enabled", "1"), ("stats.maxMegabytes", "5000"), ("gate.appUrl", "https://caddy.example.com/"), ("gate.publicPort", "8443"), ("acme.issuer", "acme"), ("acme.email", "not an address"), ("acme.directory", "javascript:x"), ("cert.warnDays", "1"), ("cert.criticalDays", "many"));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, bad.StatusCode);
         foreach (var field in new[] { "acme.email", "acme.directory", "cert.warnDays", "cert.criticalDays" }) Assert.Contains($"id=\"f-{field}-error\"", html);
         Assert.Contains("value=\"not an address\"", html);                                     // what was typed stays
@@ -126,7 +126,7 @@ public sealed class SettingsPageTests
         Assert.Contains("value=\"https://caddy.example.com/\"", html);                         // the form holds what was typed (the rule writes it without the slash when it is saved)
         Assert.Contains("value=\"8443\"", html);
         // a number outside its range is refused by the rule of the setting, not by the page
-        var (range, rangeHtml) = await kit.PostAsync("/settings/proxy?g=stats", admin, ("_form", "proxy-settings"), ("stats.enabled", "1"), ("stats.maxMegabytes", "0"));
+        var (range, rangeHtml) = await kit.PostAsync("/settings/proxy?g=stats", admin, ("_form", "settings-form"), ("stats.enabled", "1"), ("stats.maxMegabytes", "0"));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, range.StatusCode);
         Assert.Contains("id=\"f-stats.maxMegabytes-error\"", rangeHtml);
         // a choice that is none, and a card that does not exist (the limiter is no card of this page: its form is on the protection's)
