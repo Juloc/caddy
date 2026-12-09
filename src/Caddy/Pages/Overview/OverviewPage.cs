@@ -35,6 +35,7 @@ public sealed class OverviewPage(ReadOverview overview, ReadTodayNumbers today, 
     public override void Define(PageBody page)
     {
         page.Title("nav.overview");
+        page.Action(new LinkButton("/routes/history", "ov.recent.all", ButtonKind.Quiet));     // the whole history belongs to the page's head, not loose under the cards (UI-24)
         // ONE stream for the page: the three regions and the feed all name CaddyLive.OverviewPath, and the base opens one connection for that address
         page.Add(new Grid("stack l",
             new LiveRegion(OverviewHead.Region, "/overview/head", CaddyLive.OverviewPath, _head is { } view ? new OverviewHead(view, _canApply) : new Deferred("/overview/head", 80, 120)),

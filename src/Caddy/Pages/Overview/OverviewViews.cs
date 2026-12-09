@@ -100,8 +100,9 @@ internal sealed class RequestsTile(TodayNumbers today) : IComponent
         if (today.Requests > 0) h.T("ov.req.errors", "pct", Pct(h.Texts, today.ErrorRate)); else h.T("ov.req.none");
         h.Close(Tag.Span);
         h.Close(Tag.Div);
+        // no chart without data (UI-29): the sentence under the number says it
         var so = HoursSoFar(today.Hours, h.Context.Now);
-        new Spark(so) { Min = 0 }.Write(ref h);
+        if (so.Any(static v => v > 0)) new Spark(so) { Min = 0 }.Write(ref h);
         h.Close(Tag.Div);
         OverviewTile.EndTop(ref h);
         h.Open(Tag.Ul); h.Class("ov-list"u8);
@@ -156,14 +157,15 @@ internal sealed class DataTiles(OverviewData data) : IComponent
         h.Open(Tag.Strong); h.Class("ov-n"u8); h.Number(data.TurnedAway); h.Close(Tag.Strong);
         h.Open(Tag.Span); h.Class("ov-sub"u8); h.T("ov.prot.limited"); h.Text(" · "); h.Plural("ov.prot.active", data.ActiveBlocks); h.Close(Tag.Span);
         h.Close(Tag.Div);
-        new Spark(HoursSoFar(data.TurnedAwayHours, h.Context.Now)) { Min = 0, Tone = "danger" }.Write(ref h);
+        var turned = HoursSoFar(data.TurnedAwayHours, h.Context.Now);
+        if (turned.Any(static v => v > 0)) new Spark(turned) { Min = 0, Tone = "danger" }.Write(ref h);     // no chart without data (UI-29)
         h.Close(Tag.Div);
         OverviewTile.EndTop(ref h);
         h.Open(Tag.Ul); h.Class("ov-list"u8);
         if (data.LastBlocks.Count == 0) OverviewTile.Empty(ref h, "ov.prot.none");
         foreach (var b in data.LastBlocks)
         {
-            h.Open(Tag.Li); h.Class("ov-row"u8); h.Class("block"u8);
+            h.Open(Tag.Li); h.Class("ov-row"u8); h.Class("turned"u8);
             h.Open(Tag.Span); h.Class("ov-row-main"u8);
             h.Open(Tag.Span); h.Class("mono"u8); h.Text(b.Address); h.Close(Tag.Span);
             h.Open(Tag.Span); h.Class("ov-row-sub"u8); ProtectionWords.Why(ref h, b.Source, b.Rule, b.RuleNumbers ?? [], b.Reason); h.Close(Tag.Span);
