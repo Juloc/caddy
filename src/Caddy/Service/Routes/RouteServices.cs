@@ -18,9 +18,18 @@ internal static class RouteRows
     public const int PerPage = 25;   // about 2.5 kB a row (a switch form with its token, the buttons, the marks): twenty-five rows and the shell stay well under the 100 kB of the budget
 
     /// <summary>The columns of a route with the alias <c>r</c>, in the order <see cref="ProxyStore.ReadRoute"/> reads them.</summary>
-    private static readonly string Cols = string.Join(", ", ProxyStore.RouteColumns.Split(", ").Select(c => "r." + c));
+    internal static readonly string Cols = string.Join(", ", ProxyStore.RouteColumns.Split(", ").Select(c => "r." + c));
 
     private const string Host = "(case when r.label = '' then d.name else r.label || '.' || d.name end)";
+
+    /// <summary>The days the certificate of a route's host has left (a host route only; null when none serves it), for the aliases <c>r</c> (route) and <c>d</c> (domain): the list and the panel read it with this one text.</summary>
+    public const string CertDaysSql = $"""
+        case when r.path_prefix = '/' then
+                 (select floor(extract(epoch from c.not_after - now()) / 86400)::int from certificate_checks c
+                  where c.error is null and c.not_after is not null and c.subject = any(c.names)
+                    and c.subject in ({Host}, '*.' || regexp_replace({Host}, '^[^.]*\.', ''))
+                  order by (c.subject = {Host}) desc limit 1) end
+        """;
 
     /// <summary>
     /// The tree order of a domain: the domain's own host first (with its paths), then its subdomains by name ("*" last), each host followed by its paths. A domain without a route is one row of its own (the list without a search or a filter shows it).
@@ -42,11 +51,7 @@ internal static class RouteRows
                  and ($2::text is null or ($2 = 'login' and r.protected) or ($2 = 'apps' and r.made_by is not null) or ($2 = 'home' and r.home_only) or ($2 = 'off' and (not r.enabled or not d.enabled)) or ($2 = 'wait' and r.id = any($3::uuid[]))))
         select {Cols}, d.id as d_id, d.name as d_name, d.enabled as d_on, coalesce(cnt.n, 0) as d_n, g.label as made_label,
                (r.id is not null and not r.removal_asked and (r.made_by is null or coalesce(g.enabled, false))) as eligible,
-               case when r.path_prefix = '/' then
-                 (select floor(extract(epoch from c.not_after - now()) / 86400)::int from certificate_checks c
-                  where c.error is null and c.not_after is not null and c.subject = any(c.names)
-                    and c.subject in ({Host}, '*.' || regexp_replace({Host}, '^[^.]*\.', ''))
-                  order by (c.subject = {Host}) desc limit 1) end as cert_days,
+               {CertDaysSql} as cert_days,
                w.lk, w.s_label, w.pk, w.s_path, w.s_id, live.elem::text as live_json
         from (select * from k
               where $4::text is null or (d_name, lk, s_label, pk, s_path, s_id) > ($4, $5::int, $6, $7::int, $8, $9)
@@ -118,18 +123,11 @@ public sealed class ReadRoutes : Service<RouteListQuery, RouteList>
         var more = window.Items.Count > RouteRows.PerPage;
         var kept = more ? window.Items.Take(RouteRows.PerPage).ToList() : window.Items;
         var next = more ? Cursor.Encode(kept[^1].Cursor) : null;
-        var domains = new Dictionary<Guid, RouteDomain>();
-        var onPage = new List<RouteData>(); var twins = new List<RouteData>();
-        foreach (var x in kept)
-        {
-            if (!domains.ContainsKey(x.Domain.Id)) domains[x.Domain.Id] = x.Domain;
-            if (x.Eligible && x.Route is not null) { onPage.Add(x.Route); if (RoutePending.FromJson(x.LiveJson) is { } twin) twins.Add(twin); }
-        }
-        // what waits for an apply, among these rows: against the twin each route has in the live revision (it came with the rows), or, for the filter, the set that was read before
-        var pending = filter == "wait" ? waiting : RoutePending.Ids(onPage, twins, domains.Values.Select(d => (d.Id, d.Name)));
+        // what waits for an apply, per row: the one rule (RoutePending.For) against the twin the route has in the live revision (it came with the rows); for the filter, the set that was read before already holds it
+        bool Waits(RouteRows.Row x) => x.Route is not null && (filter == "wait" ? waiting.Contains(x.Route.Id) : RoutePending.For(x.Route, x.Eligible, x.LiveJson, x.Domain.Id, x.Domain.Name));
         var m = meta.Items[0];
         var warn = int.TryParse(m.Warn, out var days) ? days : ProxySettingRules.DefaultWarnDays;
-        return new RouteList([.. kept.Select(x => new RouteListRow(x.Domain, x.Route, x.MadeLabel, x.Route is not null && pending.Contains(x.Route.Id), x.CertDays))], next, m.FromApps, m.AnyRoute, m.AnyDomain, warn, m.Home);
+        return new RouteList([.. kept.Select(x => new RouteListRow(x.Domain, x.Route, x.MadeLabel, Waits(x), x.CertDays))], next, m.FromApps, m.AnyRoute, m.AnyDomain, warn, m.Home);
     }
 }
 
@@ -142,6 +140,35 @@ public sealed class ReadRoute : Service<ById, RouteWithApp>
     {
         var rows = await c.Sql.QueryAsync($"select {ProxyStore.RouteColumns}, (select label from app_grants where id = routes.made_by) from routes where id = $1", r => new RouteWithApp(ProxyStore.ReadRoute(r), r.TextOrNull(ProxyStore.RouteColumnCount)), c.Ct, c.In.Id);
         return rows.Count == 1 ? rows[0] : Error.NotFound();
+    }
+}
+
+/// <summary>One route with what its side panel shows beside the list's cells: its domain, whether a change waits for an apply (<see cref="RoutePending.For"/>, the list's rule) and the days its certificate has left (<see cref="RouteRows.CertDaysSql"/>, the list's statement): ONE trip.</summary>
+[NoTool("the panel of one route; ReadRoute gives the data")]
+public sealed class ReadRouteFacts : Service<ById, RouteFacts>
+{
+    public override ServiceInfo Info => new(Op.Read, "proxy.read");
+
+    protected override async ValueTask<Result<RouteFacts>> Run(Call<ById> c)
+    {
+        var batch = c.Sql.Batch();
+        var row = batch.Add($"""
+            select {RouteRows.Cols}, d.id, d.name, d.enabled, (select count(*)::int from routes where domain_id = d.id), g.label,
+                   (not r.removal_asked and (r.made_by is null or coalesce(g.enabled, false))), {RouteRows.CertDaysSql}, live.elem::text
+            from routes r join domains d on d.id = r.domain_id left join app_grants g on g.id = r.made_by
+            left join (select e.elem ->> 'id' as id, e.elem from proxy_state ps join revisions rv on rv.id = ps.live_revision_id and rv.kind <> 'adopt', jsonb_array_elements(rv.data -> 'routes') as e(elem) where ps.id = 1) live on live.id = r.id::text
+            where r.id = $1
+            """, r =>
+            {
+                const int n = ProxyStore.RouteColumnCount;
+                return new RouteRows.Row(ProxyStore.ReadRoute(r), new RouteDomain(r.GetGuid(n), r.GetString(n + 1), r.GetBoolean(n + 2), r.GetInt32(n + 3)), r.TextOrNull(n + 4), r.GetBoolean(n + 5), r.IsDBNull(n + 6) ? null : r.GetInt32(n + 6), [], r.TextOrNull(n + 7));
+            }, c.In.Id);
+        var warn = batch.Add("select value::text from instance_settings where key = 'cert.warnDays'", r => r.TextOrNull(0));
+        await batch.RunAsync(c.Ct);
+        if (row.Items.Count != 1) return Error.NotFound();
+        var x = row.Items[0];
+        var days = int.TryParse(warn.Items.FirstOrDefault(), out var w) ? w : ProxySettingRules.DefaultWarnDays;
+        return new RouteFacts(x.Route!, x.Domain, x.MadeLabel, RoutePending.For(x.Route!, x.Eligible, x.LiveJson, x.Domain.Id, x.Domain.Name), RoutePending.MarkedDays(x.CertDays, days));
     }
 }
 
