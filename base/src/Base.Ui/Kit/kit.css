@@ -2213,9 +2213,9 @@ b-table { display: block; }
 .t-explorer .table-bar .chips.swipe.more-left { -webkit-mask-image: linear-gradient(90deg, transparent, black 24px, black calc(100% - 24px), transparent); mask-image: linear-gradient(90deg, transparent, black 24px, black calc(100% - 24px), transparent); }
 .t-explorer .table-bar .chip { flex: none; white-space: nowrap; }
 .t-explorer .t-select { display: none; flex: none; }
-.table-status { display: flex; flex: none; align-items: center; gap: var(--s3); margin-left: auto; color: var(--text-2); font-size: var(--text-s); white-space: nowrap; min-height: 32px; }
-/* the status keeps the height of a small button from the start, so a deferred status that brings its own button (text AND action) does not push the bar down when it arrives (SHELL-02, found by Caddy); its width is TextCh */
-.table-status .btn.sm { min-height: 32px; }
+.table-status { display: flex; flex: none; align-items: center; gap: var(--s3); margin-left: auto; color: var(--text-2); font-size: var(--text-s); white-space: nowrap; height: 32px; }
+/* the status is as high as a small button from the start, and any button in it (the action, or one a deferred status brings with its text) takes that height, so nothing that arrives pushes the bar down (SHELL-02, found by Caddy); its width is TextCh, which counts the button too */
+.table-status .btn { min-height: 32px; height: 32px; padding-block: 0; font-size: var(--text-s); }
 /* a Deferred in the status text is sized to the line it sits in (decision 432): no box, no padding, one short skeleton as high as the text, so no page needs a rule of its own for it */
 .table-status-text b-deferred { display: inline-block; vertical-align: middle; }
 .table-status-text .deferred-box { display: block; height: auto; padding: 0; border-radius: 0; background: none; box-shadow: none; }
