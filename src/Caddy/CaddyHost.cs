@@ -108,6 +108,9 @@ public static class CaddyHost
         services.AddSingleton<BlockService>();
         services.AddSingleton(sp => { var p = ActivatorUtilities.CreateInstance<ProtectionService>(sp); sp.GetRequiredService<BlockService>().Changed += p.MarkLiveDirty; return p; });
         services.AddSingleton<ConfigFreshness>();
+        services.AddSingleton<ProxyLogBook>();
+        services.AddSingleton<ICertificateEvents>(sp => sp.GetRequiredService<ProxyLogBook>());   // the proxy's own log: the last certificate attempt per name, for the pages that list certificates
+        services.AddHostedService<ProxyLogReader>();
         services.AddSingleton<ProxyStatusService>();
         services.AddSingleton<ProxyLive>();
         services.AddSingleton<Caddy.Live.LiveBeat>(sp => new Caddy.Live.LiveBeat(sp.GetRequiredService<LiveHub>(), sp.GetRequiredService<TextCatalog>(), sp.GetRequiredService<TimeProvider>()));
