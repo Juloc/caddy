@@ -4,6 +4,8 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased (1.0.0-dev.1, running on the server since 2026-12-08)
 
+- **The proxy's own log.** The proxy now writes its errors, its certificate orders and its configuration changes to a file of its own, and the statistics have a tab "Protokoll" that shows them live (with search, pause and download) next to the live requests. After an update the overview says when the proxy still runs the older form of the configuration; "Apply" takes it over (no route changes). Saving new DNS provider keys is one press of the button: the extra page "Confirm it is you" is gone.
+
 - **The new look of the app family.** A text menu at the side, a quieter page in graphite instead of petrol, without the wave in the background; sign-in in two steps (password, then code).
 
 - **Addresses for installed apps.** The Docker app can be connected as an "Installation" (Apps, new): it asks for a proposed address for each app it installs (the app's id on the domain you choose in Settings > Proxy > "Adressen für neue Apps", `todo-2` and so on when it is taken), makes the route with the service it installs and removes it again on uninstall. A route can be limited to the home network (private addresses and your own addresses from Protection): everyone else gets a short 403 before anything else. Such routes show "Heimnetz" in the list and have their own filter; the list is dense on wide screens, without divider lines. Everything an installation makes has the normal protection, and you can still only switch its routes off or delete them. **When updating:** nothing to do; choose the domain for proposals once.
