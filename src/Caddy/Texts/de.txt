@@ -1576,3 +1576,4 @@ st.log.requests = Anfragen
 st.log.title = Protokoll
 st.log.label = Protokoll des Proxys
 st.log.none = Noch keine Zeilen. Der Proxy schreibt sie, sobald er etwas zu sagen hat.
+stepup.for.dns.provider = Diese Schlüssel erreichen das DNS deiner Domains. Mit „Speichern“ bestätigst du, dass du sie hier hinterlegen willst.

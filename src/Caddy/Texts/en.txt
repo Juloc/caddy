@@ -1576,3 +1576,4 @@ st.log.requests = Requests
 st.log.title = Log
 st.log.label = Log of the proxy
 st.log.none = No lines yet. The proxy writes them as soon as it has something to say.
+stepup.for.dns.provider = These keys reach the DNS of your domains. Pressing "Save" confirms that you want them stored here.
