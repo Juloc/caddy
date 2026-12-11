@@ -258,6 +258,53 @@ public class LiveChannelTests
         Assert.Equal(("region", "requests"), (await overview.NextEventAsync())!.Value);                                 // and the overview is told that today's numbers changed
     }
 
+    [Fact]
+    public async Task The_log_tab_has_one_stream_per_chip_that_follows_the_base_live_log_and_a_wrong_chip_or_person_gets_nothing()
+    {
+        var (kit, _) = await ProxyKit.StartAsync();
+        await using var _k = kit;
+        var admin = await kit.AdminAsync();
+        var other = await kit.OtherAsync();
+        using var nobody = await SseStream.OpenAsync(kit, "/api/live/proxylog", null);
+        Assert.Equal(HttpStatusCode.Unauthorized, nobody.Status);
+        using var refused = await SseStream.OpenAsync(kit, "/api/live/proxylog?cat=errors", other);
+        Assert.Equal(HttpStatusCode.Forbidden, refused.Status);                                                 // the permission of the statistics
+        using var unknown = await SseStream.OpenAsync(kit, "/api/live/proxylog?cat=nothing", admin);
+        Assert.Equal(HttpStatusCode.NotFound, unknown.Status);                                                  // a chip that does not exist is no stream
+
+        var dir = Path.Combine(kit.DataDir, "log"); Directory.CreateDirectory(dir);
+        var sp = kit.App.Services;
+        var proxyFile = Path.Combine(dir, "proxy.json");
+        await File.WriteAllTextAsync(proxyFile, "", TestContext.Current.CancellationToken);
+        var proxyReader = new ProxyLogReader(new ProxyLogBook(), sp.GetRequiredService<Base.Web.LiveHub>(), TimeProvider.System, NullLogger<ProxyLogReader>.Instance) { File = proxyFile };
+        proxyReader.Cycle();
+        using var errors = await SseStream.OpenAsync(kit, "/api/live/proxylog?cat=errors", admin);
+        using var certs = await SseStream.OpenAsync(kit, "/api/live/proxylog?cat=certs", admin);
+        using var requests = await SseStream.OpenAsync(kit, "/api/live/proxylog?cat=requests", admin);
+        foreach (var s in new[] { errors, certs, requests }) Assert.Equal(":", (await s.NextAsync())!.Value.Name);
+        await File.AppendAllTextAsync(proxyFile, """{"level":"error","ts":1796000100.0,"logger":"tls.obtain","msg":"will retry","error":"[files.example.com] Obtain: x"}""" + "\n" + """{"level":"info","ts":1796000101.0,"logger":"admin.api","msg":"received request"}""" + "\n", TestContext.Current.CancellationToken);
+        proxyReader.Cycle();
+        var e = (await errors.NextEventAsync())!.Value;
+        Assert.Equal("log", e.Name);                                                                            // an event of the base's live log: {at, text, level}
+        Assert.Contains("\"level\":\"error\"", e.Data); Assert.Contains("will retry", e.Data); Assert.Contains("\"at\":\"2026-", e.Data);
+        Assert.Null(await errors.NextEventAsync(400));                                                           // the configuration line is not an error
+        Assert.Contains("will retry", (await certs.NextEventAsync())!.Value.Data);                              // and the failed order is a certificate line
+        Assert.Null(await certs.NextEventAsync(400));
+
+        // the requests of the access log reach the chip "requests" (not the owner's own)
+        var ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
+        string Line(string ip, string uri, int status) => $"{{\"ts\":{ts.ToString(System.Globalization.CultureInfo.InvariantCulture)},\"request\":{{\"remote_ip\":\"{ip}\",\"method\":\"GET\",\"host\":\"app.example.com\",\"uri\":\"{uri}\",\"headers\":{{\"User-Agent\":[\"Mozilla/5.0\"]}}}},\"resp_headers\":{{\"Content-Type\":[\"text/html\"]}},\"status\":{status},\"size\":321,\"duration\":0.012}}";
+        var file = Path.Combine(dir, "access.json");
+        await File.WriteAllTextAsync(file, Line("198.51.100.20", "/stranger", 404) + "\n" + Line("192.0.2.7", "/mine", 200) + "\n", TestContext.Current.CancellationToken);
+        await kit.DomainAsync("example.com");
+        var reader = new AccessLogReader(sp.GetRequiredService<StatsStore>(), sp.GetRequiredService<Caddy.Protection.ProtectionService>(), sp.GetRequiredService<Base.Web.Settings.SettingsStore>(), TimeProvider.System, NullLogger<AccessLogReader>.Instance, sp.GetRequiredService<LiveBeat>()) { File = file };
+        await reader.CycleAsync(TestContext.Current.CancellationToken);
+        var row = (await requests.NextEventAsync())!.Value;
+        Assert.Equal("log", row.Name);
+        Assert.Contains("GET app.example.com/stranger 404", row.Data); Assert.Contains("\"level\":\"warn\"", row.Data);
+        Assert.Null(await requests.NextEventAsync(400));                                                         // the owner's own request is not shown
+    }
+
     private static async Task WaitUntilAsync(Func<Task<bool>> ready)
     {
         var until = DateTime.UtcNow.AddSeconds(5);
