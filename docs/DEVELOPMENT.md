@@ -13,7 +13,7 @@ The rules for working here are in [CLAUDE.md](../CLAUDE.md) and [base/RULES.md](
 
 ```bash
 docker compose -f docker-compose.yml -f dev/test-caddy.yml up -d --build   # the app on :8080, the test proxy on :18443
-scripts/test.sh                                                             # unit and database tests (the database of the test stack); the page budgets need BASE_TEST_DB, which the script sets to the same database
+scripts/test.sh                                                             # unit and database tests (the database of the test stack); the page budgets need BASE_TEST_DB, which the script sets to the same database; `CADDY_TEST_DB_PORT` names another port (a second test stack), a set `BASE_TEST_DB` wins
 base/tools/check.sh                                                         # the one check before a push: build, file rules, tests (page budgets), walkthrough (needs Docker and Chromium)
 dev/smoke.sh                                                                # the proof by running, one script per area:
 dev/smoke-gate.sh; dev/smoke-protection.sh; dev/smoke-lists.sh; dev/smoke-apps.sh; dev/smoke-dns.sh
