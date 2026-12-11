@@ -40,6 +40,8 @@ public sealed class ProxyLogTests : IDisposable
         Assert.Equal(ProxyLogKind.Configuration, Entry(Load).Kind);                                         // admin.api
         Assert.Equal(ProxyLogKind.Configuration, Entry(Servers).Kind);                                      // http: servers that stop and start with a load
         Assert.Equal(ProxyLogKind.Configuration, Entry(Saved).Kind);
+        Assert.Equal(ProxyLogKind.Configuration, Entry("""{"level":"info","ts":1796000403.0,"logger":"http.log","msg":"server running","name":"main","protocols":["h1","h2"]}""").Kind);   // what the file really holds after a load
+        Assert.Equal(ProxyLogKind.Other, Entry("""{"level":"info","logger":"http.log.access.main","msg":"handled request"}""").Kind);
         Assert.Equal(ProxyLogKind.Certificate, Entry(Plain).Kind);                                          // tls.cache.maintenance is tls.*
         Assert.Equal(ProxyLogKind.Error, Entry(Upstream).Kind);                                             // http.log.error at level error
         Assert.Equal(ProxyLogKind.Configuration, Entry(Debug).Kind);
