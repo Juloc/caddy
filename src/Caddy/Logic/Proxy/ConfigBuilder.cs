@@ -464,6 +464,18 @@ public static class ConfigBuilder
 
     // ---------- logging
 
+    /// <summary>The name of the second Caddy log: everything the proxy says about itself (errors, certificates, configuration), never the requests.</summary>
+    public const string ProxyLog = "proxy";
+    /// <summary>The file name of the proxy's own log, in the folder of the access log (the folder both are shared in).</summary>
+    public const string ProxyLogFileName = "proxy.json";
+
+    /// <summary>The proxy's own log file: <c>proxy.json</c> in the folder of the access log (a path of the proxy's container, so always slashes).</summary>
+    public static string ProxyLogPath(string accessLogFile)
+    {
+        var cut = accessLogFile.LastIndexOf('/');
+        return (cut >= 0 ? accessLogFile[..(cut + 1)] : "") + ProxyLogFileName;
+    }
+
     private static JsonObject Logging(ProxySettings settings) => new()
     {
         ["logs"] = new JsonObject
@@ -484,6 +496,15 @@ public static class ConfigBuilder
                         ["resp_headers>Set-Cookie"] = new JsonObject { ["filter"] = "delete" },
                     },
                 },
+            },
+            // the proxy's own words (errors, certificates, the configuration): all but the requests. No log named "default" is defined, so stderr (docker logs) goes on as before:
+            // Caddy's default log leaves out only what another log INCLUDES by name, and this one includes nothing. Small on purpose (10 MB, three files): the app shows the last lines.
+            [ProxyLog] = new JsonObject
+            {
+                ["exclude"] = new JsonArray("http.log.access"),
+                ["level"] = "INFO",
+                ["writer"] = new JsonObject { ["output"] = "file", ["filename"] = ProxyLogPath(settings.LogFile), ["mode"] = "0640", ["roll"] = true, ["roll_size_mb"] = 10, ["roll_keep"] = 3 },
+                ["encoder"] = new JsonObject { ["format"] = "json" },
             },
         },
     };

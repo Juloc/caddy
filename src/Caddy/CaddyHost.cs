@@ -107,6 +107,7 @@ public static class CaddyHost
         services.AddSingleton<OwnerAddresses>();
         services.AddSingleton<BlockService>();
         services.AddSingleton(sp => { var p = ActivatorUtilities.CreateInstance<ProtectionService>(sp); sp.GetRequiredService<BlockService>().Changed += p.MarkLiveDirty; return p; });
+        services.AddSingleton<ConfigFreshness>();
         services.AddSingleton<ProxyStatusService>();
         services.AddSingleton<ProxyLive>();
         services.AddSingleton<Caddy.Live.LiveBeat>(sp => new Caddy.Live.LiveBeat(sp.GetRequiredService<LiveHub>(), sp.GetRequiredService<TextCatalog>(), sp.GetRequiredService<TimeProvider>()));

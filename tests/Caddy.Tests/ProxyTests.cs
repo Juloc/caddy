@@ -320,6 +320,66 @@ public class ProxyTests
     }
 
     [Fact]
+    public void The_proxy_log_leaves_out_the_requests_and_rolls_small_next_to_the_access_log()
+    {
+        var logs = Doc(Build(Snap([])))["logging"]!["logs"]!.AsObject();
+        Assert.Equal(["access", "proxy"], logs.Select(l => l.Key).Order());   // no log named "default": stderr goes on as before
+        var proxy = logs["proxy"]!;
+        Assert.Equal(["http.log.access"], proxy["exclude"]!.AsArray().Select(x => (string)x!));
+        Assert.Null(proxy["include"]);
+        Assert.Equal("INFO", (string)proxy["level"]!);
+        Assert.Equal("json", (string)proxy["encoder"]!["format"]!);
+        var w = proxy["writer"]!.AsObject();
+        Assert.Equal("file", (string)w["output"]!);
+        Assert.Equal("/run/caddy/logs/proxy.json", (string)w["filename"]!);
+        Assert.Equal("0640", (string)w["mode"]!);
+        Assert.True((bool)w["roll"]!);
+        Assert.Equal(10, (int)w["roll_size_mb"]!);
+        Assert.Equal(3, (int)w["roll_keep"]!);
+        Assert.Equal(7, w.Count);
+    }
+
+    [Fact]
+    public void The_proxy_log_sits_in_the_folder_of_the_access_log()
+    {
+        Assert.Equal("/var/x/proxy.json", ConfigBuilder.ProxyLogPath("/var/x/access.json"));
+        Assert.Equal("proxy.json", ConfigBuilder.ProxyLogPath("access.json"));
+        var doc = Doc(Build(Snap([]), new ProxySettings(LogFile: "/srv/logs/a.json")))["logging"]!["logs"]!;
+        Assert.Equal("/srv/logs/proxy.json", (string)doc["proxy"]!["writer"]!["filename"]!);
+        Assert.Equal("/srv/logs/a.json", (string)doc["access"]!["writer"]!["filename"]!);
+    }
+
+    [Fact]
+    public void The_access_log_entry_is_what_it_was()
+    {
+        var access = Doc(Build(Snap([])))["logging"]!["logs"]!["access"]!;
+        Assert.Equal(["http.log.access.main"], access["include"]!.AsArray().Select(x => (string)x!));
+        Assert.Null(access["exclude"]);
+        var w = access["writer"]!;
+        Assert.Equal("/run/caddy/logs/access.json", (string)w["filename"]!);
+        Assert.Equal("0640", (string)w["mode"]!);
+        Assert.Equal(100, (int)w["roll_size_mb"]!);
+        Assert.Equal(10, (int)w["roll_keep"]!);
+        Assert.Equal("filter", (string)access["encoder"]!["format"]!);
+    }
+
+    [Fact]
+    public void A_changed_builder_is_told_from_the_live_revisions_own_data_and_settings()
+    {
+        var data = Snap([WildcardDomain()], Proxy(WildcardDomain()));
+        var settings = new ProxySettings();
+        var digest = Build(data, settings).Digest;
+        Assert.False(ConfigFreshness.Compare(data, settings, digest));          // the same builder: not behind
+        Assert.True(ConfigFreshness.Compare(data, settings, "an-older-document"));   // another document for the same data: behind
+        Assert.Null(ConfigFreshness.Compare(null, settings, digest));           // an adopted proxy has no data: not told
+        var known = new ConfigFreshness();
+        known.Set(digest, true);
+        Assert.True(known.Behind(digest));
+        Assert.False(known.Behind("another-digest"));   // after an apply the live digest is another one: not behind
+        Assert.False(known.Behind(null));
+    }
+
+    [Fact]
     public void A_document_from_caddy_is_brought_into_the_same_form()
     {
         var c = Build(Snap([WildcardDomain()], Proxy(WildcardDomain())));
