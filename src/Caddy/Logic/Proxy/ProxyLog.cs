@@ -22,8 +22,8 @@ public sealed record ProxyLogEntry(long Seq, DateTimeOffset At, string Level, st
 
 /// <summary>
 /// Reads one JSON line of Caddy's own log (<c>proxy.json</c>, see <see cref="ConfigBuilder.ProxyLog"/>). Pure: no file, no clock. A line that is not JSON of Caddy's shape is shown as it is at level info rather than lost.
-/// The groups: Error is level error or worse; Certificate is the logger <c>tls</c>, <c>tls.*</c> and <c>http.acme_client*</c>; Configuration is <c>admin</c> and <c>admin.*</c> (a load, a change) and <c>http</c> (the servers that start and stop
-/// when a configuration is loaded), <c>http.auto_https</c>.
+/// The groups: Error is level error or worse; Certificate is the logger <c>tls</c>, <c>tls.*</c> and <c>http.acme_client*</c>; Configuration is <c>admin</c> and <c>admin.*</c> (a load, a change) and <c>http</c> and <c>http.log</c> (the servers that start and stop
+/// when a configuration is loaded: "server running"), <c>http.auto_https</c>. Caddy's admin API logs only to the default log (stderr), so <c>admin.api</c> lines are not in this file.
 /// </summary>
 public static partial class ProxyLogParser
 {
@@ -57,7 +57,7 @@ public static partial class ProxyLogParser
         var kind = ProxyLogKind.Other;
         if (LevelWord(level) == "error") kind |= ProxyLogKind.Error;
         if (logger == "tls" || logger.StartsWith("tls.", StringComparison.Ordinal) || logger.StartsWith("http.acme_client", StringComparison.Ordinal)) kind |= ProxyLogKind.Certificate;
-        if (logger == "admin" || logger.StartsWith("admin.", StringComparison.Ordinal) || logger == "http" || logger == "http.auto_https" || msg.StartsWith("autosaved config", StringComparison.Ordinal)) kind |= ProxyLogKind.Configuration;
+        if (logger == "admin" || logger.StartsWith("admin.", StringComparison.Ordinal) || logger == "http" || logger == "http.log" || logger == "http.auto_https" || msg.StartsWith("autosaved config", StringComparison.Ordinal)) kind |= ProxyLogKind.Configuration;
         return kind;
     }
 
