@@ -43,7 +43,7 @@ public sealed class DeskDock(string side, IReadOnlyList<AppEntry> pinned, string
                 var item = new Inline((ref Html i) =>
                 {
                     i.Open(Tag.A); i.Class("d-dk"u8); i.Set(Attr.Href, app.Href); if (!Base.Service.RequestChecks.IsLocalPath(app.Href)) i.NewTab(); i.Set(Attr.AriaLabel, app.Name); i.Set(Attr.Title, app.Name); MarkFrame(ref i, app, dock: true);
-                    new AppIcon(app.IconHref, app.Name).Write(ref i);
+                    new AppIcon(app).Write(ref i);
                     i.Close(Tag.A);
                 });
                 new ContextMenu("dock", DeskMenus.DockItem(app, act), item) { Class = "d-item" }.Write(ref w);
