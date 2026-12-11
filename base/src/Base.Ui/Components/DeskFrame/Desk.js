@@ -228,9 +228,9 @@ class BDesk extends HTMLElement {
     win.dataset.href = href;
     const label = win.querySelector('.d-wbar b');
     if (label) label.textContent = name;
-    const icon = win.querySelector('.d-wbar img');
-    const source = link.querySelector('img')?.getAttribute('src');
-    if (icon && source) icon.setAttribute('src', source);
+    const icon = win.querySelector('.d-wbar .ico');
+    const source = link.querySelector('.ico');
+    if (icon && source) icon.replaceWith(source.cloneNode(true));       // the themed icon of the app (decision 468), copied, never made from text
     const open = win.querySelector('.d-wbar a.menu-item');
     if (open) { open.setAttribute('href', href); open.setAttribute('target', '_blank'); open.setAttribute('rel', 'noopener noreferrer'); }
     const n = this.#all.length % 6;
