@@ -23,9 +23,17 @@ public class LiveRowsTests
     {
         var row = LogFeed.Item(Line(404, "DE"));
         Assert.Equal("GET app.example.com/p/1", row.Title);
-        Assert.Equal("09:05:07", row.Time);
+        Assert.Equal("2026-12-01T09:05:07Z", row.Time);                                                      // no zone: the moment, the page's script writes it in the person's zone
         Assert.Equal("404 · 198.51.100.7 \U0001F1E9\U0001F1EA DE · 42 ms", row.Meta);
         Assert.Equal("200 · 198.51.100.7 · 42 ms", LogFeed.Item(Line(200)).Meta);                              // no country, no flag
+    }
+
+    [Fact]
+    public void The_time_of_a_row_is_written_in_the_zone_it_is_given()
+    {
+        var berlin = TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin");
+        Assert.Equal("10:05:07", LogFeed.Item(Line(200), berlin).Time);
+        Assert.Equal("09:05:07", LogFeed.Item(Line(200), TimeZoneInfo.Utc).Time);
     }
 
     [Theory]
