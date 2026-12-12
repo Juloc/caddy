@@ -145,7 +145,8 @@ public sealed class ReadAllCertificates(CertificateService certificates, ProxySt
         var ordered = rows.OrderBy(r => r.DaysLeft ?? int.MaxValue).ThenBy(r => r.Subject, StringComparer.Ordinal).ToList();
         var from = int.TryParse(c.In.Cursor, out var n) && n > 0 ? Math.Min(n, ordered.Count) : 0;
         var page = ordered.Skip(from).Take(PerPage).ToList();
-        var attempts = await events.LastAttemptsAsync([.. page.Select(r => r.Subject)], c.Ct);
+        var attempts = new Dictionary<string, CertificateAttempt>(StringComparer.OrdinalIgnoreCase);
+        foreach (var r in page) if (events.Last(r.Subject) is { } e) attempts[r.Subject] = CertificateAttempt.From(e);   // the proxy's own log (memory, no query)
         var lines = page.Select(r => new CertificateLine(r, DomainOf(r.Subject), attempts.TryGetValue(r.Subject, out var a) ? a : null)).ToList();
         return new CertificateOverview(lines, attempts.Count > 0, from + PerPage < ordered.Count ? from + PerPage : null, ordered.Count);
     }

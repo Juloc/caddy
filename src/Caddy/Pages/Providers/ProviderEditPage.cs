@@ -1,12 +1,13 @@
 using Base.Core;
 using Base.Ui;
+using Caddy.Proxy;
 using Caddy.Services;
 
 namespace Caddy.Pages;
 
 /// <summary>
 /// "Edit provider" as a page of its own (the page frame with a way back, a card with the form; Escape and "Back" leave it): name, customer number, and new keys when they are given. Without keys it is a plain change (UpdateProvider); with keys it is the step that reaches the DNS of the domains and asks the person to confirm who they are
-/// first (ReplaceProviderKeys, AUTH-15). Delete is the question before it, bottom left.
+/// first (ReplaceProviderKeys, AUTH-15): the button "Save" of the form is that confirmation (Form.Confirms, decision 465), so there is one press and no confirm page. Delete is the question before it, bottom left.
 /// </summary>
 [Page("/providers/{id:guid}/edit", "dns.write", KeepOnStepUp = ["label", "customerNumber"])]
 public sealed class ProviderEditPage(ReadProvider read, UpdateProvider update, ReplaceProviderKeys replace) : Page
@@ -40,7 +41,7 @@ public sealed class ProviderEditPage(ReadProvider read, UpdateProvider update, R
             new LinkButton($"/providers/{p.Id}/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash },
             new LinkButton("/providers", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X },
             new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check }).Class("cluster"));
-        page.Add(new Card(null, new Form($"/providers/{p.Id}/edit", [.. body])));
+        page.Add(new Card(null, new Form($"/providers/{p.Id}/edit", [.. body]) { Confirms = ProxyInput.StepUpPurpose }));   // the press of "Save" confirms new keys (decision 465); without keys no step asks for it
     }
 
     /// <summary>Links the page's script: Escape leaves the page the way "Back" does (ProviderEditPage.js). Without script the back button and "Cancel" do it.</summary>

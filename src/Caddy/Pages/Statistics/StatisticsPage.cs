@@ -33,6 +33,7 @@ public sealed class StatisticsPage(ReadStatsHosts hosts, ReadLiveLog log) : Page
     public override void Define(PageBody page)
     {
         page.Title("nav.stats").Layout("stack l");
+        page.Add(StatisticsTabs.Bar(log: false));
         page.Add(new StatsFilters(_p, _hosts));
         page.Add(new Grid("st-grid",
             new Deferred(_p.Href("/statistics/view"), 1720, 2400) { Uses = ["p/StatisticsPage.css", "c/Chart.js"] },
