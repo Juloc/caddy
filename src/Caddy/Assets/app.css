@@ -22,4 +22,7 @@
 @media (max-width: 599px) {
   .sheet-foot:has(> .sheet-foot-start) .sheet-foot-end > a.btn:has(> .icon) { flex: none; width: var(--touch); padding: 0; gap: 0; font-size: 0; }
   .sheet-foot:has(> .sheet-foot-start) .sheet-foot-end > a.btn:has(> .icon) > .icon { font-size: 1rem; }
+  .sheet-foot:has(> .sheet-foot-start) .sheet-foot-end { flex: 1 1 0; min-width: 0; flex-wrap: nowrap; }
+  .sheet-foot:has(> .sheet-foot-start) .btn-split { flex: 1 1 0; min-width: 0; }
+  .sheet-foot:has(> .sheet-foot-start) .btn-split > .btn:first-child { min-width: 0; white-space: normal; }
 }
