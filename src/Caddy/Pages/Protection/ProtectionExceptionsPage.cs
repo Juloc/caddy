@@ -17,11 +17,12 @@ internal sealed record ExRow(string Kind, string Address, string Note)
 /// (a small form); the add form is its own page. Every rule of an exception is the stores': the page only lists.
 /// </summary>
 [Page("/protection/exceptions", "protection.read")]
-public sealed class ProtectionExceptionsPage(ReadExceptions read) : Page
+public sealed class ProtectionExceptionsPage(ReadExceptions read, ReadSignIns signIns) : Page
 {
     private ExceptionsData _data = new([], [], null, false);
     private bool _canWrite;
     private List<ExRow> _rows = [];
+    private SignInsData _signIns = new([], []);
 
     public override async ValueTask Load(PageContext c)
     {
@@ -31,6 +32,7 @@ public sealed class ProtectionExceptionsPage(ReadExceptions read) : Page
         _data = result.Value;
         _rows = [.. _data.Allowlist.Select(a => new ExRow(ExRow.List, a, "")), .. _data.Trusted.Select(t => new ExRow(ExRow.Trusted, t.Address, t.Note))];
         if (!_data.Continued) { _rows.Add(new ExRow(ExRow.Auto, "ex.server", "")); _rows.Add(new ExRow(ExRow.Auto, "ex.ddns", "")); _rows.Add(new ExRow(ExRow.Auto, "ex.devices", "")); }
+        if (!_data.Continued && await c.Run(signIns, default(None)) is { Ok: true } found) _signIns = found.Value;      // the section under the list
     }
 
     private static void Address(ref Html h, ExRow r)
@@ -66,6 +68,7 @@ public sealed class ProtectionExceptionsPage(ReadExceptions read) : Page
             new("pr.col.origin", static (ref Html h, ExRow r) => Origin(ref h, r)) { From = ColumnFrom.M, PhoneHide = true },
         ], "pr.tab.exceptions") { LabelKey = "pr.tab.exceptions", Actions = Buttons });
         page.Add(new Pager(_data.Next is { } next ? "/protection/exceptions?after=" + next : null));
+        if (!_data.Continued) page.Add(new SignInsSection(_signIns, _canWrite).Section());
     }
 }
 

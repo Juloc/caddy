@@ -1,4 +1,5 @@
 using Base.Core;
+using Base.Service;
 using Base.Ui;
 using Caddy.Protection;
 using Caddy.Services;
@@ -10,9 +11,10 @@ namespace Caddy.Pages;
 /// limiter refuses on its own, and the blocks in force, twenty-five to a page by cursor, with the choice of rows for releasing several at once. One call, one trip; every rule of blocking is the stores' (nothing is decided here).
 /// </summary>
 [Page("/protection", "protection.read")]
-public sealed class ProtectionPage(ReadBlocksPage read, TimeProvider clock) : Page
+public sealed class ProtectionPage(ReadBlocksPage read, ReadSuggestions suggest, TimeProvider clock) : Page
 {
     private BlocksPageData _data = null!;
+    private SuggestionsData _suggestions = new([], []);
     private bool _canWrite;
     private string _here = "/protection", _span = "today";
     private DateTimeOffset _now;
@@ -26,6 +28,7 @@ public sealed class ProtectionPage(ReadBlocksPage read, TimeProvider clock) : Pa
         var result = await c.Run(read, new BlocksQuery(_span, c.Query("after")));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _data = result.Value;
+        if (!_data.Continued && await c.Run(suggest, default(None)) is { Ok: true } found) _suggestions = found.Value;     // the section under the blocks (kept in memory, no trip)
     }
 
     private void Address(ref Html h, BlockView b) => ProtectionWords.Address(ref h, b.Address, b.Country);
@@ -83,6 +86,7 @@ public sealed class ProtectionPage(ReadBlocksPage read, TimeProvider clock) : Pa
             Selection = _canWrite ? new TableSelection<BlockView>("/protection/blocks/bulk", "id", static (ref Html h, BlockView b) => h.SetValue(Attr.Value, b.Id), new BulkAction("prot.release", "release", "x")) : null,
         });
         page.Add(new Pager(_data.Next is { } next ? "/protection?" + (_span == "today" ? "" : BackSpans.Param + "=" + _span + "&") + "after=" + next : null));
+        if (!_data.Continued) page.Add(new SuggestionsSection(_suggestions, _canWrite).Section());
     }
 
     private Column<BlockView>[] Columns() =>

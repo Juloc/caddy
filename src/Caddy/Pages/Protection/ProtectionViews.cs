@@ -11,10 +11,10 @@ internal sealed class ProtectionStyle : IComponent
     public void Write(ref Html h) => h.Use("p/Protection.css");
 }
 
-/// <summary>What every protection page shares: the heading and the tabs, one page for each (a tab is a link, so each costs its own read and works without script). The block lists and the countries are two of them, as 0.x had them under one tab.</summary>
+/// <summary>What every protection page shares: the heading and the four tabs, one page for each (a tab is a link, so each costs its own read and works without script). Suggestions sit under the blocks, the block lists and the countries under the rules, the unknown sign-ins under the exceptions (user test C5); the old addresses lead there.</summary>
 internal static class ProtectionFrame
 {
-    public const string Blocks = "blocks", Suggestions = "suggestions", Events = "events", Rules = "rules", Lists = "lists", Countries = "countries", Exceptions = "exceptions", SignIns = "signins";
+    public const string Blocks = "blocks", Events = "events", Rules = "rules", Exceptions = "exceptions";
 
     public static void Add(PageBody page, string tab)
     {
@@ -22,13 +22,9 @@ internal static class ProtectionFrame
         page.Add(new ProtectionStyle());
         page.Add(new Tabs("nav.protection",
             new NavLink("/protection", "pr.tab.blocks", tab == Blocks),
-            new NavLink("/protection/suggestions", "pr.tab.suggest", tab == Suggestions),
             new NavLink("/protection/events", "pr.tab.events", tab == Events),
             new NavLink("/protection/rules", "pr.tab.rules", tab == Rules),
-            new NavLink("/protection/lists", "pr.tab.block_lists", tab == Lists),
-            new NavLink("/protection/countries", "pr.tab.countries", tab == Countries),
-            new NavLink("/protection/exceptions", "pr.tab.exceptions", tab == Exceptions),
-            new NavLink("/protection/signins", "pr.tab.signins", tab == SignIns)));
+            new NavLink("/protection/exceptions", "pr.tab.exceptions", tab == Exceptions)));
     }
 }
 
@@ -104,7 +100,7 @@ internal static class ProtectionHeadView
         new NumberBox("lock", head.ActiveBlocks, "pr.n.active"),
         new NumberBox("x-circle", head.Blocked, "pr.n.blocked"),
         new NumberBox("bolt", head.Limited, "pr.n.limited"),
-        new NumberBox("alert", head.Suggestions, "pr.n.suggest", "/protection/suggestions"));
+        new NumberBox("alert", head.Suggestions, "pr.n.suggest", "/protection#suggestions"));
 
     public static string ChartAddress(string span) => span == "today" ? "/protection/chart" : "/protection/chart?" + BackSpans.Param + "=" + span;
 
