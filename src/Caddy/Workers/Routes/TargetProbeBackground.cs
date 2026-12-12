@@ -6,7 +6,7 @@ namespace Caddy.Proxy;
 /// Every minute: a plain TCP connect (two seconds at most, eight at a time, no byte sent) to the upstream of every enabled proxy route, and the results into <see cref="TargetProbes"/> (memory only). The list of what is asked is read from the stored routes
 /// every round, so nothing is probed that is not a route (<see cref="TargetProbeRules.Routes"/>).
 /// </summary>
-public sealed class TargetProbeBackground(ProxyStore store, TargetProbes probes, ITargetProber prober, TimeProvider clock, ILogger<TargetProbeBackground> log) : BackgroundService
+public sealed class TargetProbeBackground(ProxyStore store, TargetProbes probes, ITargetProber prober, TimeProvider clock, ILogger<TargetProbeBackground> log, TargetView? view = null, ProxyLive? live = null) : BackgroundService
 {
     public static readonly TimeSpan Every = TimeSpan.FromSeconds(60);
     public const int AtOnce = 8;
@@ -30,7 +30,14 @@ public sealed class TargetProbeBackground(ProxyStore store, TargetProbes probes,
             }
             finally { gate.Release(); }
         }));
+        // the head of the overview shows how many targets do not answer: when that number moved, the live channel tells it to look again
+        if (view is not null && live is not null)
+        {
+            var down = view.DownIds().Count;
+            if (down != _lastDown) { _lastDown = down; live.Touch(); }
+        }
     }
+    private int _lastDown;
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
