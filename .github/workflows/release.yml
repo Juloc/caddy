@@ -1,11 +1,11 @@
 # Publishes the two images of a release: ghcr.io/juloc/caddy:<version> (the app) and ghcr.io/juloc/caddy-proxy:<version> (Caddy with the two modules).
-# Runs only for a version tag (v0.1.0); the tag must equal the version in Directory.Build.props, so an image never carries a version that is not the one in the code.
+# Runs for a version tag (v1.2.3) and for a dev tag (v1.2.3-dev.4); the tag must equal the version in Directory.Build.props, so an image never carries a version that is not the one in the code.
 # Nothing is pushed from a developer's machine. The deploy/stack/docker-compose.yml pins the tags this workflow makes.
 name: release
 
 on:
   push:
-    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+-dev.[0-9]+"]
 
 permissions:
   contents: read
