@@ -25,8 +25,8 @@ public sealed class CertificatesPage(ReadAllCertificates read, CheckCertificates
             new("cert.col.name", static (ref Html h, CertificateLine l) => { h.Open(Tag.Span); h.Class("mono"u8); h.Text(l.Cert.Subject); h.Close(Tag.Span); }),
             new("cert.col.days", static (ref Html h, CertificateLine l) => CertBadge.Write(ref h, l.Cert, false)) { Width = ColumnWidth.Medium },
             new("cert.col.until", static (ref Html h, CertificateLine l) => { if (l.Cert.NotAfter is { } until) h.On(until); else h.Text("–"); }) { Width = ColumnWidth.Medium },
-            new("cert.col.issuer", static (ref Html h, CertificateLine l) => h.Text(Issuer(l.Cert.Issuer))) { PhoneHide = true },
-            new("cert.col.domain", static (ref Html h, CertificateLine l) => h.Text(l.Domain.Length == 0 ? "–" : l.Domain)) { PhoneHide = true },
+            new("cert.col.issuer", static (ref Html h, CertificateLine l) => h.Text(Issuer(l.Cert.Issuer))) { PhoneHide = true, From = ColumnFrom.Xl },
+            new("cert.col.domain", static (ref Html h, CertificateLine l) => h.Text(l.Domain.Length == 0 ? "–" : l.Domain)) { PhoneHide = true, From = ColumnFrom.L },
             new("cert.col.checked", static (ref Html h, CertificateLine l) => Checked(ref h, l.Cert)) { PhoneHide = true },
         };
         if (attempts) columns.Add(new("cert.col.attempt", static (ref Html h, CertificateLine l) => Attempt(ref h, l.Attempt)) { PhoneHide = true });
@@ -71,9 +71,10 @@ public sealed class CertificatesPage(ReadAllCertificates read, CheckCertificates
 
     public override void Define(PageBody page)
     {
-        page.Title("nav.domains");
+        page.Title("nav.domains").Sub("dm.sub");
         if (_canCheck) page.Action(new PostButton("/certificates", "cert.check") { Kind = ButtonKind.Tonal, Mini = false, IconName = Ic.Refresh, Name = "do", Value = "check" });
         page.Add(new Tabs("dm.tabs", new NavLink("/domains", "nav.domains"), new NavLink("/certificates", "cert.title", true)));
+        page.Add(RoutesPendingPart.Bar());   // the same head as the tab Domains, so the page does not jump between the tabs
         page.Add(new Table<CertificateLine>(_data.Lines, Columns(_data.AnyAttempt), "cert.none") { LabelKey = "cert.title", Empty = new EmptyState(Ic.Lock, "cert.none.title", "cert.none"), Foot = new Pager(_data.Next is { } next ? "/certificates?after=" + next : null) });
     }
 }

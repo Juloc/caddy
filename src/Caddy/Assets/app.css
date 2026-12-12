@@ -9,3 +9,6 @@
 /* faults are raspberry, not the base's red (the same colour as in 0.x; the one more variable COLOR-01 allows) */
 :root { --danger-hue: 5; }
 
+
+/* stopgap for base: a hint under a switch is one cut line in the base (kit.css, .switch-text .field-hint); on Caddy's pages the whole hint stays readable and wraps (user test U8) */
+.switch .switch-text .field-hint { overflow: visible; text-overflow: clip; white-space: normal; }
