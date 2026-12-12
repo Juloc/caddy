@@ -42,9 +42,9 @@ public sealed class RoutesPage(ReadRoutes read, ReadHostRecent recentRead) : Pag
     private static readonly Column<RouteNode>[] Columns =
     [
         new("rt.col.host", static (ref Html h, RouteNode n) => Host(ref h, n)) { Link = static (ref Html h, RouteNode n) => EditLink(ref h, n) },
-        new("rt.col.health", static (ref Html h, RouteNode n) => Health.Write(ref h, n.Target, h.Context.Now, false)) { Width = ColumnWidth.Medium, OwnLine = true },
+        new("rt.col.health", static (ref Html h, RouteNode n) => Health.Write(ref h, n.Target, h.Context.Now, false)) { Width = ColumnWidth.Medium, OwnLine = true, From = ColumnFrom.M },
         new("rt.col.target", static (ref Html h, RouteNode n) => Target(ref h, n)) { Width = ColumnWidth.Medium },
-        new("rt.col.state", static (ref Html h, RouteNode n) => State(ref h, n)) { State = true },
+        new("rt.col.state", static (ref Html h, RouteNode n) => State(ref h, n)) { State = true, From = ColumnFrom.L },
         new("rt.col.protect", static (ref Html h, RouteNode n) => Protection(ref h, n)) { PhoneHide = true, From = ColumnFrom.Xl, Width = ColumnWidth.Narrow },
         new("rt.col.origin", static (ref Html h, RouteNode n) => Origin(ref h, n)) { PhoneHide = true, From = ColumnFrom.Xl, Width = ColumnWidth.Narrow },
         new("rt.col.cert", static (ref Html h, RouteNode n) => Cert(ref h, n)) { PhoneHide = true, From = ColumnFrom.Xl, Width = ColumnWidth.Narrow },
