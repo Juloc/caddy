@@ -10,7 +10,7 @@ namespace Caddy.Pages;
 
 /// <summary>
 /// The proxy's own settings: Caddy's settings of the installation in cards that go together (certificates, the sign-in address, the connection to the proxy, DDNS, custom routes, the statistics, the names apps may not take). The protection's own settings (the limiter, the four rules, the block lists, the countries) are on the Protection pages, one place for each setting; a card here leads to them.
-/// One form holds every card, in one column, and its one save is in the action pill; it posts to this page and saves through <c>SaveInstallationSettings</c>, whose rules decide what is stored (OPS-03): a wrong value is named at its field and nothing is saved. A field left empty (or set to its default) takes
+/// One form holds every card, in one column, and its one save is the button at the end of the page; it posts to this page and saves through <c>SaveInstallationSettings</c>, whose rules decide what is stored (OPS-03): a wrong value is named at its field and nothing is saved. A field left empty (or set to its default) takes
 /// the setting back to its default. What was posted shows what was entered. The base's own pages for the installation stay where they are (<c>/settings/installation</c>, the connections, the people).
 /// </summary>
 [Page("/settings/proxy", BasePermissions.Settings, MaxBody = 16384)]
@@ -75,6 +75,7 @@ public sealed class ProxySettingsPage(ReadInstallationSettings read, SaveInstall
         page.Title("ps.title").Sub("ps.sub").Back("/settings").Layout("narrow stack");
         page.Add(new SettingsForm([.. ProxySettingGroups.Cards.Select(card => ProxySettingGroups.WithDomains(card, _domains, StoredDomain).ToSection())], _stored, Form, "/settings/proxy"));
         page.Add(new Card("ps.g.protection", new El(Tag.P, new T("ps.protection_note")), new El(Tag.Div, new LinkButton("/protection/rules", "ps.protection_rules", ButtonKind.Neutral) { IconName = Ic.Shield }, new LinkButton("/protection/lists", "ps.protection_lists", ButtonKind.Neutral) { IconName = Ic.List }).Class("form-actions")));
-        page.Add(new ActionBar(null, null, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = SettingsForm.DefaultId }) { Pill = true });
+        // a row of its own at the end of the page, not a bar floating over the fields (user test U11: at 375 the bar covered a heading and a label)
+        page.Add(new El(Tag.Div, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = SettingsForm.DefaultId }).Class("form-actions"));
     }
 }
