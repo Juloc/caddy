@@ -29,6 +29,14 @@ public class TargetStatusTests
     }
 
     [Fact]
+    public void A_route_that_is_switched_off_is_off_whatever_the_probe_says_and_never_red()
+    {
+        Assert.Equal(TargetState.Off, TargetRules.Combine(RouteKinds.Proxy, Failed(5), HostSignal.None, Now, active: false).State);
+        Assert.Equal(TargetState.Off, TargetRules.Combine(RouteKinds.Redirect, null, HostSignal.None, Now, active: false).State);
+        Assert.Equal(TargetState.Down, TargetRules.Combine(RouteKinds.Proxy, Failed(5), HostSignal.None, Now, active: true).State);
+    }
+
+    [Fact]
     public void Five_upstream_errors_make_an_answering_target_yellow_four_do_not()
     {
         Assert.Equal(TargetState.Errors, C(Ok(), Sig(errors: 5)).State);

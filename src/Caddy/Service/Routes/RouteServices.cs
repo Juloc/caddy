@@ -130,7 +130,7 @@ public sealed class ReadRoutes(TargetView targets) : Service<RouteListQuery, Rou
         var m = meta.Items[0];
         static string Host(RouteRows.Row x) => x.Route!.Label.Length == 0 ? x.Domain.Name : x.Route.Label + "." + x.Domain.Name;
         var warn = int.TryParse(m.Warn, out var days) ? days : ProxySettingRules.DefaultWarnDays;
-        return new RouteList([.. kept.Select(x => new RouteListRow(x.Domain, x.Route, x.MadeLabel, Waits(x), x.CertDays, x.Route is { } rt ? targets.Of(rt, Host(x)) : null))], next, m.FromApps, m.AnyRoute, m.AnyDomain, warn, m.Home, down.Count);
+        return new RouteList([.. kept.Select(x => new RouteListRow(x.Domain, x.Route, x.MadeLabel, Waits(x), x.CertDays, x.Route is { } rt ? targets.Of(rt, Host(x), x.Domain.Enabled) : null))], next, m.FromApps, m.AnyRoute, m.AnyDomain, warn, m.Home, down.Count);
     }
 }
 
@@ -172,7 +172,7 @@ public sealed class ReadRouteFacts(TargetView targets, Caddy.Statistics.AccessLo
         var x = row.Items[0];
         var host = x.Route!.Label.Length == 0 ? x.Domain.Name : x.Route.Label + "." + x.Domain.Name;
         var days = int.TryParse(warn.Items.FirstOrDefault(), out var w) ? w : ProxySettingRules.DefaultWarnDays;
-        return new RouteFacts(x.Route!, x.Domain, x.MadeLabel, RoutePending.For(x.Route!, x.Eligible, x.LiveJson, x.Domain.Id, x.Domain.Name), RoutePending.MarkedDays(x.CertDays, days), targets.Of(x.Route!, host), reader.RecentFor(host, 10));
+        return new RouteFacts(x.Route!, x.Domain, x.MadeLabel, RoutePending.For(x.Route!, x.Eligible, x.LiveJson, x.Domain.Id, x.Domain.Name), RoutePending.MarkedDays(x.CertDays, days), targets.Of(x.Route!, host, x.Domain.Enabled), reader.RecentFor(host, 10));
     }
 }
 

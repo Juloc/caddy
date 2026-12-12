@@ -1571,6 +1571,7 @@ rt.health.answers = antwortet
 rt.health.errors = antwortet mit Fehlern
 rt.health.down = antwortet nicht
 rt.health.unknown = unbekannt
+rt.health.off = aus
 rt.down.min.one = seit {n} Min.
 rt.down.min.other = seit {n} Min.
 rt.down.hour.one = seit {n} Std.

@@ -1571,6 +1571,7 @@ rt.health.answers = answers
 rt.health.errors = answers with errors
 rt.health.down = does not answer
 rt.health.unknown = unknown
+rt.health.off = off
 rt.down.min.one = since {n} min
 rt.down.min.other = since {n} min
 rt.down.hour.one = since {n} h
