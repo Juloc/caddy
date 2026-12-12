@@ -89,7 +89,7 @@ public sealed class DomainPageTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, wrong.StatusCode);
         var html = await PagesKit.Text(wrong);
         Assert.Contains("value=\"not a domain\"", html);                                           // what was typed comes back
-        Assert.Contains("This is not valid.", html);                                               // at the name
+        Assert.Contains("A domain name like example.com", html);                                               // at the name
         Assert.Contains("Please fill this in.", html);                                             // the provider the DNS proof needs
         Assert.Equal(0, await kit.ScalarAsync<long>("select count(*) from domains"));
 

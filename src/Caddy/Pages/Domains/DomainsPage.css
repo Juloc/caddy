@@ -22,3 +22,6 @@
   .dm-part-k { letter-spacing: 0; }
   .dm-part { min-height: 0; padding: var(--s2) var(--s3); border-radius: 14px; }
 }
+/* nothing is cut in a card at 375: the pill and the date wrap inside the part (user test U9) */
+.dm-part-v .badge { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.dm-part-v .dm-until { min-width: 0; overflow-wrap: anywhere; }

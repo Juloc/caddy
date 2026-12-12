@@ -46,10 +46,10 @@ internal sealed class StatsLogFeed(IReadOnlyList<LiveLine> lines, bool showOwn, 
 {
     public void Write(ref Html h)
     {
-        h.Use("p/StatisticsPage.css");
+        h.Use("p/StatisticsPage.css"); h.Use("p/StatisticsPage.js");
         var rows = new List<FeedItem>(lines.Count);
-        for (var i = lines.Count - 1; i >= 0; i--) rows.Add(Live.LogFeed.Item(lines[i]));            // the newest is on top
-        h.Open(Tag.Aside); h.Class("st-aside"u8);
+        for (var i = lines.Count - 1; i >= 0; i--) rows.Add(Live.LogFeed.Item(lines[i], h.Context.Zone));            // the newest is on top
+        h.Open(Tag.Aside); h.Class("st-aside"u8); h.Set(Attr.Data("zone"), h.Context.Zone.Id);
         new LiveFeed("stats.live", rows) { TitleKey = "stats.live", Stream = showOwn ? CaddyLive.LogAllPath : CaddyLive.LogPath, Max = 60 }.Write(ref h);
         // the stream's topic is made from the caller alone, which knows no host of the address (finding for the base): the log is of every host, and says so when one is chosen
         if (hostChosen) { h.Open(Tag.P); h.Class("st-note"u8); h.T("stats.live_hint"); h.Close(Tag.P); }
