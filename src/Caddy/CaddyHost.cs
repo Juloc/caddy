@@ -34,6 +34,7 @@ public static class CaddyHost
         Description = new Localized("Manages a Caddy reverse proxy: domains, routes and certificates.", "Verwaltet einen Caddy-Reverse-Proxy: Domains, Routen und Zertifikate."),
         Icon = "shield",
         AccentColor = "#1f1f1f",                          // the same colour as --accent-color in Assets/app.css (COLOR-01)
+        Embeddable = true,                                // only the connected, switched-on hub may show Caddy in its desk window (base decisions 464 and 467); without a linked hub nothing changes
         Start = "/overview",                              // the overview is the start page; "/" leads to it (Pages/StartPage.cs)
         Roles = [new AppRole(Roles.Admin, new Localized("Administrator", "Administration"))],
         Migrations = [Migrations],
@@ -43,7 +44,7 @@ public static class CaddyHost
         [
             new("/overview", "nav.overview", "home", "proxy.read"),
             new("/routes", "nav.routes", "list", "proxy.read"),
-            new("/domains", "nav.domains", "globe", "proxy.read"),
+            new("/domains", "nav.domains", "globe", "proxy.read", Also: ["/certificates"]),
             new("/providers", "nav.providers", "key", "dns.read"),
             new("/apps", "nav.apps", "grid", "apps.manage"),
             new("/protection", "nav.protection", "shield", "protection.read"),
@@ -119,6 +120,7 @@ public static class CaddyHost
         services.AddSingleton(sp => new Caddy.Statistics.StatsStore(sp.GetRequiredService<Npgsql.NpgsqlDataSource>(), sp.GetRequiredService<TimeProvider>(), Path.Combine(builder.Configuration["BASE_DATA"] ?? "data", "stats.duckdb")));
         services.AddSingleton<Caddy.Statistics.StatsQuery>();
         services.AddSingleton<Caddy.Shield.RefusalCounter>();
+        services.AddSingleton<Caddy.Statistics.HostActivity>();
         services.AddSingleton<Caddy.Statistics.AccessLogReader>();
         services.AddHostedService(sp => sp.GetRequiredService<Caddy.Statistics.AccessLogReader>());   // the one reader of the access log
         services.AddSingleton<Caddy.Statistics.StatsMaintenance>();
@@ -132,6 +134,7 @@ public static class CaddyHost
         services.AddSingleton<CustomRouteChecker>();
         services.AddSingleton<ICertificateProbe, TlsCertificateProbe>();
         services.AddSingleton<CertificateService>();
+        services.TryAddSingleton<ICertificateEvents, NoCertificateEvents>();   // the last attempts of the proxy: another part fills this from the proxy's log
         services.AddHostedService<CertificateBackground>();
         services.AddSingleton<RevisionStore>();
         services.AddSingleton<IRevisionStore>(sp => sp.GetRequiredService<RevisionStore>());
@@ -149,6 +152,12 @@ public static class CaddyHost
         services.AddSingleton<ApplyEngine>();
         services.AddSingleton<ApplyRunner>();
         services.AddHostedService<ProxyBackground>();
+        // the target check: a plain TCP connect to the upstream of every enabled proxy route once a minute, the results in memory
+        services.AddSingleton<TargetProbes>();
+        services.AddSingleton<TargetView>();
+        services.TryAddSingleton<ITargetProber, TcpTargetProber>();
+        services.AddSingleton<TargetProbeBackground>();
+        services.AddHostedService(sp => sp.GetRequiredService<TargetProbeBackground>());
         // the apps of the family (milestone 7): the grants, the door with its limits, and the one worker that applies what the apps asked
         services.AddSingleton<AppStore>();
         services.AddSingleton<AppLimiter>();

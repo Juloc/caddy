@@ -19,6 +19,7 @@ public sealed class OverviewPage(ReadOverview overview, ReadTodayNumbers today, 
     private TodayNumbers _today = null!;
     private Proxy.ProxyLiveView? _head;
     private bool _canApply;
+    private int _down;
 
     public override async ValueTask Load(PageContext c)
     {
@@ -29,7 +30,7 @@ public sealed class OverviewPage(ReadOverview overview, ReadTodayNumbers today, 
         if (!numbers.Ok) { c.Fail(numbers.Error!); return; }
         var view = await c.Run(head, new HeadIn(CachedOnly: true));
         if (!view.Ok) { c.Fail(view.Error!); return; }
-        _data = data.Value; _today = numbers.Value; _head = view.Value.View;
+        _data = data.Value; _today = numbers.Value; _head = view.Value.View; _down = view.Value.Down;
     }
 
     public override void Define(PageBody page)
@@ -38,7 +39,7 @@ public sealed class OverviewPage(ReadOverview overview, ReadTodayNumbers today, 
         page.Action(new LinkButton("/routes/history", "ov.recent.all", ButtonKind.Quiet));     // the whole history belongs to the page's head, not loose under the cards (UI-24)
         // ONE stream for the page: the three regions and the feed all name CaddyLive.OverviewPath, and the base opens one connection for that address
         page.Add(new Grid("stack l",
-            new LiveRegion(OverviewHead.Region, "/overview/head", CaddyLive.OverviewPath, _head is { } view ? new OverviewHead(view, _canApply) : new Deferred("/overview/head", 80, 120)),
+            new LiveRegion(OverviewHead.Region, "/overview/head", CaddyLive.OverviewPath, _head is { } view ? new OverviewHead(view, _canApply, _down) : new Deferred("/overview/head", 80, 120)),
             new Grid("ov-tiles", new LiveRegion(RequestsTile.Region, "/overview/requests", CaddyLive.OverviewPath, new RequestsTile(_today)), new LiveRegion(DataTiles.Region, "/overview/tiles", CaddyLive.OverviewPath, new DataTiles(_data))),
             new RecentChanges(_data.Recent)));
     }
@@ -50,17 +51,18 @@ public sealed class OverviewHeadPart(ReadHead read) : Part
 {
     private Proxy.ProxyLiveView? _view;
     private bool _canApply;
+    private int _down;
 
     public override async ValueTask Load(PageContext c)
     {
         _canApply = c.Allows("proxy.apply");
         var result = await c.Run(read, new HeadIn());
         if (!result.Ok) { c.Fail(result.Error!); return; }
-        _view = result.Value.View;
+        _view = result.Value.View; _down = result.Value.Down;
     }
 
     public override string TitleKey => "nav.overview";
-    public override IComponent Define() => new OverviewHead(_view!, _canApply);
+    public override IComponent Define() => new OverviewHead(_view!, _canApply, _down);
 }
 
 /// <summary>The tile of the requests: from memory, so a part that costs the database nothing; the live channel asks for it after every cycle of the access log that read something.</summary>
