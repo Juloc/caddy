@@ -348,7 +348,7 @@ public sealed class DeleteRoute : Service<ById, None>
 [NoTool("the name of a domain for the question before a delete")]
 public sealed class ReadDomainName : Service<ById, string>
 {
-    public override ServiceInfo Info => new(Op.Read, "proxy.read");
+    public override ServiceInfo Info => new(Op.Read, "proxy.read", Area.Admin);
 
     protected override async ValueTask<Result<string>> Run(Call<ById> c)
     {
