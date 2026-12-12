@@ -39,11 +39,13 @@ public sealed class DomainPageTests
         Assert.Equal(("wildcard", "dns", true), (await kit.ScalarAsync<string>("select cert_plan from domains where id = $1", id), await kit.ScalarAsync<string>("select challenge from domains where id = $1", id), await kit.ScalarAsync<bool>("select cover_apex from domains where id = $1", id)));
         Assert.Equal("os,pages", string.Join(',', await kit.ScalarAsync<string[]>("select extra_wildcards from domains where id = $1", id)));
 
-        // the list shows it with its plan and the proof; the address of the domain leads to its first tab
+        // the list shows it with its plan and the proof; the address of the domain is its page
         var list = await kit.PageAsync("/domains", admin);
         Assert.Contains("example.com", list);
         Assert.Contains($"href=\"/domains/{id}\"", list);
-        Assert.Equal($"/domains/{id}/dns", (await kit.GetAsync($"/domains/{id}", admin)).Headers.Location!.OriginalString);
+        Assert.Equal(HttpStatusCode.OK, (await kit.GetAsync($"/domains/{id}", admin)).StatusCode);
+        foreach (var (tab, section) in new[] { ("dns", "dns"), ("certs", "certs"), ("ddns", "ddns"), ("routes", "routes") })   // the old tabs lead to the sections
+            Assert.Equal($"/domains/{id}#{section}", (await kit.GetAsync($"/domains/{id}/{tab}", admin)).Headers.Location!.OriginalString);
 
         // edit: the page shows what is stored; a single-name plan with the HTTP proof leaves out the provider, the apex setting and the extra labels
         var edit = await kit.PageAsync($"/domains/{id}/edit", admin);
@@ -118,37 +120,26 @@ public sealed class DomainPageTests
         await kit.ExecAsync("insert into certificate_checks (subject, probed_host, issuer, not_before, not_after, names, checked_at) values ('*.example.com', 'caddy-probe.example.com', 'CN=Test CA', now() - interval '10 days', now() + interval '50 days 2 hours', '{*.example.com,example.com}', now())");
         await kit.ExecAsync("insert into ddns_jobs (id, domain_id, provider_id, name, record_type, state, last_value, last_run_at) values (gen_random_uuid(), $1, $2, 'home', 'A', 'ok', '198.51.100.7', now())", id, provider);
 
-        foreach (var tab in new[] { "dns", "certs", "ddns", "routes" })
-        {
-            var html = await kit.PageAsync($"/domains/{id}/{tab}", admin);
-            Assert.Contains("<h1", html);
-            Assert.Contains("example.com", html);
-            Assert.Contains($"href=\"/domains/{id}/dns\"", html);                                   // the tabs are links
-            Assert.Contains($"href=\"/domains/{id}/edit\"", html);                                  // and "Edit" is in the head
-            Assert.Contains("*.os.example.com", html);                                              // the extra wildcard is a fact of the head
-            Assert.Contains("DDNS 198.51.100.7", html);
-        }
-        var certs = await kit.PageAsync($"/domains/{id}/certs", admin);
+        var html = await kit.PageAsync($"/domains/{id}", admin);
+        Assert.Contains("<h1", html);
+        Assert.Contains("example.com", html);
+        Assert.Contains($"href=\"/domains/{id}/edit\"", html);                                    // "Edit" is in the head, once, whatever the section
+        Assert.Contains("*.os.example.com", html);                                                // the extra wildcard is a fact of the head
+        Assert.Contains("DDNS 198.51.100.7", html);
+        foreach (var section in new[] { "dns", "certs", "ddns", "routes" }) Assert.Contains($"id=\"{section}\"", html);
+        Assert.Contains("href=\"/certificates?domain=example.com\"", html);                      // the certificates are on the list, not shown twice
+        Assert.DoesNotContain("name=\"extraWildcards\"", html);
+        Assert.Contains("home.example.com", html);
+        Assert.Contains("Up to date", html);
+        Assert.Contains("198.51.100.7", html);
+        Assert.Contains("upstream:8080", html);
+        var certs = await kit.PageAsync("/certificates?domain=example.com", admin);
         Assert.Contains("*.example.com", certs);
-        Assert.Contains("*.os.example.com", certs);                                               // a name the plan asks a certificate for, none served yet
         Assert.Contains("50 days left", certs);
-        Assert.Contains("name=\"extraWildcards\"", certs);
-        var ddns = await kit.PageAsync($"/domains/{id}/ddns", admin);
-        Assert.Contains("home.example.com", ddns);
-        Assert.Contains("Up to date", ddns);
-        Assert.Contains("198.51.100.7", ddns);
-        var routes = await kit.PageAsync($"/domains/{id}/routes", admin);
-        Assert.Contains("upstream:8080", routes);
-
-        // the extra wildcards are saved from the certificates tab
-        await kit.SendAsync($"/domains/{id}/certs", admin, ("extraWildcards", "os, lab"));
-        Assert.Equal("lab,os", string.Join(',', (await kit.ScalarAsync<string[]>("select extra_wildcards from domains where id = $1", id)).Order()));
-        var bad = await kit.SendAsync($"/domains/{id}/certs", admin, ("extraWildcards", "Bad_Label!"));
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, bad.StatusCode);
 
         // a domain that does not exist is 404 on every tab
-        foreach (var tab in new[] { "dns", "certs", "ddns", "routes", "edit", "delete" })
-            Assert.Equal(HttpStatusCode.NotFound, (await kit.GetAsync($"/domains/{Guid.NewGuid()}/{tab}", admin)).StatusCode);
+        foreach (var tab in new[] { "", "/edit", "/delete" })
+            Assert.Equal(HttpStatusCode.NotFound, (await kit.GetAsync($"/domains/{Guid.NewGuid()}{tab}", admin)).StatusCode);
     }
 
     [Fact]
@@ -187,7 +178,7 @@ public sealed class DomainPageTests
             Assert.True(visitor.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.SeeOther or HttpStatusCode.Redirect, $"{url}: {visitor.StatusCode}");   // nobody signed in
             Assert.NotEqual(HttpStatusCode.Forbidden, (await kit.GetAsync(url, admin)).StatusCode);
         }
-        string[] posts = ["/domains/new", $"/domains/{id}/edit", $"/domains/{id}/delete", $"/domains/{id}/certs", $"/domains/{id}/ddns/new", $"/ddns/{job}", $"/ddns/{job}/delete", $"/ddns/{job}/enabled"];
+        string[] posts = ["/domains/new", $"/domains/{id}/edit", $"/domains/{id}/delete", $"/domains/{id}/ddns/new", $"/ddns/{job}", $"/ddns/{job}/delete", $"/ddns/{job}/enabled"];
         foreach (var url in posts)
         {
             Assert.Equal(HttpStatusCode.Forbidden, (await kit.SendAsync(url, guest, ("name", "x.example.com"))).StatusCode);

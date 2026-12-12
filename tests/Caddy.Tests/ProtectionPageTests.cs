@@ -102,9 +102,9 @@ public class ProtectionPageTests
         Assert.Contains("3 Active blocks", plain);
         Assert.Contains("3 Refused: blocked", plain);                                                  // 403: two "blocked" and the list block of today
         Assert.Contains("3 Refused: over the rate limit", plain);                                      // 429
-        Assert.Contains("href=\"/protection/suggestions\"", html);
-        // the seven tabs are links to pages of their own; the span is a choice in the address
-        foreach (var tab in new[] { "/protection/suggestions", "/protection/events", "/protection/rules", "/protection/lists", "/protection/countries", "/protection/exceptions" }) Assert.Contains($"href=\"{tab}\"", html);
+        Assert.Contains("href=\"/protection#suggestions\"", html);
+        // the four tabs are links to pages of their own; the span is a choice in the address
+        foreach (var tab in new[] { "/protection/events", "/protection/rules", "/protection/exceptions" }) Assert.Contains($"href=\"{tab}\"", html);
         Assert.Contains("href=\"/protection?span=30d\"", html);
         Assert.Contains("<b-deferred data-src=\"/protection/chart\"", html);                           // the chart and the proxy's guard arrive after the page, in boxes of a fixed height
         Assert.Contains("<b-deferred data-src=\"/protection/guard\"", html);
@@ -347,7 +347,7 @@ public class ProtectionPageTests
         protection.Count(Enumerable.Range(0, 6).Select(_ => new AccessEvent(now, "198.51.100.50", "app.example.com", "GET", "/.env", "/.env", 404, 0, 1, "curl", "")).ToList(), null);
         var found = await protection.EvaluateAsync(default);
         Assert.Contains(found, s => s.Address == "198.51.100.50");
-        var html = (await kit.VisitAsync("/protection/suggestions", admin)).Html;
+        var html = (await kit.VisitAsync("/protection", admin)).Html;
         PageKit.Dump("protection-suggestions", html);
         Assert.Contains("198.51.100.50", html);
         Assert.Matches("href=\"/protection/blocks/new\\?address=198\\.51\\.100\\.50&amp;reason=[^\"]+&amp;minutes=15\"", html);   // the first rule's own length, the rule's sentence as the reason
@@ -356,7 +356,7 @@ public class ProtectionPageTests
         Assert.Equal(0, await kit.CountAsync("blocks"));
         await kit.Data.ExecAsync("insert into block_trusted (address, note) values ('198.51.100.50'::inet, 'x')", default);
         await protection.EvaluateAsync(default);                                                       // an exception is never suggested
-        Assert.Contains("No suggestions", Flat((await kit.VisitAsync("/protection/suggestions", admin)).Html));
+        Assert.Contains("No suggestions", Flat((await kit.VisitAsync("/protection", admin)).Html));
     }
 
     [Fact]

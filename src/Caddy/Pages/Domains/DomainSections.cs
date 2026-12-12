@@ -104,7 +104,7 @@ internal static class DomainDdnsSection
     {
         var d = data.Head.Domain;
         if (d.DnsProviderId is null) return new PageSection("ddns", "dm.part.ddns", null, new El(Tag.P, new T("dm.ddns.no_provider")).Class("muted"));
-        var add = canWrite && d.Enabled && data.Jobs.Items.Count > 0 ? new LinkButton($"/domains/{d.Id}/ddns/new", "ddns.new", ButtonKind.Tonal) { IconName = Ic.Plus } : null;
+        var add = canWrite && d.Enabled && data.Jobs.Items.Count > 0 ? new LinkButton($"/domains/{d.Id}/ddns/new", "ddns.new", ButtonKind.Tonal) { IconName = Ic.Plus, Dialog = true } : null;
         return new PageSection("ddns", "dm.part.ddns", add,
             new Table<DdnsJob>(data.Jobs.Items, Columns, "dp.ddns.empty.title")
             {
@@ -165,7 +165,7 @@ internal static class DomainDnsSection
         var body = new List<IComponent> { new StyleLink("p/DnsTabPage.css"), new El(Tag.Div, [.. bar]).Class("dns-toolbar") };
         if (tab.Staged.Count > 0) body.Add(new StagedPanel(d.Id, d.Name, tab.Staged, canWrite));
         body.Add(new Deferred(partAddress, 400, 400) { Uses = ["p/DnsTabPage.css"] });
-        return new PageSection("dns", "dm.part.dns", canWrite ? new LinkButton($"/domains/{d.Id}/dns/new", "dp.add_record", ButtonKind.Tonal) { IconName = Ic.Plus } : null, [.. body]);
+        return new PageSection("dns", "dm.part.dns", canWrite ? new LinkButton($"/domains/{d.Id}/dns/new", "dp.add_record", ButtonKind.Tonal) { IconName = Ic.Plus, Dialog = true } : null, [.. body]);
     }
 }
 

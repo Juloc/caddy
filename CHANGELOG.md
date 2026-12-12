@@ -14,6 +14,13 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - **Delete a route**: the question names the route (host, path and target), and the message afterwards has "Rückgängig" for a route made by hand (kept ten minutes).
 - **New route**: an empty subdomain with "Subdomain" chosen says "Bitte ausfüllen" at the field instead of saving the domain itself; "Zertifikat des Ziels nicht prüfen" shows only when HTTPS to the target is on.
 - **Changes and step back** name every field in words ("Herkunft geändert" instead of "madeBy"); the history button reads "Zu diesem Stand zurück".
+- **Protection has four tabs** instead of eight: Sperren (with Vorschläge under the blocks), Ereignisse, Regeln (the rules, then Sperrlisten and Länder as sections of the same page) and Ausnahmen (with Unbekannte Anmeldungen under the list). The old addresses lead to the section.
+- **Certificates in one place**: the list beside Domains has a domain filter; a domain's page has a line with its certificate and a button to the list, filtered to that domain (no second copy).
+- **Live requests in one place**: Statistik, Protokoll, chip "Anfragen". "Zahlen" has a button "Live-Anfragen" in its head that leads there.
+- **A domain is one page with sections** (DNS-Einträge, Zertifikate, DDNS, Routen) instead of four tabs; the pencil for editing is always in the head and each section has its own add button. The old tab addresses lead to the section. The extra wildcards are changed only in the domain's edit form.
+- **Domain cards on a phone**: the three figures (certificate, routes, DDNS) are rows, so the certificate pill and its date are never cut.
+- **Phone menu**: the pill shows Übersicht, Routen, Domains, Schutz; Statistik, Apps and Anbieter are under "Mehr".
+- **Settings** are one page: your own first, then "Administration" (proxy settings, people, connections, installation). New domain, new provider, new DNS entry and new DDNS job open as a dialog over the page.
 
 ## Unreleased (1.0.0-dev.2)
 

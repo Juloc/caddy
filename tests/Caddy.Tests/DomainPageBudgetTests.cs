@@ -62,10 +62,10 @@ public sealed partial class DomainPageBudgetTests
         await Ask("/domains/new");
         await Ask($"/domains/{d1}/edit");
         await Ask($"/domains/{d1}/delete");
-        await Ask($"/domains/{d1}/dns", contains: "40 changes waiting");
-        await Ask($"/domains/{d1}/certs");
-        await Ask($"/domains/{d1}/ddns", contains: "j10.d001.example.com");
-        await Ask($"/domains/{d1}/routes", contains: "r1");
+        await Ask($"/domains/{d1}", contains: "40 changes waiting");          // one page: the records' place, the certificates line, the DDNS jobs and the routes
+        var whole = await kit.PageAsync($"/domains/{d1}", admin);
+        Assert.Contains("j10.d001.example.com", whole); Assert.Contains("r1", whole); Assert.Contains("/certificates?domain=d001.example.com", whole);
+        await Ask("/certificates?domain=d001.example.com");
         await Ask($"/domains/{d1}/dns/history", contains: "h1 ");
         await Ask($"/domains/{d1}/dns/records", part: true, contains: "h0001.d001.example.com");
         Assert.Equal(1, kit.Dns.Lists);

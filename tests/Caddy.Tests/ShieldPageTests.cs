@@ -46,17 +46,17 @@ public class ShieldPageTests : IDisposable
         var admin = await kit.AdminAsync();
         var now = DateTimeOffset.UtcNow; var hour = new DateTimeOffset(now.UtcDateTime.Date.AddHours(now.UtcDateTime.Hour), TimeSpan.Zero);
         await kit.Data.ExecAsync("insert into refused_counts (hour, rule, key, requests) values ($1, 'list', 'drop', 40), ($2, 'list', 'drop', 2), ($1, 'list', 'firehol', 3), ($1, 'country', 'CN', 5), ($2, 'country', 'CN', 6), ($1, 'country', 'RU', 9), ($1, 'country', '??', 1), ($3, 'country', 'FR', 100)", default, hour, hour.AddDays(-3), hour.AddDays(-40));
-        var lists = Flat((await kit.VisitAsync("/protection/lists", admin)).Html);
+        var lists = Flat((await kit.VisitAsync("/protection/rules", admin)).Html);
         Assert.Matches(@"Spamhaus DROP\s*40\b", lists.Substring(lists.IndexOf("Refused requests", StringComparison.Ordinal))); Assert.Matches(@"FireHOL Level 1\s*3\b", lists.Substring(lists.IndexOf("Refused requests", StringComparison.Ordinal)));
-        var week = Flat((await kit.VisitAsync("/protection/lists?span=7d", admin)).Html);
+        var week = Flat((await kit.VisitAsync("/protection/rules?span=7d", admin)).Html);
         Assert.Matches(@"Spamhaus DROP\s*42\b", week.Substring(week.IndexOf("Refused requests", StringComparison.Ordinal)));
-        var countries = (await kit.VisitAsync("/protection/countries", admin)).Html; var plain = Flat(countries);
+        var countries = (await kit.VisitAsync("/protection/rules", admin)).Html; var plain = Flat(countries);
         var table = plain.Substring(plain.IndexOf("Refused requests", StringComparison.Ordinal));
         Assert.True(table.IndexOf("RU", StringComparison.Ordinal) < table.IndexOf("CN", StringComparison.Ordinal));          // the most first
         Assert.Contains("Country unknown", table); Assert.DoesNotContain("FR", table.Replace("Refused", "").Replace("FREE", ""));
         Assert.Matches(@"CN\s*(China\s*)?5\b", table);
-        Assert.Matches(@"CN\s*(China\s*)?11\b", Flat((await kit.VisitAsync("/protection/countries?span=7d", admin)).Html));
-        Assert.Contains("href=\"/protection/countries?span=30d\"", countries);                                                  // the same chooser as the head of Protection
+        Assert.Matches(@"CN\s*(China\s*)?11\b", Flat((await kit.VisitAsync("/protection/rules?span=7d", admin)).Html));
+        Assert.Contains("href=\"/protection/rules?span=30d\"", countries);                                                  // the same chooser as the head of Protection
     }
 
     [Fact]
@@ -64,7 +64,7 @@ public class ShieldPageTests : IDisposable
     {
         await using var kit = await StartAsync(new Fake(_ => new HttpResponseMessage(HttpStatusCode.NotFound)));
         var admin = await kit.AdminAsync();
-        var (response, html) = await kit.VisitAsync("/protection/lists", admin);
+        var (response, html) = await kit.VisitAsync("/protection/rules", admin);
         PageKit.Dump("protection-lists", html);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var plain = Flat(html);
@@ -77,9 +77,9 @@ public class ShieldPageTests : IDisposable
 
         // the form: a switch that is not posted is off
         var (saved, _) = await kit.PostAsync("/protection/lists", admin, ("shield.drop.enabled", "1"));
-        Assert.Equal(HttpStatusCode.SeeOther, saved.StatusCode); Assert.Equal("/protection/lists", PageKit.Location(saved));
+        Assert.Equal(HttpStatusCode.SeeOther, saved.StatusCode); Assert.Equal("/protection/rules#lists", PageKit.Location(saved));
         Assert.Equal("true", await StoredAsync(kit, "shield.drop.enabled")); Assert.Equal("false", await StoredAsync(kit, "shield.firehol.enabled"));
-        var after = (await kit.VisitAsync("/protection/lists", admin)).Html;
+        var after = (await kit.VisitAsync("/protection/rules", admin)).Html;
         Assert.Matches("name=\"shield\\.drop\\.enabled\"[^>]*checked", after); Assert.DoesNotMatch("name=\"shield\\.firehol\\.enabled\"[^>]*checked", after);
         Assert.Contains("Off", Flat(after));
         // the page writes the settings of the shield only: another key in the form changes nothing
@@ -94,9 +94,9 @@ public class ShieldPageTests : IDisposable
         await using var kit = await StartAsync(fake);
         var admin = await kit.AdminAsync();
         var (post, _) = await kit.PostAsync("/protection/lists/refresh", admin, ("go", "1"));
-        Assert.Equal(HttpStatusCode.SeeOther, post.StatusCode); Assert.Equal("/protection/lists", PageKit.Location(post));
+        Assert.Equal(HttpStatusCode.SeeOther, post.StatusCode); Assert.Equal("/protection/rules#lists", PageKit.Location(post));
         Assert.Equal(HttpStatusCode.MethodNotAllowed, (await kit.VisitAsync("/protection/lists/refresh", admin)).Response.StatusCode);
-        var plain = Flat((await kit.VisitAsync("/protection/lists", admin)).Html);
+        var plain = Flat((await kit.VisitAsync("/protection/rules", admin)).Html);
         Assert.Contains("2 networks", plain);                                                            // FireHOL: fetched and kept
         Assert.Contains("fetched", plain);
         Assert.Contains("Fetching failed: the file is not there.", plain);                               // DROP: the source answered 404
@@ -111,7 +111,7 @@ public class ShieldPageTests : IDisposable
     {
         await using var kit = await StartAsync(new Fake(_ => new HttpResponseMessage(HttpStatusCode.NotFound)));
         var admin = await kit.AdminAsync();
-        var (response, html) = await kit.VisitAsync("/protection/countries", admin);
+        var (response, html) = await kit.VisitAsync("/protection/rules", admin);
         PageKit.Dump("protection-countries", html);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(Continents.AllCountries.Count + 1, Regex.Matches(html, "<option value=\"[A-Z]{0,2}\"").Count);     // every country of the table has its name in the texts (the page would fail without one), and the first line says "choose"
@@ -122,11 +122,11 @@ public class ShieldPageTests : IDisposable
 
         // save: block, two continents, a country to add
         var (ok, _) = await kit.PostAsync("/protection/countries", admin, ("mode", "block"), ("continents", "AF"), ("continents", "AS"), ("add", "FR"));
-        Assert.Equal(HttpStatusCode.SeeOther, ok.StatusCode); Assert.Equal("/protection/countries", PageKit.Location(ok));
+        Assert.Equal(HttpStatusCode.SeeOther, ok.StatusCode); Assert.Equal("/protection/rules#countries", PageKit.Location(ok));
         Assert.Equal("\"block\"", await StoredAsync(kit, "shield.country.mode"));
         Assert.Equal(["FR"], System.Text.Json.JsonSerializer.Deserialize<string[]>((await StoredAsync(kit, "shield.country.codes") ?? "[]"))!);
         Assert.Equal(["AF", "AS"], System.Text.Json.JsonSerializer.Deserialize<string[]>((await StoredAsync(kit, "shield.country.continents") ?? "[]"))!);
-        var chosen = (await kit.VisitAsync("/protection/countries", admin)).Html;
+        var chosen = (await kit.VisitAsync("/protection/rules", admin)).Html;
         Assert.Matches("name=\"countries\" value=\"FR\"[^>]*checked", chosen);                                          // the chosen country is a box to untick
         Assert.Matches("name=\"continents\" value=\"AS\"[^>]*checked", chosen);
         Assert.DoesNotContain("<option value=\"FR\"", chosen);                                            // and is no longer offered to add
@@ -135,7 +135,7 @@ public class ShieldPageTests : IDisposable
         await kit.PostAsync("/protection/countries", admin, ("mode", "allow"), ("countries", "FR"), ("add", "DE"), ("continents", "AF"));
         Assert.Equal(["DE", "FR"], System.Text.Json.JsonSerializer.Deserialize<string[]>((await StoredAsync(kit, "shield.country.codes") ?? "[]"))!);
         Assert.Equal("\"allow\"", await StoredAsync(kit, "shield.country.mode"));
-        Assert.Contains("every address that is not in a chosen country is refused", Flat((await kit.VisitAsync("/protection/countries", admin)).Html));   // the warning of "allow only"
+        Assert.Contains("every address that is not in a chosen country is refused", Flat((await kit.VisitAsync("/protection/rules", admin)).Html));   // the warning of "allow only"
         await kit.PostAsync("/protection/countries", admin, ("mode", "allow"), ("countries", "DE"));
         Assert.Equal(["DE"], System.Text.Json.JsonSerializer.Deserialize<string[]>((await StoredAsync(kit, "shield.country.codes") ?? "[]"))!);
         Assert.Null(await StoredAsync(kit, "shield.country.continents"));                                 // none chosen takes the setting away
@@ -168,7 +168,7 @@ public class ShieldPageTests : IDisposable
         }
         Assert.Equal(HttpStatusCode.Forbidden, (await kit.PostAsync("/protection/lists/refresh", other, ("go", "1"))).Response.StatusCode);
         Assert.Null(await StoredAsync(kit, "shield.country.mode")); Assert.Null(await StoredAsync(kit, "shield.drop.enabled"));
-        Assert.Contains("href=\"https://db-ip.com\"", (await kit.VisitAsync("/protection/countries", admin)).Html);   // CC BY 4.0: the credit stands next to the feature
+        Assert.Contains("href=\"https://db-ip.com\"", (await kit.VisitAsync("/protection/rules", admin)).Html);   // CC BY 4.0: the credit stands next to the feature
     }
 
     private static string Flat(string html) => Regex.Replace(PageKit.Plain(html), @"\s+", " ");
