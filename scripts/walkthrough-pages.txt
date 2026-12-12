@@ -17,6 +17,7 @@
 # The pages of the pilot (group A): the domains and the DNS tab. The records of a zone are a part (/domains/<id>/dns/records) and walked with the tab; the pages that start from the list of records lead back to the tab without it.
 /domains
 /domains/new
+/certificates
 /domains/00000000-0000-7000-8000-0000000000c1/edit
 /domains/00000000-0000-7000-8000-0000000000c1/delete
 /domains/00000000-0000-7000-8000-0000000000c1/dns

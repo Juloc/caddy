@@ -118,10 +118,10 @@ public sealed class CertificateService(NpgsqlDataSource db, ProxyStore store, IP
         });
     }
 
-    public async Task<List<CertificateRow>> ListAsync(CancellationToken ct)
+    public async Task<List<CertificateRow>> ListAsync(CancellationToken ct, Snapshot? known = null)
     {
         var s = await settings.ReadAsync(ct);
-        var snapshot = await store.SnapshotAsync(ct);
+        var snapshot = known ?? await store.SnapshotAsync(ct);   // a caller that has the snapshot already hands it in (one read less)
         var stored = (await db.QueryAsync("select subject, issuer, not_before, not_after, names, error, checked_at from certificate_checks",
             r => new Stored(r.GetString(0), r.TextOrNull(1), r.IsDBNull(2) ? null : r.Time(2), r.IsDBNull(3) ? null : r.Time(3), r.GetFieldValue<string[]>(4), r.TextOrNull(5), r.Time(6)), ct)).ToDictionary(x => x.Subject);
         var now = (clock ?? TimeProvider.System).GetUtcNow();   // CODE-05

@@ -81,3 +81,9 @@ public sealed record RouteFacts(RouteData Route, RouteDomain Domain, string? Mad
 public sealed record HostIn(string Host);
 
 public sealed record HostRecent(IReadOnlyList<Caddy.Statistics.LiveLine> Lines);
+
+/// <summary>One certificate of the page with all certificates: its row, the domain it belongs to (the longest domain name that its subject ends with) and the proxy's last attempt when something knows it.</summary>
+public sealed record CertificateLine(CertificateRow Cert, string Domain, CertificateAttempt? Attempt);
+
+/// <summary>One page of the certificates (25 to a page, those that run out first on the first page); <c>Next</c> is the offset of the next page, null on the last.</summary>
+public sealed record CertificateOverview(IReadOnlyList<CertificateLine> Lines, bool AnyAttempt, int? Next = null, int Total = 0);

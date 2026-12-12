@@ -43,7 +43,7 @@ public static class CaddyHost
         [
             new("/overview", "nav.overview", "home", "proxy.read"),
             new("/routes", "nav.routes", "list", "proxy.read"),
-            new("/domains", "nav.domains", "globe", "proxy.read"),
+            new("/domains", "nav.domains", "globe", "proxy.read", Also: ["/certificates"]),
             new("/providers", "nav.providers", "key", "dns.read"),
             new("/apps", "nav.apps", "grid", "apps.manage"),
             new("/protection", "nav.protection", "shield", "protection.read"),
@@ -133,6 +133,7 @@ public static class CaddyHost
         services.AddSingleton<CustomRouteChecker>();
         services.AddSingleton<ICertificateProbe, TlsCertificateProbe>();
         services.AddSingleton<CertificateService>();
+        services.TryAddSingleton<ICertificateEvents, NoCertificateEvents>();   // the last attempts of the proxy: another part fills this from the proxy's log
         services.AddHostedService<CertificateBackground>();
         services.AddSingleton<RevisionStore>();
         services.AddSingleton<IRevisionStore>(sp => sp.GetRequiredService<RevisionStore>());
