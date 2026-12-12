@@ -2,7 +2,11 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
-## Unreleased (1.0.0-dev.1, running on the server since 2026-12-08)
+## Unreleased (1.0.0-dev.2)
+
+- **Routes show whether their target answers.** Every proxy route has a dot and a short text ("antwortet · 12 ms", "antwortet nicht · seit 14 Min."), in the list, on the phone and in the side panel (with the last ten requests of the host). Caddy checks every minute with a plain connection to the target and also reads the access log, so a service on a network the app cannot reach is not wrongly shown as down. A filter "Ziel antwortet nicht" appears when a target does not answer, and the overview says so in its head. With the side panel open the list keeps only the host, the state and the switch, so nothing is squeezed.
+
+## 1.0.0-dev.1 (running on the server since 2026-12-08)
 
 - **The new look of the app family.** A text menu at the side, a quieter page in graphite instead of petrol, without the wave in the background; sign-in in two steps (password, then code).
 

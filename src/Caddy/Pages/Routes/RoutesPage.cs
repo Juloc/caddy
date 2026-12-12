@@ -7,8 +7,10 @@ using RouteData = Caddy.Proxy.RouteData;
 namespace Caddy.Pages;
 
 /// <summary>One line of the tree of a domain: a host (with its own route), a path under a host, a host that has paths but no route of its own (<c>Pseudo</c>) or a domain that has no route at all (<c>Empty</c>).</summary>
-internal sealed class RouteNode(string kind, RouteDomain domain, string label, RouteData? route, string? madeBy, bool pending, int? certDays)
+internal sealed class RouteNode(string kind, RouteDomain domain, string label, RouteData? route, string? madeBy, bool pending, int? certDays, TargetStatus? target = null, IReadOnlyList<Caddy.Statistics.LiveLine>? recent = null)
 {
+    public TargetStatus? Target { get; } = target;
+    public IReadOnlyList<Caddy.Statistics.LiveLine> Recent { get; } = recent ?? [];
     public string Kind { get; } = kind;
     public RouteDomain Domain { get; } = domain;
     public string Label { get; } = label;
@@ -26,7 +28,7 @@ internal sealed class RouteNode(string kind, RouteDomain domain, string label, R
 /// One trip to the database; twenty-five rows to a page by cursor, so a page stays small whatever the number of routes is: a domain with many routes goes on on the next page under its head again.
 /// </summary>
 [Page("/routes", "proxy.read")]
-public sealed class RoutesPage(ReadRoutes read) : Page
+public sealed class RoutesPage(ReadRoutes read, ReadHostRecent recentRead) : Page
 {
     private RouteList _list = new([], null, 0, false, false, 21);
     private string _q = "", _here = "/routes";
@@ -34,11 +36,13 @@ public sealed class RoutesPage(ReadRoutes read) : Page
     private Guid? _open;
     private bool _canWrite;
     private List<TableGroup<RouteNode>> _groups = [];
+    private IReadOnlyList<Caddy.Statistics.LiveLine> _recent = [];
 
     // UI-17, UI-18: every important property of a route is a column with text: the name, the target, who may reach it, where it came from, the certificate and the state (a tag with icon and word).
     private static readonly Column<RouteNode>[] Columns =
     [
         new("rt.col.host", static (ref Html h, RouteNode n) => Host(ref h, n)) { Link = static (ref Html h, RouteNode n) => EditLink(ref h, n) },
+        new("rt.col.health", static (ref Html h, RouteNode n) => Health.Write(ref h, n.Target, h.Context.Now, false)) { Width = ColumnWidth.Medium, OwnLine = true },
         new("rt.col.target", static (ref Html h, RouteNode n) => Target(ref h, n)),
         new("rt.col.state", static (ref Html h, RouteNode n) => State(ref h, n)),
         new("rt.col.protect", static (ref Html h, RouteNode n) => Protection(ref h, n)) { PhoneHide = true },
@@ -51,7 +55,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
         _canWrite = c.Allows("proxy.write");
         _q = (c.Query("q") ?? "").Trim();
         if (_q.Length > 100) _q = _q[..100];
-        _filter = c.Query("f") is "wait" or "login" or "apps" or "home" or "off" ? c.Query("f") : null;
+        _filter = c.Query("f") is "wait" or "login" or "apps" or "home" or "off" or "down" ? c.Query("f") : null;
         _after = c.Query("after");
         _open = Guid.TryParse(c.Query(TablePanel<RouteNode>.Query), out var panel) ? panel : null;
         _here = c.Here;
@@ -59,6 +63,12 @@ public sealed class RoutesPage(ReadRoutes read) : Page
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _list = result.Value;
         _groups = Groups(_list, _after is not null, _canWrite, _here);
+        // the panel written by the page itself (no script): the last requests of the open route's host come from the live ring, one more call only then
+        if (_open is { } id && _groups.SelectMany(g => g.Rows).FirstOrDefault(n => n.Route?.Id == id) is { } node)
+        {
+            var recent = await c.Run(recentRead, new HostIn(node.Host));
+            if (recent.Ok) _recent = recent.Value.Lines;
+        }
     }
 
     /// <summary>The rows of the page, in the order the statement gave them (a domain after a domain, a host after its paths), as the blocks of the table with their trees.</summary>
@@ -88,7 +98,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
         foreach (var row in rows)
         {
             if (row.Route is not { } r) continue;
-            list.Add(new RouteNode(r.PathPrefix == "/" ? "host" : "path", domain, r.Label, r, row.MadeByLabel, row.Pending, RoutePending.MarkedDays(row.CertDays, warnDays)));   // a certificate is marked from the days the settings say
+            list.Add(new RouteNode(r.PathPrefix == "/" ? "host" : "path", domain, r.Label, r, row.MadeByLabel, row.Pending, RoutePending.MarkedDays(row.CertDays, warnDays), row.Target));   // a certificate is marked from the days the settings say
         }
         return list;
     }
@@ -197,6 +207,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
         List<Chip> chips = [new(Address(null, null), "route.filter.all", _filter is null), new(Address("wait", null), "rt.filter.wait", _filter == "wait"), new(Address("login", null), "rt.filter.login", _filter == "login", IconName: Ic.Lock)];
         if (_list.FromApps > 0 || _filter == "apps") chips.Add(new(Address("apps", null), "rt.filter.apps", _filter == "apps", IconName: "grid"));
         if (_list.HomeOnly > 0 || _filter == "home") chips.Add(new(Address("home", null), "rt.filter.home", _filter == "home", IconName: "home"));
+        if (_list.Down > 0 || _filter == "down") chips.Add(new(Address("down", null), "rt.filter.down", _filter == "down", IconName: Ic.Alert, Count: _list.Down));
         chips.Add(new(Address("off", null), "route.filter.off", _filter == "off"));
         var head = new El(Tag.Div,
             new Toolbar("rt.search", "/routes") { SearchValue = _q, SearchPlaceholderKey = "rt.search", Keep = _filter is null ? [] : [("f", _filter)] },
@@ -225,7 +236,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
         }).Class("rt-list"));
         // without script the page writes the panel itself, from the rows it has (the same builder as the part's)
         if (_open is { } id && _groups.SelectMany(g => g.Rows).FirstOrDefault(n => n.Route?.Id == id) is { } node)
-            page.Add(RoutePanel.Build(node, _canWrite, Address(_filter, _after)));
+            page.Add(RoutePanel.Build(new RouteNode(node.Kind, node.Domain, node.Label, node.Route, node.MadeBy, node.Pending, node.CertDays, node.Target, _recent), _canWrite, Address(_filter, _after)));
         if (!_list.AnyRoute && !filtered)
             page.Add(new EmptyState(Ic.Globe, "routes.empty.title", "routes.empty.text", _canWrite ? "/routes/new" : null, "route.new"));
     }
