@@ -238,3 +238,8 @@ Decisions of the base chief for the pilot of base 1.0 (the owner lets the chats 
 - **`reach` is in every answer, `upstream` only for an installer's routes.** An app knows where its own routes lead; an installer set each one and reads it back.
 - **The kind and the reach are part of what must be live** (state, plan and the "waits" statement compare them with the live route): otherwise a changed ask would be answered `active` while the proxy still ran the old one.
 
+
+## Does the target answer? (2026-12-11)
+
+- **The probe is a plain TCP connect, once a minute, to targets that are stored as routes.** It sends no byte, so it cannot start anything at the service, and it never asks for an address that is not a route (a route's own upstream is the only input); a name that does not resolve is "unknown", not "down", because the app may lack the network or the name server that the proxy has.
+- **The result lives in memory (`TargetProbes`), not in a table.** It is only worth a minute, a restart refills it within one round, and no migration means no schema to keep for a signal this short.

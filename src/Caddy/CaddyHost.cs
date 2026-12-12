@@ -149,6 +149,11 @@ public static class CaddyHost
         services.AddSingleton<ApplyEngine>();
         services.AddSingleton<ApplyRunner>();
         services.AddHostedService<ProxyBackground>();
+        // the target check: a plain TCP connect to the upstream of every enabled proxy route once a minute, the results in memory
+        services.AddSingleton<TargetProbes>();
+        services.TryAddSingleton<ITargetProber, TcpTargetProber>();
+        services.AddSingleton<TargetProbeBackground>();
+        services.AddHostedService(sp => sp.GetRequiredService<TargetProbeBackground>());
         // the apps of the family (milestone 7): the grants, the door with its limits, and the one worker that applies what the apps asked
         services.AddSingleton<AppStore>();
         services.AddSingleton<AppLimiter>();
