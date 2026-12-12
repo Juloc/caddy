@@ -6,6 +6,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 - **Routes show whether their target answers.** Every proxy route has a dot and a short text ("antwortet · 12 ms", "antwortet nicht · seit 14 Min."), in the list, on the phone and in the side panel (with the last ten requests of the host). Caddy checks every minute with a plain connection to the target and also reads the access log, so a service on a network the app cannot reach is not wrongly shown as down. A filter "Ziel antwortet nicht" appears when a target does not answer, and the overview says so in its head. With the side panel open the list keeps only the host, the state and the switch, so nothing is squeezed.
 - **All certificates on one page** (a tab beside Domains): days left, valid until, issuer, domain, last check with its error, and "Jetzt prüfen". The overview's "Certificates" button leads there.
+- **Caddy can be opened in a window of the JulOS desk** (only by the connected hub).
 
 ## 1.0.0-dev.1 (running on the server since 2026-12-08)
 
