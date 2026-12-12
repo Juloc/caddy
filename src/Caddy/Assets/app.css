@@ -18,4 +18,4 @@
 .swipe.more-right { --fade-r: 28px; }
 
 /* the page of one domain or one app writes its name as the heading of the page too, also on a phone where the base leaves it to the top bar (user test S8, U13) */
-@media (max-width: 899px) { .page.cx-title .page-head .page-title { display: block !important; } }
+@media (max-width: 899px) { .shell-main:has(.page.cx-title) .page-head .page-title { display: block !important; } }

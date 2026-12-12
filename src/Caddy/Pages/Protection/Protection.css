@@ -29,3 +29,9 @@
 .rt-icon { display: inline-flex; flex: none; align-items: center; color: var(--text-2); }
 .rt-icon .icon { width: 18px; height: 18px; }
 .pr-act-gap { visibility: hidden; }
+/* unknown sign-ins on a phone: "Meins" and "Sperren" wrap under the address instead of crowding it (user test S10) */
+@container t-table (max-width: 639px) {
+  .table.rich tr.t-row:has(form[action="/protection/signins/mine"]) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "acts"; row-gap: 4px; padding-block: var(--s2); }
+  .table.rich tr.t-row:has(form[action="/protection/signins/mine"]) td.c-act { text-align: left; }
+  .table.rich tr.t-row:has(form[action="/protection/signins/mine"]) .t-acts { justify-content: flex-start; flex-wrap: wrap; }
+}
