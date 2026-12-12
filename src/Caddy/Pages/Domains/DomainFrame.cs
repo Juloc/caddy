@@ -15,7 +15,7 @@ internal static class DomainFrame
     public static void Add(PageBody page, DomainHead head, string tab, bool canEdit)
     {
         var id = head.Domain.Id;
-        page.TitleOf(head.Domain.Name).Back("/domains");
+        page.TitleOf(head.Domain.Name).Back("/domains").Layout("stack cx-title");
         if (canEdit) page.Action(new LinkButton($"/domains/{id}/edit", "dp.edit", ButtonKind.Tonal) { IconName = Ic.Edit, IconOnly = true });
         page.Add(new DomainFacts(head));
         page.Add(new Tabs("dp.tabs",

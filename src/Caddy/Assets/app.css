@@ -16,3 +16,6 @@
 /* the soft edge of a row that swipes: wider than the base's 18 px, so a cut chip or tab reads as "more is here" (user test S11); set by SwipeRows.js */
 .swipe.more-left { --fade-l: 28px; }
 .swipe.more-right { --fade-r: 28px; }
+
+/* the page of one domain or one app writes its name as the heading of the page too, also on a phone where the base leaves it to the top bar (user test S8, U13) */
+@media (max-width: 899px) { .page.cx-title .page-head .page-title { display: block !important; } }
