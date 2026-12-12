@@ -45,10 +45,11 @@ public static class CaddyHost
             new("/overview", "nav.overview", "home", "proxy.read"),
             new("/routes", "nav.routes", "list", "proxy.read"),
             new("/domains", "nav.domains", "globe", "proxy.read", Also: ["/certificates"]),
-            new("/providers", "nav.providers", "key", "dns.read"),
-            new("/apps", "nav.apps", "grid", "apps.manage"),
             new("/protection", "nav.protection", "shield", "protection.read"),
+            // the phone's pill shows the first four places and "More" with the rest (base decision 477): Overview, Routes, Domains, Protection; More: Statistics, Apps, Providers
             new("/statistics", "nav.stats", "activity", "stats.read"),
+            new("/apps", "nav.apps", "grid", "apps.manage"),
+            new("/providers", "nav.providers", "key", "dns.read"),
             new("/settings", "settings.title", "sliders", Permissions.Session, Foot: true),
         ],
         // the gate and the door of the apps are own doors: the proxy proves itself with the gate secret, an app with its key; the session cookie never counts there (SEC-07)

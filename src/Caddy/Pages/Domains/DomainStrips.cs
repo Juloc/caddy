@@ -4,7 +4,7 @@ using Caddy.Services;
 namespace Caddy.Pages;
 
 /// <summary>
-/// The domains as strips (docs/REDESIGN.md, Domains): one strip per domain with its head on top (the ring, the name, quiet chips for the plan, the proof and the routes, then "Edit") and below it three parts side by side, each a link to the tab of the domain:
+/// The domains as strips (docs/REDESIGN.md, Domains): one strip per domain with its head on top (the ring, the name, quiet chips for the plan, the proof and the routes, then "Edit") and below it three parts side by side, each a link to its place (the certificates list filtered to the domain, the sections of the domain page):
 /// the certificate that runs out first, the routes and the DDNS jobs. On a phone a strip is one compact card and the parts are three chips to tap. Everything comes from the one read of the list (no call per strip).
 /// </summary>
 // stopgap: belongs in base (CODE-07): a list of strips with a head and linked parts is a part other apps will want.
@@ -38,13 +38,13 @@ internal sealed class DomainStrips(IReadOnlyList<DomainRow> rows, bool canEdit) 
         h.Close(Tag.Div);
 
         h.Open(Tag.Div); h.Class("dm-strip-parts"u8);
-        Part(ref h, d.Id, "/certs", "dm.part.certs", (ref Html x) =>
+        Part(ref h, "/certificates?domain=" + Uri.EscapeDataString(d.Name), "dm.part.certs", (ref Html x) =>
         {
             CertBadge.Write(ref x, r.Soonest, false);
             if (r.Soonest is { NotAfter: { } until }) { x.Open(Tag.Span); x.Class("muted"u8); x.Class("dm-until"u8); x.On(until); x.Close(Tag.Span); }
         });
-        Part(ref h, d.Id, "/routes", "nav.routes", (ref Html x) => { x.Open(Tag.Span); if (r.Routes == 0) x.Class("muted"u8); x.Plural("dm.routes", r.Routes); x.Close(Tag.Span); });
-        Part(ref h, d.Id, "/ddns", "dm.part.ddns", (ref Html x) =>
+        Part(ref h, $"/domains/{d.Id}#routes", "nav.routes", (ref Html x) => { x.Open(Tag.Span); if (r.Routes == 0) x.Class("muted"u8); x.Plural("dm.routes", r.Routes); x.Close(Tag.Span); });
+        Part(ref h, $"/domains/{d.Id}#ddns", "dm.part.ddns", (ref Html x) =>
         {
             x.Open(Tag.Span); if (r.Jobs == 0) x.Class("muted"u8);
             if (r.Jobs > 0) x.Plural("dp.jobs", r.Jobs); else x.T("dp.ddns.none_short");
@@ -56,9 +56,9 @@ internal sealed class DomainStrips(IReadOnlyList<DomainRow> rows, bool canEdit) 
 
     private delegate void Fill(ref Html h);
 
-    private static void Part(ref Html h, Guid id, string tab, string labelKey, Fill fill)
+    private static void Part(ref Html h, string href, string labelKey, Fill fill)
     {
-        h.Open(Tag.A); h.Class("dm-part"u8); h.SetUrl(Attr.Href, "/domains/", id, tab);
+        h.Open(Tag.A); h.Class("dm-part"u8); h.Set(Attr.Href, href);
         h.Open(Tag.Span); h.Class("dm-part-k"u8); h.T(labelKey); h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("dm-part-v"u8); fill(ref h); h.Close(Tag.Span);
         h.Close(Tag.A);

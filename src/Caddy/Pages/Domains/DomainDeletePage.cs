@@ -32,7 +32,7 @@ public sealed class DomainDeletePage(ReadDomain read, DeleteDomain delete) : Pag
             // the table's own rule says no, so the question says it at once, links the routes and offers no delete
             page.Title("domain.blocked_title").AddDialog(new DialogCard("domain.blocked_title", $"/domains/{id}/edit",
                 [new El(Tag.P, new Plural("domain.blocked_routes", _head.Routes)).Class("muted"),
-                 new El(Tag.P, new El(Tag.A, new T("domain.blocked_link")).Set(Attr.Href, $"/domains/{id}/routes"))],
+                 new El(Tag.P, new El(Tag.A, new T("domain.blocked_link")).Set(Attr.Href, $"/domains/{id}#routes"))],
                 [], [new LinkButton($"/domains/{id}/edit", "common.back", ButtonKind.Quiet) { IconName = Ic.X }], size: 's'));
             return;
         }

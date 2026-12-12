@@ -33,15 +33,15 @@ public sealed class DomainEditPage(ReadDomain read, ReadProviders providers, Upd
         if (form.Get("do") == "toggle")
         {
             var toggled = await c.Run(enable, new EnabledChange(id, !held.Enabled));
-            return toggled.Ok ? PageResult.Redirect("/domains/" + id + "/dns", "domain.saved") : PageResult.From(toggled.Error!);
+            return toggled.Ok ? PageResult.Redirect("/domains/" + id, "domain.saved") : PageResult.From(toggled.Error!);
         }
         var result = await c.Run(update, DomainForm.Request(form, id, held));
-        return result.Ok ? PageResult.Redirect("/domains/" + id + "/dns", "domain.saved") : DomainForm.Refusal(result.Error!);
+        return result.Ok ? PageResult.Redirect("/domains/" + id, "domain.saved") : DomainForm.Refusal(result.Error!);
     }
 
     public override void Define(PageBody page)
     {
         var d = _head.Domain;
-        page.Title("domain.edit").AddDialog(DomainForm.Dialog("domain.edit", $"/domains/{d.Id}/edit", $"/domains/{d.Id}/dns", Form, d, _providers, true, $"/domains/{d.Id}/delete", d.Enabled ? "dm.disable" : "dm.enable"));
+        page.Title("domain.edit").AddDialog(DomainForm.Dialog("domain.edit", $"/domains/{d.Id}/edit", $"/domains/{d.Id}", Form, d, _providers, true, $"/domains/{d.Id}/delete", d.Enabled ? "dm.disable" : "dm.enable"));
     }
 }

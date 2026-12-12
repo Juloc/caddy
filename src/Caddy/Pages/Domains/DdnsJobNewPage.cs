@@ -39,7 +39,7 @@ public sealed class DdnsJobNewPage(ReadDomain read, PreviewDdnsJob preview, Crea
         if (confirm)
         {
             var made = await c.Run(create, body);
-            return made.Ok ? PageResult.Redirect($"/domains/{id}/ddns", "ddns.saved") : FormFail.Of(made.Error!);
+            return made.Ok ? PageResult.Redirect($"/domains/{id}#ddns", "ddns.saved") : FormFail.Of(made.Error!);
         }
         var looked = await c.Run(preview, body);
         if (!looked.Ok) return PageResult.From(looked.Error!);
@@ -49,7 +49,7 @@ public sealed class DdnsJobNewPage(ReadDomain read, PreviewDdnsJob preview, Crea
 
     public override void Define(PageBody page)
     {
-        var back = $"/domains/{_head.Domain.Id}/ddns";
+        var back = $"/domains/{_head.Domain.Id}#ddns";
         page.Title("ddns.new").AddDialog(DdnsForm.Dialog("ddns.new", $"/domains/{_head.Domain.Id}/ddns/new", back, Form, null, _type, _name, _every, _keep, _look,
             _look is null ? "dd.look" : "ddns.create", _look is null ? "preview" : "confirm", [], null, _head.Domain.Name));
     }

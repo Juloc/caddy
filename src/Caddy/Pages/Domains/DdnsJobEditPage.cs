@@ -31,7 +31,7 @@ public sealed class DdnsJobEditPage(ReadDdnsJob read, PreviewDdnsJob preview, Up
         var found = await c.Run(read, new ById(id));
         if (!found.Ok) return PageResult.Fail(found.Error!);
         _job = found.Value;
-        var back = $"/domains/{_job.DomainId}/ddns";
+        var back = $"/domains/{_job.DomainId}#ddns";
         var action = form.Get("do");
         DdnsJobBody Body(int? every, bool? keep, bool? enabled, bool confirm) => new(id, null, null, null, every, keep, enabled, confirm);
         switch (action)
@@ -75,7 +75,7 @@ public sealed class DdnsJobEditPage(ReadDdnsJob read, PreviewDdnsJob preview, Up
 
     public override void Define(PageBody page)
     {
-        var back = $"/domains/{_job.DomainId}/ddns";
+        var back = $"/domains/{_job.DomainId}#ddns";
         List<IComponent> start = [new Button(_job.Enabled ? "dd.pause" : "dd.resume", ButtonKind.Quiet) { IconName = "pause", FormId = DdnsForm.FormId, Name = "do", Value = "toggle" }, new LinkButton($"/ddns/{_job.Id}/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }];
         IComponent? notice = null;
         if (_job.State == "changed_elsewhere")

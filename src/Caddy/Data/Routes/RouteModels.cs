@@ -86,4 +86,4 @@ public sealed record HostRecent(IReadOnlyList<Caddy.Statistics.LiveLine> Lines);
 public sealed record CertificateLine(CertificateRow Cert, string Domain, CertificateAttempt? Attempt);
 
 /// <summary>One page of the certificates (25 to a page, those that run out first on the first page); <c>Next</c> is the offset of the next page, null on the last.</summary>
-public sealed record CertificateOverview(IReadOnlyList<CertificateLine> Lines, bool AnyAttempt, int? Next = null, int Total = 0);
+public sealed record CertificateOverview(IReadOnlyList<CertificateLine> Lines, bool AnyAttempt, int? Next = null, int Total = 0, IReadOnlyList<string>? Domains = null);

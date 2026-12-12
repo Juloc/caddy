@@ -100,7 +100,7 @@ public sealed class DnsRecordsPart(ReadDnsListed list, ReadDnsTabState state, Ti
         {
             new RefusedNotice(error).Write(ref h);
             h.Open(Tag.Div); h.Class("cluster"u8);
-            new LinkButton($"/domains/{domain}/dns?refresh=1", "dn.retry", ButtonKind.Tonal) { IconName = Ic.Refresh }.Write(ref h);
+            new LinkButton($"/domains/{domain}?refresh=1", "dn.retry", ButtonKind.Tonal) { IconName = Ic.Refresh }.Write(ref h);
             h.Close(Tag.Div);
         }
     }
@@ -122,7 +122,7 @@ public sealed class DnsRecordsPart(ReadDnsListed list, ReadDnsTabState state, Ti
                 new("dn.col.owner", static (ref Html w, DnsRow r) => Owner(ref w, r)) { From = ColumnFrom.M },
             ], "dn.empty")
             { LabelKey = "dm.part.dns", Empty = new EmptyState(Ic.List, "dn.empty"), Actions = part._canWrite ? part.Actions : null }.Write(ref h);
-            new Pager(part._table.Next is { } next ? $"/domains/{part._domain}/dns?after={next}" + (part._query.Length > 0 ? "&q=" + Uri.EscapeDataString(part._query) : "") : null).Write(ref h);
+            new Pager(part._table.Next is { } next ? $"/domains/{part._domain}?after={next}" + (part._query.Length > 0 ? "&q=" + Uri.EscapeDataString(part._query) : "") : null).Write(ref h);
         }
     }
 

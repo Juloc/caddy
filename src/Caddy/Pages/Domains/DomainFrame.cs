@@ -4,25 +4,15 @@ using Caddy.Services;
 
 namespace Caddy.Pages;
 
-/// <summary>
-/// What every page of one domain shares: the heading (the name, the way back, "Edit"), the facts under it (provider, proof and plan, the certificate that runs out first, the extra wildcards, the routes, the DDNS address) and the tabs
-/// DNS | Certificates | DDNS | Routes, which are pages of their own (a tab is a link, so each costs its own read and works without script).
-/// </summary>
+/// <summary>What the page of a domain shows at its top: the heading (the name, the way back, one "Edit" that never changes) and the facts under it (provider, proof and plan, the certificate that runs out first, the extra wildcards, the routes, the DDNS address). The rest of the page is sections (user test C11).</summary>
 internal static class DomainFrame
 {
-    public const string Dns = "dns", Certs = "certs", Ddns = "ddns", Routes = "routes";
-
-    public static void Add(PageBody page, DomainHead head, string tab, bool canEdit)
+    public static void Add(PageBody page, DomainHead head, bool canEdit)
     {
         var id = head.Domain.Id;
         page.TitleOf(head.Domain.Name).Back("/domains").Layout("stack cx-title");
         if (canEdit) page.Action(new LinkButton($"/domains/{id}/edit", "dp.edit", ButtonKind.Tonal) { IconName = Ic.Edit, IconOnly = true });
         page.Add(new DomainFacts(head));
-        page.Add(new Tabs("dp.tabs",
-            new NavLink($"/domains/{id}/dns", "dm.part.dns", tab == Dns),
-            new NavLink($"/domains/{id}/certs", "dm.part.certs", tab == Certs),
-            new NavLink($"/domains/{id}/ddns", "dm.part.ddns", tab == Ddns),
-            new NavLink($"/domains/{id}/routes", "nav.routes", tab == Routes)));
     }
 }
 
