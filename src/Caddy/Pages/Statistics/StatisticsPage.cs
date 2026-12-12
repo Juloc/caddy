@@ -9,51 +9,30 @@ namespace Caddy.Pages;
 
 /// <summary>
 /// The statistics (0.x: "Statistik"): the period, the host and whether the owner's own requests count are chosen in the address; below them the numbers with their change against the period before, the chart drawn on the server, and the lists of the busiest
-/// hosts, paths, slowest requests and loudest clients; beside them (below on a phone) the live log, a feed that follows the live channel. What is read from the statistics file (DuckDB, a file of its own: its reads are not the page's trips) costs more than a page
-/// may take, so it is the part <see cref="StatisticsViewPart"/> that arrives after the page in a box of a fixed height; the page itself has the filters, the names of the hosts and the first rows of the live log, from memory.
+/// hosts, paths, slowest requests and loudest clients; the live requests are on the tab "Protokoll" (a button in the head leads there). What is read from the statistics file (DuckDB, a file of its own: its reads are not the page's trips) costs more than a page
+/// may take, so it is the part <see cref="StatisticsViewPart"/> that arrives after the page in a box of a fixed height; the page itself has the filters and the names of the hosts.
 /// </summary>
 [Page("/statistics", "stats.read")]
-public sealed class StatisticsPage(ReadStatsHosts hosts, ReadLiveLog log) : Page
+public sealed class StatisticsPage(ReadStatsHosts hosts) : Page
 {
     private StatsParams _p = null!;
     private IReadOnlyList<string> _hosts = [];
-    private IReadOnlyList<LiveLine> _rows = [];
-    private bool _canBlock;
 
     public override async ValueTask Load(PageContext c)
     {
         _p = StatsParams.From(c.Query(BackSpans.Param), c.Query("host"), c.Query("own"), c.Query("hideblocked"));
         var names = await c.Run(hosts, default(None));
         if (!names.Ok) { c.Fail(names.Error!); return; }
-        var recent = await c.Run(log, new LiveLogIn(!_p.ShowOwn));
-        if (!recent.Ok) { c.Fail(recent.Error!); return; }
-        _hosts = names.Value.Items; _rows = recent.Value.Lines; _canBlock = c.Allows("protection.write");
+        _hosts = names.Value.Items;
     }
 
     public override void Define(PageBody page)
     {
         page.Title("nav.stats").Layout("stack l");
         page.Add(StatisticsTabs.Bar(log: false));
+        page.Action(new LinkButton("/statistics/log?cat=requests", "stats.open_live", ButtonKind.Neutral) { IconName = Ic.Activity });     // the live requests are on "Protokoll" only (user test C6)
         page.Add(new StatsFilters(_p, _hosts));
-        page.Add(new Grid("st-grid",
-            new Deferred(_p.Href("/statistics/view"), 1720, 2400) { Uses = ["p/StatisticsPage.css", "c/Chart.js"] },
-            new StatsLogFeed(_rows, _p.ShowOwn, _p.Host is not null)));
-    }
-}
-
-/// <summary>The live log as a feed: the newest lines at load (from memory), then every line the access log's reader reads, from the stream that has the owner's own requests or not as the page's address asks.</summary>
-internal sealed class StatsLogFeed(IReadOnlyList<LiveLine> lines, bool showOwn, bool hostChosen) : IComponent
-{
-    public void Write(ref Html h)
-    {
-        h.Use("p/StatisticsPage.css"); h.Use("p/StatisticsPage.js");
-        var rows = new List<FeedItem>(lines.Count);
-        for (var i = lines.Count - 1; i >= 0; i--) rows.Add(Live.LogFeed.Item(lines[i], h.Context.Zone));            // the newest is on top
-        h.Open(Tag.Aside); h.Class("st-aside"u8); h.Set(Attr.Data("zone"), h.Context.Zone.Id);
-        new LiveFeed("stats.live", rows) { TitleKey = "stats.live", Stream = showOwn ? CaddyLive.LogAllPath : CaddyLive.LogPath, Max = 60 }.Write(ref h);
-        // the stream's topic is made from the caller alone, which knows no host of the address (finding for the base): the log is of every host, and says so when one is chosen
-        if (hostChosen) { h.Open(Tag.P); h.Class("st-note"u8); h.T("stats.live_hint"); h.Close(Tag.P); }
-        h.Close(Tag.Aside);
+        page.Add(new Deferred(_p.Href("/statistics/view"), 1720, 2400) { Uses = ["p/StatisticsPage.css", "c/Chart.js"] });
     }
 }
 

@@ -377,7 +377,6 @@ stats.hosts = Hosts
 stats.paths = Meistgefragte Pfade
 stats.slowest = Langsamste Anfragen
 stats.clients = Lauteste Clients
-stats.live = Live-Protokoll
 err.stats.period = Diesen Zeitraum gibt es nicht
 err.protection.period = Diesen Zeitraum gibt es nicht
 err.log.cat = Diese Auswahl im Protokoll gibt es nicht
@@ -1170,10 +1169,8 @@ ps.reserved_hint = Ein Name pro Zeile, klein geschrieben. Leer: www und mail. Di
 # the statistics page and the overview on 1.0 (pilot, group C)
 stats.show = Anzeigen
 stats.hide_own_group = Eigene Anfragen
-stats.live_hint = Das Live-Log zeigt die Anfragen aller Hosts.
+stats.open_live = Live-Anfragen
 # Schutz und Sperrlisten (Gruppe E des Piloten: die Seiten von 1.0)
-pr.tab.block_lists = Sperrlisten
-pr.tab.countries = Länder
 pr.guard_on = Der Proxy führt den Wächter aus: Sperren und Grenzen gelten.
 pr.guard_unknown = Die Konfiguration des Proxys ließ sich nicht lesen, der Wächter konnte nicht geprüft werden.
 pr.limiter_blocks = Jetzt vom Tempolimit abgewiesen
@@ -1630,3 +1627,7 @@ st.log.title = Protokoll
 st.log.label = Protokoll des Proxys
 st.log.none = Noch keine Zeilen. Der Proxy schreibt sie, sobald er etwas zu sagen hat.
 stepup.for.dns.provider = Diese Schlüssel erreichen das DNS deiner Domains. Mit „Speichern“ bestätigst du, dass du sie hier hinterlegen willst.
+cert.filter.all = Alle Domains
+cert.filter.label = Domain
+cert.filter.show = Anzeigen
+dp.certs.open = Alle Zertifikate dieser Domain

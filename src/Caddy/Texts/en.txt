@@ -377,7 +377,6 @@ stats.hosts = Hosts
 stats.paths = Busiest paths
 stats.slowest = Slowest requests
 stats.clients = Loudest clients
-stats.live = Live log
 err.stats.period = This period does not exist
 err.protection.period = This period does not exist
 err.log.cat = This choice in the log does not exist
@@ -1170,10 +1169,8 @@ ps.reserved_hint = One name to a line, lower case. Empty: www and mail. The name
 # the statistics page and the overview on 1.0 (pilot, group C)
 stats.show = Show
 stats.hide_own_group = Your own requests
-stats.live_hint = The live log shows the requests of every host.
+stats.open_live = Live requests
 # Protection and the block lists (group E of the pilot: the pages of 1.0)
-pr.tab.block_lists = Block lists
-pr.tab.countries = Countries
 pr.guard_on = The proxy runs the guard: blocks and limits hold.
 pr.guard_unknown = The proxy's configuration could not be read, so the guard could not be checked.
 pr.limiter_blocks = Refused by the rate limit now
@@ -1630,3 +1627,7 @@ st.log.title = Log
 st.log.label = Log of the proxy
 st.log.none = No lines yet. The proxy writes them as soon as it has something to say.
 stepup.for.dns.provider = These keys reach the DNS of your domains. Pressing "Save" confirms that you want them stored here.
+cert.filter.all = All domains
+cert.filter.label = Domain
+cert.filter.show = Show
+dp.certs.open = All certificates of this domain
