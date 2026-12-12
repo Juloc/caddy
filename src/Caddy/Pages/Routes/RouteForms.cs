@@ -123,7 +123,7 @@ internal static class RouteForm
         var request = Read(form, id);
         var then = form.Get("then") == "save" ? "save" : "apply";
         // "Subdomain" chosen and nothing typed would be the domain itself (an empty label): it is sent as a label no route can have, so the rest is checked and nothing is saved, and the field says "required" together with the other wrong fields (FORM-02)
-        var missing = form.Get("hostMode") == "sub" && request.Label.Length == 0;
+        var missing = form.Get("hostMode") == "sub" && string.IsNullOrEmpty(request.Label);
         if (missing) request = request with { Label = "?" };
         System.Text.Json.Nodes.JsonNode? adapted = null;
         if (request.Kind == RouteKinds.Custom)
