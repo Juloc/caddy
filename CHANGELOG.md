@@ -2,6 +2,13 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
+## Unreleased (1.0.0-dev.3)
+
+- **Statistics: the live requests show your local time**, like the proxy log beside them (they showed UTC).
+- **Deleting a domain or a DNS provider that is still in use** now says so at once ("3 Routen nutzen diese Domain noch"), links the routes and has no delete button, instead of asking and refusing afterwards.
+- **Wrong names say what is allowed**: subdomain, target host, domain name, path, redirect target and extra wildcards no longer only say "Das ist nicht gültig."
+- **Phone and tablet polish**: hints under switches wrap instead of ending in "…"; the certificate pill in a domain card is short ("unter 1 Tag") and never cut; Domains and Zertifikate have the same head; the proxy settings end in a normal "Speichern" row that never covers a field; a domain and an app show their name as the heading; tab and chip rows that swipe show a soft edge and open at the chosen tab; the three country choices stand in one row; the certificate list shows the last check and the last attempt at tablet width.
+
 ## Unreleased (1.0.0-dev.2)
 
 - **Routes show whether their target answers.** Every proxy route has a dot and a short text ("antwortet · 12 ms", "antwortet nicht · seit 14 Min."), in the list, on the phone and in the side panel (with the last ten requests of the host). Caddy checks every minute with a plain connection to the target and also reads the access log, so a service on a network the app cannot reach is not wrongly shown as down. A filter "Ziel antwortet nicht" appears when a target does not answer, and the overview says so in its head. With the side panel open the list keeps only the host, the state and the switch, so nothing is squeezed.
