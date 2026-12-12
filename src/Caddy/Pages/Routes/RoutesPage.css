@@ -15,6 +15,7 @@
 @container t-table (min-width: 640px) and (max-width: 999px) {
   .rt-list:has(th.c-sel) .table.rich :is(th, td):nth-child(5), .rt-list:not(:has(th.c-sel)) .table.rich :is(th, td):nth-child(4) { display: none; }
 }
+@container t-table (min-width: 800px) { .rt-list .t-explorer .table.rich th.c-title { width: 26%; } }   /* the host takes a quarter; the table's own rule gives it 44% */
 /* the panel of a route: the label above its value */
 .rt-facts { display: grid; gap: var(--s1); margin: 0; }
 .rt-facts dt { margin-top: var(--s3); color: var(--text-2); font-size: var(--text-xs); }
