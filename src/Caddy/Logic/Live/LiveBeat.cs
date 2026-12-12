@@ -142,12 +142,18 @@ public sealed class LiveBeat : IDisposable
 /// <summary>One line of the access log as a row of the live feed: language-neutral (a method, a host and path, the status, the client with its country, the time it took), so the page and the stream write the same row.</summary>
 public static class LogFeed
 {
-    public static FeedItem Item(LiveLine l)
+    /// <summary>The row of a line. With a zone the time is written in it (the page's first rows). Without one the time is the moment in UTC as ISO 8601 ("2026-12-01T09:05:07Z"): the stream is shared by people in other zones, so the script of the page (StatisticsPage.js) writes it in the person's zone.</summary>
+    public static FeedItem Item(LiveLine l, TimeZoneInfo? zone = null)
     {
         var tone = l.Status >= 500 ? FeedTone.Danger : l.Status >= 400 ? FeedTone.Warn : l.Status >= 300 ? FeedTone.Muted : FeedTone.Ok;
         var country = l.Country is { Length: 2 } code ? " " + Flag(code) + " " + code : "";
-        return new FeedItem(l.Method + " " + l.Host + l.Path, tone, null, l.At.UtcDateTime.ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture), l.Status + " · " + l.Client + country + " · " + l.Ms + " ms");
+        return new FeedItem(l.Method + " " + l.Host + l.Path, tone, null, Clock(l.At, zone), l.Status + " · " + l.Client + country + " · " + l.Ms + " ms");
     }
+
+    // stopgap for base: LiveFeed rows carry only written text, so the stream cannot hold the moment (LiveLog does, decision 448); until base's feed does, Caddy writes the moment and its own script shows it in the zone
+    public static string Clock(DateTimeOffset at, TimeZoneInfo? zone) =>
+        zone is null ? at.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture)
+                     : TimeZoneInfo.ConvertTime(at, zone).ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>The flag of a country code (two letters) as the regional indicator symbols; anything else is the code itself.</summary>
     public static string Flag(string code) =>
