@@ -93,7 +93,7 @@ internal static class RouteRows
 /// measured on) are in the same statement, so the page costs ONE trip however many routes there are. A route made by an app carries the shown name of the app.
 /// </summary>
 [Tool(Main = true)]
-public sealed class ReadRoutes : Service<RouteListQuery, RouteList>
+public sealed class ReadRoutes(TargetView targets) : Service<RouteListQuery, RouteList>
 {
     public override ServiceInfo Info => new(Op.Read, "proxy.read");
 
@@ -101,7 +101,8 @@ public sealed class ReadRoutes : Service<RouteListQuery, RouteList>
     {
         var q = (c.In.Q ?? "").Trim();
         if (q.Length > 100) q = q[..100];
-        var filter = c.In.Filter is "wait" or "login" or "apps" or "home" or "off" ? c.In.Filter : null;
+        var filter = c.In.Filter is "wait" or "login" or "apps" or "home" or "off" or "down" ? c.In.Filter : null;
+        var down = targets.DownIds();   // memory: the routes whose target does not answer (the filter's set and its count)
         var waiting = new HashSet<Guid>();
         if (filter == "wait")
         {
@@ -115,7 +116,8 @@ public sealed class ReadRoutes : Service<RouteListQuery, RouteList>
         }
         string?[] cursor = Cursor.TryDecode(c.In.After, 6, out var parts) ? parts : new string?[6];
         var batch = c.Sql.Batch();
-        var window = batch.Add(RouteRows.Window, RouteRows.ReadRow, q.Length == 0 ? null : q, filter, (object)waiting.ToArray(),
+        // the filter "down" is the statement's "ids that are given" filter with the ids of the routes that do not answer
+        var window = batch.Add(RouteRows.Window, RouteRows.ReadRow, q.Length == 0 ? null : q, filter == "down" ? "wait" : filter, (object)(filter == "down" ? down : waiting).ToArray(),
             cursor[0], cursor[1] is null ? null : int.Parse(cursor[1]!, System.Globalization.CultureInfo.InvariantCulture), cursor[2], cursor[3] is null ? null : int.Parse(cursor[3]!, System.Globalization.CultureInfo.InvariantCulture), cursor[4], cursor[5], RouteRows.PerPage + 1);
         var meta = batch.Add(RouteRows.Meta, r => (FromApps: r.GetInt32(0), AnyRoute: r.GetBoolean(1), AnyDomain: r.GetBoolean(2), Warn: r.TextOrNull(3), Home: r.GetInt32(4)));
         await batch.RunAsync(c.Ct);
@@ -126,8 +128,9 @@ public sealed class ReadRoutes : Service<RouteListQuery, RouteList>
         // what waits for an apply, per row: the one rule (RoutePending.For) against the twin the route has in the live revision (it came with the rows); for the filter, the set that was read before already holds it
         bool Waits(RouteRows.Row x) => x.Route is not null && (filter == "wait" ? waiting.Contains(x.Route.Id) : RoutePending.For(x.Route, x.Eligible, x.LiveJson, x.Domain.Id, x.Domain.Name));
         var m = meta.Items[0];
+        static string Host(RouteRows.Row x) => x.Route!.Label.Length == 0 ? x.Domain.Name : x.Route.Label + "." + x.Domain.Name;
         var warn = int.TryParse(m.Warn, out var days) ? days : ProxySettingRules.DefaultWarnDays;
-        return new RouteList([.. kept.Select(x => new RouteListRow(x.Domain, x.Route, x.MadeLabel, Waits(x), x.CertDays))], next, m.FromApps, m.AnyRoute, m.AnyDomain, warn, m.Home);
+        return new RouteList([.. kept.Select(x => new RouteListRow(x.Domain, x.Route, x.MadeLabel, Waits(x), x.CertDays, x.Route is { } rt ? targets.Of(rt, Host(x)) : null))], next, m.FromApps, m.AnyRoute, m.AnyDomain, warn, m.Home, down.Count);
     }
 }
 
@@ -145,7 +148,7 @@ public sealed class ReadRoute : Service<ById, RouteWithApp>
 
 /// <summary>One route with what its side panel shows beside the list's cells: its domain, whether a change waits for an apply (<see cref="RoutePending.For"/>, the list's rule) and the days its certificate has left (<see cref="RouteRows.CertDaysSql"/>, the list's statement): ONE trip.</summary>
 [NoTool("the panel of one route; ReadRoute gives the data")]
-public sealed class ReadRouteFacts : Service<ById, RouteFacts>
+public sealed class ReadRouteFacts(TargetView targets, Caddy.Statistics.AccessLogReader reader) : Service<ById, RouteFacts>
 {
     public override ServiceInfo Info => new(Op.Read, "proxy.read");
 
@@ -167,9 +170,18 @@ public sealed class ReadRouteFacts : Service<ById, RouteFacts>
         await batch.RunAsync(c.Ct);
         if (row.Items.Count != 1) return Error.NotFound();
         var x = row.Items[0];
+        var host = x.Route!.Label.Length == 0 ? x.Domain.Name : x.Route.Label + "." + x.Domain.Name;
         var days = int.TryParse(warn.Items.FirstOrDefault(), out var w) ? w : ProxySettingRules.DefaultWarnDays;
-        return new RouteFacts(x.Route!, x.Domain, x.MadeLabel, RoutePending.For(x.Route!, x.Eligible, x.LiveJson, x.Domain.Id, x.Domain.Name), RoutePending.MarkedDays(x.CertDays, days));
+        return new RouteFacts(x.Route!, x.Domain, x.MadeLabel, RoutePending.For(x.Route!, x.Eligible, x.LiveJson, x.Domain.Id, x.Domain.Name), RoutePending.MarkedDays(x.CertDays, days), targets.Of(x.Route!, host), reader.RecentFor(host, 10));
     }
+}
+
+/// <summary>The last requests of one host from the live ring of the access log (memory): the no-script side panel asks it for the route that is open.</summary>
+[NoTool("the last requests of a host for the side panel of a route; the live log has them")]
+public sealed class ReadHostRecent(Caddy.Statistics.AccessLogReader reader) : Service<HostIn, HostRecent>
+{
+    public override ServiceInfo Info => new(Op.Read, "proxy.read", Area.Admin);
+    protected override ValueTask<Result<HostRecent>> Run(Call<HostIn> c) => ValueTask.FromResult<Result<HostRecent>>(new HostRecent(reader.RecentFor(c.In.Host, 10)));
 }
 
 /// <summary>The route a form edits (or none, for a new one) and the domains to choose from: one trip. At most two hundred domains are offered (a list longer than that is not a choice a person makes in a list).</summary>

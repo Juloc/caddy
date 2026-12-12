@@ -16,3 +16,28 @@
 .rt-facts { display: grid; gap: var(--s1); margin: 0; }
 .rt-facts dt { margin-top: var(--s3); color: var(--text-2); font-size: var(--text-xs); }
 .rt-facts dd { margin: 0; overflow-wrap: anywhere; }
+/* with the side panel open the table is narrow: only the check box, the host, the state of the target and the switch stay (the rest is in the panel), so nothing is squeezed to a sliver.
+   The columns after the host are: health, target, state, access, origin, certificate (and the row menu); with the check box (a person who may write) every index is one more. */
+@container t-table (min-width: 640px) {
+  body:has(.side-panel) .rt-list .table.rich :is(th, td):nth-child(n+3):nth-child(-n+8) { display: none; }
+  body:has(.side-panel) .rt-list:has(th.c-sel) .table.rich :is(th, td):nth-child(n+3):nth-child(-n+3) { display: revert; }
+  body:has(.side-panel) .rt-list:has(th.c-sel) .table.rich :is(th, td):nth-child(n+4):nth-child(-n+9) { display: none; }
+}
+body:has(.side-panel) .rt-list .table.rich th.c-w-m { width: 16rem; }   /* the words of the state need room when little else is left */
+/* the state of the target: a dot and a short text; the colours are the tokens (COLOR-01) */
+/* stopgap for base: a status dot (a small round mark with words next to it) belongs in the base's parts (CODE-07, told to the base chief chat) */
+.rt-health { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
+.rt-health-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+.rt-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--text-2); opacity: 0.45; }
+.rt-dot.ok { background: var(--ok); opacity: 1; }
+.rt-dot.warn { background: var(--amber); opacity: 1; }
+.rt-dot.down { background: var(--danger); opacity: 1; }
+.rt-health-more { margin-left: var(--s2); }
+/* the panel's last requests: time, method, path, status in one line each */
+.rt-recent-title { margin: var(--s4) 0 var(--s2); font-size: var(--text-s); }
+.rt-recent { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s1); font-size: var(--text-xs); }
+.rt-recent li { display: grid; grid-template-columns: 5.5rem 3rem minmax(0, 1fr) 2.5rem; gap: var(--s2); align-items: baseline; }
+.rt-recent-at, .rt-recent-m { color: var(--text-2); white-space: nowrap; }
+.rt-recent-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rt-recent-s { text-align: right; }
+.rt-recent-s.bad { color: var(--danger); font-weight: 600; }
