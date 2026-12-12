@@ -15,3 +15,6 @@
 /* the boxes of the continents and of the chosen countries wrap in rows */
 .sh-checks [role=group] { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); }
 
+/* three choices stand in one row, or in one column on a phone: never two and one alone (user test S9) */
+.sh-card .choices { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 559px) { .sh-card .choices { grid-template-columns: minmax(0, 1fr); } }

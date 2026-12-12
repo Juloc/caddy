@@ -12,3 +12,7 @@
 
 /* stopgap for base: a hint under a switch is one cut line in the base (kit.css, .switch-text .field-hint); on Caddy's pages the whole hint stays readable and wraps (user test U8) */
 .switch .switch-text .field-hint { overflow: visible; text-overflow: clip; white-space: normal; }
+
+/* the soft edge of a row that swipes: wider than the base's 18 px, so a cut chip or tab reads as "more is here" (user test S11); set by SwipeRows.js */
+.swipe.more-left { --fade-l: 28px; }
+.swipe.more-right { --fade-r: 28px; }
