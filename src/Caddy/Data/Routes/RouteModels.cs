@@ -7,7 +7,7 @@ namespace Caddy;
 
 // The inputs and answers of the services of the routes and of the apply (Service/RouteServices.cs, Service/ApplyServices.cs): plain records, as the pages send and read them.
 
-/// <summary>What the list of routes is asked: a search in the host and path, a filter (<c>wait</c>, <c>login</c>, <c>apps</c>, <c>off</c>; empty = all) and the place after which the page continues.</summary>
+/// <summary>What the list of routes is asked: a search in the host and path, a filter (<c>wait</c>, <c>login</c>, <c>apps</c>, <c>off</c>, <c>down</c>; empty = all) and the place after which the page continues.</summary>
 public sealed record RouteListQuery(string? Q = null, string? Filter = null, string? After = null);
 
 /// <summary>A domain as the list of routes shows it: the name, whether it is switched on, and how many routes it has in all (not only on this page).</summary>
@@ -17,10 +17,10 @@ public sealed record RouteDomain(Guid Id, string Name, bool Enabled, int Routes)
 /// One row of the list of routes: a domain and, when it has one, a route of it, in the order of the tree. A route made by an app carries the shown name of the app; <c>Pending</c> says that the proxy does not yet run this route
 /// as it is saved; <c>CertDays</c> the days a certificate of this host still holds (only for the row of a host).
 /// </summary>
-public sealed record RouteListRow(RouteDomain Domain, RouteData? Route, string? MadeByLabel, bool Pending, int? CertDays);
+public sealed record RouteListRow(RouteDomain Domain, RouteData? Route, string? MadeByLabel, bool Pending, int? CertDays, TargetStatus? Target = null);
 
 /// <summary>One page of the list of routes with what the bar above it needs: how many routes apps made (the filter says it), whether any route or domain exists (the empty state), and the days before a certificate counts as running out.</summary>
-public sealed record RouteList(IReadOnlyList<RouteListRow> Rows, string? Next, int FromApps, bool AnyRoute, bool AnyDomain, int WarnDays, int HomeOnly = 0);
+public sealed record RouteList(IReadOnlyList<RouteListRow> Rows, string? Next, int FromApps, bool AnyRoute, bool AnyDomain, int WarnDays, int HomeOnly = 0, int Down = 0);
 
 /// <summary>What the form of a route needs: the route (null for a new one) and the domains to choose from.</summary>
 public sealed record RouteFormQuery(Guid? Id = null);
@@ -75,4 +75,15 @@ public sealed record ApplyStarted(Guid? RevisionId, ApplyOutcome? Done);
 public sealed record PendingCount(int Count);
 
 /// <summary>One route for its side panel: the route, its domain, the app that made it, whether a change waits for an apply and the days of its certificate when they are worth a mark (the list's rules).</summary>
-public sealed record RouteFacts(RouteData Route, RouteDomain Domain, string? MadeByLabel, bool Pending, int? CertDays);
+public sealed record RouteFacts(RouteData Route, RouteDomain Domain, string? MadeByLabel, bool Pending, int? CertDays, TargetStatus? Target = null, IReadOnlyList<Caddy.Statistics.LiveLine>? Recent = null);
+
+/// <summary>The host whose last requests the side panel shows (read from the live ring of the access log).</summary>
+public sealed record HostIn(string Host);
+
+public sealed record HostRecent(IReadOnlyList<Caddy.Statistics.LiveLine> Lines);
+
+/// <summary>One certificate of the page with all certificates: its row, the domain it belongs to (the longest domain name that its subject ends with) and the proxy's last attempt when something knows it.</summary>
+public sealed record CertificateLine(CertificateRow Cert, string Domain, CertificateAttempt? Attempt);
+
+/// <summary>One page of the certificates (25 to a page, those that run out first on the first page); <c>Next</c> is the offset of the next page, null on the last.</summary>
+public sealed record CertificateOverview(IReadOnlyList<CertificateLine> Lines, bool AnyAttempt, int? Next = null, int Total = 0);

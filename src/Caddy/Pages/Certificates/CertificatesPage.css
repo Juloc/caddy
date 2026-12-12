@@ -1,0 +1,2 @@
+/* the page with all certificates: the error of a check stands under the time, small and in the fault colour (tokens only, COLOR-01) */
+.cert-error { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--danger); font-size: var(--text-xs); }

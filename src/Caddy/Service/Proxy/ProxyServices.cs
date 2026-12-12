@@ -124,3 +124,29 @@ public sealed class ApplyBackTo(RevisionStore revisions, ProxyStore store, Apply
             AfterSealed: async ct => { if (await revisions.RestoreDataAsync(snapshot, ct) is { Ok: false } failed) throw new InvalidOperationException(failed.Error!.Code); certificates.Trigger(); }), c.Ct));
     }
 }
+
+/// <summary>Every certificate of every domain, from the stored checks (the checks open their own connections, so Execute like the other proxy reads), with the domain each belongs to and, where the proxy's log knows it, the last attempt.</summary>
+[NoTool("the list of all certificates for its page; the domain's certificates are ReadDomainCerts")]
+public sealed class ReadAllCertificates(CertificateService certificates, ProxyStore store, ICertificateEvents events) : Service<PageIn, CertificateOverview>
+{
+    public override ServiceInfo Info => new(Op.Execute, "proxy.read", Area.Admin);
+
+    protected override async ValueTask<Result<CertificateOverview>> Run(Call<PageIn> c)
+    {
+        const int PerPage = 25;
+        var snapshot = await store.SnapshotAsync(c.Ct);
+        var rows = await certificates.ListAsync(c.Ct, snapshot);
+        var domains = snapshot.Domains.Select(d => d.Name).OrderByDescending(n => n.Length).ToList();
+        string DomainOf(string subject)
+        {
+            var name = subject.StartsWith("*.", StringComparison.Ordinal) ? subject[2..] : subject;
+            return domains.FirstOrDefault(d => name.Equals(d, StringComparison.OrdinalIgnoreCase) || name.EndsWith("." + d, StringComparison.OrdinalIgnoreCase)) ?? "";
+        }
+        var ordered = rows.OrderBy(r => r.DaysLeft ?? int.MaxValue).ThenBy(r => r.Subject, StringComparer.Ordinal).ToList();
+        var from = int.TryParse(c.In.Cursor, out var n) && n > 0 ? Math.Min(n, ordered.Count) : 0;
+        var page = ordered.Skip(from).Take(PerPage).ToList();
+        var attempts = await events.LastAttemptsAsync([.. page.Select(r => r.Subject)], c.Ct);
+        var lines = page.Select(r => new CertificateLine(r, DomainOf(r.Subject), attempts.TryGetValue(r.Subject, out var a) ? a : null)).ToList();
+        return new CertificateOverview(lines, attempts.Count > 0, from + PerPage < ordered.Count ? from + PerPage : null, ordered.Count);
+    }
+}
