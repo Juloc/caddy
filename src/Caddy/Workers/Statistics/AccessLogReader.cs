@@ -13,10 +13,12 @@ public sealed record ReaderMeters(long Lines, long Bytes, long BusyMs, long Cycl
 /// nothing else (no read, no database call). Otherwise it reads at most 8 MiB of whole lines, writes level 1 and 2 of the statistics (DuckDB) and the checkpoint in one transaction, and
 /// only then hands the same lines to the protection counters and to the live log, which is a ring of the last 200 lines in memory. While a live stream is open (the live channel, <see cref="Caddy.Live.LiveBeat"/>) it wakes every second.
 /// </summary>
-public sealed class AccessLogReader(StatsStore stats, ProtectionService protection, SettingsStore settings, TimeProvider clock, ILogger<AccessLogReader> log, Caddy.Live.LiveBeat? beat = null, Caddy.Shield.RefusalCounter? refusals = null) : BackgroundService
+public sealed class AccessLogReader(StatsStore stats, ProtectionService protection, SettingsStore settings, TimeProvider clock, ILogger<AccessLogReader> log, Caddy.Live.LiveBeat? beat = null, Caddy.Shield.RefusalCounter? refusals = null, HostActivity? hostActivity = null) : BackgroundService
 {
     public string File { get; init; } = "/run/caddy/logs/access.json";
     public const int RingSize = 200;
+    /// <summary>The passive signal for the target check: per host the requests, the upstream errors and the last good answer of the last 15 minutes, in memory.</summary>
+    public HostActivity Activity { get; } = hostActivity ?? new HostActivity(clock);
     /// <summary>Bytes of log per cycle (at most): small batches keep the peak of memory low during a backlog (measured: 8 MiB peaks near 400 MB, 2 MiB near 310 MB).</summary>
     public int MaxBatch { get; init; } = 2 << 20;
     /// <summary>The wait between two cycles while a backlog lasts (never a tight loop).</summary>
@@ -33,6 +35,13 @@ public sealed class AccessLogReader(StatsStore stats, ProtectionService protecti
 
     public IReadOnlyList<LiveLine> Since(long seq, int max) { lock (_ringGate) return [.. _ring.Where(l => l.Seq > seq).Take(max)]; }
     public IReadOnlyList<LiveLine> Recent() { lock (_ringGate) return [.. _ring]; }
+
+    /// <summary>The last requests of one host (newest first) from the ring: what the side panel of a route shows.</summary>
+    public IReadOnlyList<LiveLine> RecentFor(string host, int max)
+    {
+        var key = HostActivity.Key(host);
+        lock (_ringGate) return [.. _ring.Reverse().Where(l => HostActivity.Key(l.Host) == key).Take(max)];
+    }
 
     /// <summary>Starts today's in-memory numbers from the file (once). A live stream calls it when it opens, so an idle day shows its sums at once.</summary>
     public async Task EnsureTodayAsync(CancellationToken ct)
@@ -93,6 +102,7 @@ public sealed class AccessLogReader(StatsStore stats, ProtectionService protecti
             var extra = ProtectionSettings.Read(await settings.GetInstanceAsync(ct)).Rules.ScannerExtra;
             protection.Count(events, extra);
             if (refusals is not null) await refusals.CountAsync(events, ct);   // what the block lists and the country rules refused (the marker in the log), per hour
+            Activity.Add(events.Select(e => new ActivityEvent(e.Host, e.At, e.Status, e.Location, e.Refused is not null)));
             var fresh = new List<LiveLine>();
             lock (_ringGate)
                 foreach (var e in events.TakeLast(RingSize)) { var line = new LiveLine(++_seq, e.At, e.Client, e.Method, e.Host, e.Path, e.Status, e.DurationMs, e.Own, Caddy.Shield.CountryLookup.Of(e.Client)); fresh.Add(line); _ring.AddLast(line); if (_ring.Count > RingSize) _ring.RemoveFirst(); }
