@@ -78,7 +78,7 @@ public sealed class SettingsPageTests
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "<form [^>]*action=\"/settings/proxy\""));
         Assert.Contains("id=\"settings-form\"", html);
         Assert.Contains("form=\"settings-form\"", html);
-        Assert.Contains("action-pill", html);
+        Assert.Contains("form-actions", html);                                  // the save is a row at the end of the page (user test U11)
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "form=\"settings-form\""));
         foreach (var key in ProxySettingGroups.Keys) Assert.Contains($"name=\"{key}\"", html);
     }
