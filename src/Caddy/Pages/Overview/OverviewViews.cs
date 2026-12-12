@@ -11,7 +11,7 @@ namespace Caddy.Pages;
 /// The head of the overview: one line that says what the proxy does (running, something waits, a fault, empty, ready), with the one step that belongs to it. It has the same height in every state, so what lies below does not move when the state changes
 /// (SHELL-02); on a phone the buttons wrap under the text. Written by the page (when the proxy's status is at hand) and by the part that arrives after it (when it is not), and again by the part when the live channel says it changed.
 /// </summary>
-internal sealed class OverviewHead(ProxyLiveView view, bool canApply) : IComponent
+internal sealed class OverviewHead(ProxyLiveView view, bool canApply, int down = 0) : IComponent
 {
     public const string Region = "head";
 
@@ -26,7 +26,7 @@ internal sealed class OverviewHead(ProxyLiveView view, bool canApply) : ICompone
         h.Open(Tag.Section); h.Class("ov-head"u8);
         if (!s.Reachable || s.Banner is "failed" or "unknown") { kind = "fault"; icon = Ic.Alert; }
         else if (s.Banner == "empty") { kind = "fault"; icon = Ic.Alert; }
-        else if (s.PendingChanges > 0 || s.Drift || expiring > 0) { kind = "wait"; icon = expiring > 0 && s.PendingChanges == 0 && !s.Drift ? Ic.Clock : Ic.Refresh; }
+        else if (s.PendingChanges > 0 || s.Drift || expiring > 0 || down > 0) { kind = "wait"; icon = down > 0 && s.PendingChanges == 0 && !s.Drift ? Ic.Alert : expiring > 0 && s.PendingChanges == 0 && !s.Drift ? Ic.Clock : Ic.Refresh; }
         else if (s.LiveRevisionId is null && view.Routes == 0) { kind = "new"; icon = "spark"; }
         else { kind = "ok"; icon = Ic.CheckCircle; }
         h.Class(kind); h.Set(Attr.AriaLive, "polite");
@@ -48,6 +48,7 @@ internal sealed class OverviewHead(ProxyLiveView view, bool canApply) : ICompone
         else if (s.PendingChanges > 0) h.Plural("ov.pending", s.PendingChanges);
         else if (s.Drift) h.T("ov.drift");
         else if (expiring > 0) h.Plural("ov.expiring", expiring);
+        else if (down > 0) h.Plural("ov.down", down);
         else if (s.LiveRevisionId is null && view.Routes == 0) h.T("ov.ready");
         else h.T("ov.ok");
     }
@@ -56,6 +57,9 @@ internal sealed class OverviewHead(ProxyLiveView view, bool canApply) : ICompone
     {
         var fault = !s.Reachable || s.Banner is "failed" or "unknown";
         if (fault) { if (s.AppliedAt is { } good) h.T("ov.last_good", "time", RevisionFeed.Time(h.Texts, good)); return; }
+        // a target that does not answer is a line of its own in the head (it is the title when nothing else is)
+        var title = s.PendingChanges > 0 || s.Drift || expiring > 0;
+        if (down > 0 && title) { h.Plural("ov.down", down); h.Text(" · "); }
         if (s.Banner == "empty") { h.T("ov.empty.sub"); return; }
         if (s.LiveRevisionId is null && view.Routes == 0 && s.PendingChanges == 0 && !s.Drift && expiring == 0) { h.T("ov.no_route"); return; }
         if (expiring > 0 && (s.PendingChanges > 0 || s.Drift)) { h.Plural("ov.expiring", expiring); return; }
@@ -70,7 +74,7 @@ internal sealed class OverviewHead(ProxyLiveView view, bool canApply) : ICompone
     private void Actions(ref Html h, ProxyStatus s, int expiring)
     {
         var fault = !s.Reachable || s.Banner is "failed" or "unknown";
-        if (!fault && s.Banner != "empty" && s.PendingChanges == 0 && !s.Drift && expiring == 0) return;
+        if (!fault && s.Banner != "empty" && s.PendingChanges == 0 && !s.Drift && expiring == 0 && down == 0) return;
         h.Open(Tag.Div); h.Class("ov-head-actions"u8);
         if (fault)
         {
@@ -79,7 +83,8 @@ internal sealed class OverviewHead(ProxyLiveView view, bool canApply) : ICompone
         }
         else if (s.Banner == "empty") { if (canApply) new LinkButton("/apply", "ov.restore", ButtonKind.Primary) { IconName = Ic.Check }.Write(ref h); }
         else if (s.PendingChanges > 0 || s.Drift) { if (canApply) new LinkButton("/apply", "ov.apply", ButtonKind.Primary).Write(ref h); }
-        else new LinkButton("/domains", "ov.certs", ButtonKind.Primary).Write(ref h);
+        else if (expiring > 0) new LinkButton("/certificates", "ov.certs", ButtonKind.Primary).Write(ref h);
+        else new LinkButton("/routes?f=down", "ov.down_show", ButtonKind.Primary).Write(ref h);
         h.Close(Tag.Div);
     }
 }

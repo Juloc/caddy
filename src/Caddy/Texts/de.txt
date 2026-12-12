@@ -1576,3 +1576,6 @@ rt.down.day.other = seit {n} Tagen
 rt.filter.down = Ziel antwortet nicht
 rt.recent = Letzte Anfragen
 rt.recent.none = In den letzten Minuten kam keine Anfrage für diesen Host.
+ov.down.one = {n} Ziel antwortet nicht
+ov.down.other = {n} Ziele antworten nicht
+ov.down_show = Routen ansehen

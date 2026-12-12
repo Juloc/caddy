@@ -1576,3 +1576,6 @@ rt.down.day.other = since {n} days
 rt.filter.down = Target does not answer
 rt.recent = Last requests
 rt.recent.none = No request for this host in the last few minutes.
+ov.down.one = {n} target does not answer
+ov.down.other = {n} targets do not answer
+ov.down_show = Show routes
