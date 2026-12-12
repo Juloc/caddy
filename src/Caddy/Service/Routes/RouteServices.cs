@@ -47,7 +47,9 @@ internal static class RouteRows
                from domains d
                left join routes r on r.domain_id = d.id
                where (r.id is not null or ($1::text is null and $2::text is null))
-                 and ($1::text is null or strpos(lower({Host} || r.path_prefix), lower($1)) > 0)
+                 and ($1::text is null or strpos(lower({Host} || r.path_prefix), lower($1)) > 0
+                      or strpos(lower(coalesce(r.upstream_host, '') || ':' || coalesce(r.upstream_port::text, '')), lower($1)) > 0
+                      or strpos(lower(coalesce(r.redirect_target, '')), lower($1)) > 0)
                  and ($2::text is null or ($2 = 'login' and r.protected) or ($2 = 'apps' and r.made_by is not null) or ($2 = 'home' and r.home_only) or ($2 = 'off' and (not r.enabled or not d.enabled)) or ($2 = 'wait' and r.id = any($3::uuid[]))))
         select {Cols}, d.id as d_id, d.name as d_name, d.enabled as d_on, coalesce(cnt.n, 0) as d_n, g.label as made_label,
                (r.id is not null and not r.removal_asked and (r.made_by is null or coalesce(g.enabled, false))) as eligible,
