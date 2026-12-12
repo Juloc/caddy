@@ -24,6 +24,8 @@ internal sealed partial class PagesKit : IAsyncDisposable
     public const string Origin = "http://localhost";
 
     private readonly string _schema = "t_" + Guid.NewGuid().ToString("N");
+    /// <summary>The data folder of this host (the statistics file): its own, so two hosts of two test classes never create the same DuckDB file at once.</summary>
+    public string DataDir { get; } = Path.Combine(Path.GetTempPath(), "caddy-pageskit-" + Guid.NewGuid().ToString("N"));
     public NpgsqlDataSource Data { get; private set; } = null!;
     public WebApplication App { get; private set; } = null!;
     public HttpClient Client { get; private set; } = null!;
@@ -42,6 +44,7 @@ internal sealed partial class PagesKit : IAsyncDisposable
         {
             b.Configuration["BASE_DB"] = connection;
             b.Configuration["BASE_SECRET_KEY"] = Key;
+            b.Configuration["BASE_DATA"] = kit.DataDir;
             b.Configuration["BASE_SETUP_CODE"] = "TEST-CODE-0000";
             b.WebHost.UseTestServer();
             b.Services.AddTransient<IStartupFilter, ClientFilter>();
@@ -120,6 +123,7 @@ internal sealed partial class PagesKit : IAsyncDisposable
         Client?.Dispose();
         if (App is not null) await App.DisposeAsync();
         await Data.DisposeAsync();
+        try { Directory.Delete(DataDir, true); } catch (IOException) { }
         await using var admin = NpgsqlDataSource.Create(AppKit.Database());
         await using var cmd = admin.CreateCommand($"drop schema {_schema} cascade");
         await cmd.ExecuteNonQueryAsync();
