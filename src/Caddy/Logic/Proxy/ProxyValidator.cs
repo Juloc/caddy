@@ -123,7 +123,7 @@ public static partial class ProxyValidator
     public static void CheckDomain(DomainData d, IReadOnlyList<ProviderData> providers, Validator v, string prefix = "")
     {
         CheckExtraWildcards(d, v, prefix);
-        if (!IsDomainName(d.Name)) v.Fail(prefix + "name", Validator.NotValid);
+        if (!IsDomainName(d.Name)) v.Fail(prefix + "name", "domain.name_invalid");
         if (d.CertPlan is not ("wildcard" or "single")) v.Fail(prefix + "certPlan", Validator.NotValid);
         if (d.Challenge is not ("http" or "dns")) v.Fail(prefix + "challenge", Validator.NotValid);
         if (d.CertPlan == "wildcard" && d.Challenge != "dns") v.Fail(prefix + "challenge", "domain.wildcard_needs_dns");
@@ -143,16 +143,16 @@ public static partial class ProxyValidator
         var field = prefix + "extraWildcards";
         if (d.CertPlan != "wildcard" || d.Challenge != "dns") v.Fail(field, "domain.extra_needs_wildcard");
         else if (extra.Count > MaxExtraWildcards) v.Fail(field, Validator.TooLong);
-        else if (extra.Any(x => !IsExtraWildcardLabel(x))) v.Fail(field, Validator.NotValid);
+        else if (extra.Any(x => !IsExtraWildcardLabel(x))) v.Fail(field, "domain.extra_invalid");
         else if (extra.Distinct(StringComparer.Ordinal).Count() != extra.Count) v.Fail(field, "domain.extra_duplicate");
     }
 
     public static void CheckRoute(RouteData r, DomainData? d, Validator v, string prefix = "")
     {
         if (d is null) { v.Fail(prefix + "domainId", Validator.NotValid); return; }
-        if (!IsRouteLabel(r.Label)) v.Fail(prefix + "label", Validator.NotValid);
+        if (!IsRouteLabel(r.Label)) v.Fail(prefix + "label", "route.label_invalid");
         else if (HostOf(d, r).Length > MaxHost) v.Fail(prefix + "label", Validator.TooLong);
-        if (!IsPathPrefix(r.PathPrefix)) v.Fail(prefix + "pathPrefix", Validator.NotValid);
+        if (!IsPathPrefix(r.PathPrefix)) v.Fail(prefix + "pathPrefix", "route.path_invalid");
         if (!RouteKinds.All.Contains(r.Kind)) { v.Fail(prefix + "kind", Validator.NotValid); return; }
         if (r.CertSource is not ("inherit" or "wildcard" or "own")) v.Fail(prefix + "certSource", Validator.NotValid);
         else if (IsRouteLabel(r.Label) && ResolveCertificate(d, r).ErrorCode is { } cert) v.Fail(prefix + "certSource", cert);
@@ -161,13 +161,13 @@ public static partial class ProxyValidator
         {
             case RouteKinds.Proxy:
                 if (string.IsNullOrWhiteSpace(r.UpstreamHost)) v.Fail(prefix + "upstreamHost", Validator.Required);
-                else if (!IsUpstreamHost(r.UpstreamHost)) v.Fail(prefix + "upstreamHost", Validator.NotValid);
+                else if (!IsUpstreamHost(r.UpstreamHost)) v.Fail(prefix + "upstreamHost", "route.upstream_invalid");
                 if (r.UpstreamPort is not { } port) v.Fail(prefix + "upstreamPort", Validator.Required);
                 else if (port is < 1 or > 65535) v.Fail(prefix + "upstreamPort", Validator.OutOfRange);
                 break;
             case RouteKinds.Redirect:
                 if (string.IsNullOrWhiteSpace(r.RedirectTarget)) v.Fail(prefix + "redirectTarget", Validator.Required);
-                else if (!IsRedirectTarget(r.RedirectTarget)) v.Fail(prefix + "redirectTarget", Validator.NotValid);
+                else if (!IsRedirectTarget(r.RedirectTarget)) v.Fail(prefix + "redirectTarget", "route.redirect_invalid");
                 break;
             case RouteKinds.Answer:
                 if (r.AnswerStatus is not { } status) v.Fail(prefix + "answerStatus", Validator.Required);
