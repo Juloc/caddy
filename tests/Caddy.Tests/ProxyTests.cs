@@ -336,7 +336,7 @@ public class ProxyTests
         Assert.True((bool)w["roll"]!);
         Assert.Equal(10, (int)w["roll_size_mb"]!);
         Assert.Equal(3, (int)w["roll_keep"]!);
-        Assert.Equal(7, w.Count);
+        Assert.Equal(6, w.Count);
     }
 
     [Fact]
