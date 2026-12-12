@@ -1,5 +1,6 @@
 using Base.Core;
 using Base.Ui;
+using Caddy.Proxy;
 
 namespace Caddy.Pages;
 
@@ -21,6 +22,7 @@ internal static class ProviderForm
             new HiddenField("endpoint", endpoint),
             key, password,
             new Notice("", new T("pv.note")),
+            new Notice("", new T("stepup.for.dns.provider")),   // (the purpose is ProxyInput.StepUpPurpose) what the button of the form confirms (AUTH-15, decision 465)
         ];
         if (usedBy.Count > 0) fields.Add(new Notice("warn", new Say("pv.in_use", ("names", string.Join(", ", usedBy)))));
         return fields;
@@ -30,7 +32,7 @@ internal static class ProviderForm
     {
         const string id = "dialog-form";
         var fields = Fields(state, label, customer, endpoint, existing, usedBy);
-        return new DialogCard(titleKey, closeHref, [new Form(action, [.. fields]) { Id = id }],
+        return new DialogCard(titleKey, closeHref, [new Form(action, [.. fields]) { Id = id, Confirms = ProxyInput.StepUpPurpose }],
             deleteHref is null ? [] : [new LinkButton(deleteHref, "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }],
             [new LinkButton(closeHref, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button(saveKey, ButtonKind.Primary) { IconName = Ic.Check, FormId = id }]);
     }

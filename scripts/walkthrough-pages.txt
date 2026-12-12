@@ -63,6 +63,12 @@
 /statistics/view
 /statistics/view?span=30d
 /statistics/block?address=198.51.100.23
+# the log tab of the statistics: the proxy's own log and the live requests in the base's live log, one address per chip
+/statistics/log
+/statistics/log?cat=errors
+/statistics/log?cat=certs
+/statistics/log?cat=config
+/statistics/log?cat=requests
 # Apps, the gate, the proxy's settings (group D of the pilot). The apps: the list with its rows in every state, one app's page, the forms and the questions (the key page asks first: a visit makes nothing).
 /apps
 /apps/new

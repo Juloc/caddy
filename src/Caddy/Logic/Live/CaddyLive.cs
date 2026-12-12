@@ -10,7 +10,7 @@ namespace Caddy.Live;
 /// </summary>
 public static class CaddyLive
 {
-    public const string OverviewPath = "/api/live/overview", LogPath = "/api/live/log", LogAllPath = "/api/live/log-all";
+    public const string OverviewPath = "/api/live/overview", LogPath = "/api/live/log", LogAllPath = "/api/live/log-all", ProxyLogPath = "/api/live/proxylog";
 
     public static IEndpointRouteBuilder MapCaddyLive(this IEndpointRouteBuilder app)
     {
@@ -18,6 +18,8 @@ public static class CaddyLive
         // the live log: the requests of everybody else, or all of them with the owner's own (the person's choice on the statistics page, in the address)
         app.MapLiveStream(LogPath, "stats.read", c => LiveTopics.For(LiveTopics.Log, c.Language));
         app.MapLiveStream(LogAllPath, "stats.read", c => LiveTopics.For(LiveTopics.LogAll, c.Language));
+        // the log page: one stream per chip (?cat=), lines as events of the base's live log (language-free: the words are the proxy's own, the level word is the page's)
+        app.MapLiveStream(ProxyLogPath, "stats.read", c => LiveTopics.ProxyLog(c["cat"]), [LiveValue.OneOf("cat", [.. Caddy.Services.ReadProxyLog.Cats], optional: true)]);
         return app;
     }
 }

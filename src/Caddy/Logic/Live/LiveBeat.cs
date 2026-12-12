@@ -18,6 +18,12 @@ public static class LiveTopics
     public static string Language(string? language) => Array.IndexOf(Languages, language) >= 0 ? language! : Languages[0];
 
     public static string For(string kind, string? language) => kind + ":" + Language(language);
+
+    /// <summary>The topic of one chip of the log page (all, errors, certs, config, requests): the same for every language.</summary>
+    public static string ProxyLog(string? chip) => "proxylog:" + (string.IsNullOrEmpty(chip) ? "all" : chip);
+
+    /// <summary>The topic that carries the live request lines as events of the live log (the chip "requests").</summary>
+    public static readonly string ProxyLogRequests = ProxyLog("requests");
 }
 
 /// <summary>
@@ -57,7 +63,7 @@ public sealed class LiveBeat : IDisposable
     }
 
     /// <summary>Whether any live stream of the app is open: the reader of the access log then looks every second instead of every ten.</summary>
-    public bool Watched => Watching(LiveTopics.Overview) || Watching(LiveTopics.Log) || Watching(LiveTopics.LogAll);
+    public bool Watched => Watching(LiveTopics.Overview) || Watching(LiveTopics.Log) || Watching(LiveTopics.LogAll) || _hub.Subscribers(LiveTopics.ProxyLogRequests) > 0;
 
     public void RequestsChanged() { if (Watching(LiveTopics.Overview)) _requests.Poke(); }
     public void HeadChanged() { if (Watching(LiveTopics.Overview)) _head.Poke(); }
@@ -83,6 +89,8 @@ public sealed class LiveBeat : IDisposable
     {
         if (lines.Count == 0) return;
         var take = lines.Count > MaxRowsPerCycle ? lines.Skip(lines.Count - MaxRowsPerCycle) : lines;
+        if (_hub.Subscribers(LiveTopics.ProxyLogRequests) > 0)
+            foreach (var line in take.Where(l => !l.Own)) _hub.PublishLog(LiveTopics.ProxyLogRequests, Caddy.Services.ReadProxyLog.RequestText(line), line.At, Caddy.Services.ReadProxyLog.RequestLevel(line.Status));
         foreach (var language in LiveTopics.Languages)
         {
             var visible = LiveTopics.For(LiveTopics.Log, language);

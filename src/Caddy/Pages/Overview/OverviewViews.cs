@@ -26,7 +26,7 @@ internal sealed class OverviewHead(ProxyLiveView view, bool canApply, int down =
         h.Open(Tag.Section); h.Class("ov-head"u8);
         if (!s.Reachable || s.Banner is "failed" or "unknown") { kind = "fault"; icon = Ic.Alert; }
         else if (s.Banner == "empty") { kind = "fault"; icon = Ic.Alert; }
-        else if (s.PendingChanges > 0 || s.Drift || expiring > 0 || down > 0) { kind = "wait"; icon = down > 0 && s.PendingChanges == 0 && !s.Drift ? Ic.Alert : expiring > 0 && s.PendingChanges == 0 && !s.Drift ? Ic.Clock : Ic.Refresh; }
+        else if (s.PendingChanges > 0 || s.Drift || s.ConfigBehind || expiring > 0 || down > 0) { kind = "wait"; var plain = s.PendingChanges == 0 && !s.Drift && !s.ConfigBehind; icon = plain && expiring > 0 ? Ic.Clock : plain && down > 0 ? Ic.Alert : Ic.Refresh; }
         else if (s.LiveRevisionId is null && view.Routes == 0) { kind = "new"; icon = "spark"; }
         else { kind = "ok"; icon = Ic.CheckCircle; }
         h.Class(kind); h.Set(Attr.AriaLive, "polite");
@@ -47,6 +47,7 @@ internal sealed class OverviewHead(ProxyLiveView view, bool canApply, int down =
         else if (s.Banner == "empty") h.T("ov.empty");
         else if (s.PendingChanges > 0) h.Plural("ov.pending", s.PendingChanges);
         else if (s.Drift) h.T("ov.drift");
+        else if (s.ConfigBehind) h.T("ov.config_behind");
         else if (expiring > 0) h.Plural("ov.expiring", expiring);
         else if (down > 0) h.Plural("ov.down", down);
         else if (s.LiveRevisionId is null && view.Routes == 0) h.T("ov.ready");
@@ -58,11 +59,12 @@ internal sealed class OverviewHead(ProxyLiveView view, bool canApply, int down =
         var fault = !s.Reachable || s.Banner is "failed" or "unknown";
         if (fault) { if (s.AppliedAt is { } good) h.T("ov.last_good", "time", RevisionFeed.Time(h.Texts, good)); return; }
         // a target that does not answer is a line of its own in the head (it is the title when nothing else is)
-        var title = s.PendingChanges > 0 || s.Drift || expiring > 0;
+        var title = s.PendingChanges > 0 || s.Drift || s.ConfigBehind || expiring > 0;
         if (down > 0 && title) { h.Plural("ov.down", down); h.Text(" · "); }
         if (s.Banner == "empty") { h.T("ov.empty.sub"); return; }
-        if (s.LiveRevisionId is null && view.Routes == 0 && s.PendingChanges == 0 && !s.Drift && expiring == 0) { h.T("ov.no_route"); return; }
-        if (expiring > 0 && (s.PendingChanges > 0 || s.Drift)) { h.Plural("ov.expiring", expiring); return; }
+        if (s.LiveRevisionId is null && view.Routes == 0 && s.PendingChanges == 0 && !s.Drift && !s.ConfigBehind && expiring == 0) { h.T("ov.no_route"); return; }
+        if (expiring > 0 && (s.PendingChanges > 0 || s.Drift || s.ConfigBehind)) { h.Plural("ov.expiring", expiring); return; }
+        if (s.ConfigBehind && s.PendingChanges == 0 && !s.Drift) { h.T("ov.config_behind.sub"); return; }
         var wrote = false;
         if (s.AppliedAt is { } at) { h.T("ov.applied", "time", RevisionFeed.Time(h.Texts, at)); wrote = true; }
         if (wrote) h.Text(" · ");
@@ -74,7 +76,7 @@ internal sealed class OverviewHead(ProxyLiveView view, bool canApply, int down =
     private void Actions(ref Html h, ProxyStatus s, int expiring)
     {
         var fault = !s.Reachable || s.Banner is "failed" or "unknown";
-        if (!fault && s.Banner != "empty" && s.PendingChanges == 0 && !s.Drift && expiring == 0 && down == 0) return;
+        if (!fault && s.Banner != "empty" && s.PendingChanges == 0 && !s.Drift && !s.ConfigBehind && expiring == 0 && down == 0) return;
         h.Open(Tag.Div); h.Class("ov-head-actions"u8);
         if (fault)
         {
@@ -82,7 +84,7 @@ internal sealed class OverviewHead(ProxyLiveView view, bool canApply, int down =
             if (s.LiveRevisionId is { } live && canApply) { h.Open(Tag.A); h.Class("btn"u8); h.Class("dgo"u8); h.SetUrl(Attr.Href, "/apply/back/", live); h.T("ov.rollback"); h.Close(Tag.A); }
         }
         else if (s.Banner == "empty") { if (canApply) new LinkButton("/apply", "ov.restore", ButtonKind.Primary) { IconName = Ic.Check }.Write(ref h); }
-        else if (s.PendingChanges > 0 || s.Drift) { if (canApply) new LinkButton("/apply", "ov.apply", ButtonKind.Primary).Write(ref h); }
+        else if (s.PendingChanges > 0 || s.Drift || s.ConfigBehind) { if (canApply) new LinkButton("/apply", "ov.apply", ButtonKind.Primary).Write(ref h); }
         else if (expiring > 0) new LinkButton("/certificates", "ov.certs", ButtonKind.Primary).Write(ref h);
         else new LinkButton("/routes?f=down", "ov.down_show", ButtonKind.Primary).Write(ref h);
         h.Close(Tag.Div);
