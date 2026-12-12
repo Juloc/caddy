@@ -7,6 +7,14 @@
 .rt-dom { margin-left: var(--s2); color: var(--text-2); }
 .rt-quiet { color: var(--text-2); }
 .rt-target { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font-family: var(--font-mono); font-size: var(--text-xs); }
+/* Room (user test B4, U1): the host, the target and the state have fixed widths, so the columns that are left (health, access, origin, certificate) share the rest. Below 800 px of the table's own width the health and the state
+   would squeeze the host to nothing (and the head names lie on top of each other), so they go; below 1000 px the state goes. A phone has its own two-line rows. Columns: with the check box host=2, health=3, target=4, state=5; without it one less. */
+@container t-table (min-width: 640px) and (max-width: 799px) {
+  .rt-list:has(th.c-sel) .table.rich :is(th, td):nth-child(3), .rt-list:not(:has(th.c-sel)) .table.rich :is(th, td):nth-child(2) { display: none; }
+}
+@container t-table (min-width: 640px) and (max-width: 999px) {
+  .rt-list:has(th.c-sel) .table.rich :is(th, td):nth-child(5), .rt-list:not(:has(th.c-sel)) .table.rich :is(th, td):nth-child(4) { display: none; }
+}
 /* the panel of a route: the label above its value */
 .rt-facts { display: grid; gap: var(--s1); margin: 0; }
 .rt-facts dt { margin-top: var(--s3); color: var(--text-2); font-size: var(--text-xs); }
@@ -36,3 +44,8 @@ body:has(.side-panel) .rt-list .table.rich th.c-w-m { width: 16rem; }   /* the w
 .rt-recent-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rt-recent-s { text-align: right; }
 .rt-recent-s.bad { color: var(--danger); font-weight: 600; }
+/* a thumb needs 44 px (user test S4): the switch and the host link keep their look and get a touch area of that height (the link's by padding that its negative margin takes back) */
+@container t-table (max-width: 639px) {
+  .rt-list .t-switch-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }
+  .rt-list .t-name .t-text > a { display: block; padding-block: 12px; margin-block: -12px; }
+}
