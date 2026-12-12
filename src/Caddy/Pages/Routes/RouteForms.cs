@@ -49,7 +49,7 @@ internal static class RouteForm
                 new FormControl("upstreamHost", "rt.target", state, maxLength: 253, start: d.UpstreamHost).Placeholder("rt.target.ph").Hints("off").Raw(),
                 new FormControl("upstreamPort", "route.upstream_port", state, ControlKind.Number, start: d.UpstreamPort).Hints("off", "numeric").Range("1", "65535")).Class("rt-target-row"),
             new FormSwitch("upstreamTls", "rt.tls", state, d.UpstreamTls),
-            new FormSwitch("upstreamTlsSkipVerify", "rt.skip_verify", state, d.UpstreamTlsSkipVerify),
+            new El(Tag.Div, new FormSwitch("upstreamTlsSkipVerify", "rt.skip_verify", state, d.UpstreamTlsSkipVerify)).Class("rt-skip"),
             new FormSwitch("preserveHost", "rt.preserve_host", state, d.PreserveHost)).Class("stack").Class("rt-k").Class("rt-k-proxy");
         var redirect = new El(Tag.Div,
             new FormControl("redirectTarget", "rt.redirect_to", state, maxLength: 2000, start: d.RedirectTarget).Placeholder("rt.redirect_to.ph").Hints("off").Raw(),
@@ -122,6 +122,9 @@ internal static class RouteForm
     {
         var request = Read(form, id);
         var then = form.Get("then") == "save" ? "save" : "apply";
+        // "Subdomain" chosen and nothing typed would be the domain itself (an empty label): say so at the field instead (FORM-02)
+        if (form.Get("hostMode") == "sub" && request.Label.Length == 0)
+            return (Error.Invalid("invalid", "The subdomain is missing.") with { Fields = new Dictionary<string, string> { ["label"] = Validator.Required } }, then);
         System.Text.Json.Nodes.JsonNode? adapted = null;
         if (request.Kind == RouteKinds.Custom)
         {
