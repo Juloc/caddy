@@ -11,6 +11,9 @@ public sealed record AccessEvent(DateTimeOffset At, string Client, string Host, 
     /// <summary>The client is one of the owner's addresses (set by <see cref="StatsStore.ClassifyAsync"/> when the line is read, never by the parser).</summary>
     public bool Own { get; init; }
 
+    /// <summary>The path of the response's Location header (no query, at most 200 characters), for a redirect; null otherwise. Memory only: the target check tells a redirect of the upstream from the redirect to the gate's sign-in.</summary>
+    public string? Location { get; init; }
+
     /// <summary>Which rule of the proxy refused this request (<see cref="Refusal"/>: rate, block, list or country), from the marker header of the answer; null when none did.</summary>
     public string? Refused { get; init; }
 
@@ -73,9 +76,17 @@ public static class AccessLine
             var bytes = root.TryGetProperty("size", out var sz) && sz.TryGetInt64(out var b) ? b : 0;
             var ms = root.TryGetProperty("duration", out var d) && d.TryGetDouble(out var secs) ? (int)Math.Clamp(secs * 1000, 0, int.MaxValue) : 0;
             return new AccessEvent(ts, Caddy.Protection.SafeText.Clean(client, 64), Caddy.Protection.SafeText.Clean(host, 253).ToLowerInvariant(), Method(method), Caddy.Protection.SafeText.Clean(Shorten(uri), 130), Caddy.Protection.SafeText.Clean(uri, MaxPath), status, bytes, ms, Caddy.Protection.SafeText.Clean(ua, 200), Caddy.Protection.SafeText.Clean(type, 80))
-            { Refused = Refusal.Known(Header(root, "resp_headers", Refusal.Header)) };
+            { Refused = Refusal.Known(Header(root, "resp_headers", Refusal.Header)), Location = LocationPath(Header(root, "resp_headers", "Location")) };
         }
         catch (JsonException) { return null; }
+    }
+
+    /// <summary>The Location of a redirect without its query and fragment (a query can carry a secret), clipped; null when there is none.</summary>
+    public static string? LocationPath(string? location)
+    {
+        if (string.IsNullOrWhiteSpace(location)) return null;
+        var q = location.IndexOfAny(['?', '#']);
+        return Caddy.Protection.SafeText.Clean(q >= 0 ? location[..q] : location, 200);
     }
 
     private static readonly HashSet<string> Methods = new(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "CONNECT", "TRACE"], StringComparer.Ordinal);
