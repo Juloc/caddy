@@ -10,8 +10,6 @@
 :root { --danger-hue: 5; }
 
 
-/* stopgap for base: a hint under a switch is one cut line in the base (kit.css, .switch-text .field-hint); on Caddy's pages the whole hint stays readable and wraps (user test U8) */
-.switch .switch-text .field-hint { overflow: visible; text-overflow: clip; white-space: normal; }
 
 /* the soft edge of a row that swipes: wider than the base's 18 px, so a cut chip or tab reads as "more is here" (user test S11); set by SwipeRows.js */
 .swipe.more-left { --fade-l: 28px; }
@@ -19,3 +17,12 @@
 
 /* the page of one domain or one app writes its name as the heading of the page too, also on a phone where the base leaves it to the top bar (user test S8, U13) */
 @media (max-width: 899px) { .shell-main:has(.page.cx-title) .page-head .page-title { display: block !important; } }
+
+/* stopgap for base: sheet-foot on a phone. Base dev.70 makes the start buttons (switch off, delete) icon-only; with a long main label ("Speichern und anwenden") "Abbrechen" is then covered. Cancel in the end group is icon-only too when a start group is there (the name stays for a screen reader, as in the base's rule) */
+@media (max-width: 599px) {
+  .sheet-foot:has(> .sheet-foot-start) .sheet-foot-end > a.btn:has(> .icon) { flex: none; width: var(--touch); padding: 0; gap: 0; font-size: 0; }
+  .sheet-foot:has(> .sheet-foot-start) .sheet-foot-end > a.btn:has(> .icon) > .icon { font-size: 1rem; }
+  .sheet-foot:has(> .sheet-foot-start) .sheet-foot-end { flex: 1 1 0; min-width: 0; flex-wrap: nowrap; }
+  .sheet-foot:has(> .sheet-foot-start) .btn-split { flex: 1 1 0; min-width: 0; }
+  .sheet-foot:has(> .sheet-foot-start) .btn-split > .btn:first-child { min-width: 0; white-space: normal; }
+}

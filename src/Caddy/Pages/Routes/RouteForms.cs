@@ -49,7 +49,7 @@ internal static class RouteForm
                 new FormControl("upstreamHost", "rt.target", state, maxLength: 253, start: d.UpstreamHost).Placeholder("rt.target.ph").Hints("off").Raw(),
                 new FormControl("upstreamPort", "route.upstream_port", state, ControlKind.Number, start: d.UpstreamPort).Hints("off", "numeric").Range("1", "65535")).Class("rt-target-row"),
             new FormSwitch("upstreamTls", "rt.tls", state, d.UpstreamTls),
-            new FormSwitch("upstreamTlsSkipVerify", "rt.skip_verify", state, d.UpstreamTlsSkipVerify),
+            new El(Tag.Div, new FormSwitch("upstreamTlsSkipVerify", "rt.skip_verify", state, d.UpstreamTlsSkipVerify)).Class("rt-skip"),
             new FormSwitch("preserveHost", "rt.preserve_host", state, d.PreserveHost)).Class("stack").Class("rt-k").Class("rt-k-proxy");
         var redirect = new El(Tag.Div,
             new FormControl("redirectTarget", "rt.redirect_to", state, maxLength: 2000, start: d.RedirectTarget).Placeholder("rt.redirect_to.ph").Hints("off").Raw(),
@@ -122,17 +122,23 @@ internal static class RouteForm
     {
         var request = Read(form, id);
         var then = form.Get("then") == "save" ? "save" : "apply";
+        // "Subdomain" chosen and nothing typed would be the domain itself (an empty label): it is sent as a label no route can have, so the rest is checked and nothing is saved, and the field says "required" together with the other wrong fields (FORM-02)
+        var missing = form.Get("hostMode") == "sub" && string.IsNullOrEmpty(request.Label);
+        if (missing) request = request with { Label = "?" };
         System.Text.Json.Nodes.JsonNode? adapted = null;
         if (request.Kind == RouteKinds.Custom)
         {
             var checkedText = await c.Run(check, new CustomText(request.CustomText));
-            if (!checkedText.Ok) return (WithDetail(checkedText.Error), then);
+            if (!checkedText.Ok) return (Missing(WithDetail(checkedText.Error), missing), then);
             adapted = checkedText.Value.Adapted;
         }
         var save = new RouteSave(request, adapted);
         var error = id is null ? (await c.Run(create, save)).Error : (await c.Run(update, save)).Error;
-        return (Refusal(error), then);
+        return (Missing(Refusal(error), missing), then);
     }
+
+    private static Error? Missing(Error? error, bool missing) =>
+        !missing || error is null ? error : error with { Fields = new Dictionary<string, string>(error.Fields ?? new Dictionary<string, string>()) { ["label"] = Validator.Required } };
 
     /// <summary>An error of the text of a custom route carries the adapter's words along (a name no control has), to be written above the field.</summary>
     private static Error? WithDetail(Error? error) =>

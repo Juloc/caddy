@@ -325,7 +325,9 @@ public class RoutePageTests
         Assert.Contains("Notes made this route.", page);
         Assert.DoesNotContain("name=\"upstreamHost\"", page);                                         // its fields are not a form
         Assert.Equal(HttpStatusCode.Conflict, (await kit.PostAsync($"/routes/{made}", admin, ("hostMode", "sub"), ("label", "other"), ("domainId", d.ToString()), ("pathPrefix", ""), ("kind", "proxy"), ("upstreamHost", "x"), ("upstreamPort", "1"), ("certSource", "inherit"))).Response.StatusCode);
-        Assert.Contains("Notes can ask for it again.", (await kit.VisitAsync($"/routes/{made}/delete", admin)).Html);
+        var ask = (await kit.VisitAsync($"/routes/{made}/delete", admin)).Html;
+        Assert.Contains("(Notes)", ask);   // the route is named with its app
+        Assert.Contains("The app can ask for it again.", ask);
         await kit.PostAsync($"/routes/{made}/delete", admin);
         Assert.Equal(1L, await kit.Data.ScalarAsync<long>("select count(*) from app_removed where grant_id = $1 and reason = 'removed_by_owner'", default, grant));
     }

@@ -47,7 +47,9 @@ internal static class RouteRows
                from domains d
                left join routes r on r.domain_id = d.id
                where (r.id is not null or ($1::text is null and $2::text is null))
-                 and ($1::text is null or strpos(lower({Host} || r.path_prefix), lower($1)) > 0)
+                 and ($1::text is null or strpos(lower({Host} || r.path_prefix), lower($1)) > 0
+                      or strpos(lower(coalesce(r.upstream_host, '') || ':' || coalesce(r.upstream_port::text, '')), lower($1)) > 0
+                      or strpos(lower(coalesce(r.redirect_target, '')), lower($1)) > 0)
                  and ($2::text is null or ($2 = 'login' and r.protected) or ($2 = 'apps' and r.made_by is not null) or ($2 = 'home' and r.home_only) or ($2 = 'off' and (not r.enabled or not d.enabled)) or ($2 = 'wait' and r.id = any($3::uuid[]))))
         select {Cols}, d.id as d_id, d.name as d_name, d.enabled as d_on, coalesce(cnt.n, 0) as d_n, g.label as made_label,
                (r.id is not null and not r.removal_asked and (r.made_by is null or coalesce(g.enabled, false))) as eligible,
@@ -130,7 +132,7 @@ public sealed class ReadRoutes(TargetView targets) : Service<RouteListQuery, Rou
         var m = meta.Items[0];
         static string Host(RouteRows.Row x) => x.Route!.Label.Length == 0 ? x.Domain.Name : x.Route.Label + "." + x.Domain.Name;
         var warn = int.TryParse(m.Warn, out var days) ? days : ProxySettingRules.DefaultWarnDays;
-        return new RouteList([.. kept.Select(x => new RouteListRow(x.Domain, x.Route, x.MadeLabel, Waits(x), x.CertDays, x.Route is { } rt ? targets.Of(rt, Host(x)) : null))], next, m.FromApps, m.AnyRoute, m.AnyDomain, warn, m.Home, down.Count);
+        return new RouteList([.. kept.Select(x => new RouteListRow(x.Domain, x.Route, x.MadeLabel, Waits(x), x.CertDays, x.Route is { } rt ? targets.Of(rt, Host(x), x.Domain.Enabled) : null))], next, m.FromApps, m.AnyRoute, m.AnyDomain, warn, m.Home, down.Count);
     }
 }
 
@@ -172,7 +174,7 @@ public sealed class ReadRouteFacts(TargetView targets, Caddy.Statistics.AccessLo
         var x = row.Items[0];
         var host = x.Route!.Label.Length == 0 ? x.Domain.Name : x.Route.Label + "." + x.Domain.Name;
         var days = int.TryParse(warn.Items.FirstOrDefault(), out var w) ? w : ProxySettingRules.DefaultWarnDays;
-        return new RouteFacts(x.Route!, x.Domain, x.MadeLabel, RoutePending.For(x.Route!, x.Eligible, x.LiveJson, x.Domain.Id, x.Domain.Name), RoutePending.MarkedDays(x.CertDays, days), targets.Of(x.Route!, host), reader.RecentFor(host, 10));
+        return new RouteFacts(x.Route!, x.Domain, x.MadeLabel, RoutePending.For(x.Route!, x.Eligible, x.LiveJson, x.Domain.Id, x.Domain.Name), RoutePending.MarkedDays(x.CertDays, days), targets.Of(x.Route!, host, x.Domain.Enabled), reader.RecentFor(host, 10));
     }
 }
 
@@ -340,6 +342,45 @@ public sealed class DeleteRoute : Service<ById, None>
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c) =>
         (await c.Tx.QueryAsync(RouteInput.DeleteSql, r => r.GetInt64(0), c.Ct, (object)new[] { c.In.Id }))[0] == 1 ? default(None) : Error.NotFound();
+}
+
+/// <summary>The name of a domain, for a sentence about one of its routes.</summary>
+[NoTool("the name of a domain for the question before a delete")]
+public sealed class ReadDomainName : Service<ById, string>
+{
+    public override ServiceInfo Info => new(Op.Read, "proxy.read", Area.Admin);
+
+    protected override async ValueTask<Result<string>> Run(Call<ById> c)
+    {
+        var rows = await c.Sql.QueryAsync("select name from domains where id = $1", r => r.GetString(0), c.Ct, c.In.Id);
+        return rows.Count == 1 ? rows[0] : Error.NotFound();
+    }
+}
+
+/// <summary>"Undo" of a delete: the route comes back with its own id, as it was (a route made by hand only; nothing was applied by the delete, so the row is all there is). A host and path taken since say so.</summary>
+[NoTool("puts a deleted route back; a person decides")]
+public sealed class RestoreRoute : Service<RouteData, None>
+{
+    public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
+
+    protected override async ValueTask<Result<None>> Run(Call<RouteData> c)
+    {
+        var r = c.In;
+        try
+        {
+            var rows = await c.Tx.QueryAsync(
+                """
+                insert into routes (id, domain_id, label, path_prefix, kind, position, enabled, cert_source, upstream_host, upstream_port, upstream_tls, upstream_tls_skip_verify,
+                                    preserve_host, redirect_target, redirect_permanent, custom_text, custom_adapted, answer_status, answer_body, note, protected, access_group_id, home_only)
+                select $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::text::jsonb, $18, $19, $20, $21, $22, $23
+                where exists (select 1 from domains where id = $2)
+                returning 1
+                """, x => x.GetInt32(0), c.Ct, r.Id, r.DomainId, r.Label, r.PathPrefix, r.Kind, r.Position, r.Enabled, r.CertSource, r.UpstreamHost, r.UpstreamPort, r.UpstreamTls,
+                r.UpstreamTlsSkipVerify, r.PreserveHost, r.RedirectTarget, r.RedirectPermanent, r.CustomText, r.CustomAdapted?.ToJsonString(), r.AnswerStatus, r.AnswerBody, r.Note, r.Protected, r.AccessGroupId, r.HomeOnly);
+            return rows.Count == 1 ? default(None) : Error.NotFound();
+        }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("route.duplicate", "A route for this host and prefix exists."); }
+    }
 }
 
 /// <summary>The chosen routes deleted together, in one transaction (a route an app made leaves its trace for the app, as when one is deleted alone).</summary>
