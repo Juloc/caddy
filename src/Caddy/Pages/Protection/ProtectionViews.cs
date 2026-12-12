@@ -98,7 +98,7 @@ internal static class ProtectionHeadView
     /// <summary>The spans of the head: today (the UTC calendar day, the chart is per hour) and the last 7, 30 and 90 days (the guard keeps 90), the base's chooser with that subset.</summary>
     public static readonly BackSpan[] Offered = [BackSpan.Today, BackSpan.Week, BackSpan.Month, BackSpan.Quarter];
 
-    public static IComponent Spans(string path, string current) => new SpanChooser(path, BackSpans.FromQuery(current, BackSpan.Today, Offered), "stats.period") { Spans = Offered };
+    public static IComponent Spans(string path, string current) => new WithSwipe(new SpanChooser(path, BackSpans.FromQuery(current, BackSpan.Today, Offered), "stats.period") { Spans = Offered });
 
     public static IComponent Numbers(ProtectionHead head) => new NumberStrip("pr.numbers",
         new NumberBox("lock", head.ActiveBlocks, "pr.n.active"),
