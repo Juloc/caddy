@@ -28,6 +28,7 @@ public sealed class DomainsPage(ReadDomainList read) : Page
     {
         page.Title("nav.domains").Sub("dm.sub");
         if (_canWrite) page.Action(new LinkButton("/domains/new", "domains.new", ButtonKind.Primary) { IconName = Ic.Plus });
+        page.Add(new Tabs("dm.tabs", new NavLink("/domains", "nav.domains", true), new NavLink("/certificates", "cert.title")));
         page.Add(RoutesPendingPart.Bar());   // what waits for an apply (the part of the routes page): a domain that was changed waits too
         if (_list.Items.Count == 0) page.Add(new EmptyState(Ic.Globe, "domains.empty.title", "domains.empty.text", _canWrite ? "/domains/new" : null, "domains.new"));
         else page.Add(new DomainStrips(_list.Items, _canWrite));
