@@ -344,6 +344,45 @@ public sealed class DeleteRoute : Service<ById, None>
         (await c.Tx.QueryAsync(RouteInput.DeleteSql, r => r.GetInt64(0), c.Ct, (object)new[] { c.In.Id }))[0] == 1 ? default(None) : Error.NotFound();
 }
 
+/// <summary>The name of a domain, for a sentence about one of its routes.</summary>
+[NoTool("the name of a domain for the question before a delete")]
+public sealed class ReadDomainName : Service<ById, string>
+{
+    public override ServiceInfo Info => new(Op.Read, "proxy.read");
+
+    protected override async ValueTask<Result<string>> Run(Call<ById> c)
+    {
+        var rows = await c.Sql.QueryAsync("select name from domains where id = $1", r => r.GetString(0), c.Ct, c.In.Id);
+        return rows.Count == 1 ? rows[0] : Error.NotFound();
+    }
+}
+
+/// <summary>"Undo" of a delete: the route comes back with its own id, as it was (a route made by hand only; nothing was applied by the delete, so the row is all there is). A host and path taken since say so.</summary>
+[NoTool("puts a deleted route back; a person decides")]
+public sealed class RestoreRoute : Service<RouteData, None>
+{
+    public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
+
+    protected override async ValueTask<Result<None>> Run(Call<RouteData> c)
+    {
+        var r = c.In;
+        try
+        {
+            var rows = await c.Tx.QueryAsync(
+                """
+                insert into routes (id, domain_id, label, path_prefix, kind, position, enabled, cert_source, upstream_host, upstream_port, upstream_tls, upstream_tls_skip_verify,
+                                    preserve_host, redirect_target, redirect_permanent, custom_text, custom_adapted, answer_status, answer_body, note, protected, access_group_id, home_only)
+                select $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::text::jsonb, $18, $19, $20, $21, $22, $23
+                where exists (select 1 from domains where id = $2)
+                returning 1
+                """, x => x.GetInt32(0), c.Ct, r.Id, r.DomainId, r.Label, r.PathPrefix, r.Kind, r.Position, r.Enabled, r.CertSource, r.UpstreamHost, r.UpstreamPort, r.UpstreamTls,
+                r.UpstreamTlsSkipVerify, r.PreserveHost, r.RedirectTarget, r.RedirectPermanent, r.CustomText, r.CustomAdapted?.ToJsonString(), r.AnswerStatus, r.AnswerBody, r.Note, r.Protected, r.AccessGroupId, r.HomeOnly);
+            return rows.Count == 1 ? default(None) : Error.NotFound();
+        }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("route.duplicate", "A route for this host and prefix exists."); }
+    }
+}
+
 /// <summary>The chosen routes deleted together, in one transaction (a route an app made leaves its trace for the app, as when one is deleted alone).</summary>
 [NoTool("deletes; a person decides")]
 public sealed class DeleteRoutes : Service<RouteIds, Changed>
