@@ -9,6 +9,12 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - **Wrong names say what is allowed**: subdomain, target host, domain name, path, redirect target and extra wildcards no longer only say "Das ist nicht gültig."
 - **Phone and tablet polish**: hints under switches wrap instead of ending in "…"; the certificate pill in a domain card is short ("unter 1 Tag") and never cut; Domains and Zertifikate have the same head; the proxy settings end in a normal "Speichern" row that never covers a field; a domain and an app show their name as the heading; tab and chip rows that swipe show a soft edge and open at the chosen tab; the three country choices stand in one row; the certificate list shows the last check and the last attempt at tablet width.
 
+- **Routes list**: a route that is switched off (or of a switched-off domain) shows "aus" in grey instead of a red "antwortet nicht"; the target is readable at every width (access, origin and certificate columns show only on a very wide table, the state from 1000 px, the health from 800 px) and the table head no longer garbles at tablet width; the switch and the host link of a route have a 44 px touch area on a phone.
+- **Routes list search** also finds the target (`192.0.2.5`, `app-server:8080`) and the redirect target.
+- **Delete a route**: the question names the route (host, path and target), and the message afterwards has "Rückgängig" for a route made by hand (kept ten minutes).
+- **New route**: an empty subdomain with "Subdomain" chosen says "Bitte ausfüllen" at the field instead of saving the domain itself; "Zertifikat des Ziels nicht prüfen" shows only when HTTPS to the target is on.
+- **Changes and step back** name every field in words ("Herkunft geändert" instead of "madeBy"); the history button reads "Zu diesem Stand zurück".
+
 ## Unreleased (1.0.0-dev.2)
 
 - **Routes show whether their target answers.** Every proxy route has a dot and a short text ("antwortet · 12 ms", "antwortet nicht · seit 14 Min."), in the list, on the phone and in the side panel (with the last ten requests of the host). Caddy checks every minute with a plain connection to the target and also reads the access log, so a service on a network the app cannot reach is not wrongly shown as down. A filter "Ziel antwortet nicht" appears when a target does not answer, and the overview says so in its head. With the side panel open the list keeps only the host, the state and the switch, so nothing is squeezed.
