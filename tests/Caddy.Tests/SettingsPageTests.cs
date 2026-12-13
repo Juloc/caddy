@@ -90,10 +90,10 @@ public sealed class SettingsPageTests
         var admin = await kit.AdminAsync();
         var (_, html) = await kit.VisitAsync("/settings/proxy", admin);
         foreach (var key in ProxySettingGroups.Keys) Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, $"name=\"{System.Text.RegularExpressions.Regex.Escape(key)}\""));
-        var (saved, _) = await kit.PostAsync("/settings/proxy", admin, ("_form", "settings-form"), ("acme.issuer", "acme"), ("acme.staging", "1"), ("cert.warnDays", "21"), ("gate.publicPort", "8443"), ("stats.enabled", "1"), ("stats.maxMegabytes", "700"));
+        var (saved, _) = await kit.PostAsync("/settings/proxy", admin, ("_form", "settings-form"), ("acme.issuer", "acme"), ("acme.staging", "1"), ("cert.warnDays", "14"), ("gate.publicPort", "8443"), ("stats.enabled", "1"), ("stats.maxMegabytes", "700"));
         Assert.Equal(HttpStatusCode.SeeOther, saved.StatusCode);
         Assert.Equal("true", await StoredAsync(kit, "acme.staging"));
-        Assert.Equal("21", await StoredAsync(kit, "cert.warnDays"));
+        Assert.Equal("14", await StoredAsync(kit, "cert.warnDays"));
         Assert.Equal("8443", await StoredAsync(kit, "gate.publicPort"));
         Assert.Equal("700", await StoredAsync(kit, "stats.maxMegabytes"));
     }

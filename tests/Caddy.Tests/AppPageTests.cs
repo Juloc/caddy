@@ -209,7 +209,7 @@ public sealed partial class AppPageTests
         await kit.Data.ExecAsync("update routes set removal_asked = true where id = $1", default, removing);
         var off = await kit.RouteAsync(domain, "off", host: "pages-host", madeBy: grant.Id, enabled: false);
         await kit.Data.ExecAsync("insert into app_removed (grant_id, host, reason, at) values ($1, '<i>www</i>.example.com', 'name_not_allowed', now())", default, grant.Id);
-        await kit.Data.ExecAsync("insert into app_audit (at, grant_id, key_id, address, call, host, result) values (now(), $1, 'k', '192.0.2.5', 'PUT /routes/{host}', 'preview.example.com', 'refused:name_not_allowed'), (now(), $1, 'k', '192.0.2.5', 'GET /routes', null, 'ok'), (now(), $1, 'k', '192.0.2.5', 'GET /grant', null, 'unauthorized')", default, grant.Id);
+        await kit.Data.ExecAsync("insert into app_audit (at, grant_id, key_id, address, call, host, result) values (now(), $1, 'k', '192.0.2.5', 'PUT /routes/{host}', 'preview.example.com', 'refused:name_not_allowed'), (now(), $1, 'k', '192.0.2.5', 'GET /routes', null, 'ok'), (now(), $1, 'k', '192.0.2.5', 'GET /grant', null, 'ok'), (now() - interval '1 hour', $1, 'k', '192.0.2.5', 'GET /grant', null, 'unauthorized')", default, grant.Id);
 
         var (response, html) = await kit.VisitAsync($"/apps/{grant.Id}", admin);
         PageKit.Dump("app", html);
