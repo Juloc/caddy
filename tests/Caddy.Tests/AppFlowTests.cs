@@ -237,6 +237,10 @@ public sealed class AppFlowTests : IClassFixture<TestDb>
         var later = Call(key); Assert.True(await _door.CheckAsync(later)); Assert.NotNull(later.Items[AppDoor.PrincipalKey]);
     }
 
+    private Task<List<AuditRow>> AuditOfAsync(Guid grantId) =>
+        _t.Db.QueryAsync("select id, at, key_id, address, call, host, result from app_audit where grant_id = $1 order by at desc, id desc",
+            r => new AuditRow(r.GetInt64(0), r.GetFieldValue<DateTimeOffset>(1), r.GetString(2), r.GetString(3), r.GetString(4), r.IsDBNull(5) ? null : r.GetString(5), r.GetString(6)), default, grantId);
+
     [Fact]
     public async Task A_call_is_written_down_with_the_key_the_address_the_host_and_the_result_and_notes_the_last_call()
     {
@@ -244,13 +248,13 @@ public sealed class AppFlowTests : IClassFixture<TestDb>
         var (grant, key) = await MakeGrant();
         var who = await Who(key);
         await _store.AuditAsync(grant.Id, who.KeyId, who.Address, "PUT /routes/{host}", "site-a.example.com", "created");
-        var row = Assert.Single(await _store.AuditOfAsync(grant.Id, 20));
+        var row = Assert.Single(await AuditOfAsync(grant.Id));
         Assert.Equal((grant.KeyId, Address, "PUT /routes/{host}", "site-a.example.com", "created"), (row.KeyId, row.Address, row.Call, row.Host, row.Result));
         Assert.NotNull((await _store.FindAsync(grant.Id))!.LastCallAt);
         _clock.Advance(TimeSpan.FromDays(91));
         await _store.AuditAsync(grant.Id, who.KeyId, who.Address, "GET /grant", null, "ok");
         Assert.Equal(1, await _store.TrimAuditAsync());                                              // 90 days
-        Assert.Equal("GET /grant", Assert.Single(await _store.AuditOfAsync(grant.Id, 20)).Call);
+        Assert.Equal("GET /grant", Assert.Single(await AuditOfAsync(grant.Id)).Call);
     }
 
     // ---------- the ask

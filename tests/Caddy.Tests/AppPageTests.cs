@@ -223,7 +223,7 @@ public sealed partial class AppPageTests
         Assert.Contains("&lt;i&gt;www&lt;/i&gt;.example.com", html);                          // a host an app sent is text
         Assert.DoesNotContain("<i>www</i>", html);
         Assert.Contains("asked for", html); Assert.Contains("listed routes", html); Assert.Contains("connection tested", html);
-        Assert.Contains("wrong key", html);
+        Assert.DoesNotContain("wrong key", html);                                              // a wrong-key call is counted (AppDetail.WrongKeyCalls), not listed
         Assert.Contains($"href=\"/apps/{grant.Id}/key\"", html);
         Assert.Contains($"href=\"/apps/{grant.Id}/edit\"", html);
         Assert.Equal(HttpStatusCode.NotFound, (await kit.VisitAsync($"/apps/{Guid.NewGuid()}", admin)).Response.StatusCode);

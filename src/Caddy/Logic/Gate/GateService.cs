@@ -14,8 +14,8 @@ public abstract record GateDecision
 {
     /// <summary>Let it pass; <see cref="User"/> goes to the upstream as Remote-User.</summary>
     public sealed record Allow(string User) : GateDecision;
-    /// <summary>No valid gate session: send the browser to sign in at the app, with a nonce that is also set as a cookie on the protected host.</summary>
-    public sealed record SignIn(string Location, string Nonce) : GateDecision;
+    /// <summary>No valid gate session: send the browser to sign in at the app, with a nonce that is also set as a cookie on the protected host (<see cref="SignIn.Minted"/>: only when the browser had none; a second tab keeps the first one's nonce).</summary>
+    public sealed record SignIn(string Location, string Nonce, bool Minted) : GateDecision;
     /// <summary>Closed: the route is not (or no longer) a protected route of this host, or the app is not set up for it.</summary>
     public sealed record Closed(int Status, string Code) : GateDecision;
 }
@@ -54,9 +54,11 @@ public sealed class GateService(NpgsqlDataSource db, SecretBox box, IProxySettin
 
     // The gate decides from what the proxy runs (the live revision, and the one being applied: its verify asks the gate before it is sealed), never from the draft:
     // an edit in the tables closes or opens nothing before an apply. Cached per pair of revision ids; two small queries per request.
-    private (Guid? Live, Guid? Applying, Dictionary<Guid, RouteRow> Routes)? _cache;
+    // One immutable record in one volatile field: a reader sees a whole entry or the one before, never a mix of two (a tuple of several words is not written atomically).
+    private sealed record RouteCache(Guid? Live, Guid? Applying, IReadOnlyDictionary<Guid, RouteRow> Routes);
+    private volatile RouteCache? _cache;
 
-    private async Task<Dictionary<Guid, RouteRow>> LiveRoutesAsync(CancellationToken ct)
+    private async Task<IReadOnlyDictionary<Guid, RouteRow>> LiveRoutesAsync(CancellationToken ct)
     {
         var live = await revisions.LiveAsync(ct);
         var applying = await revisions.ApplyingIdAsync(ct);
@@ -70,7 +72,7 @@ public sealed class GateService(NpgsqlDataSource db, SecretBox box, IProxySettin
             foreach (var r in data.Routes.Where(r => domains.ContainsKey(r.DomainId)))
                 routes[r.Id] = new RouteRow(r.Label, domains[r.DomainId].Name, r.Protected, r.Enabled, domains[r.DomainId].Enabled, r.AccessGroupId);
         }
-        _cache = (liveId, applying, routes);
+        _cache = new RouteCache(liveId, applying, routes);
         return routes;
     }
 
@@ -101,7 +103,7 @@ public sealed class GateService(NpgsqlDataSource db, SecretBox box, IProxySettin
     /// The whole check, for one request: a valid gate session of this host (not expired, the base session alive, the person an active administrator)
     /// lets it pass; no session sends the browser to sign in; anything that does not fit is closed.
     /// </summary>
-    public async Task<GateDecision> CheckAsync(string? routeId, string? hostport, string? uri, string? sessionCookie, CancellationToken ct)
+    public async Task<GateDecision> CheckAsync(string? routeId, string? hostport, string? uri, string? sessionCookie, CancellationToken ct, string? nonceCookie = null)
     {
         if (!Ids.TryParse(routeId, out var rid) || GateRules.SplitAuthority(hostport) is not { } authority) return new GateDecision.Closed(400, "gate.bad_request");
         var s = await settings.ReadAsync(ct);
@@ -127,12 +129,14 @@ public sealed class GateService(NpgsqlDataSource db, SecretBox box, IProxySettin
                 return new GateDecision.Allow(user);
             }
         }
-        var nonce = Ids.Token(32);
+        // a browser that already holds a well-formed nonce keeps it (a second check, a second tab, must not break a sign-in in progress); it runs out by its MaxAge
+        var minted = !GateRules.IsNonce(nonceCookie);
+        var nonce = minted ? Ids.Token(32) : nonceCookie!;
         // the host the server checked, kept for the sign-in card's line (the address is never the source of what the card says)
         GateVisits.Remember(nonce, authority.Host + (authority.Port is { } port ? ":" + port : ""));
         // the page of the app reads this from the address; one path segment, so the app's router needs no query
         var location = $"{s.AppUrl}/gate/{GateRules.Pack(hostport!.Trim(), GateRules.SafeReturn(uri), nonce)}";
-        return new GateDecision.SignIn(location, nonce);
+        return new GateDecision.SignIn(location, nonce, minted);
     }
 
     /// <summary>
