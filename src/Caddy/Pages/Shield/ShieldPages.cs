@@ -32,10 +32,9 @@ internal static class ShieldWords
 /// changed data into use itself; switching one on or off goes live with the next apply. Everything that is fetched, parsed and kept is the shield's (nothing is decided here). The status is one batch over the request's connection (<c>ShieldService.AddReads</c>).
 /// </summary>
 [Page("/protection/lists", "shield.read", MaxBody = 4096)]
-public sealed class ShieldListsPage(ReadShield read, SaveShieldSettings save, ReadRefusedBy refusedBy) : Page
+public sealed class ShieldListsPage(ReadShield read, SaveShieldSettings save) : Page
 {
     private ShieldView _view = null!;
-    private RefusedByData _refused = new("today", []);
     private bool _canWrite;
 
     public override async ValueTask Load(PageContext c)
@@ -45,8 +44,6 @@ public sealed class ShieldListsPage(ReadShield read, SaveShieldSettings save, Re
         var result = await c.Run(read, default(None));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _view = result.Value;
-        var counted = await c.Run(refusedBy, new RefusedByIn("list", c.Query(BackSpans.Param)));
-        if (counted.Ok) _refused = counted.Value;     // the numbers are a nicety: without them the lists still stand
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
@@ -62,36 +59,47 @@ public sealed class ShieldListsPage(ReadShield read, SaveShieldSettings save, Re
         page.Add(new ShieldStyle());
         if (_view.ApplyBlocked) page.Add(new Notice("warn", new T("sh.apply_blocked")));
         page.Add(new ListsCard(_view.Lists, Form, _canWrite));
-        page.Add(new RefusedCard(_refused, "/protection/rules", RefusedCard.Lists));
     }
 }
 
 /// <summary>
-/// "What was refused": for each block list, or for each country that had a refusal, how many requests it turned away in the chosen span (the same chooser as the head of Protection: today, 7, 30 or 90 days). The numbers are counted by the
-/// reader of the access log from the proxy's marker (<c>X-Caddy-Refused</c>), per hour, and kept 90 days. A list shows even with none; a country only when it refused something.
+/// "Abgewiesen" on the page of the numbers (Statistik): for each block list, and for each country that had a refusal, how many requests it turned away in the span the page has chosen (its own chooser decides, nothing is chosen here). Counted by the reader of the access log
+/// from the proxy's marker (<c>X-Caddy-Refused</c>), per hour, kept 90 days. A list shows even with none; a country only when it refused something. One closed card with the total as its summary.
 /// </summary>
-internal sealed class RefusedCard(RefusedByData data, string path, bool countries) : IComponent
+internal sealed class RefusedCard(RefusedByData lists, RefusedByData countries) : IComponent
 {
-    public const bool Lists = false, Countries = true;
-
     public void Write(ref Html h)
     {
-        h.Open(Tag.Section); h.Class("panel"u8); h.Class("sh-card"u8);
-        h.Open(Tag.H3); h.Class("section-title"u8); h.T("sh.refused.title"); h.Close(Tag.H3);
-        h.Open(Tag.P); h.Class("pr-note"u8); h.T(countries ? "sh.refused.countries_note" : "sh.refused.lists_note"); h.Close(Tag.P);
-        ProtectionHeadView.Spans(path, data.Span).Write(ref h);
-        var rows = new List<RefusedCount>(data.Rows.Count + ShieldService.Sources.Length);
-        if (countries) rows.AddRange(data.Rows);
-        else foreach (var s in ShieldService.Sources) rows.Add(new RefusedCount(s.Id, data.Rows.FirstOrDefault(r => r.Key == s.Id)?.Requests ?? 0));
+        long total = 0;
+        foreach (var r in lists.Rows) total += r.Requests;
+        foreach (var r in countries.Rows) total += r.Requests;
+        var sub = System.Text.Encoding.UTF8.GetString(h.Texts.Get("stats.refused.sub")).Replace("{n}", StatsViewBody.Number(h.Texts, total), StringComparison.Ordinal);
+        new FoldCard("stats.refused.title",
+            new El(Tag.H3, new T("sh.lists.title")).Class("section-title"),
+            new El(Tag.P, new T("sh.refused.lists_note")).Class("pr-note"),
+            new RefusedTable(lists, Countries: false),
+            new El(Tag.H3, new T("sh.country.title")).Class("section-title"),
+            new El(Tag.P, new T("sh.refused.countries_note")).Class("pr-note"),
+            new RefusedTable(countries, Countries: true)) { SubText = sub }.Write(ref h);
+    }
+}
+
+/// <summary>The counts of one kind as a table: the list or the country, and how many requests it refused.</summary>
+internal sealed record RefusedTable(RefusedByData Data, bool Countries) : IComponent
+{
+    public void Write(ref Html h)
+    {
+        var rows = new List<RefusedCount>(Data.Rows.Count + ShieldService.Sources.Length);
+        if (Countries) rows.AddRange(Data.Rows);
+        else foreach (var s in ShieldService.Sources) rows.Add(new RefusedCount(s.Id, Data.Rows.FirstOrDefault(r => r.Key == s.Id)?.Requests ?? 0));
         new Table<RefusedCount>(rows, [
-            new(countries ? "sh.refused.col.country" : "sh.refused.col.list", countries ? CountryCell : ListCell),
+            new(Countries ? "sh.refused.col.country" : "sh.refused.col.list", Countries ? CountryCell : ListCell),
             new("sh.refused.col.requests", static (ref Html h, RefusedCount r) => { h.Open(Tag.Span); h.Class("pr-time"u8); h.Number((int)Math.Min(r.Requests, int.MaxValue)); h.Close(Tag.Span); }) { End = true },
         ], "sh.refused.none")
         {
-            LabelKey = "sh.refused.title",
+            LabelKey = Countries ? "sh.country.title" : "sh.lists.title",
             Empty = new EmptyState(Ic.Shield, "sh.refused.none", "sh.refused.none_text"),
         }.Write(ref h);
-        h.Close(Tag.Section);
     }
 
     private static void ListCell(ref Html h, RefusedCount r) { h.Open(Tag.Strong); h.T("sh.list." + r.Key); h.Close(Tag.Strong); }
@@ -183,10 +191,9 @@ public sealed class ShieldRefreshPage(RefreshShield refresh) : Page
 /// is DB-IP's, fetched monthly and kept in the data folder; the page says how many networks the selection is, and that more than the proxy may be given is refused at the apply (the builder decides, nothing is decided here).
 /// </summary>
 [Page("/protection/countries", "shield.read", MaxBody = 16 * 1024)]
-public sealed class ShieldCountriesPage(ReadShield read, SaveShieldSettings save, ReadRefusedBy refusedBy) : Page
+public sealed class ShieldCountriesPage(ReadShield read, SaveShieldSettings save) : Page
 {
     private ShieldView _view = null!;
-    private RefusedByData _refused = new("today", []);
     private bool _canWrite;
 
     /// <summary>What the form offers to tick: every continent and every country of the table (the post is read against these).</summary>
@@ -200,8 +207,6 @@ public sealed class ShieldCountriesPage(ReadShield read, SaveShieldSettings save
         var result = await c.Run(read, default(None));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _view = result.Value;
-        var counted = await c.Run(refusedBy, new RefusedByIn("country", c.Query(BackSpans.Param)));
-        if (counted.Ok) _refused = counted.Value;
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
@@ -233,7 +238,6 @@ public sealed class ShieldCountriesPage(ReadShield read, SaveShieldSettings save
         page.Add(new ShieldStyle());
         if (_view.ApplyBlocked) page.Add(new Notice("warn", new T("sh.apply_blocked")));
         page.Add(new CountriesCard(_view, Form, _canWrite));
-        page.Add(new RefusedCard(_refused, "/protection/rules", RefusedCard.Countries));
     }
 }
 

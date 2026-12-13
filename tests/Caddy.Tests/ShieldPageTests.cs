@@ -40,23 +40,28 @@ public class ShieldPageTests : IDisposable
     private static async Task<string?> StoredAsync(AppKit kit, string key) => await kit.Data.ScalarAsync<string>("select value::text from instance_settings where key = $1", default, key);
 
     [Fact]
-    public async Task Each_list_and_each_country_with_a_refusal_shows_how_many_requests_it_refused_in_the_span_that_was_chosen()
+    public async Task The_page_of_the_numbers_has_one_card_of_what_each_list_and_each_country_refused_in_its_span_and_the_rules_page_links_to_it()
     {
         await using var kit = await StartAsync(new Fake(_ => new HttpResponseMessage(HttpStatusCode.NotFound)));
         var admin = await kit.AdminAsync();
         var now = DateTimeOffset.UtcNow; var hour = new DateTimeOffset(now.UtcDateTime.Date.AddHours(now.UtcDateTime.Hour), TimeSpan.Zero);
         await kit.Data.ExecAsync("insert into refused_counts (hour, rule, key, requests) values ($1, 'list', 'drop', 40), ($2, 'list', 'drop', 2), ($1, 'list', 'firehol', 3), ($1, 'country', 'CN', 5), ($2, 'country', 'CN', 6), ($1, 'country', 'RU', 9), ($1, 'country', '??', 1), ($3, 'country', 'FR', 100)", default, hour, hour.AddDays(-3), hour.AddDays(-40));
-        var lists = Flat((await kit.VisitAsync("/protection/rules", admin)).Html);
-        Assert.Matches(@"Spamhaus DROP\s*40\b", lists.Substring(lists.IndexOf("Refused requests", StringComparison.Ordinal))); Assert.Matches(@"FireHOL Level 1\s*3\b", lists.Substring(lists.IndexOf("Refused requests", StringComparison.Ordinal)));
-        var week = Flat((await kit.VisitAsync("/protection/rules?span=7d", admin)).Html);
-        Assert.Matches(@"Spamhaus DROP\s*42\b", week.Substring(week.IndexOf("Refused requests", StringComparison.Ordinal)));
-        var countries = (await kit.VisitAsync("/protection/rules", admin)).Html; var plain = Flat(countries);
-        var table = plain.Substring(plain.IndexOf("Refused requests", StringComparison.Ordinal));
+        var lists = Flat((await kit.VisitAsync("/statistics", admin)).Html);
+        Assert.Matches(@"Spamhaus DROP\s*40\b", lists.Substring(lists.IndexOf("Turned away", StringComparison.Ordinal))); Assert.Matches(@"FireHOL Level 1\s*3\b", lists.Substring(lists.IndexOf("Turned away", StringComparison.Ordinal)));
+        var week = Flat((await kit.VisitAsync("/statistics?span=7d", admin)).Html);
+        Assert.Matches(@"Spamhaus DROP\s*42\b", week.Substring(week.IndexOf("Turned away", StringComparison.Ordinal)));
+        var countries = (await kit.VisitAsync("/statistics", admin)).Html; var plain = Flat(countries);
+        var table = plain.Substring(plain.IndexOf("Turned away", StringComparison.Ordinal));
         Assert.True(table.IndexOf("RU", StringComparison.Ordinal) < table.IndexOf("CN", StringComparison.Ordinal));          // the most first
         Assert.Contains("Country unknown", table); Assert.DoesNotContain("FR", table.Replace("Refused", "").Replace("FREE", ""));
         Assert.Matches(@"CN\s*(China\s*)?5\b", table);
-        Assert.Matches(@"CN\s*(China\s*)?11\b", Flat((await kit.VisitAsync("/protection/rules?span=7d", admin)).Html));
-        Assert.Contains("href=\"/protection/rules?span=30d\"", countries);                                                  // the same chooser as the head of Protection
+        Assert.Matches(@"CN\s*(China\s*)?11\b", Flat((await kit.VisitAsync("/statistics?span=7d", admin)).Html));
+        Assert.Contains("href=\"/statistics?span=30d\"", countries);                                                       // the chooser of the page of the numbers
+        Assert.Contains("<details", countries);                                                                            // one closed card
+        Assert.DoesNotContain("<details class=\"panel fold-card\" open", countries);
+        // the rules page has no table of it any more, only the way to it
+        var rules = (await kit.VisitAsync("/protection/rules", admin)).Html;
+        Assert.DoesNotContain("Spamhaus DROP 40", Flat(rules)); Assert.Contains("href=\"/statistics\"", rules);
     }
 
     [Fact]

@@ -1641,3 +1641,6 @@ cert.filter.all = Alle Domains
 cert.filter.label = Domain
 cert.filter.show = Anzeigen
 dp.certs.open = Alle Zertifikate dieser Domain
+stats.refused.title = Abgewiesen
+stats.refused.sub = {n} abgewiesen
+pr.refused_link = Abgewiesene Anfragen ansehen

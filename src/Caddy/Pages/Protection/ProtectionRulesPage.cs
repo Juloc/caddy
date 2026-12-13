@@ -66,11 +66,10 @@ internal static class StoredRules
 /// </summary>
 [Page("/protection/rules", "protection.read")]
 [Budget(Calls = 5, Trips = 6)]
-public sealed class ProtectionRulesPage(ReadRules read, ReadShield shield, ReadRefusedBy refusedBy) : Page
+public sealed class ProtectionRulesPage(ReadRules read, ReadShield shield) : Page
 {
     private RulesData _data = null!;
     private ShieldView? _shield;
-    private RefusedByData _listsRefused = new("today", []), _countriesRefused = new("today", []);
     private bool _canWrite, _canShield;
     private string _here = "/protection/rules";
 
@@ -86,9 +85,6 @@ public sealed class ProtectionRulesPage(ReadRules read, ReadShield shield, ReadR
         var held = await c.Run(shield, default(None));
         if (!held.Ok) return;
         _shield = held.Value;
-        var span = c.Query(BackSpans.Param);
-        if (await c.Run(refusedBy, new RefusedByIn("list", span)) is { Ok: true } lists) _listsRefused = lists.Value;
-        if (await c.Run(refusedBy, new RefusedByIn("country", span)) is { Ok: true } countries) _countriesRefused = countries.Value;
     }
 
     private void Name(ref Html h, RuleDef r)
@@ -169,9 +165,9 @@ public sealed class ProtectionRulesPage(ReadRules read, ReadShield shield, ReadR
         var lists = new List<IComponent>();
         if (view.ApplyBlocked) lists.Add(new Notice("warn", new T("sh.apply_blocked")));
         lists.Add(new ListsCard(view.Lists, Form, canShield));
-        lists.Add(new RefusedCard(_listsRefused, "/protection/rules", RefusedCard.Lists));
         page.Add(new PageSection("lists", null, null, [.. lists]));
-        page.Add(new PageSection("countries", null, null, new CountriesCard(view, Form, canShield), new RefusedCard(_countriesRefused, "/protection/rules", RefusedCard.Countries)));
+        page.Add(new PageSection("countries", null, null, new CountriesCard(view, Form, canShield)));
+        page.Add(new El(Tag.P, new LinkButton("/statistics", "pr.refused_link", ButtonKind.Quiet) { IconName = Ic.Activity }));      // what the lists and the countries turned away is on the page of the numbers
     }
 }
 

@@ -1641,3 +1641,6 @@ cert.filter.all = All domains
 cert.filter.label = Domain
 cert.filter.show = Show
 dp.certs.open = All certificates of this domain
+stats.refused.title = Turned away
+stats.refused.sub = {n} turned away
+pr.refused_link = See the turned-away requests
