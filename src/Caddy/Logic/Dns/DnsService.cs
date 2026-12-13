@@ -12,7 +12,6 @@ public sealed record RecordsResult(string Digest, IReadOnlyList<RecordView> Reco
 public sealed record DnsWarning(string Code, string Subject);
 public sealed record DnsPreview(string Digest, IReadOnlyList<DnsChange> Changes, IReadOnlyList<DnsWarning> Warnings, IReadOnlyList<string> ConfirmNames);
 public sealed record DnsApplied(string Result, string Digest, Guid ChangeId, IReadOnlyList<string> Differing);
-public sealed record DnsChangeView(Guid Id, DateTimeOffset At, string ActorName, string DomainName, string Kind, IReadOnlyList<DnsChange> Changes, string Result, string? ErrorCode, Guid? UndoneBy);
 
 /// <summary>
 /// Record changes (ARCHITECTURE.md, section 9): list, preview, apply with a digest and a read-back, history, undo. A wrong record takes a site off the net,
@@ -61,7 +60,7 @@ public sealed class DnsService(NpgsqlDataSource db, ProxyStore store, IDnsClient
         if (await store.FindDomainAsync(domainId, ct) is not { } domain) return Error.NotFound();
         // a domain that lies inside another domain of this app (os.example.com under example.com, made for its own wildcard certificate) is no zone of its own
         // at the provider: its records are the parent's and are listed and changed there
-        if ((await store.DomainsAsync(ct)).Any(d => d.Id != domain.Id && domain.Name.EndsWith("." + d.Name, StringComparison.OrdinalIgnoreCase)))
+        if (DnsRules.InParentZone(domain, await store.DomainsAsync(ct)))
             return Error.Invalid("dns.in_parent_zone", "The records of this name are in the zone of the domain above it.");
         if (domain.DnsProviderId is not { } pid || await store.FindProviderAsync(pid, ct) is not { } provider) return Error.Invalid("dns.no_provider", "This domain has no DNS provider.");
         if (await store.SecretAsync(pid, ct) is not { } secret) return Error.Invalid("secrets.unreadable", "The stored secret cannot be read.");
@@ -102,7 +101,7 @@ public sealed class DnsService(NpgsqlDataSource db, ProxyStore store, IDnsClient
         var owned = await OwnedByJobsAsync(domainId, ct); var hosts = await RouteHostsAsync(domain, ct);
         var visible = list.Records.Where(r => !DnsRules.IsHidden(r)).Select(r =>
             new RecordView(r.Id, r.Name, DnsRules.FullName(domain.Name, r.Name), r.Type, r.Priority, r.Destination, DnsRules.IsEditable(r.Type) && !owned.Contains($"{r.Name}|{r.Type}"), owned.Contains($"{r.Name}|{r.Type}"), CarriesRoute(hosts, DnsRules.FullName(domain.Name, r.Name))));
-        return new RecordsResult(DnsRules.Digest(list.Records), [.. visible.OrderBy(r => r.Name == "@" ? "" : r.Name, StringComparer.Ordinal).ThenBy(r => r.Type)], list.Zone?.Ttl);
+        return new RecordsResult(DnsRules.Digest(list.Records), DnsRows.Order(visible), list.Zone?.Ttl);
     }
 
     private sealed record Plan(IReadOnlyList<DnsRecord> Current, IReadOnlyList<DnsRecord> Expected, IReadOnlyList<RecordOp> Ops, IReadOnlyList<DnsChange> Changes, IReadOnlyList<DnsWarning> Warnings, IReadOnlyList<string> Confirm, string Digest);
@@ -193,25 +192,14 @@ public sealed class DnsService(NpgsqlDataSource db, ProxyStore store, IDnsClient
         return new DnsApplied(result, after.Ok ? DnsRules.Digest(after.Value) : plan.Digest, id, differing);
     }
 
-    private static DnsChangeView View(NpgsqlDataReader r) => new(r.GetGuid(0), r.Time(1), r.GetString(2), r.GetString(3), r.GetString(4),
-        DnsRules.Describe(JsonSerializer.Deserialize<List<RecordOp>>(r.GetString(5), Json) ?? []), r.GetString(6), r.TextOrNull(7), r.IsDBNull(8) ? null : r.GetGuid(8));
-
-    public async Task<Page<DnsChangeView>> HistoryAsync(Guid? domainId, PageRequest page, CancellationToken ct)
-    {
-        Guid? after = Cursor.TryDecode(page.Cursor, out var c) ? c : null;
-        var rows = await db.QueryAsync("select id, at, actor_name, domain_name, kind, ops::text, result, error_code, undone_by from dns_changes where ($1::uuid is null or domain_id = $1) and ($2::uuid is null or id < $2) order by id desc limit $3",
-            View, ct, domainId, after, page.Limit + 1);
-        return Page<DnsChangeView>.From(rows, page.Limit, v => Cursor.Encode(v.Id));
-    }
-
-    private sealed record ChangeRow(Guid? Domain, string Ops, string Result, Guid? Undone, string Kind, Guid? Provider);
+    private sealed record ChangeRow(Guid? Domain, string Ops, string Result, Guid? Undone, string Kind, Guid? Provider, DateTimeOffset At);
 
     private async Task<Result<(Guid DomainId, IReadOnlyList<RecordOp> Reverse)>> UndoOpsAsync(Guid changeId, CancellationToken ct)
     {
-        var row = await db.FirstAsync("select domain_id, ops::text, result, undone_by, kind, provider_id from dns_changes where id = $1",
-            r => new ChangeRow(r.IsDBNull(0) ? null : r.GetGuid(0), r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetGuid(3), r.GetString(4), r.IsDBNull(5) ? null : r.GetGuid(5)), ct, changeId);
+        var row = await db.FirstAsync("select domain_id, ops::text, result, undone_by, kind, provider_id, at from dns_changes where id = $1",
+            r => new ChangeRow(r.IsDBNull(0) ? null : r.GetGuid(0), r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetGuid(3), r.GetString(4), r.IsDBNull(5) ? null : r.GetGuid(5), r.Time(6)), ct, changeId);
         if (row is null) return Error.NotFound();
-        if (row.Domain is not { } domainId || row.Result is not ("applied" or "partial" or "unknown") || row.Undone is not null || row.Kind is "test" or "ddns") return Error.Conflict("dns.not_undoable", "This change cannot be undone.");   // a job's own writes are not undone by hand: the job would write them again
+        if (row.Domain is not { } domainId || row.Result is not ("applied" or "partial" or "unknown") || row.Undone is not null || row.Kind is "test" or "ddns" || _clock.GetUtcNow() - row.At > DnsRows.GoneFor) return Error.Conflict("dns.not_undoable", "This change cannot be undone.");   // a job's own writes are not undone by hand: the job would write them again
         // only at the provider that made it: a domain that uses another provider now has other records, and the old ids mean nothing there
         if (await store.FindDomainAsync(domainId, ct) is not { DnsProviderId: { } now } || row.Provider != now) return Error.Conflict("dns.not_undoable", "The domain does not use the provider of this change any more.");
         var live = await RecordsRawAsync(domainId, ct);

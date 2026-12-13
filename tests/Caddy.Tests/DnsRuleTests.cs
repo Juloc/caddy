@@ -12,7 +12,16 @@ public class DnsRuleTests
         R("1", "@", "A", "192.0.2.10"), R("2", "app", "A", "192.0.2.20"), R("3", "www", "CNAME", "example.com."), R("4", "@", "TXT", "v=spf1 -all"),
         R("5", "@", "MX", "mail.example.com", 10), R("6", "_acme-challenge", "TXT", "token"),
     ];
-    private static Result<DnsRecord[]> Do(params RecordOp[] ops) => DnsRules.Apply(Zone, ops);
+    /// <summary>The zone as it would be after the operations (the plan's zone).</summary>
+    private static Result<DnsRecord[]> Apply(IReadOnlyList<DnsRecord> zone, IReadOnlyList<RecordOp> ops, ISet<string>? owned = null)
+    {
+        var p = DnsRules.Plan(zone, ops, owned);
+        if (!p.Ok) return p.Error!;
+        Result<DnsRecord[]> done = p.Value.Zone;
+        return done;
+    }
+
+    private static Result<DnsRecord[]> Do(params RecordOp[] ops) => Apply(Zone, ops);
     private static RecordOp Create(DnsRecord r) => new(RecordOpKind.Create, null, r);
     private static RecordOp Change(string id, DnsRecord after) => new(RecordOpKind.Update, Zone.First(z => z.Id == id), after);
     private static RecordOp Delete(string id) => new(RecordOpKind.Delete, Zone.First(z => z.Id == id), null);
@@ -93,17 +102,17 @@ public class DnsRuleTests
     public void A_record_that_a_ddns_job_keeps_cannot_be_changed_or_made_by_hand()
     {
         var owned = new HashSet<string> { "app|A" };
-        Assert.Equal("dns.owned_by_job", DnsRules.Apply(Zone, [Change("2", R("2", "app", "A", "192.0.2.21"))], owned).Error!.Fields!.Values.First());
-        Assert.False(DnsRules.Apply(Zone, [Delete("2")], owned).Ok);
-        Assert.False(DnsRules.Apply(Zone, [Create(R("", "app", "A", "192.0.2.77"))], owned).Ok);
-        Assert.True(DnsRules.Apply(Zone, [Create(R("", "app", "AAAA", "2001:db8::1"))], owned).Ok);   // another type is not the job's
+        Assert.Equal("dns.owned_by_job", Apply(Zone, [Change("2", R("2", "app", "A", "192.0.2.21"))], owned).Error!.Fields!.Values.First());
+        Assert.False(Apply(Zone, [Delete("2")], owned).Ok);
+        Assert.False(Apply(Zone, [Create(R("", "app", "A", "192.0.2.77"))], owned).Ok);
+        Assert.True(Apply(Zone, [Create(R("", "app", "AAAA", "2001:db8::1"))], owned).Ok);   // another type is not the job's
     }
 
     [Fact]
     public void An_empty_or_huge_change_set_and_every_wrong_field_at_once()
     {
         Assert.False(Do().Ok);
-        Assert.False(DnsRules.Apply(Zone, Enumerable.Range(0, 51).Select(i => Create(R("", "n" + i, "A", "192.0.2.1"))).ToArray()).Ok);
+        Assert.False(Apply(Zone, Enumerable.Range(0, 51).Select(i => Create(R("", "n" + i, "A", "192.0.2.1"))).ToArray()).Ok);
         var many = Do(Create(R("", "a b", "A", "x")), Create(R("", "ok", "A", "y")));
         Assert.True(many.Error!.Fields!.Count >= 3);
     }
@@ -113,7 +122,8 @@ public class DnsRuleTests
     {
         var d = DnsRules.Digest(Zone);
         Assert.Equal(d, DnsRules.Digest(Zone.Reverse()));
-        Assert.NotEqual(d, DnsRules.Digest(Zone.Take(5)));
+        Assert.NotEqual(d, DnsRules.Digest(Zone.Take(4)));
+        Assert.Equal(d, DnsRules.Digest(Zone.Take(5)));          // a certificate challenge record appearing between preview and apply is no change
         Assert.NotEqual(d, DnsRules.Digest([.. Zone.Take(1), R("2", "app", "A", "192.0.2.21"), .. Zone.Skip(2)]));
         Assert.True(DnsRules.SameContent(Zone, Zone.Select(z => z with { Id = "x" + z.Id })));
         Assert.False(DnsRules.SameContent(Zone, Zone.Take(4)));
@@ -136,7 +146,7 @@ public class DnsRuleTests
         var withIds = after.Select((z, i) => z.Id is null ? z with { Id = "n" + i } : z).ToArray();   // the provider gives the new record its id
         var undo = DnsRules.Reverse(ops, withIds);
         Assert.Equal(3, undo.Count);
-        var back = DnsRules.Apply(withIds, undo);
+        var back = Apply(withIds, undo);
         Assert.True(back.Ok);
         Assert.True(DnsRules.SameContent(Zone, back.Value));
     }

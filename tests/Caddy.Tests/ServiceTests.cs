@@ -36,7 +36,7 @@ public sealed class ServiceTests : IDisposable
 
     /// <summary>The reads that return addresses or cost a login at the provider: the administrator too.</summary>
     private static readonly string[] AdminReads =
-        ["ReadProtection", "ReadProtectionSpan", "ReadBlocks", "ReadTrusted", "ReadStats", "ReadReaderStatus", "ReadDnsRecords", "ReadDnsHistory", "ReadShield", "LookupCountry", "ReadProviderList", "ReadProvider", "ReadProviderCalls"];
+        ["ReadProtection", "ReadProtectionSpan", "ReadBlocks", "ReadTrusted", "ReadStats", "ReadReaderStatus", "ReadDnsRecords", "ReadShield", "LookupCountry", "ReadProviderList", "ReadProvider", "ReadProviderCalls"];
 
     [Fact]
     public void Every_service_that_changes_something_demands_the_administrator()   // 0.x: Every_endpoint_that_changes_something_demands_the_administrator

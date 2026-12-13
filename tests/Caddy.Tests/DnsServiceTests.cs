@@ -121,6 +121,21 @@ public sealed class DnsServiceTests : IClassFixture<TestDb>
     }
 
     [Fact]
+    public async Task An_undo_of_an_update_is_refused_after_a_later_change_of_the_record_and_after_a_day()
+    {
+        await Setup();
+        await Apply(new RecordOp(RecordOpKind.Update, _dns.Zone[1], _dns.Zone[1] with { Destination = "203.0.113.22" }));
+        var change = await _t.Db.ScalarAsync<Guid>("select id from dns_changes order by id desc limit 1", default);
+        Assert.True((await _svc.UndoPreviewAsync(change, default)).Ok);
+        _dns.Zone[1] = _dns.Zone[1] with { Destination = "203.0.113.99" };                       // somebody changed it again
+        Assert.Equal("dns.not_undoable", (await _svc.UndoPreviewAsync(change, default)).Error!.Code);
+        _dns.Zone[1] = _dns.Zone[1] with { Destination = "203.0.113.22" };
+        Assert.True((await _svc.UndoPreviewAsync(change, default)).Ok);
+        await _t.Db.ExecAsync("update dns_changes set at = now() - interval '25 hours' where id = $1", default, change);
+        Assert.Equal("dns.not_undoable", (await _svc.UndoPreviewAsync(change, default)).Error!.Code);
+    }
+
+    [Fact]
     public async Task The_history_row_exists_before_the_send_so_a_crash_leaves_a_trace()
     {
         await Setup();

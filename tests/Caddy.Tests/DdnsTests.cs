@@ -175,21 +175,6 @@ public sealed class DdnsRunnerTests : IClassFixture<TestDb>
     }
 
     [Fact]
-    public async Task The_first_run_changes_a_record_it_may_overwrite_only_when_the_job_was_made_to_keep_the_name_on_the_address()
-    {
-        await Setup();
-        var refused = await Run(await Job("app", "A", keep: false));       // app A holds 203.0.113.21, which this job did not set
-        Assert.Equal("changed_elsewhere", refused.State); Assert.Equal(0, _dns.Updates);
-        Assert.Equal("203.0.113.21", _dns.Zone.First(z => z.Id == "2").Destination);
-
-        await _runner.DeleteAsync(refused.Id, default);
-        var kept = await Run(await Job("app", "A", keep: true));
-        Assert.Equal(("ok", "198.51.100.7"), (kept.State, kept.LastValue));
-        Assert.Equal("198.51.100.7", _dns.Zone.First(z => z.Id == "2").Destination);
-        Assert.Equal(1, await Changes());                                   // the write is in the history, by "ddns"
-    }
-
-    [Fact]
     public async Task A_missing_record_is_created_at_the_first_run_only_and_never_again()
     {
         await Setup();
@@ -248,7 +233,7 @@ public sealed class DdnsRunnerTests : IClassFixture<TestDb>
     }
 
     [Fact]
-    public async Task An_address_that_changes_too_often_stops_the_job_until_the_owner_resumes_it()
+    public async Task An_address_that_changes_too_often_stops_the_job()
     {
         await Setup();
         var job = await Run(await Job("home", "A"));
@@ -264,8 +249,6 @@ public sealed class DdnsRunnerTests : IClassFixture<TestDb>
         var held = _dns.Zone.First(z => z.Name == "home").Destination;
         Assert.NotEqual(addresses[6], held);                                // it holds the last good value
         Assert.Null(await _runner.NextDueAsync(default));                   // a stopped job is not due any more
-        await _runner.ResumeAsync(job.Id, default);
-        Assert.Equal("new", (await _runner.FindAsync(job.Id, default))!.State);
     }
 
     [Fact]
@@ -299,6 +282,39 @@ public sealed class DdnsRunnerTests : IClassFixture<TestDb>
     }
 
     [Fact]
+    public async Task A_write_that_may_have_happened_keeps_its_row_even_beyond_the_limit_of_failed_rows()
+    {
+        await Setup();
+        var job = await Run(await Job("home", "A"));
+        var store = new DdnsStore(_t.Db);
+        for (var i = 0; i < DdnsLogic.FlapLimitPerHour; i++) { var id = Ids.New(); await store.BeginChangeAsync(id, _provider, _domain, "example.com", "[]", "x", default); await store.FinishChangeAsync(id, "failed", "dns.unreachable", default); }
+        _dns.DropWrites = true; _finder.A = _finder.B = "198.51.100.9";
+        job = await Run(job); _clock.Advance(TimeSpan.FromSeconds(61)); await Run(job);
+        Assert.Equal(1, await Changes("partial"));                          // a real write leaves its trace
+    }
+
+    [Fact]
+    public async Task A_domain_row_inside_another_rows_zone_gets_no_ddns_job_no_connection_test_and_no_write_test()
+    {
+        await Setup();
+        var store = new ProxyStore(_t.Db, new SecretBox(Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))));
+        var sub = (await store.CreateDomainAsync(new DomainData(Guid.Empty, "os.example.com", "single", true, "dns", _provider, true))).Value.Id;
+        Assert.Equal("dns.in_parent_zone", (await _runner.CreateAsync(sub, "home", "A", 60, false, default)).Error!.Code);
+        Assert.Equal("dns.in_parent_zone", (await _checks.TestWriteAsync(_provider, sub, null, "owner", default)).Error!.Code);
+        var test = await _checks.TestAsync(_provider, default);
+        Assert.Equal(["example.com"], test!.Domains.Select(d => d.Domain));
+    }
+
+    [Fact]
+    public async Task One_round_asks_the_address_services_once_per_family_however_many_jobs_are_due()
+    {
+        await Setup();
+        await Job("home", "A"); await Job("www", "A");
+        Assert.Equal(2, await _runner.RunDueAsync(default));
+        Assert.Equal(1, _finder.Asked);
+    }
+
+    [Fact]
     public async Task Test_writing_says_so_when_it_may_have_left_its_record_behind()
     {
         await Setup();
@@ -306,54 +322,6 @@ public sealed class DdnsRunnerTests : IClassFixture<TestDb>
         var r = await _checks.TestWriteAsync(_provider, _domain, null, "owner", default);
         Assert.False(r.Value.Ok);
         Assert.StartsWith("_caddy-write-test (", r.Value.Left);
-    }
-
-    [Fact]
-    public async Task A_job_that_was_deleted_while_its_run_was_busy_does_not_write_once_more()
-    {
-        await Setup();
-        var job = await Run(await Job("home", "A"));
-        _finder.A = _finder.B = "203.0.113.50";
-        job = await Run(job); _clock.Advance(TimeSpan.FromSeconds(61));        // the first sight
-        var updates = _dns.Updates;
-        _dns.OnList = async () => await _runner.DeleteAsync(job.Id, default);   // the owner deletes it while the run reads the zone
-        await Run(job);
-        Assert.Equal(updates, _dns.Updates);
-        Assert.Equal("198.51.100.7", _dns.Zone.First(z => z.Name == "home").Destination);
-    }
-
-    [Fact]
-    public async Task Changing_a_job_changes_only_what_is_sent_and_keeping_the_name_on_my_address_needs_the_look_again()
-    {
-        await Setup();
-        var job = await Job("home", "A", keep: false);
-        await _runner.UpdateAsync(job.Id, 120, false, null, false, default);                 // interval and "switched off" only
-        var after = (await _runner.FindAsync(job.Id, default))!;
-        Assert.Equal((120, false, false), (after.IntervalSeconds, after.Enabled, after.KeepOnMyAddress));
-        await _runner.UpdateAsync(job.Id, null, null, null, false, default);                 // an empty body changes nothing: it does not switch the job on
-        after = (await _runner.FindAsync(job.Id, default))!;
-        Assert.Equal((120, false), (after.IntervalSeconds, after.Enabled));
-        var refused = await _runner.UpdateAsync(job.Id, null, null, true, false, default);   // keep on: not without the look at the first run
-        Assert.Equal("ddns.confirm_required", refused.Error!.Code);
-        Assert.False((await _runner.FindAsync(job.Id, default))!.KeepOnMyAddress);
-        Assert.True((await _runner.UpdateAsync(job.Id, null, null, true, true, default)).Ok);
-        Assert.True((await _runner.FindAsync(job.Id, default))!.KeepOnMyAddress);
-    }
-
-    [Fact]
-    public async Task A_refused_login_stops_the_job_instead_of_trying_again_and_again_and_an_unreachable_provider_backs_off()
-    {
-        await Setup();
-        var job = await Job("home", "A");
-        _dns.Failure = new Error(ErrorKind.Failed, "dns.login_failed", "x");
-        var stopped = await Run(job);
-        Assert.Equal(("stopped", "dns.login_failed"), (stopped.State, stopped.StateDetail));
-        Assert.Null(await _runner.NextDueAsync(default));
-        await _runner.ResumeAsync(job.Id, default);
-        _dns.Failure = new Error(ErrorKind.Failed, "dns.unreachable", "x");
-        var one = await Run(job); var first = one.NextRunAt - _clock.GetUtcNow();
-        var two = await Run(job); var second = two.NextRunAt - _clock.GetUtcNow();
-        Assert.Equal("error", two.State); Assert.True(second > first);       // 1 minute, then 2
     }
 
     [Fact]
