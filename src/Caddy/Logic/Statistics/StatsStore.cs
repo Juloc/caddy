@@ -303,7 +303,7 @@ public sealed class StatsStore : IDisposable
     public async Task<int> WriteAsync(IReadOnlyList<AccessEvent> events, TailCheckpoint checkpoint, bool level1, CancellationToken ct)
     {
         var now = _clock.GetUtcNow(); var today = Today(now);
-        var domains = events.Count > 0 ? await DomainsAsync(ct) : [];
+        var domains = events.Count > 0 ? await DomainsAsync(ct) : new OwnedHosts([], []);
         await _gate.WaitAsync(ct);
         try
         {

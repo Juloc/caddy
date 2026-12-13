@@ -141,7 +141,7 @@ public sealed class StatsReaderFixTests : IClassFixture<TestDb>, IDisposable
     }
 }
 
-public static class StatsKit
+internal static class StatsKit
 {
     /// <summary>A domain with a route for the apex and one for every name of one label (what the statistics take as the hosts of the app).</summary>
     public static async Task<Guid> DomainWithRoutesAsync(this AppKit kit, string name)
