@@ -53,7 +53,7 @@ internal static class DomainRoutesSection
                 Empty = new EmptyState(Ic.List, "dp.routes.empty", null, canRoute ? "/routes/new?domain=" + d.Id : null, "bar.route"),
             },
             new El(Tag.Div, data.Head.Routes > data.Routes.Items.Count
-                ? new El(Tag.A, new Say("dp.routes.all", ("n", data.Head.Routes.ToString(System.Globalization.CultureInfo.InvariantCulture)))).Class("btn").Class("quiet").Set(Attr.Href, "/routes")
+                ? new LinkButton("/routes", "dp.routes.all")
                 : new LinkButton("/routes", "dp.routes.open", ButtonKind.Quiet) { IconName = Ic.Right }).Class("cluster"));
     }
 }

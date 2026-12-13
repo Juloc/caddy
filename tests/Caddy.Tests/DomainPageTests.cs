@@ -151,7 +151,7 @@ public sealed class DomainPageTests
         await kit.ExecAsync("insert into routes (id, domain_id, label, kind, answer_status, answer_body) select gen_random_uuid(), $1, 'r' || g, 'answer', 200, 'ok' from generate_series(1, 8) g", id);
         var html = await kit.PageAsync($"/domains/{id}", admin);
         Assert.Equal(5, System.Text.RegularExpressions.Regex.Matches(html, "href=\"/routes/[0-9a-f-]{36}\"").Count);
-        Assert.Contains("All 8 in Routes", html);
+        Assert.Contains("All in Routes", html);
         Assert.Contains("href=\"/routes\"", html);
     }
 

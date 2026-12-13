@@ -1046,7 +1046,7 @@ dp.ddns.empty.title = No DDNS job
 dp.every = every {n} min.
 dp.routes.empty = This domain has no route yet
 dp.routes.open = Open in Routes
-dp.routes.all = All {n} in Routes
+dp.routes.all = All in Routes
 
 # 1.0 pilot: the providers pages (Pages/Providers)
 hint.saved = Saved.
