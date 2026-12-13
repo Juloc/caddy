@@ -10,7 +10,7 @@ public sealed record ReaderMeters(long Lines, long Bytes, long BusyMs, long Cycl
 
 /// <summary>
 /// The one reader of Caddy's access log (ARCHITECTURE.md, sections 6 and 10; there is never a second one). Every 10 seconds it looks at the file's length; with nothing new it does
-/// nothing else (no read, no database call). Otherwise it reads at most 8 MiB of whole lines, writes level 1 and 2 of the statistics (DuckDB) and the checkpoint in one transaction, and
+/// nothing else (no read, no database call). Otherwise it reads at most 2 MiB (<see cref="MaxBatch"/>) of whole lines, writes level 1 and 2 of the statistics (DuckDB) and the checkpoint in one transaction, and
 /// only then hands the same lines to the protection counters and to the live log, which is a ring of the last 200 lines in memory. While a live stream is open (the live channel, <see cref="Caddy.Live.LiveBeat"/>) it wakes every second.
 /// </summary>
 public sealed class AccessLogReader(StatsStore stats, ProtectionService protection, SettingsStore settings, TimeProvider clock, ILogger<AccessLogReader> log, Caddy.Live.LiveBeat? beat = null, Caddy.Shield.RefusalCounter? refusals = null, HostActivity? hostActivity = null) : BackgroundService

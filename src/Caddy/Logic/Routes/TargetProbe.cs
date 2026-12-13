@@ -12,9 +12,6 @@ public sealed record ProbedRoute(Guid Id, string Host, string Target);
 /// <summary>The pure rules of the probe: which targets are asked (only what is stored as a route).</summary>
 public static class TargetProbeRules
 {
-    public const int ErrorLimit = 5;
-    public static readonly TimeSpan GoodWindow = TimeSpan.FromMinutes(10);
-    public const int FailsForDown = 2;
 
     public static string Key(string host, int port) => host.Trim().ToLowerInvariant() + ":" + port.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
