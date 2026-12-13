@@ -40,7 +40,6 @@
 /routes/00000000-0000-7000-8000-000000001e01
 /routes/00000000-0000-7000-8000-000000001e03
 /routes/00000000-0000-7000-8000-000000001e0b
-/routes/00000000-0000-7000-8000-000000001e01/delete
 /routes/history
 /apply
 /apply/00000000-0000-7000-8000-000000001f02
@@ -73,7 +72,6 @@
 /apps/00000000-0000-7000-8000-0000000d0001/edit
 /apps/00000000-0000-7000-8000-0000000d0002/edit
 /apps/00000000-0000-7000-8000-0000000d0001/key
-/apps/00000000-0000-7000-8000-0000000d0001/delete
 /apps/00000000-0000-7000-8000-0000000d0001/off
 # the gate's refusal pages answer 403, 400 or 429 by design (a refusal): marked with the status they answer (the base's "403 /path" lines); the page of a signed-in person with a ticket is walked by the tests (GatePageTests) because it needs a protected route the proxy runs
 403 /gate-denied/gate.not_allowed
