@@ -326,7 +326,7 @@ public sealed partial class AppPageTests
         Assert.Equal($"/apps/{grant.Id}", PageKit.Location(refused));                          // with routes: back to the app, which says so
         Assert.Equal(1, await kit.CountAsync("app_grants"));
         await kit.Data.ExecAsync("delete from routes where id = $1", default, route);
-        await kit.Data.ExecAsync("insert into app_audit (at, grant_id, key_id, call, result) select now(), id, key_id, 'GET', 'ok' from app_grants where id = $1", default, grant.Id);
+        await kit.Data.ExecAsync("insert into app_audit (at, grant_id, key_id, call, result) select now(), id, key_id, 'SEED', 'ok' from app_grants where id = $1", default, grant.Id);
         await kit.Data.ExecAsync("insert into app_removed (grant_id, host, reason) values ($1, 'old.example.com', 'removed_by_owner')", default, grant.Id);
         var (done, _) = await kit.PostAsync($"/apps/{grant.Id}/delete", admin);
         Assert.Equal("/apps", PageKit.Location(done));
@@ -336,7 +336,7 @@ public sealed partial class AppPageTests
         Assert.Equal("/apps", PageKit.Location((await kit.PostAsync($"/apps/{grant.Id}/restore", admin)).Response));
         Assert.Equal(1, await kit.CountAsync("app_grants"));
         Assert.NotEqual(HttpStatusCode.Unauthorized, await DoorAsync(kit, key));
-        Assert.Equal(1L, await kit.Data.ScalarAsync<long>("select count(*) from app_audit where grant_id = $1", default, grant.Id));        // its history is linked to it again
+        Assert.Equal(1L, await kit.Data.ScalarAsync<long>("select count(*) from app_audit where grant_id = $1 and call = 'SEED'", default, grant.Id));        // its history is linked to it again
         Assert.Equal(1L, await kit.Data.ScalarAsync<long>("select count(*) from app_removed where grant_id = $1 and host = 'old.example.com'", default, grant.Id));
         Assert.Equal(1L, await kit.Data.ScalarAsync<long>("select count(*) from app_grant_domains where grant_id = $1", default, grant.Id));
     }
