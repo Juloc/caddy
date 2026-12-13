@@ -152,7 +152,7 @@ public sealed class ReadRoute : Service<ById, RouteWithApp>
 [NoTool("the panel of one route; ReadRoute gives the data")]
 public sealed class ReadRouteFacts(TargetView targets, Caddy.Statistics.AccessLogReader reader) : Service<ById, RouteFacts>
 {
-    public override ServiceInfo Info => new(Op.Read, "proxy.read");
+    public override ServiceInfo Info => new(Op.Read, "proxy.read", Area.Admin);   // it carries the last requests of the host with the client addresses
 
     protected override async ValueTask<Result<RouteFacts>> Run(Call<ById> c)
     {
