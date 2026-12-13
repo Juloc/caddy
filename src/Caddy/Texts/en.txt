@@ -1655,3 +1655,5 @@ ps.sum.names = {n} names
 ps.sum.reserved_default = www and mail
 ap.limits_fold = Limits: {max} / {new} / {changes}
 ap.advanced = Advanced
+ap.technical = Kind, target and key
+ap.calls_all = Show all
