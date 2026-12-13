@@ -183,9 +183,13 @@ public class RouteToolTests
         await Live(Proxy("julos"));
         var before = _gw.Running; var beforeId = _rev.LiveId;
         _data.Data = Snap(Proxy("julos"), Proxy("app"));
-        var gw = new CountingGateway(_gw, () => throw new OperationCanceledException());   // the process is cut off in the window
+        // a process that dies in the window does not run its own rollback (an exception would: X1), so the probe never answers and the apply is left behind
+        var inWindow = new TaskCompletionSource();
+        var gw = new CountingGateway(_gw, () => null);
+        gw.ProbeNever = () => { var watching = _rev.Items.Last().Rev.ErrorCode == ApplyEngine.WatchingMark; if (watching) inWindow.TrySetResult(); return watching; };
         var engine = new ApplyEngine(gw, new FakeLock(), _data, _data, _data, _rev) { Delay = (_, _) => Task.CompletedTask };
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await engine.ApplyAsync(Tool(), CancellationToken.None));
+        _ = engine.ApplyAsync(Tool(), CancellationToken.None);
+        await inWindow.Task.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.NotEqual(before, _gw.Running);                                           // the new configuration runs
         Assert.Equal(beforeId, _rev.LiveId);                                            // but nothing called it applied
         var stuck = _rev.Items.Last().Rev;
@@ -265,10 +269,11 @@ public class RouteToolTests
     private sealed class CountingGateway(FakeGateway inner, Func<HttpProbe?> probe) : IProxyGateway
     {
         public Func<bool>? Canary;
+        public Func<bool>? ProbeNever;   // the probe is asked and never answers: a process that stopped
         public Task<Result<string>> ReadConfigAsync(CancellationToken ct, string? adminSocket = null) => inner.ReadConfigAsync(ct);
         public Task<LoadResult> LoadAsync(string json, bool force, CancellationToken ct, string? adminSocket = null) => inner.LoadAsync(json, force, ct);
         public Task<bool> CanaryAsync(ProxySettings s, CancellationToken ct) => Task.FromResult(Canary?.Invoke() ?? true);
-        public Task<HttpProbe> ProbeAsync(ProxySettings s, string host, string path, CancellationToken ct) => probe() is { } p ? Task.FromResult(p) : inner.ProbeAsync(s, host, path, ct);
+        public Task<HttpProbe> ProbeAsync(ProxySettings s, string host, string path, CancellationToken ct) => probe() is { } p ? Task.FromResult(p) : ProbeNever?.Invoke() == true ? new TaskCompletionSource<HttpProbe>().Task : inner.ProbeAsync(s, host, path, ct);
         public Task<Result<string>> AdaptAsync(string caddyfile, CancellationToken ct) => inner.AdaptAsync(caddyfile, ct);
     }
 }

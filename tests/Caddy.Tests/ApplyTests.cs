@@ -315,7 +315,7 @@ public class ApplyTests
         _gw.LoadScript.Enqueue((g, j) => g.Apply(j));
         _gw.CanaryOk = false;
         var r = await Apply(drift: true);
-        Assert.Equal(ApplyState.Failed, r.Value.State);   // the canary still fails, so the rollback cannot be confirmed
+        Assert.Equal(ApplyState.RolledBack, r.Value.State);   // the hand-made config has no canary, so the rollback is confirmed without asking it (X2)
         Assert.Equal(byHand, _gw.Running);                  // but what ran before was restored exactly
     }
 
