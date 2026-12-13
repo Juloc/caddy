@@ -224,7 +224,7 @@ public sealed class ApplyStaged(ApplyRunner runner, ProxyStore data, RevisionSto
 
 /// <summary>Back to the last good state: the plain applied revision before the one the live one was built on or restored from (see <see cref="RollbackTarget"/>), with the same guard and watch.</summary>
 [Tool]
-public sealed class RollbackToLastGood(ApplyRunner runner, RevisionStore revisions, ProxyStore data) : Service<None, ApplyStarted>
+public sealed class RollbackToLastGood(ApplyRunner runner, RevisionStore revisions) : Service<None, ApplyStarted>
 {
     public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin);
 
@@ -233,7 +233,8 @@ public sealed class RollbackToLastGood(ApplyRunner runner, RevisionStore revisio
         var live = await revisions.LiveAsync(c.Ct);
         if (live.RevisionId is not { } id || live.Adopt || await revisions.FindAsync(id, c.Ct) is not { } liveRevision) return Error.Conflict("rollback.none", "There is no earlier applied revision.");
         if (RollbackTarget.Pick(liveRevision, await revisions.AppliedAsync(50, c.Ct)) is not { } before) return Error.Conflict("rollback.none", "There is no earlier applied revision.");
-        var changes = Changes.Compute(await revisions.LiveDataAsync(c.Ct), (await revisions.DataAsync(before, c.Ct)) ?? await data.SnapshotAsync(c.Ct));
-        return await runner.StartToolAsync(c.UserId, c.Caller.Name, RouteToolHistory.Reason(changes, await revisions.DataAsync(before, c.Ct) ?? new Snapshot([], [], []), "rollback"), null, before, c.Ct);
+        if (await revisions.DataAsync(before, c.Ct) is not { } back) return Error.Conflict("rollback.none", "There is no earlier applied revision.");   // read once: a revision without its data cannot be rolled back to
+        var changes = Changes.Compute(await revisions.LiveDataAsync(c.Ct), back);
+        return await runner.StartToolAsync(c.UserId, c.Caller.Name, RouteToolHistory.Reason(changes, back, "rollback"), null, before, c.Ct);
     }
 }
