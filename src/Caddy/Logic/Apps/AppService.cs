@@ -39,7 +39,7 @@ public sealed class AppService(AppStore store, AppLimiter limiter, AppApplier ap
         var liveId = (await revisions.LiveAsync(ct)).RevisionId;
         var blocked = applier.IsBlocked(liveId);
         var certificate = (CertificateAnswer?)null; var valid = false;
-        if (route is not null && liveRoute is { Enabled: true } && grant.View.Enabled && route.Route.Enabled && liveRoute.Protected == route.Route.Protected)
+        if (route is not null && liveRoute is { Enabled: true } && grant.View.Enabled && route.Route.Enabled && AppStates.SameAsLive(route.Route, liveRoute))
         {
             var domain = live!.Domains.FirstOrDefault(d => d.Id == route.Route.DomainId);
             var s = await settings.ReadAsync(ct);
@@ -160,41 +160,5 @@ public sealed class AppService(AppStore store, AppLimiter limiter, AppApplier ap
             applier.Poke();
         }
         return new(202, new RouteAnswer(host, route.Route.Protected, AppStates.Removing, null, clock.GetUtcNow(), null), route.RemovalAsked ? "removing:again" : "removing", host);
-    }
-
-    // ---------- for the owner
-
-    /// <summary>For every grant, how many of its routes wait for an apply (asked or removing): the Overview and the list of apps show it.</summary>
-    public async Task<Dictionary<Guid, int>> WaitingAsync(CancellationToken ct)
-    {
-        var rows = await store.AllAppRoutesAsync(ct);
-        if (rows.Count == 0) return [];
-        var live = await revisions.LiveDataAsync(ct);
-        var enabled = (await store.GrantsAsync(ct)).ToDictionary(g => g.Id, g => g.Enabled);
-        var waiting = new Dictionary<Guid, int>();
-        foreach (var r in rows)
-        {
-            var liveRoute = live?.Routes.FirstOrDefault(x => x.Id == r.Route.Id);
-            if (AppStates.Of(enabled.GetValueOrDefault(r.Route.MadeBy!.Value), r, liveRoute, null, false, true)?.State is AppStates.Asked or AppStates.Removing)
-                waiting[r.Route.MadeBy!.Value] = waiting.GetValueOrDefault(r.Route.MadeBy.Value) + 1;
-        }
-        return waiting;
-    }
-
-    /// <summary>The routes of one app with their states, for the fold-out of the owner's list (the refused hosts as well).</summary>
-    public async Task<IReadOnlyList<object>> DetailAsync(Guid grantId, CancellationToken ct)
-    {
-        if (await store.FindRowAsync(grantId, ct) is not { } grant) return [];
-        var routes = await store.RoutesOfAsync(grantId, ct);
-        var live = await revisions.LiveDataAsync(ct);
-        var list = new List<object>();
-        foreach (var r in routes)
-        {
-            var a = await BuildAsync(grant, r.Host, r, null, live, ct);
-            list.Add(new { id = r.Route.Id, host = r.Host, @protected = r.Route.Protected, enabled = r.Route.Enabled, state = a?.State, reason = a?.Reason, since = r.UpdatedAt, certificate = a?.Certificate });
-        }
-        foreach (var x in await store.RefusedOfAsync(grantId, ct))
-            if (routes.All(r => r.Host != x.Host)) list.Add(new { id = (Guid?)null, host = x.Host, @protected = false, enabled = false, state = AppStates.Refused, reason = x.Reason, since = x.At, certificate = (CertificateAnswer?)null });
-        return list;
     }
 }
