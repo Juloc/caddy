@@ -19,9 +19,10 @@ public sealed record HttpProbe(bool Handshake, int? Status = null, string? Locat
 public interface IProxyGateway
 {
     /// <summary>What runs now, as Caddy returns it (JSON text; "null" when Caddy has no configuration).</summary>
-    Task<Result<string>> ReadConfigAsync(CancellationToken ct);
+    /// <param name="adminSocket">The socket of the settings an apply already holds; null reads the setting (one database read per call).</param>
+    Task<Result<string>> ReadConfigAsync(CancellationToken ct, string? adminSocket = null);
     /// <summary>Loads a complete document. <paramref name="force"/> sets Cache-Control: must-revalidate, so an identical document is loaded again.</summary>
-    Task<LoadResult> LoadAsync(string json, bool force, CancellationToken ct);
+    Task<LoadResult> LoadAsync(string json, bool force, CancellationToken ct, string? adminSocket = null);
     /// <summary>The fixed answer of the internal canary server: is the proxy alive and answering?</summary>
     Task<bool> CanaryAsync(ProxySettings settings, CancellationToken ct);
     /// <summary>A request to the proxy's HTTPS port with this host name (SNI and Host), certificate not checked.</summary>

@@ -10,14 +10,14 @@ internal sealed class FakeGateway : IProxyGateway
     public string? Running;                                  // canonical JSON, null = no configuration
     public readonly List<(string Json, bool Force)> Loads = [];
     public readonly Queue<Func<FakeGateway, string, LoadResult>> LoadScript = new();
-    public bool Reachable = true, CanaryOk = true, ReadBroken;
+    public bool Reachable = true, CanaryOk = true, ReadBroken, ThrowOnNextRead;   // ThrowOnNextRead: one read throws (what a database error or an expired budget does), the next ones answer
     public Dictionary<string, HttpProbe> Probes = [];
     public Action<FakeGateway>? AfterLoad;
 
-    public Task<Result<string>> ReadConfigAsync(CancellationToken ct) =>
-        Task.FromResult<Result<string>>(!Reachable || ReadBroken ? new Error(ErrorKind.Failed, "proxy.unreachable", "down") : Running ?? "null");
+    public Task<Result<string>> ReadConfigAsync(CancellationToken ct, string? adminSocket = null) =>
+        ThrowOnNextRead ? Task.FromException<Result<string>>(ThrowOnce()) : Task.FromResult<Result<string>>(!Reachable || ReadBroken ? new Error(ErrorKind.Failed, "proxy.unreachable", "down") : Running ?? "null");
 
-    public Task<LoadResult> LoadAsync(string json, bool force, CancellationToken ct)
+    public Task<LoadResult> LoadAsync(string json, bool force, CancellationToken ct, string? adminSocket = null)
     {
         Loads.Add((json, force));
         if (!Reachable) return Task.FromResult(new LoadResult(LoadOutcome.Unknown, "down"));
@@ -25,6 +25,8 @@ internal sealed class FakeGateway : IProxyGateway
         AfterLoad?.Invoke(this);
         return Task.FromResult(result);
     }
+
+    private Exception ThrowOnce() { ThrowOnNextRead = false; return new InvalidOperationException("database error"); }
 
     public LoadResult Apply(string json) { Running = Canonical.Normalize(json); return new(LoadOutcome.Loaded); }
     public Task<bool> CanaryAsync(ProxySettings s, CancellationToken ct) => Task.FromResult(Reachable && CanaryOk);
@@ -167,6 +169,19 @@ public class ApplyTests
         Assert.Equal("rolled_back", _rev.Get(r.Value.RevisionId!.Value).State);
         Assert.Contains("rollback:ok", StepNames());
         Assert.Equal(_rev.LiveDigest, Canonical.Digest(before!));   // the live revision is still the old one
+    }
+
+    [Fact]
+    public async Task An_error_after_the_load_still_rolls_back_and_the_revision_does_not_stay_applying()
+    {
+        await Apply();
+        var before = _gw.Running;
+        _data.Data = Snap(Proxy("app"), Proxy("two"));
+        _gw.AfterLoad = g => { if (g.Loads.Count == 2) g.ThrowOnNextRead = true; };   // the verify read throws
+        var r = await Apply();
+        Assert.Equal(ApplyState.RolledBack, r.Value.State); Assert.Equal("verify.error", r.Value.ErrorCode);
+        Assert.Equal(before, _gw.Running);
+        Assert.Equal("rolled_back", _rev.Get(r.Value.RevisionId!.Value).State);
     }
 
     [Fact]

@@ -9,7 +9,7 @@ namespace Caddy.Proxy;
 
 /// <summary>
 /// The admin API of Caddy over a unix socket (ARCHITECTURE.md, section 3), and nothing else: no Docker socket, no shell. It uses
-/// <c>GET /config/</c>, <c>POST /load</c> and <c>POST /adapt</c> only. The path of the socket is a setting read at every call.
+/// <c>GET /config/</c>, <c>POST /load</c> and <c>POST /adapt</c> only. The path of the socket comes from the caller's settings, else from the setting read at the call.
 /// </summary>
 public sealed class ProxyGateway(IProxySettingsSource settings) : IProxyGateway
 {
@@ -26,11 +26,11 @@ public sealed class ProxyGateway(IProxySettingsSource settings) : IProxyGateway
         UseProxy = false,
     }) { BaseAddress = new Uri("http://localhost/"), Timeout = LoadTimeout };
 
-    public async Task<Result<string>> ReadConfigAsync(CancellationToken ct)
+    public async Task<Result<string>> ReadConfigAsync(CancellationToken ct, string? adminSocket = null)
     {
         try
         {
-            using var http = Socket((await settings.ReadAsync(ct)).AdminSocket);
+            using var http = Socket(adminSocket ?? (await settings.ReadAsync(ct)).AdminSocket);
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct); cts.CancelAfter(Short);
             using var res = await http.GetAsync("config/", cts.Token);
             return res.IsSuccessStatusCode ? await res.Content.ReadAsStringAsync(ct) : new Error(ErrorKind.Failed, "proxy.unreachable", $"HTTP {(int)res.StatusCode}");
@@ -41,11 +41,11 @@ public sealed class ProxyGateway(IProxySettingsSource settings) : IProxyGateway
         }
     }
 
-    public async Task<LoadResult> LoadAsync(string json, bool force, CancellationToken ct)
+    public async Task<LoadResult> LoadAsync(string json, bool force, CancellationToken ct, string? adminSocket = null)
     {
         try
         {
-            using var http = Socket((await settings.ReadAsync(ct)).AdminSocket);
+            using var http = Socket(adminSocket ?? (await settings.ReadAsync(ct)).AdminSocket);
             using var req = new HttpRequestMessage(HttpMethod.Post, "load") { Content = new StringContent(json, Encoding.UTF8, "application/json") };
             if (force) req.Headers.CacheControl = new CacheControlHeaderValue { MustRevalidate = true };
             using var res = await http.SendAsync(req, ct);
