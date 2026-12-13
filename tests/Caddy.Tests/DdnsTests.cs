@@ -311,6 +311,18 @@ public sealed class DdnsRunnerTests : IClassFixture<TestDb>
     }
 
     [Fact]
+    public async Task A_domain_row_inside_another_rows_zone_gets_no_ddns_job_no_connection_test_and_no_write_test()
+    {
+        await Setup();
+        var store = new ProxyStore(_t.Db, new SecretBox(Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))));
+        var sub = (await store.CreateDomainAsync(new DomainData(Guid.Empty, "os.example.com", "single", true, "dns", _provider, true))).Value.Id;
+        Assert.Equal("dns.in_parent_zone", (await _runner.CreateAsync(sub, "home", "A", 60, false, default)).Error!.Code);
+        Assert.Equal("dns.in_parent_zone", (await _checks.TestWriteAsync(_provider, sub, null, "owner", default)).Error!.Code);
+        var test = await _checks.TestAsync(_provider, default);
+        Assert.Equal(["example.com"], test!.Domains.Select(d => d.Domain));
+    }
+
+    [Fact]
     public async Task Test_writing_says_so_when_it_may_have_left_its_record_behind()
     {
         await Setup();

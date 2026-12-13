@@ -29,6 +29,7 @@ public sealed class DdnsRunner(DdnsStore jobs, ProxyStore store, IDnsClient clie
         if (type is not ("A" or "AAAA")) v.Fail("recordType", Validator.NotValid);
         if (v.Error is { } e) return e;
         if (await store.FindDomainAsync(domainId, ct) is not { Enabled: true, DnsProviderId: { } pid } domain) return Error.Invalid("ddns.not_under_domain", "This name is not under a domain of this app that uses a DNS provider.");
+        if (DnsRules.InParentZone(domain, await store.DomainsAsync(ct))) return Error.Invalid("dns.in_parent_zone", "The records of this name are in the zone of the domain above it.");
         if (providerOfJob is { } expected && expected != pid) return Error.Invalid("ddns.not_under_domain", "The domain no longer uses the provider of this job.");
         if (await store.FindProviderAsync(pid, ct) is not { } provider || await store.SecretAsync(pid, ct) is not { } secret) return Error.Invalid("secrets.unreadable", "The stored secret cannot be read.");
         return (domain, new DnsAccount(pid, provider.CustomerNumber, provider.Endpoint, secret.ApiKey, secret.ApiPassword, await DevSetupAsync(ct)));

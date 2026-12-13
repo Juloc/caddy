@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using Base.Core;
+using Caddy.Proxy;
 
 namespace Caddy.Dns;
 
@@ -23,6 +24,9 @@ public static partial class DnsRules
     public static bool IsEditable(string type) => Editable.Contains(type, StringComparer.Ordinal);
 
     /// <summary>The module's challenge records: never shown for editing, never touched by a person or a job.</summary>
+    /// <summary>A domain row that lies inside another row's zone (os.example.com under example.com) is no zone of its own at the provider: its records are the parent's and are read and changed there.</summary>
+    public static bool InParentZone(DomainData domain, IEnumerable<DomainData> all) => all.Any(d => d.Id != domain.Id && domain.Name.EndsWith("." + d.Name, StringComparison.OrdinalIgnoreCase));
+
     public static bool IsHidden(DnsRecord r) => r.Name.Equals(AcmePrefix, StringComparison.OrdinalIgnoreCase) || r.Name.StartsWith(AcmePrefix + ".", StringComparison.OrdinalIgnoreCase);
 
     public static string FullName(string domain, string name) => name == "@" ? domain : name + "." + domain;
