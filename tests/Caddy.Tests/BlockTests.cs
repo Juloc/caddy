@@ -120,6 +120,22 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
     }
 
     [Fact]
+    public async Task Two_addresses_of_one_IPv6_64_share_one_block_written_as_its_key()
+    {
+        await Setup();
+        var first = await Block("2001:db8:0:7::1");
+        Assert.True(first.Ok);
+        Assert.Equal("block.exists", (await Block("2001:db8:0:7:aaaa::2")).Error!.Code);                       // another address of the same /64
+        Assert.True((await Block("2001:db8:0:8::1")).Ok);                                                     // another /64
+        Assert.Equal(["2001:db8:0:7::/64", "2001:db8:0:8::/64"], (await _blocks.ActiveKeysAsync(default)).Order(StringComparer.Ordinal));
+        Assert.Contains("2001:db8:0:7::/64|", FileText());
+        Assert.DoesNotContain("2001:db8:0:7::1|", FileText());
+        Assert.Null(_blocks.FileError);                                                                       // the file reads back as meant
+        var parsed = BlockList.Parse("2001:db8:0:7::/64|2999-01-01T00:00:00Z|x\n2001:db8:0:7::9|2999-01-01T00:00:00Z|y\n", _clock.GetUtcNow());
+        Assert.Equal(["2001:db8:0:7::/64"], parsed.Keys);                                                     // an address and its /64 are one entry
+    }
+
+    [Fact]
     public async Task Taking_a_release_back_runs_the_same_checks_as_a_new_block_and_works_for_ten_minutes()
     {
         await Setup();

@@ -60,7 +60,13 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
     public async Task<List<TrustedView>> TrustedAsync(CancellationToken ct) =>
         await db.QueryAsync("select address::text, note, created_at from block_trusted order by created_at desc", r => new TrustedView(Host(r.GetString(0)), r.GetString(1), r.Time(2)), ct);
 
-    private async Task<bool> IsTrustedAsync(IPAddress ip, CancellationToken ct) => await db.ScalarAsync<bool>("select exists (select 1 from block_trusted where address = $1::inet)", ct, ip.ToString());
+    /// <summary>An IPv6 address is trusted when its /64 holds a trusted address (the same key a block is made by); an IPv4 address by its own entry.</summary>
+    private async Task<bool> IsTrustedAsync(IPAddress ip, CancellationToken ct) => await db.ScalarAsync<bool>(
+        "select exists (select 1 from block_trusted where case when family($1::inet) = 6 then family(address) = 6 and network(set_masklen(address, 64)) = network(set_masklen($1::inet, 64)) else address = $1::inet end)", ct, ip.ToString());
+
+    /// <summary>The keys (IPv4 as it is, IPv6 as its /64) of every block in force: the plain query the rating needs, not the page's list.</summary>
+    public async Task<HashSet<string>> ActiveKeysAsync(CancellationToken ct) =>
+        (await db.QueryAsync("select address::text from blocks where released_at is null and expires_at > $1", r => AddressRules.KeyOfText(r.GetString(0)), ct, clock.GetUtcNow())).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>A block by hand. Refused for an invalid, allow-listed or trusted address and for the address the person is using right now; a duration is required, or <paramref name="forever"/> for a block that lasts until it is released.</summary>
     public async Task<Result<BlockView>> CreateManualAsync(string? address, string? reason, int? minutes, IPAddress? caller, Guid? actorId, string actorName, CancellationToken ct, bool forever = false)
@@ -84,14 +90,14 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
 
     private static async Task<bool> ActiveInAsync(NpgsqlConnection conn, NpgsqlTransaction tx, string address, DateTimeOffset now, CancellationToken ct)
     {
-        await using var cmd = conn.Cmd(tx, "select exists (select 1 from blocks where address = $1::inet and released_at is null and expires_at > $2)", address, now);
+        await using var cmd = conn.Cmd(tx, "select exists (select 1 from blocks where address <<= $1::inet and released_at is null and expires_at > $2)", address, now);
         return await cmd.ExecuteScalarAsync(ct) is true;
     }
 
     /// <summary>Checks that no block of the address is active and writes one, in one transaction under the address's lock; <c>block.exists</c> when one is.</summary>
     private async Task<Result<BlockView>> InsertAsync(IPAddress ip, string reason, string source, string? rule, int[] numbers, DateTimeOffset expires, Guid? actorId, string actorName, CancellationToken ct, bool sync = true)
     {
-        var id = Ids.New(); var address = ip.ToString(); var now = clock.GetUtcNow();
+        var id = Ids.New(); var address = AddressRules.PrefixKey(ip); var now = clock.GetUtcNow();
         var exists = await db.InTransactionAsync(async (conn, tx) =>
         {
             await LockAsync(conn, tx, address, ct);
@@ -143,7 +149,7 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
         if (now - row.Released > ReopenWithin || row.Expires <= now) return Error.Conflict("block.reopen_old", "Too late to take the release back.");
         if (!IPAddress.TryParse(Host(row.Address), out var ip)) return Error.NotFound();
         if (await ProtectedReasonAsync(ip, await SettingsAsync(ct), ct) is { } why) return Error.Conflict(why, "This address can not be blocked.");
-        var address = ip.ToString();
+        var address = AddressRules.PrefixKey(ip);
         var reopened = await db.InTransactionAsync<Result<bool>>(async (conn, tx) =>
         {
             await LockAsync(conn, tx, address, ct);
@@ -217,11 +223,13 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
     {
         var now = clock.GetUtcNow();
         var s = await SettingsAsync(ct);
-        var trusted = (await TrustedAsync(ct)).Select(t => t.Address).ToHashSet();
+        var trusted = (await TrustedAsync(ct)).Select(t => AddressRules.KeyOfText(t.Address)).ToHashSet(StringComparer.Ordinal);
         var ownerKeys = await OwnerKeysAsync(ct);
         var fixedKeys = signIns is null ? [] : await signIns.FixedKeysAsync(ct);
-        var active = (await db.QueryAsync("select address::text, expires_at, reason from blocks where released_at is null and expires_at > $1", r => new BlockLine(Host(r.GetString(0)), r.Time(1), r.GetString(2)), ct, now))
-            .Where(l => AddressRules.Normalize(l.Address) is { } ip && !AddressRules.InNetworks(ip, s.Allowlist) && !trusted.Contains(l.Address) && !fixedKeys.Contains(AddressRules.PrefixKey(ip))).ToList();   // the fixed list is never written as a block, whatever the table says
+        var rows = await db.QueryAsync("select address::text, expires_at, reason from blocks where released_at is null and expires_at > $1", r => (Address: Host(r.GetString(0)), Expires: r.Time(1), Reason: r.GetString(2)), ct, now);
+        // an IPv6 block is written as its /64 key; the fixed list is never written as a block, whatever the table says
+        var active = rows.Where(x => AddressRules.Normalize(x.Address) is { } ip && !AddressRules.InNetworks(ip, s.Allowlist) && !trusted.Contains(AddressRules.PrefixKey(ip)) && !fixedKeys.Contains(AddressRules.PrefixKey(ip)))
+            .Select(x => new BlockLine(AddressRules.KeyOfText(x.Address), x.Expires, x.Reason)).ToList();
         // never banned nor limited by the module (the owner, 2026-11-30: an exception or a signed-in device was still stopped by the rate limiter): the exceptions and the owner's own addresses
         var (always, noLimit) = ChooseLines(trusted, fixedKeys, ownerKeys);
         var error = BlockList.Write(FilePath, active, now, always, noLimit);
