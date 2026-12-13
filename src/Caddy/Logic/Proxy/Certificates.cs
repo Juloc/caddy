@@ -53,8 +53,7 @@ public sealed class TlsCertificateProbe : ICertificateProbe
 {
     public async Task<CertificateInfo> ProbeAsync(string probeAddress, string sni, CancellationToken ct)
     {
-        var i = probeAddress.LastIndexOf(':');
-        var (host, port) = i > 0 && int.TryParse(probeAddress[(i + 1)..], out var p) ? (probeAddress[..i], p) : (probeAddress, 443);
+        var (host, port) = Address.Split(probeAddress, 443);
         try
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct); cts.CancelAfter(TimeSpan.FromSeconds(8));

@@ -114,7 +114,6 @@ public sealed class RevisionStore(NpgsqlDataSource db) : IRevisionStore
 
     public Task<string?> ConfigAsync(Guid id, CancellationToken ct) => db.ScalarAsync<string>("select config::text from revisions where id = $1", ct, id);
 
-    /// <summary>The data of the live revision (what the proxy is meant to run), or null when nothing was applied yet.</summary>
     /// <summary>The data of the live revision (what the proxy is meant to run), or null when nothing was applied yet, or when the live one is only the first read of a foreign proxy.</summary>
     public async Task<Snapshot?> LiveDataAsync(CancellationToken ct) => await LiveAsync(ct) is { RevisionId: { } id, Adopt: false } ? await DataAsync(id, ct) : null;
 

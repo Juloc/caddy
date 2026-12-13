@@ -88,7 +88,10 @@ public sealed class StatsStoreTests : IClassFixture<TestDb>, IDisposable
     {
         _t.SkipIfMissing();
         await _t.Db.ExecAsync("truncate domains, dns_providers cascade", default);
-        await _t.Db.ExecAsync("insert into domains (id, name, cert_plan, cover_apex, challenge, enabled) values ($1, 'example.com', 'single', true, 'http', true)", default, Guid.NewGuid());
+        var domain = Guid.NewGuid();
+        await _t.Db.ExecAsync("insert into domains (id, name, cert_plan, cover_apex, challenge, enabled) values ($1, 'example.com', 'single', true, 'http', true)", default, domain);
+        // the hosts of the tests are the routes: the apex and every name of one label ("*"); a deeper made-up name is "other"
+        await _t.Db.ExecAsync("insert into routes (id, domain_id, label, path_prefix, kind, upstream_host, upstream_port) values ($1, $2, '', '/', 'proxy', 'up', 80), ($3, $2, '*', '/', 'proxy', 'up', 80)", default, Guid.NewGuid(), domain, Guid.NewGuid());
         Open();
     }
 

@@ -128,7 +128,7 @@ public class StatisticsPageTests
     {
         await using var kit = await StartAsync();
         var admin = await kit.AdminAsync();
-        await kit.DomainAsync("example.com");
+        await kit.DomainWithRoutesAsync("example.com");
         var now = DateTimeOffset.UtcNow;
         await WriteAsync(kit, Ev("a.example.com", "/x", 200, now.AddMinutes(-5)), Ev("b.example.com", "/y", 200, now.AddMinutes(-4)));
         var (_, html) = await kit.VisitAsync("/statistics", admin);
@@ -149,7 +149,7 @@ public class StatisticsPageTests
     {
         await using var kit = await StartAsync();
         var admin = await kit.AdminAsync();
-        await kit.DomainAsync("example.com");
+        await kit.DomainWithRoutesAsync("example.com");
         var (_, html) = await kit.VisitAsync("/statistics?span=7d&host=a.example.com&own=1", admin);
         Assert.Contains("<b-deferred data-src=\"/statistics/view?span=7d&amp;host=a.example.com&amp;own=1\"", html);
         Assert.Contains("href=\"/statistics?span=7d&amp;host=a.example.com\"", html);                          // the chip "hide my requests" leads back to hiding them
@@ -181,7 +181,7 @@ public class StatisticsPageTests
     {
         await using var kit = await StartAsync();
         var admin = await kit.AdminAsync();
-        await kit.DomainAsync("example.com");
+        await kit.DomainWithRoutesAsync("example.com");
         var hour = new DateTimeOffset(DateTimeOffset.UtcNow.UtcDateTime.AddHours(-5).Date.AddHours(DateTimeOffset.UtcNow.UtcDateTime.AddHours(-5).Hour), TimeSpan.Zero);
         await WriteAsync(kit,
             Ev("a.example.com", "/ok", 200, hour.AddMinutes(10)), Ev("a.example.com", "/ok", 200, hour.AddMinutes(20)), Ev("a.example.com", "/moved", 301, hour.AddMinutes(30)),
@@ -204,7 +204,7 @@ public class StatisticsPageTests
     {
         await using var kit = await StartAsync();
         var admin = await kit.AdminAsync();
-        await kit.DomainAsync("example.com");
+        await kit.DomainWithRoutesAsync("example.com");
         var now = DateTimeOffset.UtcNow.AddMinutes(-30);
         var events = new List<AccessEvent>();
         for (var h = 0; h < 20; h++)                                                                              // twenty hosts: host h has h + 1 requests

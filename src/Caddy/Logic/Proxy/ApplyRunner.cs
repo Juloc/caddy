@@ -21,9 +21,9 @@ public sealed class ApplyRunner(ApplyEngine engine, RevisionStore revisions, Pro
             if (!data.Ok) return data.Error!;
             var snapshot = data.Value;
             request = new ApplyRequest(actorId, actorName, "", input.Expect, input.AcceptDrift, false, snapshot, "back_to", back,
-                AfterSealed: async token => { if (await revisions.RestoreDataAsync(snapshot, token) is { Ok: false } failed) throw new InvalidOperationException(failed.Error!.Code); certificates.Trigger(); });
+                AfterSealed: AfterApply.Restored(revisions, snapshot, certificates));
         }
-        else request = new ApplyRequest(actorId, actorName, "", input.Expect, input.AcceptDrift, AfterSealed: _ => { certificates.Trigger(); return Task.CompletedTask; });
+        else request = new ApplyRequest(actorId, actorName, "", input.Expect, input.AcceptDrift, AfterSealed: AfterApply.Certificates(certificates));
 
         return await RunAsync(request, Wait, ct);
     }
@@ -44,9 +44,9 @@ public sealed class ApplyRunner(ApplyEngine engine, RevisionStore revisions, Pro
             if (!data.Ok) return data.Error!;
             var snapshot = data.Value;
             request = new ApplyRequest(actorId, actorName, reason, null, false, false, snapshot, "back_to", id, KeepSecretFiles: true, GuardLocked: true, Watch: true,
-                AfterSealed: async token => { if (await revisions.RestoreDataAsync(snapshot, token) is { Ok: false } failed) throw new InvalidOperationException(failed.Error!.Code); certificates.Trigger(); });
+                AfterSealed: AfterApply.Restored(revisions, snapshot, certificates));
         }
-        else request = new ApplyRequest(actorId, actorName, reason, expect, false, AfterSealed: _ => { certificates.Trigger(); return Task.CompletedTask; }, KeepSecretFiles: true, GuardLocked: true, Watch: true);
+        else request = new ApplyRequest(actorId, actorName, reason, expect, false, AfterSealed: AfterApply.Certificates(certificates), KeepSecretFiles: true, GuardLocked: true, Watch: true);
         return await RunAsync(request, ToolWait, ct);
     }
 

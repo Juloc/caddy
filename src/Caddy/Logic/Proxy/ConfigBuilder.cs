@@ -15,6 +15,13 @@ public static class ConfigBuilder
     public const string NetcupPropagationDelay = "10m", NetcupPropagationTimeout = "15m";
     /// <summary>How long an open WebSocket or stream of a proxy route lives on after an apply replaced the configuration it came through.</summary>
     public const string StreamCloseDelay = "1h";
+    /// <summary>Whether a document names the canary server (a rollback target may not: nothing before the first apply, or an adopted configuration).</summary>
+    public static bool HasCanary(string json)
+    {
+        try { return JsonNode.Parse(json)?["apps"]?["http"]?["servers"] is JsonObject servers && servers.ContainsKey(CanaryServer); }
+        catch (System.Text.Json.JsonException) { return false; }
+    }
+
     public const string MainServer = "main", CanaryServer = "canary", AccessLogger = "main";
 
     /// <summary>The name of the environment placeholder (and of the secret file) that holds one secret of a provider.</summary>
@@ -138,7 +145,7 @@ public static class ConfigBuilder
         list.Add(new JsonObject { ["match"] = new JsonArray(new JsonObject { ["path"] = new JsonArray("/api/gate", "/api/gate/*") }), ["handle"] = new JsonArray(Static(404, "Not found")), ["terminal"] = true });
         // the door of the apps (/api/apps/v1) is this app's own: on a host whose route leads to this app it is not reachable from outside (the apps call the app on the internal network).
         // Other hosts pass /api/apps through to their upstream: another service (the hub) serves that path itself.
-        foreach (var host in ordered.Where(x => x.Route.Kind == RouteKinds.Proxy && IsThisApp(x.Route, settings)).Select(x => x.Host).Distinct(StringComparer.Ordinal))
+        foreach (var host in ordered.Where(x => IsThisApp(x.Route, settings)).Select(x => x.Host).Distinct(StringComparer.Ordinal))
             list.Add(new JsonObject { ["match"] = new JsonArray(new JsonObject { ["host"] = new JsonArray(host), ["path"] = new JsonArray("/api/apps", "/api/apps/*") }), ["handle"] = new JsonArray(Static(404, "Not found")), ["terminal"] = true });
         // the block lists and the country rules: before the gate's doors and every route of the owner (section 12)
         foreach (var shieldRoute in ShieldRoutes(settings.Shield)) list.Add(shieldRoute);
@@ -258,7 +265,7 @@ public static class ConfigBuilder
                     ["Host"] = new JsonArray("{http.reverse_proxy.upstream.hostport}"),
                     ["X-Gate-Secret"] = new JsonArray(GateSecretPlaceholder(s)),
                     ["X-Gate-Host"] = new JsonArray("{http.request.hostport}"),
-                    ["X-Gate-Client"] = new JsonArray("{http.request.remote.host}"),
+                    ["X-Gate-Client"] = new JsonArray("{http.vars.client_ip}"),
                     ["X-Forwarded-Uri"] = new JsonArray("{http.request.uri}"),
                 },
             },
@@ -318,14 +325,30 @@ public static class ConfigBuilder
         {
             ["match"] = new JsonArray(matcher),
             // on a host that has a protected route the others lose the gate's cookies as well: the cookie is the host's, not the route's
-            ["handle"] = r.Protected ? Concat(GateHandlers(r, settings), Handlers(r)) : settings is { } && protectedHosts.Contains(host) ? Concat(new JsonArray(DropGateCookies()), Handlers(r)) : Handlers(r),
+            ["handle"] = r.Protected ? Concat(GateHandlers(r, settings), Handlers(r)) : protectedHosts.Contains(host) ? Concat(new JsonArray(DropGateCookies()), Handlers(r)) : Handlers(r),
             ["terminal"] = true,
         };
     }
 
-    /// <summary>Does this proxy route lead to this app itself (the address the proxy reaches the app at, <see cref="ProxySettings.AppUpstream"/>)?</summary>
-    internal static bool IsThisApp(RouteData r, ProxySettings settings) =>
-        string.Equals($"{r.UpstreamHost}:{r.UpstreamPort}", settings.AppUpstream, StringComparison.OrdinalIgnoreCase);
+    /// <summary>Does this route lead to this app itself (the address the proxy reaches the app at, <see cref="ProxySettings.AppUpstream"/>)? A proxy route by its upstream, a custom route by any upstream its adapted routes dial; host and port are compared parsed.</summary>
+    internal static bool IsThisApp(RouteData r, ProxySettings settings)
+    {
+        var app = Address.Split(settings.AppUpstream, 80);
+        bool Same((string Host, int Port) a) => string.Equals(a.Host, app.Host, StringComparison.OrdinalIgnoreCase) && a.Port == app.Port;
+        return r.Kind switch
+        {
+            RouteKinds.Proxy => r.UpstreamHost is { } host && r.UpstreamPort is { } port && Same((host, port)),
+            RouteKinds.Custom => Dials(r.CustomAdapted).Any(d => Same(Address.Split(d, 80))),
+            _ => false,
+        };
+    }
+
+    private static IEnumerable<string> Dials(JsonNode? node) => node switch
+    {
+        JsonObject o => o.SelectMany(p => p.Key == "dial" && p.Value is JsonValue v && v.TryGetValue<string>(out var dial) ? new[] { dial } : Dials(p.Value)),
+        JsonArray a => a.SelectMany(Dials),
+        _ => [],
+    };
 
     private static JsonArray Concat(JsonArray a, JsonArray b) { var all = new JsonArray(); foreach (var x in a.ToList()) { a.Remove(x); all.Add(x); } foreach (var x in b.ToList()) { b.Remove(x); all.Add(x); } return all; }
 

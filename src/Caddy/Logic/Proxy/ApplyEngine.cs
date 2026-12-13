@@ -56,20 +56,19 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
         return o;
     }
 
-    /// <summary>The proxy is right and the record is behind, or the proxy was never read: bring the record up to date. Called at start and at the start of every apply.</summary>
-    public async Task ReconcileAsync(string liveJson, CancellationToken ct)
+    /// <summary>The proxy is right and the record is behind, or the proxy was never read: bring the record up to date. Called at start and at the start of every apply. True when it loaded a configuration (an interrupted watch was rolled back): what runs is then not what was read.</summary>
+    public async Task<bool> ReconcileAsync(string liveJson, CancellationToken ct)
     {
-        if (IsEmpty(liveJson)) return;
+        if (IsEmpty(liveJson)) return false;
         var digest = Canonical.Digest(Canonical.Normalize(liveJson));
         var live = await revisions.LiveAsync(ct);
-        if (live.Digest == digest) return;
+        if (live.Digest == digest) return false;
         if (await revisions.FindUnfinishedAsync(digest, ct) is { } unfinished)
         {
             if (unfinished.ErrorCode == WatchingMark)
             {
                 // a tool's apply was cut off in its watch (the process stopped): nobody knows the locked hosts still answer, so it goes back to the revision it came from
-                await RollBackInterruptedAsync(unfinished, ct);
-                return;
+                return await RollBackInterruptedAsync(unfinished, ct);
             }
             // the proxy runs what that revision loaded, but nobody verified it (the apply was cut off): it is checked now, before it is called applied
             var data = await revisions.DataAsync(unfinished.Id, ct);
@@ -77,22 +76,39 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
             var problem = data is null ? ("verify.config_differs", "The data of the revision is gone.") : (await VerifyAsync(new ProxyConfig("", digest), data, settings, ct)).Failure;
             if (problem is { } p) await revisions.SetStateAsync(unfinished.Id, "failed", p.Item1, p.Item2, ct);
             else await revisions.SealAppliedAsync(unfinished.Id, digest, ct);
-            return;
+            return false;
         }
         if (live.RevisionId is null) await revisions.AdoptAsync(await snapshots.ReadAsync(ct), Canonical.Normalize(liveJson), digest, ct);
+        return false;
     }
 
-    private async Task RollBackInterruptedAsync(Revision interrupted, CancellationToken ct)
+    /// <summary>
+    /// The reconcile of the start-up, under the apply lock like every step that may load or change the record. False when the proxy did not answer (the caller tries again);
+    /// true when the record was brought up to date, or when an apply holds the lock (it reconciles at its own start).
+    /// </summary>
+    public async Task<bool> ReconcileAtStartAsync(CancellationToken ct)
+    {
+        await using var held = await applyLock.TryAcquireAsync(ct);
+        if (held is null) return true;
+        var read = await gateway.ReadConfigAsync(ct);
+        if (!read.Ok) return false;
+        await ReconcileAsync(read.Value, ct);
+        return true;
+    }
+
+    private async Task<bool> RollBackInterruptedAsync(Revision interrupted, CancellationToken ct)
     {
         const string code = "watch.interrupted";
         var before = Guid.TryParse(interrupted.ErrorDetail, out var id) ? id : (Guid?)null;
         var config = before is { } b ? await revisions.ConfigAsync(b, ct) : null;
-        if (config is null || (await settingsSource.ReadAsync(ct)) is not { } settings) { await revisions.SetStateAsync(interrupted.Id, "failed", code, "The apply was cut off in its watch and the earlier configuration is gone.", ct); return; }
+        if (config is null || (await settingsSource.ReadAsync(ct)) is not { } settings) { await revisions.SetStateAsync(interrupted.Id, "failed", code, "The apply was cut off in its watch and the earlier configuration is gone.", ct); return false; }
         var normal = Canonical.Normalize(config);
-        var load = await gateway.LoadAsync(normal, false, ct);
-        var ok = load.Outcome == LoadOutcome.Loaded && await gateway.ReadConfigAsync(ct) is { Ok: true } again && Canonical.Digest(Canonical.Normalize(again.Value)) == Canonical.Digest(normal) && await gateway.CanaryAsync(settings, ct);
-        if (ok) { await revisions.SealAppliedAsync(before!.Value, Canonical.Digest(normal), ct); await revisions.SetStateAsync(interrupted.Id, "rolled_back", code, "The apply was cut off in its watch and was rolled back.", ct); }
+        var load = await gateway.LoadAsync(normal, false, ct, settings.AdminSocket);
+        var ok = load.Outcome == LoadOutcome.Loaded && await gateway.ReadConfigAsync(ct, settings.AdminSocket) is { Ok: true } again && Canonical.Digest(Canonical.Normalize(again.Value)) == Canonical.Digest(normal) && (!ConfigBuilder.HasCanary(normal) || await gateway.CanaryAsync(settings, ct));
+        // the live pointer never moved (the watch comes before the seal), so the earlier revision is still the live one: no seal, which would also clear what a tool staged
+        if (ok) await revisions.SetStateAsync(interrupted.Id, "rolled_back", code, "The apply was cut off in its watch and was rolled back.", ct);
         else await revisions.SetStateAsync(interrupted.Id, "failed", code, "The apply was cut off in its watch and the rollback failed.", ct);
+        return true;
     }
 
     /// <summary>No configuration, or only the admin block (what a proxy runs that this app rolled back to from nothing, or a new Caddy without its saved state): there is nothing foreign to adopt.</summary>
@@ -104,6 +120,8 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
 
     /// <summary>The longest an apply may run once it has the lock. Its steps never follow the request that started it: a closed tab must not leave a load without its verify and its rollback.</summary>
     public TimeSpan MaxDuration { get; init; } = TimeSpan.FromMinutes(5);
+    /// <summary>The rollback has a budget of its own, not what is left of <see cref="MaxDuration"/>.</summary>
+    public TimeSpan RollbackBudget { get; init; } = TimeSpan.FromSeconds(45);
 
     private int _applying; private long _version;
     /// <summary>The engine's own state, in memory, for the live streams: an apply is running now; and a number that rises whenever one started or ended.</summary>
@@ -126,14 +144,22 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
         var steps = new Steps(_clock);
         steps.Add("lock", "ok");
 
+        // the settings first: the gateway takes the admin socket from them for every call of this apply, so no step reads the database again after the load
+        var settings = req.Settings ?? await settingsSource.ReadAsync(ct);
         // 0 read live, compare with the record
-        var read = await gateway.ReadConfigAsync(ct);
+        var read = await gateway.ReadConfigAsync(ct, settings.AdminSocket);
         if (!read.Ok) return new Error(ErrorKind.Failed, "proxy.unreachable", "The proxy does not answer.");
         var liveJson = read.Value;
+        // the reconcile may roll an interrupted watch back: then what runs is not what was read, and everything below must go by what runs now
+        if (await ReconcileAsync(liveJson, ct))
+        {
+            read = await gateway.ReadConfigAsync(ct, settings.AdminSocket);
+            if (!read.Ok) return new Error(ErrorKind.Failed, "proxy.unreachable", "The proxy does not answer.");
+            liveJson = read.Value;
+        }
         var liveEmpty = IsEmpty(liveJson);
         var liveCanonical = liveEmpty ? "null" : Canonical.Normalize(liveJson);
         var liveDigest = Canonical.Digest(liveCanonical);
-        await ReconcileAsync(liveJson, ct);
         var recorded = await revisions.LiveAsync(ct);
         // built from a revision that is not the live one any more (the owner's apply sealed in between): it would silently take that apply back
         if (req.ExpectLiveRevision is { } expectLive && recorded.RevisionId != expectLive) return Error.Conflict("apply.stale_base", "Another revision became live while this one was built.");
@@ -146,7 +172,6 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
         var data = req.Snapshot ?? await snapshots.ReadAsync(ct);
         // what this revision changes against the one that is live now: kept with it, so the history can say it in words later
         var changes = Changes.Compute(recorded.RevisionId is { } liveId && !recorded.Adopt ? await revisions.DataAsync(liveId, ct) : null, data);
-        var settings = req.Settings ?? await settingsSource.ReadAsync(ct);
         var built = ConfigBuilder.Build(data, settings);
         if (!built.Ok)
         {
@@ -192,7 +217,19 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
         async Task Finish(string state, string? code, string? detail) => await revisions.SetStateAsync(revision.Id, state, code, detail, CancellationToken.None);
 
         // 3 load
-        var load = await gateway.LoadAsync(candidate.Json, req.Force || sync.Changed, ct);
+        var load = await gateway.LoadAsync(candidate.Json, req.Force || sync.Changed, ct, settings.AdminSocket);
+        if (load.Outcome == LoadOutcome.Unknown && candidate.Digest == liveDigest)
+        {
+            // a forced reload of the same document: looking at the live config cannot tell whether the load happened (it reads the same either way), so the load is repeated once
+            steps.Add("load", "retry", Detail(("message", load.Message)));
+            load = await gateway.LoadAsync(candidate.Json, true, ct, settings.AdminSocket);
+            if (load.Outcome == LoadOutcome.Unknown)
+            {
+                steps.Add("load", "failed", Detail(("outcome", "unknown")));
+                await Finish("unknown", "proxy.unknown", "The reload got no answer, twice.");
+                return await End(ApplyState.Unknown, "proxy.unknown", "The live configuration is not known.");
+            }
+        }
         if (load.Outcome == LoadOutcome.Rejected)
         {
             steps.Add("load", "failed", Detail(("message", load.Message)));
@@ -203,7 +240,7 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
         if (load.Outcome == LoadOutcome.Unknown)
         {
             // 3b: the call timed out or the socket dropped: look again, never assume
-            var seen = await WaitForOutcomeAsync(candidate.Digest, liveDigest, ct);
+            var seen = await WaitForOutcomeAsync(candidate.Digest, liveDigest, settings.AdminSocket, ct);
             steps.Add("load", seen == Seen.Candidate ? "ok" : "failed", Detail(("outcome", seen.ToString())));
             if (seen == Seen.Old) { await sync.Restore(CancellationToken.None); await Finish("rejected", "proxy.rejected", "The load was not applied."); return await End(ApplyState.Rejected, "proxy.rejected", "The load did not take effect."); }
             if (seen == Seen.Nothing) { await Finish("unknown", "proxy.unknown", "The live configuration could not be read."); return await End(ApplyState.Unknown, "proxy.unknown", "The live configuration is not known."); }
@@ -213,41 +250,44 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
         // what runs now, to go back to: the state before this load
         var back = liveEmpty ? Canonical.Write(new JsonObject { ["admin"] = new JsonObject { ["listen"] = settings.AdminListen } }) : liveCanonical;
         var backDigest = liveEmpty ? Canonical.Digest(back) : liveDigest;
+        // the way back runs on its own short budget: a verify or a watch that used up the apply's time, or threw, must not take the rollback with it
         async Task<(bool Restored, string? Message)> RollBack()
         {
-            var restore = await gateway.LoadAsync(back, false, ct);
+            using var budget = new CancellationTokenSource(RollbackBudget);
+            var rt = budget.Token;
+            var restore = await gateway.LoadAsync(back, false, rt, settings.AdminSocket);
             var restored = restore.Outcome == LoadOutcome.Loaded
-                && await gateway.ReadConfigAsync(ct) is { Ok: true } again && again.Value.Trim() != "null" && Canonical.Digest(Canonical.Normalize(again.Value)) == backDigest
-                && await gateway.CanaryAsync(settings, ct);
+                && await gateway.ReadConfigAsync(rt, settings.AdminSocket) is { Ok: true } again && again.Value.Trim() != "null" && Canonical.Digest(Canonical.Normalize(again.Value)) == backDigest
+                && (!ConfigBuilder.HasCanary(back) || await gateway.CanaryAsync(settings, rt));   // a configuration without the canary (nothing before the first apply) cannot be asked for it
             return (restored, restore.Message);
         }
-        // 4 verify
-        var problem = await VerifyAsync(candidate, data, settings, ct);
-        if (problem.Failure is null)
+        // 4 verify, then the watch of a tool's apply. Whatever goes wrong in here, an error included, ends in the rollback below.
+        // The watch comes BEFORE the seal: until the window has passed the revision stays "applying" (marked "watching", with the revision to go back to), so a process that dies
+        // in the window leaves a revision the next start rolls back (ReconcileAsync), and a probe that throws is a red round. The live pointer moves only when the window passed.
+        VerifyResult problem; string? failCode = null, failDetail = null;
+        try
         {
-            steps.Add("verify", "ok", Detail(("pending", problem.Pending.Count)));
-            // the watch of a tool's apply comes BEFORE the seal: until the window has passed the revision stays "applying" (marked "watching", with the revision to go back to), so a process that dies
-            // in the window leaves a revision the next start rolls back (ReconcileAsync), and a probe that throws is a red round. The live pointer moves only when the window passed.
-            if (req.Watch && LockedRoutes.Hosts(settings) is { Count: > 0 } watched)
+            problem = await VerifyAsync(candidate, data, settings, ct);
+            if (problem.Failure is { } f) { failCode = f.Code; failDetail = f.Detail; steps.Add("verify", "failed", Detail(("code", f.Code), ("detail", f.Detail))); }
+            else
             {
-                await revisions.SetStateAsync(revision.Id, "applying", WatchingMark, recorded.RevisionId?.ToString() ?? "", CancellationToken.None);
-                if (await WatchAsync(settings, watched, ct) is { } bad)
+                steps.Add("verify", "ok", Detail(("pending", problem.Pending.Count)));
+                if (req.Watch && LockedRoutes.Hosts(settings) is { Count: > 0 } watched)
                 {
-                    steps.Add("watch", "failed", Detail(("host", bad)));
-                    var (undone, message) = await RollBack();
-                    if (undone)
-                    {
-                        steps.Add("rollback", "ok");
-                        await sync.Restore(CancellationToken.None);
-                        await Finish("rolled_back", "watch.host_down", bad);   // the live pointer never moved: the old revision is still the live one
-                        return await End(ApplyState.RolledBack, "watch.host_down", bad);
-                    }
-                    steps.Add("rollback", "failed", Detail(("message", message)));
-                    await Finish("failed", "rollback.failed", bad);
-                    return await End(ApplyState.Failed, "rollback.failed", bad);
+                    await revisions.SetStateAsync(revision.Id, "applying", WatchingMark, recorded.RevisionId?.ToString() ?? "", CancellationToken.None);
+                    if (await WatchAsync(settings, watched, ct) is { } bad) { failCode = "watch.host_down"; failDetail = bad; steps.Add("watch", "failed", Detail(("host", bad))); }
+                    else steps.Add("watch", "ok");
                 }
-                steps.Add("watch", "ok");
             }
+        }
+        catch (Exception e)
+        {
+            problem = new(("verify.error", e.Message), []);
+            failCode = "verify.error"; failDetail = e.Message;
+            steps.Add("verify", "failed", Detail(("code", failCode), ("detail", failDetail)));
+        }
+        if (failCode is null)
+        {
             // 5 seal
             try
             {
@@ -272,20 +312,19 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
             }
             return await End(ApplyState.Applied, null, null, problem.Pending);
         }
-        steps.Add("verify", "failed", Detail(("code", problem.Failure.Value.Code), ("detail", problem.Failure.Value.Detail)));
 
-        // 6 roll back to exactly what ran before (also used by the watch)
+        // 6 roll back to exactly what ran before
         var (ok, why) = await RollBack();
         if (ok)
         {
             steps.Add("rollback", "ok");
             await sync.Restore(CancellationToken.None);
-            await Finish("rolled_back", problem.Failure.Value.Code, problem.Failure.Value.Detail);
-            return await End(ApplyState.RolledBack, problem.Failure.Value.Code, problem.Failure.Value.Detail);
+            await Finish("rolled_back", failCode, failDetail);   // the live pointer never moved: the old revision is still the live one
+            return await End(ApplyState.RolledBack, failCode, failDetail);
         }
         steps.Add("rollback", "failed", Detail(("message", why)));
-        await Finish("failed", "rollback.failed", problem.Failure.Value.Detail);
-        return await End(ApplyState.Failed, "rollback.failed", problem.Failure.Value.Detail);
+        await Finish("failed", "rollback.failed", failDetail);
+        return await End(ApplyState.Failed, "rollback.failed", failDetail);
     }
 
     /// <summary>
@@ -317,12 +356,12 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
 
     private enum Seen { Candidate, Old, Nothing }
 
-    private async Task<Seen> WaitForOutcomeAsync(string candidateDigest, string oldDigest, CancellationToken ct)
+    private async Task<Seen> WaitForOutcomeAsync(string candidateDigest, string oldDigest, string adminSocket, CancellationToken ct)
     {
         var end = _clock.GetUtcNow() + UnknownWindow;
         while (true)
         {
-            var read = await gateway.ReadConfigAsync(ct);
+            var read = await gateway.ReadConfigAsync(ct, adminSocket);
             if (read.Ok)
             {
                 var digest = Canonical.Digest(IsEmpty(read.Value) ? "null" : Canonical.Normalize(read.Value));
@@ -342,7 +381,7 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
     /// </summary>
     private async Task<VerifyResult> VerifyAsync(ProxyConfig candidate, Snapshot data, ProxySettings settings, CancellationToken ct)
     {
-        var read = await gateway.ReadConfigAsync(ct);
+        var read = await gateway.ReadConfigAsync(ct, settings.AdminSocket);
         if (!read.Ok || IsEmpty(read.Value) || Canonical.Digest(Canonical.Normalize(read.Value)) != candidate.Digest)
             return new(("verify.config_differs", "The proxy does not run the configuration that was loaded."), []);
         if (!await gateway.CanaryAsync(settings, ct))

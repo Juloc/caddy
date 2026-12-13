@@ -30,4 +30,17 @@ public class BuildCacheTests
         var bad = s with { Routes = [.. s.Routes, s.Routes[0]] };   // the same route twice: refused by the builder, so also here, every time
         Assert.False(BuildCache.Build(bad, set).Ok); Assert.False(BuildCache.Build(bad, set).Ok);
     }
+
+    [Fact]
+    public void Two_placeholders_with_and_without_ranges_are_not_one_cache_entry()
+    {
+        var s = Big(3);
+        var choice = Caddy.Shield.Shield.None with { Lists = ["list-a"] };
+        var without = new ProxySettings { Shield = choice.Placeholder() };
+        var with = new ProxySettings { Shield = (choice with { ListRanges = ["198.51.100.0/24"] }).Placeholder() };
+        var a = BuildCache.Build(s, without).Value;
+        var b = BuildCache.Build(s, with).Value;
+        Assert.NotEqual(a.Digest, b.Digest);
+        Assert.Equal(ConfigBuilder.Build(s, with).Value.Digest, b.Digest);
+    }
 }

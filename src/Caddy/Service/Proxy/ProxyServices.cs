@@ -55,7 +55,7 @@ public sealed class Apply(ApplyEngine engine, CertificateService certificates) :
     public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin) { Danger = Danger.Dangerous };
     protected override Error? Validate(ApplyIn input) => (input.Reason ?? "").Trim().Length > 500 ? new Error(ErrorKind.Invalid, "invalid", "The input is not valid.", new Dictionary<string, string> { ["reason"] = Validator.TooLong }) : null;
     protected override async ValueTask<Result<ApplyOutcome>> Run(Call<ApplyIn> c) =>
-        ProxyTouch.After(c, await engine.ApplyAsync(new ApplyRequest(c.UserId, c.Caller.Name, (c.In.Reason ?? "").Trim(), c.In.Expect, c.In.AcceptDrift ?? false, AfterSealed: _ => { certificates.Trigger(); return Task.CompletedTask; }), c.Ct));
+        ProxyTouch.After(c, await engine.ApplyAsync(new ApplyRequest(c.UserId, c.Caller.Name, (c.In.Reason ?? "").Trim(), c.In.Expect, c.In.AcceptDrift ?? false, AfterSealed: AfterApply.Certificates(certificates)), c.Ct));
 }
 
 public sealed record CertificateList(IReadOnlyList<CertificateRow> Items);
@@ -121,7 +121,7 @@ public sealed class ApplyBackTo(RevisionStore revisions, ProxyStore store, Apply
         if (!data.Ok) return data.Error!;
         var snapshot = data.Value;
         return ProxyTouch.After(c, await engine.ApplyAsync(new ApplyRequest(c.UserId, c.Caller.Name, (c.In.Reason ?? "").Trim(), c.In.Expect, c.In.AcceptDrift ?? false, false, snapshot, "back_to", c.In.Id,
-            AfterSealed: async ct => { if (await revisions.RestoreDataAsync(snapshot, ct) is { Ok: false } failed) throw new InvalidOperationException(failed.Error!.Code); certificates.Trigger(); }), c.Ct));
+            AfterSealed: AfterApply.Restored(revisions, snapshot, certificates)), c.Ct));
     }
 }
 

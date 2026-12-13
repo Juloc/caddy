@@ -9,7 +9,7 @@ namespace Caddy.Proxy;
 
 /// <summary>
 /// The admin API of Caddy over a unix socket (ARCHITECTURE.md, section 3), and nothing else: no Docker socket, no shell. It uses
-/// <c>GET /config/</c>, <c>POST /load</c> and <c>POST /adapt</c> only. The path of the socket is a setting read at every call.
+/// <c>GET /config/</c>, <c>POST /load</c> and <c>POST /adapt</c> only. The path of the socket comes from the caller's settings, else from the setting read at the call.
 /// </summary>
 public sealed class ProxyGateway(IProxySettingsSource settings) : IProxyGateway
 {
@@ -26,11 +26,11 @@ public sealed class ProxyGateway(IProxySettingsSource settings) : IProxyGateway
         UseProxy = false,
     }) { BaseAddress = new Uri("http://localhost/"), Timeout = LoadTimeout };
 
-    public async Task<Result<string>> ReadConfigAsync(CancellationToken ct)
+    public async Task<Result<string>> ReadConfigAsync(CancellationToken ct, string? adminSocket = null)
     {
         try
         {
-            using var http = Socket((await settings.ReadAsync(ct)).AdminSocket);
+            using var http = Socket(adminSocket ?? (await settings.ReadAsync(ct)).AdminSocket);
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct); cts.CancelAfter(Short);
             using var res = await http.GetAsync("config/", cts.Token);
             return res.IsSuccessStatusCode ? await res.Content.ReadAsStringAsync(ct) : new Error(ErrorKind.Failed, "proxy.unreachable", $"HTTP {(int)res.StatusCode}");
@@ -41,11 +41,11 @@ public sealed class ProxyGateway(IProxySettingsSource settings) : IProxyGateway
         }
     }
 
-    public async Task<LoadResult> LoadAsync(string json, bool force, CancellationToken ct)
+    public async Task<LoadResult> LoadAsync(string json, bool force, CancellationToken ct, string? adminSocket = null)
     {
         try
         {
-            using var http = Socket((await settings.ReadAsync(ct)).AdminSocket);
+            using var http = Socket(adminSocket ?? (await settings.ReadAsync(ct)).AdminSocket);
             using var req = new HttpRequestMessage(HttpMethod.Post, "load") { Content = new StringContent(json, Encoding.UTF8, "application/json") };
             if (force) req.Headers.CacheControl = new CacheControlHeaderValue { MustRevalidate = true };
             using var res = await http.SendAsync(req, ct);
@@ -86,7 +86,7 @@ public sealed class ProxyGateway(IProxySettingsSource settings) : IProxyGateway
     {
         try
         {
-            var host = Hostname(s.ProbeAddress);
+            var host = Address.Split(s.ProbeAddress, 443).Host;
             using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { Timeout = Short };
             return await http.GetStringAsync($"http://{host}:{s.CanaryPort}/", ct) == "ok";
         }
@@ -95,7 +95,7 @@ public sealed class ProxyGateway(IProxySettingsSource settings) : IProxyGateway
 
     public async Task<HttpProbe> ProbeAsync(ProxySettings s, string host, string path, CancellationToken ct)
     {
-        var (address, port) = Split(s.ProbeAddress);
+        var (address, port) = Address.Split(s.ProbeAddress, 443);
         var handler = new SocketsHttpHandler
         {
             UseProxy = false,
@@ -117,13 +117,5 @@ public sealed class ProxyGateway(IProxySettingsSource settings) : IProxyGateway
             return new(true, (int)res.StatusCode, res.Headers.Location?.OriginalString, body.Length > 1000 ? body[..1000] : body);
         }
         catch (Exception e) when (e is HttpRequestException or IOException or SocketException or TaskCanceledException && !ct.IsCancellationRequested) { return new(false); }
-    }
-
-    private static string Hostname(string address) => Split(address).Host;
-
-    private static (string Host, int Port) Split(string address)
-    {
-        var i = address.LastIndexOf(':');
-        return i > 0 && int.TryParse(address[(i + 1)..], out var p) ? (address[..i], p) : (address, 443);
     }
 }

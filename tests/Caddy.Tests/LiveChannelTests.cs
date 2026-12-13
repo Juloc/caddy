@@ -237,7 +237,7 @@ public class LiveChannelTests
         var file = Path.Combine(dir, "access.json");
         var sp = kit.App.Services;
         var reader = new AccessLogReader(sp.GetRequiredService<StatsStore>(), sp.GetRequiredService<Caddy.Protection.ProtectionService>(), sp.GetRequiredService<Base.Web.Settings.SettingsStore>(), TimeProvider.System, NullLogger<AccessLogReader>.Instance, sp.GetRequiredService<LiveBeat>()) { File = file };
-        await kit.DomainAsync("example.com");
+        await kit.DomainWithRoutesAsync("example.com");
         using var visible = await SseStream.OpenAsync(kit, "/api/live/log", admin);
         using var all = await SseStream.OpenAsync(kit, "/api/live/log-all", admin);
         using var overview = await SseStream.OpenAsync(kit, "/api/live/overview", admin);
@@ -296,7 +296,7 @@ public class LiveChannelTests
         string Line(string ip, string uri, int status) => $"{{\"ts\":{ts.ToString(System.Globalization.CultureInfo.InvariantCulture)},\"request\":{{\"remote_ip\":\"{ip}\",\"method\":\"GET\",\"host\":\"app.example.com\",\"uri\":\"{uri}\",\"headers\":{{\"User-Agent\":[\"Mozilla/5.0\"]}}}},\"resp_headers\":{{\"Content-Type\":[\"text/html\"]}},\"status\":{status},\"size\":321,\"duration\":0.012}}";
         var file = Path.Combine(dir, "access.json");
         await File.WriteAllTextAsync(file, Line("198.51.100.20", "/stranger", 404) + "\n" + Line("192.0.2.7", "/mine", 200) + "\n", TestContext.Current.CancellationToken);
-        await kit.DomainAsync("example.com");
+        await kit.DomainWithRoutesAsync("example.com");
         var reader = new AccessLogReader(sp.GetRequiredService<StatsStore>(), sp.GetRequiredService<Caddy.Protection.ProtectionService>(), sp.GetRequiredService<Base.Web.Settings.SettingsStore>(), TimeProvider.System, NullLogger<AccessLogReader>.Instance, sp.GetRequiredService<LiveBeat>()) { File = file };
         await reader.CycleAsync(TestContext.Current.CancellationToken);
         var row = (await requests.NextEventAsync())!.Value;

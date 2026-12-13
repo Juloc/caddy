@@ -10,14 +10,14 @@ internal sealed class FakeGateway : IProxyGateway
     public string? Running;                                  // canonical JSON, null = no configuration
     public readonly List<(string Json, bool Force)> Loads = [];
     public readonly Queue<Func<FakeGateway, string, LoadResult>> LoadScript = new();
-    public bool Reachable = true, CanaryOk = true, ReadBroken;
+    public bool Reachable = true, CanaryOk = true, ReadBroken, ThrowOnNextRead;   // ThrowOnNextRead: one read throws (what a database error or an expired budget does), the next ones answer
     public Dictionary<string, HttpProbe> Probes = [];
     public Action<FakeGateway>? AfterLoad;
 
-    public Task<Result<string>> ReadConfigAsync(CancellationToken ct) =>
-        Task.FromResult<Result<string>>(!Reachable || ReadBroken ? new Error(ErrorKind.Failed, "proxy.unreachable", "down") : Running ?? "null");
+    public Task<Result<string>> ReadConfigAsync(CancellationToken ct, string? adminSocket = null) =>
+        ThrowOnNextRead ? Task.FromException<Result<string>>(ThrowOnce()) : Task.FromResult<Result<string>>(!Reachable || ReadBroken ? new Error(ErrorKind.Failed, "proxy.unreachable", "down") : Running ?? "null");
 
-    public Task<LoadResult> LoadAsync(string json, bool force, CancellationToken ct)
+    public Task<LoadResult> LoadAsync(string json, bool force, CancellationToken ct, string? adminSocket = null)
     {
         Loads.Add((json, force));
         if (!Reachable) return Task.FromResult(new LoadResult(LoadOutcome.Unknown, "down"));
@@ -25,6 +25,8 @@ internal sealed class FakeGateway : IProxyGateway
         AfterLoad?.Invoke(this);
         return Task.FromResult(result);
     }
+
+    private Exception ThrowOnce() { ThrowOnNextRead = false; return new InvalidOperationException("database error"); }
 
     public LoadResult Apply(string json) { Running = Canonical.Normalize(json); return new(LoadOutcome.Loaded); }
     public Task<bool> CanaryAsync(ProxySettings s, CancellationToken ct) => Task.FromResult(Reachable && CanaryOk);
@@ -37,7 +39,7 @@ internal sealed class MemoryRevisions : IRevisionStore
     public readonly List<(Revision Rev, Snapshot Data, string? Config)> Items = [];
     public readonly List<RevisionStep> Steps = [];
     public readonly Dictionary<Guid, ProxySettings> Settings = [];
-    public Guid? LiveId; public string? LiveDigest; public bool FailSeal, LiveIsAdopt;
+    public Guid? LiveId; public string? LiveDigest; public bool FailSeal, LiveIsAdopt; public int Seals;
 
     public Task<Revision> InsertAsync(NewRevision n, CancellationToken ct)
     {
@@ -53,6 +55,7 @@ internal sealed class MemoryRevisions : IRevisionStore
     public Task SealAppliedAsync(Guid id, string digest, CancellationToken ct)
     {
         if (FailSeal) throw new InvalidOperationException("database down");
+        Seals++;
         LiveIsAdopt = false;
         Set(id, r => r with { State = "applied", AppliedAt = DateTimeOffset.UtcNow }); LiveId = id; LiveDigest = digest; return Task.CompletedTask;
     }
@@ -170,6 +173,63 @@ public class ApplyTests
     }
 
     [Fact]
+    public async Task An_error_after_the_load_still_rolls_back_and_the_revision_does_not_stay_applying()
+    {
+        await Apply();
+        var before = _gw.Running;
+        _data.Data = Snap(Proxy("app"), Proxy("two"));
+        _gw.AfterLoad = g => { if (g.Loads.Count == 2) g.ThrowOnNextRead = true; };   // the verify read throws
+        var r = await Apply();
+        Assert.Equal(ApplyState.RolledBack, r.Value.State); Assert.Equal("verify.error", r.Value.ErrorCode);
+        Assert.Equal(before, _gw.Running);
+        Assert.Equal("rolled_back", _rev.Get(r.Value.RevisionId!.Value).State);
+    }
+
+    [Fact]
+    public async Task A_rollback_to_a_configuration_without_the_canary_is_not_called_failed()
+    {
+        _gw.CanaryOk = false;   // the first apply on an empty proxy: verify fails, and the admin-only document it goes back to has no canary to ask
+        var r = await Apply();
+        Assert.Equal(ApplyState.RolledBack, r.Value.State); Assert.Equal("verify.canary", r.Value.ErrorCode);
+        Assert.DoesNotContain("rollback:failed", StepNames());
+        Assert.Equal((1, 0), (_data.Restored, _data.Committed));
+    }
+
+    /// <summary>A tool's apply that was cut off in its watch: the proxy runs its document, the record says "applying, watching" and still names the earlier revision as the live one.</summary>
+    private async Task<(Guid Earlier, Guid Cut)> CutOffInWatch()
+    {
+        var earlier = (await Apply()).Value.RevisionId!.Value;
+        var data = Snap(Proxy("app"), Proxy("cut"));
+        var built = ConfigBuilder.Build(data, new ProxySettings()).Value;
+        var cut = await _rev.InsertAsync(new(null, "chief", "tool", "apply", null, data, built.Json, built.Digest, "applying", ApplyEngine.WatchingMark, earlier.ToString()), CancellationToken.None);
+        _gw.Running = Canonical.Normalize(built.Json);
+        return (earlier, cut.Id);
+    }
+
+    [Fact]
+    public async Task An_apply_after_a_cut_off_watch_reads_the_live_configuration_again()
+    {
+        var (earlier, cut) = await CutOffInWatch();
+        _data.Data = Snap(Proxy("app"), Proxy("next"));
+        var r = await Apply();   // the reconcile rolls the watch back first; what runs then is the earlier revision: no drift
+        Assert.True(r.Ok, r.Error?.Code); Assert.Equal(ApplyState.Applied, r.Value.State);
+        Assert.Equal("rolled_back", _rev.Get(cut).State);
+        Assert.Equal(r.Value.RevisionId, _rev.LiveId);
+    }
+
+    [Fact]
+    public async Task The_rollback_of_a_cut_off_watch_does_not_seal_the_earlier_revision_again()
+    {
+        var (earlier, cut) = await CutOffInWatch();
+        var seals = _rev.Seals;   // a seal also clears what a tool staged (tool_staged)
+        await _engine.ReconcileAsync(_gw.Running!, CancellationToken.None);
+        Assert.Equal("rolled_back", _rev.Get(cut).State);
+        Assert.Equal(seals, _rev.Seals);
+        Assert.Equal(earlier, _rev.LiveId);
+        Assert.Equal(Canonical.Normalize(_rev.Items.Single(i => i.Rev.Id == earlier).Config!), _gw.Running);
+    }
+
+    [Fact]
     public async Task A_rollback_that_fails_ends_failed_and_shows_a_banner_state()
     {
         await Apply();
@@ -200,6 +260,21 @@ public class ApplyTests
         Assert.Equal(ApplyState.Unknown, unknown.Value.State);
         Assert.Equal("unknown", _rev.Get(unknown.Value.RevisionId!.Value).State);
         _gw.ReadBroken = false;
+        Assert.Equal(ApplyState.Applied, (await Apply()).Value.State);
+    }
+
+    [Fact]
+    public async Task A_forced_reload_of_the_same_document_that_gets_no_answer_is_repeated_and_ends_unknown()
+    {
+        await Apply();
+        _data.SecretsChanged = true;   // the document is the same: only the load is forced
+        _gw.LoadScript.Enqueue((_, _) => new LoadResult(LoadOutcome.Unknown, "timeout"));
+        _gw.LoadScript.Enqueue((_, _) => new LoadResult(LoadOutcome.Unknown, "timeout"));
+        var r = await Apply();
+        Assert.Equal(ApplyState.Unknown, r.Value.State);
+        Assert.Equal("unknown", _rev.Get(r.Value.RevisionId!.Value).State);
+
+        _gw.LoadScript.Enqueue((_, _) => new LoadResult(LoadOutcome.Unknown, "timeout"));   // the repeat is answered
         Assert.Equal(ApplyState.Applied, (await Apply()).Value.State);
     }
 
@@ -240,7 +315,7 @@ public class ApplyTests
         _gw.LoadScript.Enqueue((g, j) => g.Apply(j));
         _gw.CanaryOk = false;
         var r = await Apply(drift: true);
-        Assert.Equal(ApplyState.Failed, r.Value.State);   // the canary still fails, so the rollback cannot be confirmed
+        Assert.Equal(ApplyState.RolledBack, r.Value.State);   // the hand-made config has no canary, so the rollback is confirmed without asking it (X2)
         Assert.Equal(byHand, _gw.Running);                  // but what ran before was restored exactly
     }
 
@@ -334,6 +409,23 @@ public class ApplyTests
         var r = await Apply();
         Assert.Equal("proxy.unreachable", r.Error!.Code);
         Assert.Empty(_rev.Items);
+    }
+
+    [Fact]
+    public async Task The_start_up_reconcile_waits_for_the_apply_lock_and_for_a_proxy_that_answers()
+    {
+        _gw.Running = Canonical.Normalize("""{"admin":{"listen":"x"},"apps":{"http":{"servers":{"hand":{"listen":[":8080"]}}}}}""");
+        await using (await _lock.TryAcquireAsync(CancellationToken.None))   // an apply holds the lock
+        {
+            Assert.True(await _engine.ReconcileAtStartAsync(CancellationToken.None));
+            Assert.Empty(_rev.Items);                                        // nothing was read into the record
+        }
+        _gw.Reachable = false;
+        Assert.False(await _engine.ReconcileAtStartAsync(CancellationToken.None));   // the caller tries again
+        Assert.Empty(_rev.Items);
+        _gw.Reachable = true;
+        Assert.True(await _engine.ReconcileAtStartAsync(CancellationToken.None));
+        Assert.Equal("adopt", Assert.Single(_rev.Items).Rev.Kind);
     }
 
     [Fact]

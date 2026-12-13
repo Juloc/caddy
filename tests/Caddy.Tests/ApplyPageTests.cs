@@ -15,8 +15,8 @@ internal sealed class TestProxy : IProxyGateway
     public readonly FakeGateway Fake = new();
     public int Reads;
 
-    public Task<Result<string>> ReadConfigAsync(CancellationToken ct) { Interlocked.Increment(ref Reads); return Fake.ReadConfigAsync(ct); }
-    public Task<LoadResult> LoadAsync(string json, bool force, CancellationToken ct) => Fake.LoadAsync(json, force, ct);
+    public Task<Result<string>> ReadConfigAsync(CancellationToken ct, string? adminSocket = null) { Interlocked.Increment(ref Reads); return Fake.ReadConfigAsync(ct); }
+    public Task<LoadResult> LoadAsync(string json, bool force, CancellationToken ct, string? adminSocket = null) => Fake.LoadAsync(json, force, ct);
     public Task<bool> CanaryAsync(ProxySettings settings, CancellationToken ct) => Fake.CanaryAsync(settings, ct);
     public Task<HttpProbe> ProbeAsync(ProxySettings settings, string host, string path, CancellationToken ct) => Fake.ProbeAsync(settings, host, path, ct);
 

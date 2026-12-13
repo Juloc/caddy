@@ -199,16 +199,40 @@ public sealed class StatsStore : IDisposable
         return l.Contains("mozilla/") ? (short)1 : (short)0;
     }
 
-    // ---------- hosts: only names of this app's data become rows, everything else is one "other" (a client chooses its Host header)
+    // ---------- hosts: only the real hosts of this app's routes become rows, everything else is one "other" (a client chooses its Host header)
     public const string OtherHost = "other";
-    private HashSet<string> _domains = []; private DateTimeOffset _domainsAt;
+    private OwnedHosts _owned = new([], []); private DateTimeOffset _ownedAt;
 
-    private async Task<HashSet<string>> DomainsAsync(CancellationToken ct)
+    /// <summary>The hosts of the routes (label and domain), written out; a wildcard route ("*" or "*.os") owns exactly one more label in front of its rest. Anything else is "other": a made-up host under an owned domain is not a row.</summary>
+    internal sealed class OwnedHosts(HashSet<string> exact, HashSet<string> wildRests)
     {
-        if (_clock.GetUtcNow() - _domainsAt < TimeSpan.FromMinutes(1) && _domains.Count > 0) return _domains;
-        _domains = [.. (await _db.QueryAsync("select lower(name) from domains", r => r.GetString(0), ct))];
-        _domainsAt = _clock.GetUtcNow();
-        return _domains;
+        public int Count => exact.Count + wildRests.Count;
+        public bool Has(string host)
+        {
+            if (exact.Contains(host)) return true;
+            var dot = host.IndexOf('.');
+            return dot > 0 && wildRests.Contains(host[(dot + 1)..]);
+        }
+        public static OwnedHosts Of(IEnumerable<(string Label, string Domain)> routes)
+        {
+            HashSet<string> exact = [], wild = [];
+            foreach (var (label, domain) in routes)
+            {
+                if (label.Length == 0) exact.Add(domain);
+                else if (label == "*") wild.Add(domain);
+                else if (label.StartsWith("*.", StringComparison.Ordinal)) wild.Add(label[2..] + "." + domain);
+                else exact.Add(label + "." + domain);
+            }
+            return new OwnedHosts(exact, wild);
+        }
+    }
+
+    private async Task<OwnedHosts> DomainsAsync(CancellationToken ct)
+    {
+        if (_clock.GetUtcNow() - _ownedAt < TimeSpan.FromMinutes(1) && _owned.Count > 0) return _owned;
+        _owned = OwnedHosts.Of(await _db.QueryAsync("select lower(r.label), lower(d.name) from routes r join domains d on d.id = r.domain_id", r => (r.GetString(0), r.GetString(1)), ct));
+        _ownedAt = _clock.GetUtcNow();
+        return _owned;
     }
 
     // ---------- own traffic: which clients are the owner's (the addresses an administrator was seen at, the DDNS addresses, and the addresses of signed-in devices)
@@ -238,15 +262,8 @@ public sealed class StatsStore : IDisposable
         return events;
     }
 
-    /// <summary>The host as the file keeps it: a name of the app's data, or "other" (by the names the last write knew).</summary>
-    public string HostFor(string host) => Owned(host, _domains) ? host : OtherHost;
-
-    private static bool Owned(string host, HashSet<string> domains)
-    {
-        if (domains.Contains(host)) return true;
-        for (var dot = host.IndexOf('.'); dot >= 0; dot = host.IndexOf('.', dot + 1)) if (domains.Contains(host[(dot + 1)..])) return true;
-        return false;
-    }
+    /// <summary>The host as the file keeps it: a host of one of the routes, or "other" (by the routes the last write knew).</summary>
+    public string HostFor(string host) => _owned.Has(host) ? host : OtherHost;
 
     private static DateOnly Today(DateTimeOffset now) => DateOnly.FromDateTime(now.UtcDateTime);
 
@@ -286,7 +303,7 @@ public sealed class StatsStore : IDisposable
     public async Task<int> WriteAsync(IReadOnlyList<AccessEvent> events, TailCheckpoint checkpoint, bool level1, CancellationToken ct)
     {
         var now = _clock.GetUtcNow(); var today = Today(now);
-        var domains = events.Count > 0 ? await DomainsAsync(ct) : [];
+        var domains = events.Count > 0 ? await DomainsAsync(ct) : new OwnedHosts([], []);
         await _gate.WaitAsync(ct);
         try
         {
@@ -294,7 +311,7 @@ public sealed class StatsStore : IDisposable
             using var tx = W.BeginTransaction();
             if (events.Count > 0)
             {
-                events = [.. events.Select(e => Owned(e.Host, domains) ? e : e with { Host = OtherHost })];
+                events = [.. events.Select(e => domains.Has(e.Host) ? e : e with { Host = OtherHost })];
                 if (level1)
                 {
                     var from = today.AddDays(-Level1Days + 1); var to = today.AddDays(1);
