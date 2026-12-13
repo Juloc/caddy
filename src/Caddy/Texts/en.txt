@@ -1653,3 +1653,5 @@ ps.sum.builtin = only the built-in ones
 ps.sum.own = {n} own entries
 ps.sum.names = {n} names
 ps.sum.reserved_default = www and mail
+ap.limits_fold = Limits: {max} / {new} / {changes}
+ap.advanced = Advanced

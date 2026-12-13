@@ -68,15 +68,17 @@ internal sealed class FoldedSettingsForm(IReadOnlyList<(SettingBlock Block, ICom
 }
 
 /// <summary>STOPGAP (C-14), see <see cref="FoldedSettingsForm"/>: the markup of the base's <c>FoldCard</c>, closed, with a part (words with data in them) as its one line.</summary>
-internal sealed class SummaryFold(string titleKey, IComponent? summary, params IComponent[] body) : IComponent
+internal sealed class SummaryFold(IComponent title, IComponent? summary, params IComponent[] body) : IComponent
 {
+    public SummaryFold(string titleKey, IComponent? summary, params IComponent[] body) : this(new T(titleKey), summary, body) { }
+
     public void Write(ref Html h)
     {
         h.Open(Tag.Details); h.Class("panel"u8); h.Class("fold-card"u8);
         h.Open(Tag.Summary); h.Class("fold-toggle"u8);
         Icon.Write(ref h, Ic.Down, "fold-chevron");
         h.Open(Tag.Span); h.Class("fold-text"u8);
-        h.Open(Tag.Strong); h.T(titleKey); h.Close(Tag.Strong);
+        h.Open(Tag.Strong); title.Write(ref h); h.Close(Tag.Strong);
         if (summary is not null) { h.Open(Tag.Span); summary.Write(ref h); h.Close(Tag.Span); }
         h.Close(Tag.Span);
         h.Close(Tag.Summary);

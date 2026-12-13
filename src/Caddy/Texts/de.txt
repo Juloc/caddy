@@ -1653,3 +1653,5 @@ ps.sum.builtin = nur die eingebauten
 ps.sum.own = {n} eigene Einträge
 ps.sum.names = {n} Namen
 ps.sum.reserved_default = www und mail
+ap.limits_fold = Grenzen: {max} / {new} / {changes}
+ap.advanced = Erweitert
