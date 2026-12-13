@@ -297,6 +297,18 @@ public class ProxyTests
     }
 
     [Fact]
+    public void A_custom_route_that_dials_this_app_gets_the_apps_door_404_and_one_that_dials_another_service_does_not()
+    {
+        var d = WildcardDomain();
+        RouteData Dials(string label, string dial) => Route(d, label, "/", "custom") with { CustomText = "reverse_proxy " + dial, CustomAdapted = JsonNode.Parse("[{\"handle\":[{\"handler\":\"subroute\",\"routes\":[{\"handle\":[{\"handler\":\"reverse_proxy\",\"upstreams\":[{\"dial\":\"" + dial + "\"}]}]}]}]}]") };
+        var built = Build(Snap([d], Dials("self", "CADDY-APP:8080"), Dials("other", "hub:3000")));
+        var doors = AllRoutes(built).Where(x => x!["match"]?[0]?["path"]?.AsArray().Any(p => (string?)p == "/api/apps/*") == true).ToList();
+        var door = Assert.Single(doors)!;
+        Assert.Equal(["self.example.com"], door["match"]![0]!["host"]!.AsArray().Select(h => (string)h!).ToArray());
+        Assert.Equal(404, (int)door["handle"]![0]!["status_code"]!);
+    }
+
+    [Fact]
     public void A_custom_route_embeds_its_adapted_routes_as_data_inside_the_routes_own_match()
     {
         var d = WildcardDomain();

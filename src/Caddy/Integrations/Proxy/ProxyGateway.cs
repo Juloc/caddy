@@ -86,7 +86,7 @@ public sealed class ProxyGateway(IProxySettingsSource settings) : IProxyGateway
     {
         try
         {
-            var host = Hostname(s.ProbeAddress);
+            var host = Address.Split(s.ProbeAddress, 443).Host;
             using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { Timeout = Short };
             return await http.GetStringAsync($"http://{host}:{s.CanaryPort}/", ct) == "ok";
         }
@@ -95,7 +95,7 @@ public sealed class ProxyGateway(IProxySettingsSource settings) : IProxyGateway
 
     public async Task<HttpProbe> ProbeAsync(ProxySettings s, string host, string path, CancellationToken ct)
     {
-        var (address, port) = Split(s.ProbeAddress);
+        var (address, port) = Address.Split(s.ProbeAddress, 443);
         var handler = new SocketsHttpHandler
         {
             UseProxy = false,
@@ -117,13 +117,5 @@ public sealed class ProxyGateway(IProxySettingsSource settings) : IProxyGateway
             return new(true, (int)res.StatusCode, res.Headers.Location?.OriginalString, body.Length > 1000 ? body[..1000] : body);
         }
         catch (Exception e) when (e is HttpRequestException or IOException or SocketException or TaskCanceledException && !ct.IsCancellationRequested) { return new(false); }
-    }
-
-    private static string Hostname(string address) => Split(address).Host;
-
-    private static (string Host, int Port) Split(string address)
-    {
-        var i = address.LastIndexOf(':');
-        return i > 0 && int.TryParse(address[(i + 1)..], out var p) ? (address[..i], p) : (address, 443);
     }
 }
