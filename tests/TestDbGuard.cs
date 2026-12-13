@@ -13,7 +13,7 @@ internal static class TestDbGuard
         var value = Environment.GetEnvironmentVariable(variable);
         if (string.IsNullOrEmpty(value) && InCi(Environment.GetEnvironmentVariable("CI")))
             Assert.Fail($"{variable} is not set, and in CI a database test never skips (TEST-01).");
-        Assert.SkipWhen(string.IsNullOrEmpty(value), $"{variable} is not set (use scripts/test.sh)");
+        Assert.SkipWhen(string.IsNullOrEmpty(value), $"{variable} is not set (base/tools/check.sh sets it)");
         return value!;
     }
 
