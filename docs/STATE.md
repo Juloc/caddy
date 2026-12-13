@@ -6,12 +6,24 @@ Every session updates this page at the end of its work. Short on purpose; the fu
 
 - **Live: 1.0.0-dev.2** (since 2026-12-12, app container only; the proxy `caddy-proxy:dev-7a2214c` unchanged). Way back: the line `# way back:` in the server's compose file and the copy `.bak-dev-7a2214c`.
 - **`dev` (2026-12-13, the chief after the move to Debian):** base **2.0.0**; the user test of 12 December worked off in three rounds ([USER-TEST-2026-12-12.md](USER-TEST-2026-12-12.md), "Fixes"): local time in the live log, readable routes table, clear field errors, in-use deletes, Schutz in four tabs, a domain as one page, settings as one page, the phone pill; round 3: a route has one view (no side panel), one "Speichern" that applies at once (at most 3 waiting changes, `proxy.apply`), delete at once with "Rückgängig" and a 30-day bin (`bin_items`, migration 028). PERF-01: `BuildCache` for the apply pages. README as the 1.0 product page; `store/install.json` (accepted by the Docker app from its v0.2.1-dev.1).
-- **Checked:** full check green with walkthrough (1176 views; only time faults under load, statistics pages 77 to 201 ms, not a gate); the switch from 1.0.0-dev.2 with demo data to `dev` on the same database (18 routes, 2 domains kept, one new migration, healthy) and back to 1.0.0-dev.2 (healthy). Light review of round 3 (no high; five fixes, each verified).
+- **Checked (correction of 13 Dec evening):** the earlier "green" skipped every database test (no test stack, Caddy's own `scripts/test.sh`, now removed; lesson in LESSONS.md). With base's own throwaway database `dev` has **3 red tests** from round 3: `AppPageTests.Deleting_an_app_is_at_once_with_undo...`, `LiveChannelTests.A_person_may_have_four_streams_open...` (the fifth stream is no longer refused), `RoutePageTests.A_route_is_made_changed_and_deleted...` (no `then=apply` button). The migration test (1.0.0-dev.2 → dev and back, healthy) stands.
 - **Not checked:** the undo links and the at-once apply in a real browser against a real proxy; Caddy inside the JulOS desk window; a fresh install from the store (refused by design: the fixed addresses come from the running proxy).
+
+## Branches of 13 December evening (all pushed)
+
+- `claude/caddy-bundle-all` = bundle1 + bundle2 + bundle3, the one to merge into `dev` once green:
+  - `claude/caddy-bundle1`: DNS fixes D1-D10, gate/apps fixes G1-G5, G7, G8 (`AppDetail.WrongKeyCalls` is not drawn yet), phone slice 2 (settings and apps pages shorter).
+  - `claude/caddy-bundle2`: proxy apply fixes X1-X10 + P5, statistics/routes fixes R1-R10 (the list of fixes: `docs/reviews/2026-12-13-FIXES.md`).
+  - `claude/caddy-bundle3`: protection fixes P1-P4, P6-P9 (IPv6 blocks as /64 keys), phone slice 1 (protection pages), phone slice 3 (domain, domains, routes, route, apply, overview), stopgaps 3 and 9 removed (base does them).
+  - Each bundle's own red tests were fixed (all were stale tests). **Quick check of the bundle of all (17:53): red, 5 tests**: the 3 of `dev` plus 2 new, not yet looked at: `ProtectionPageTests.A_block_by_hand_names_every_wrong_field...` (ProtectionPageTests.cs:235, an Assert.True) and `ShieldPageTests.Fetch_now_takes_what_the_sources_give...` ("2 networks" not found, ShieldPageTests.cs:105; probably phone slice 1's shorter protection pages or P8). Build ok.
+- **Next, in order:** fix those 2 in `claude/caddy-bundle-all`; merge `claude/caddy-fix-devtests` into it; full check (with walkthrough) green; merge into `dev`; then the 375 px light/dark pass and new pictures to the coordinator.
+- `claude/caddy-fix-devtests`: a Sonnet builder fixing the 3 red tests of `dev` (WIP if not finished).
+- Not yet done in the bundles: the 375 px light/dark pass of every page for the owner's two faults (page length, text touching a badge), new pictures to the coordinator; CHANGELOG/DECISIONS lines of the builders (in their reports: the fixes are listed in FIXES.md).
+- New stopgap in bundle3: `BadgeText` (Pages/Domains/DomainFrame.cs), a badge with a count, date or name; replaced by base ask 12 (Badge with values). Phone slice 2 waits for ask 12 too (foldable SettingsGroup with a summary).
 
 ## Ready for release?
 
-**No.** No release while any stopgap is in the app (the owner, 13 December): 9 wait for base parts, 1 is Caddy's own (the stores, step 2). No tag per fix; a dev pre-release only when another repository needs one. Design pictures go to the coordinator, the owner looks when he has time (sent on 13 December: routes, a route on the phone, a domain page, Schutz → Regeln).
+**No.** No release while any stopgap is in the app (the owner, 13 December): 8 wait for base parts (3 and 9 removed in bundle3, BadgeText added), 1 is Caddy's own (the stores, step 2). No tag per fix; a dev pre-release only when another repository needs one. Design pictures go to the coordinator, the owner looks when he has time (sent on 13 December: routes, a route on the phone, a domain page, Schutz → Regeln).
 
 ## Next step, in order
 
