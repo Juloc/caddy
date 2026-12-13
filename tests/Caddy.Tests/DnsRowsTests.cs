@@ -34,7 +34,17 @@ public sealed class DnsRowsTests
         Assert.DoesNotContain(Build(all, [Change("applied", "ddns", TimeSpan.FromHours(3), ops: Deleted("blog", "A", "x"))]).Rows, r => r.Kind == DnsRow.Gone);   // a job's own writes
         Assert.DoesNotContain(Build(all, [Change("failed", "change", TimeSpan.FromHours(3), ops: Deleted("blog", "A", "x"))]).Rows, r => r.Kind == DnsRow.Gone);
         // only the newest change of a record counts: a record deleted and then made again is no gone row
-        Assert.DoesNotContain(Build(all, [Change("applied", "change", TimeSpan.FromHours(1), ops: Created("blog", "A", "y")), gone]).Rows, r => r.Kind == DnsRow.Gone);
+        Assert.DoesNotContain(Build(all, [Change("applied", "change", TimeSpan.FromHours(1), ops: Created("blog", "A", "203.0.113.30")), gone]).Rows, r => r.Kind == DnsRow.Gone);
+    }
+
+    [Fact]
+    public void Several_records_of_one_name_and_type_are_told_apart_by_their_value()
+    {
+        var all = new[] { Rec("1", "@", "TXT", "v=spf1 -all"), Rec("2", "@", "TXT", "other") };
+        var table = Build(all, [Change("applied", "change", TimeSpan.FromHours(3), ops: Deleted("@", "TXT", "gone-value"))]);
+        Assert.Equal("gone-value", Assert.Single(table.Rows, r => r.Kind == DnsRow.Gone).Value);          // the other TXT records at the same name do not hide it
+        var flagged = Build(all, [Change("unknown", "change", TimeSpan.FromHours(3), ops: Created("@", "TXT", "other"))]).Rows;
+        Assert.DoesNotContain(flagged, r => r.Flag is not null);                                          // one of them is the record, so it is there after all
     }
 
     [Fact]
