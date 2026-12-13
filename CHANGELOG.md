@@ -22,6 +22,7 @@ The first full release. What is new since 0.5.0, in plain words:
 - **A route has one view**: a click on a route opens its page with its facts (Erreichbarkeit, Zustand, letzte Anfragen) on top and the form below; the side panel is gone.
 - **One "Speichern" for a route**: it saves and applies at once and shows the result as a message; "Prüfen und anwenden" stays for many waiting changes.
 - **Delete without a question, with "Rückgängig"**: a route (also several chosen ones), an app (its key works again), a DNS record without a route (taken off the list of changes) and a release of a block; routes and apps stay 30 days in the bin.
+- **The apply pages build the proxy document once per state**: the plan, the live part and the expected digest of the same data no longer each go over every route (PERF-01); what is shown and applied is the same text as before.
 - **Statistics: the live requests show your local time**, like the proxy log beside them (they showed UTC).
 - **Deleting a domain or a DNS provider that is still in use** now says so at once ("3 Routen nutzen diese Domain noch"), links the routes and has no delete button, instead of asking and refusing afterwards.
 - **Wrong names say what is allowed**: subdomain, target host, domain name, path, redirect target and extra wildcards no longer only say "Das ist nicht gültig."
