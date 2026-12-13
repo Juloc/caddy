@@ -22,7 +22,7 @@ Every session updates this page at the end of its work. Short on purpose; the fu
 
 ## How to start, test, publish
 
-- Run: `docker compose up -d --build`; the test Caddy: `docker compose -f docker-compose.yml -f dev/test-caddy.yml build caddy-test && dev/confirm.sh` (run the proof again after any change of the Caddy version or image). Tests: `scripts/test.sh`; `go test ./guard/...`; before a push `base/tools/check.sh` (last line `check: green`); drift: `scripts/check-app.sh <app> --head`. Dev scripts in `dev/` (`login.sh`, `forms.sh`, the smoke scripts, `measure.sh`, `demo.sh`) run only against the local test stack.
+- Run: `docker compose up -d --build`; the test Caddy: `docker compose -f docker-compose.yml -f dev/test-caddy.yml build caddy-test && dev/confirm.sh` (run the proof again after any change of the Caddy version or image). Tests: `base/tools/check.sh --quick` (it starts its own PostgreSQL); `go test ./guard/...`; before a push `base/tools/check.sh` (last line `check: green`); drift: `scripts/check-app.sh <app> --head`. Dev scripts in `dev/` (`login.sh`, `forms.sh`, the smoke scripts, `measure.sh`, `demo.sh`) run only against the local test stack.
 - **The real proxy is production: development touches only the test Caddy.** Release (`dev` into `main`, tag, GitHub Release, deploy) only with the owner's yes.
 - Machine (since 13 December): Debian in WSL; heavy jobs only through `devq nice -n 10`; builders run `check.sh --quick`, the chief the full check once before a merge into `dev`.
 
