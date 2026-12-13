@@ -30,5 +30,5 @@ public sealed class TestDb : IAsyncLifetime
         await admin.ExecAsync($"drop schema {_schema} cascade", default);
     }
 
-    public void SkipIfMissing() => Assert.SkipUnless(Available, "no test database (BASE_TEST_DB); run scripts/test.sh");
+    public void SkipIfMissing() => Assert.SkipUnless(Available, "no test database (BASE_TEST_DB); run base/tools/check.sh, which starts a throwaway PostgreSQL");
 }
