@@ -148,8 +148,8 @@ public sealed class BlockListFileTests : IDisposable
         Assert.Equal(2, text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length);
         Assert.Contains("203.0.113.5|2026-11-25T13:00:00.0000000Z|scanner\n", text);
         var back = BlockList.Parse(text, Now);
-        Assert.Equal(["2001:db8::7", "203.0.113.5"], back.Keys.Order().ToArray());
-        Assert.Equal("manual: noisy", back["2001:db8::7"].Reason);
+        Assert.Equal(["2001:db8::/64", "203.0.113.5"], back.Keys.Order().ToArray());          // an IPv6 address is written and read as its /64 key (P3)
+        Assert.Equal("manual: noisy", back["2001:db8::/64"].Reason);
     }
 
     [Fact]
