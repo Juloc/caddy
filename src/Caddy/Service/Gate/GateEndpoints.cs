@@ -34,14 +34,14 @@ internal static class GateEndpoints
         app.MapGet(Prefix + "/check", async (string? route, GateService gate, HttpContext ctx) =>
         {
             var h = ctx.Request.Headers;
-            var decision = await gate.CheckAsync(route, h["X-Gate-Host"].FirstOrDefault(), h["X-Forwarded-Uri"].FirstOrDefault(), Cookie(ctx, GateRules.SessionCookie), ctx.RequestAborted);
+            var decision = await gate.CheckAsync(route, h["X-Gate-Host"].FirstOrDefault(), h["X-Forwarded-Uri"].FirstOrDefault(), Cookie(ctx, GateRules.SessionCookie), ctx.RequestAborted, Cookie(ctx, GateRules.NonceCookie));
             switch (decision)
             {
                 case GateDecision.Allow allow:
                     ctx.Response.Headers["Remote-User"] = allow.User;
                     return Results.Ok();
                 case GateDecision.SignIn si:
-                    SetCookie(ctx, GateRules.NonceCookie, si.Nonce, GateRules.NonceLifetime);
+                    if (si.Minted) SetCookie(ctx, GateRules.NonceCookie, si.Nonce, GateRules.NonceLifetime);
                     ctx.Response.Headers.CacheControl = "no-store";
                     return Results.Redirect(si.Location);
                 case GateDecision.Closed closed:

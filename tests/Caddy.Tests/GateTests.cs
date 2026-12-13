@@ -155,6 +155,22 @@ public sealed class GateFlowTests : IClassFixture<TestDb>
     }
 
     [Fact]
+    public async Task A_second_check_with_the_nonce_cookie_keeps_it_and_the_first_tabs_ticket_is_accepted()
+    {
+        await Setup();
+        var first = Assert.IsType<GateDecision.SignIn>(await _gate.CheckAsync(_route.ToString(), Host, "/a", null, default));
+        Assert.True(first.Minted);
+        var second = Assert.IsType<GateDecision.SignIn>(await _gate.CheckAsync(_route.ToString(), Host, "/b", null, default, first.Nonce));
+        Assert.False(second.Minted);
+        Assert.Equal(first.Nonce, second.Nonce);
+        var third = Assert.IsType<GateDecision.SignIn>(await _gate.CheckAsync(_route.ToString(), Host, "/c", null, default, "not-a-nonce"));   // a malformed one is replaced
+        Assert.True(third.Minted); Assert.NotEqual("not-a-nonce", third.Nonce);
+        var url = (await _gate.IssueTicketAsync(_user, _session, Host, "/a", first.Nonce, default)).Value.Url;   // the first tab's ticket
+        var t = System.Web.HttpUtility.ParseQueryString(new Uri(url).Query)["t"]!;
+        Assert.True((await _gate.AcceptAsync(t, Host, second.Nonce, default)).Ok);
+    }
+
+    [Fact]
     public async Task Every_wrong_request_is_closed_with_its_own_code_and_never_lets_anybody_in()
     {
         await Setup();

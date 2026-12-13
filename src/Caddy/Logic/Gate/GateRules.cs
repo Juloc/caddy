@@ -9,6 +9,9 @@ public static class GateRules
     public const string SessionCookie = "__Host-gate", NonceCookie = "__Host-gate-nonce";
     public static readonly TimeSpan HandoffLifetime = TimeSpan.FromSeconds(60), SessionLifetime = TimeSpan.FromHours(12), NonceLifetime = TimeSpan.FromMinutes(10);
 
+    /// <summary>A nonce as <c>Ids.Token(32)</c> makes it: 43 characters of base64url. What a browser sends back is checked before it is reused.</summary>
+    public static bool IsNonce(string? s) => s is { Length: 43 } && s.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
+
     /// <summary>
     /// The path to continue to after the sign-in. It must be a plain path of this host: it starts with one '/', not with '//' or '/\', has no
     /// control character and no backslash, and is not longer than 2000. Anything else becomes '/'.
