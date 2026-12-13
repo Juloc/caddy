@@ -1,4 +1,5 @@
 using Caddy.Dns;
+using Caddy.Proxy;
 
 namespace Caddy.Tests;
 
@@ -125,5 +126,19 @@ public class OutboundTests
         var account = new DnsAccount(Guid.NewGuid(), "12345", $"http://127.0.0.1:{port}/", "k", "p", AllowPlainHttp: true);
         var r = await new NetcupClient().RecordsAsync(account, "example.com", default);
         Assert.Equal("dns.provider_error", r.Error!.Code);
+    }
+
+    [Fact]
+    public void The_setting_of_the_address_services_refuses_plain_http_and_one_host_twice_and_takes_two_services()
+    {
+        string? Check(string key, string json) => ProxySettingRules.All.Single(r => r.Key == key).Normalize(System.Text.Json.JsonDocument.Parse(json).RootElement);
+        foreach (var key in new[] { ProxySettingRules.DdnsServicesV4, ProxySettingRules.DdnsServicesV6 })
+        {
+            Assert.NotNull(Check(key, """["https://a.example.com/ip","https://b.example.com/ip"]"""));
+            Assert.NotNull(Check(key, "[]"));                                                        // empty: the defaults
+            Assert.Null(Check(key, """["https://a.example.com/x","https://A.example.com/y"]"""));   // one host twice
+            Assert.Null(Check(key, """["https://a.example.com/ip",""]"""));                         // an empty entry
+            if (!DevSetup.IsOn) Assert.Null(Check(key, """["https://a.example.com/ip","http://b.example.com/ip"]"""));
+        }
     }
 }

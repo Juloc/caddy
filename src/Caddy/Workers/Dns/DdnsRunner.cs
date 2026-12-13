@@ -101,9 +101,10 @@ public sealed class DdnsRunner(DdnsStore jobs, ProxyStore store, IDnsClient clie
     public async Task<int> RunDueAsync(CancellationToken ct)
     {
         var due = await jobs.DueAsync(clock.GetUtcNow(), ct);
+        var lookups = new Dictionary<bool, Task<AddressAnswers>>();   // one question to the services per round and family, not one per job
         foreach (var job in due)
         {
-            try { await RunAsync(job, ct); }
+            try { await RunAsync(job, ct, lookups); }
             catch (Exception e) when (e is not OperationCanceledException)
             {
                 log.LogWarning(e, "A DDNS run failed");
@@ -128,7 +129,7 @@ public sealed class DdnsRunner(DdnsStore jobs, ProxyStore store, IDnsClient clie
         await Save(job, stopped ? "stopped" : state, code, job.LastValue, row?.LastSeenValue, row?.LastSeenAt, sentUpdate, false, errors, stopped ? TimeSpan.FromHours(1) : DdnsLogic.Backoff(errors), ct);
     }
 
-    public async Task RunAsync(DdnsJob job, CancellationToken ct)
+    public async Task RunAsync(DdnsJob job, CancellationToken ct, Dictionary<bool, Task<AddressAnswers>>? lookups = null)
     {
         ProviderCallLog.Purpose.Value = "ddns";
         var now = clock.GetUtcNow(); var v6 = job.RecordType == "AAAA";
@@ -137,7 +138,9 @@ public sealed class DdnsRunner(DdnsStore jobs, ProxyStore store, IDnsClient clie
         var (domain, account) = ok.Value;
         var row = await jobs.RunRowAsync(job.Id, ct);
         var dev = await DevSetupAsync(ct);
-        var seen = await finder.FindAsync(v6, dev, ct);
+        if (lookups is null) lookups = [];
+        if (!lookups.TryGetValue(v6, out var asked)) lookups[v6] = asked = finder.FindAsync(v6, dev, ct);
+        var seen = await asked;
         var d = DdnsLogic.Decide(seen.A, seen.B, v6, job.LastValue, row.LastSeenValue, row.LastSeenAt, row.ChangeTimes, now, dev);
         var interval = DdnsLogic.Next(job.IntervalSeconds, Random.Shared.NextDouble());
         if (seen.Problem is { } problem) { await Save(job, "uncertain", problem, job.LastValue, row.LastSeenValue, row.LastSeenAt, false, false, row.Errors, interval, ct); return; }   // the setting is wrong: nothing is asked or changed

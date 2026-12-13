@@ -323,6 +323,15 @@ public sealed class DdnsRunnerTests : IClassFixture<TestDb>
     }
 
     [Fact]
+    public async Task One_round_asks_the_address_services_once_per_family_however_many_jobs_are_due()
+    {
+        await Setup();
+        await Job("home", "A"); await Job("www", "A");
+        Assert.Equal(2, await _runner.RunDueAsync(default));
+        Assert.Equal(1, _finder.Asked);
+    }
+
+    [Fact]
     public async Task Test_writing_says_so_when_it_may_have_left_its_record_behind()
     {
         await Setup();
