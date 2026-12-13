@@ -40,7 +40,7 @@ public sealed class NetcupClient : IDnsClient
     /// <summary>The whole of one call, the answer's body included (the client's own timeout ends with the headers). A stalled body would hold the account's lock for ever. Settable for the tests.</summary>
     internal static TimeSpan CallTimeout = TimeSpan.FromSeconds(10);
 
-    private static async Task<(JsonNode? Body, Error? Error)> Call(HttpClient http, string endpoint, string action, JsonObject param, CancellationToken outer)
+    private static async Task<(JsonObject? Data, Error? Error)> Call(HttpClient http, string endpoint, string action, JsonObject param, CancellationToken outer)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(outer);
         limit.CancelAfter(CallTimeout);
@@ -56,7 +56,7 @@ public sealed class NetcupClient : IDnsClient
             var chunk = new byte[8192]; int n;
             while ((n = await stream.ReadAsync(chunk, ct)) > 0) { buffer.Write(chunk, 0, n); if (buffer.Length > MaxAnswer) return (null, Fail("dns.provider_error")); }
             var body = JsonNode.Parse(buffer.ToArray());
-            if (body?["status"]?.GetValue<string>() == "success") return (body, null);
+            if (body?["status"]?.GetValue<string>() == "success") return body["responsedata"] is JsonObject data ? (data, null) : (null, Fail("dns.provider_error"));   // a malformed success answer is an error here, not a throw later
             var message = (body?["shortmessage"]?.GetValue<string>() ?? "").ToLowerInvariant();
             return (null, Fail(message.Contains("login") || message.Contains("credential") ? "dns.login_failed" : message.Contains("not found") ? "dns.zone_not_found" : message.Contains("many") ? "dns.rate_limited" : "dns.provider_error"));
         }
@@ -74,9 +74,9 @@ public sealed class NetcupClient : IDnsClient
         {
             using var http = Outbound.Client(account.AllowPlainHttp, TimeSpan.FromSeconds(10), MaxAnswer);
             var login = Param(account); login["apipassword"] = account.ApiPassword;
-            var (body, error) = await Call(http, endpoint, "login", login, ct);
+            var (data, error) = await Call(http, endpoint, "login", login, ct);
             if (error is not null) return error;
-            var id = body?["responsedata"]?["apisessionid"]?.GetValue<string>();
+            var id = data?["apisessionid"]?.ToString();
             if (string.IsNullOrEmpty(id)) return Fail("dns.login_failed");
             try { return await work(new Session(http, account, endpoint, id)); }
             finally { await Call(http, endpoint, "logout", Param(account, id), CancellationToken.None); }
@@ -92,21 +92,20 @@ public sealed class NetcupClient : IDnsClient
 
     private static async Task<Result<ZoneInfo>> Zone(Session s, string domain, CancellationToken ct)
     {
-        var (body, error) = await Call(s.Http, s.Endpoint, "infoDnsZone", Param(s.Account, s.Id, domain), ct);
+        var (d, error) = await Call(s.Http, s.Endpoint, "infoDnsZone", Param(s.Account, s.Id, domain), ct);
         if (error is not null) return error;
-        var d = body?["responsedata"];
         return new ZoneInfo(domain, int.TryParse(d?["ttl"]?.ToString(), out var ttl) ? ttl : null, d?["serial"]?.ToString());
     }
 
-    private static DnsRecord[] Read(JsonNode? body) => [.. (body?["responsedata"]?["dnsrecords"] as JsonArray ?? []).OfType<JsonObject>().Select(o =>
+    private static DnsRecord[] Read(JsonObject? data) => [.. (data?["dnsrecords"] as JsonArray ?? []).OfType<JsonObject>().Select(o =>
         new DnsRecord(o["id"]?.ToString(), (o["hostname"]?.ToString() ?? "").ToLowerInvariant(), (o["type"]?.ToString() ?? "").ToUpperInvariant(),
             int.TryParse(o["priority"]?.ToString(), out var p) && p > 0 ? p : null, o["destination"]?.ToString() ?? ""))];
 
     private static async Task<Result<DnsRecord[]>> List(Session s, string domain, CancellationToken ct)
     {
-        var (body, error) = await Call(s.Http, s.Endpoint, "infoDnsRecords", Param(s.Account, s.Id, domain), ct);
+        var (data, error) = await Call(s.Http, s.Endpoint, "infoDnsRecords", Param(s.Account, s.Id, domain), ct);
         if (error is not null) return error;
-        Result<DnsRecord[]> ok = Read(body);
+        Result<DnsRecord[]> ok = Read(data);
         return ok;
     }
 
@@ -123,9 +122,9 @@ public sealed class NetcupClient : IDnsClient
             set.Add(node);
         }
         var param = Param(s.Account, s.Id, domain); param["dnsrecordset"] = new JsonObject { ["dnsrecords"] = set };
-        var (body, error) = await Call(s.Http, s.Endpoint, "updateDnsRecords", param, ct);
+        var (data, error) = await Call(s.Http, s.Endpoint, "updateDnsRecords", param, ct);
         if (error is not null) return error;
-        Result<DnsRecord[]> ok = Read(body);
+        Result<DnsRecord[]> ok = Read(data);
         return ok;
     }
 

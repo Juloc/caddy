@@ -117,4 +117,13 @@ public class OutboundTests
         }
         finally { NetcupClient.CallTimeout = old; release.TrySetResult(); }
     }
+
+    [Fact]
+    public async Task A_malformed_success_answer_is_a_provider_error_and_not_a_throw()
+    {
+        using var l = Listen(out var port, c => { c.Response.OutputStream.Write("{\"status\":\"success\",\"responsedata\":\"text\"}"u8); c.Response.Close(); return Task.CompletedTask; });
+        var account = new DnsAccount(Guid.NewGuid(), "12345", $"http://127.0.0.1:{port}/", "k", "p", AllowPlainHttp: true);
+        var r = await new NetcupClient().RecordsAsync(account, "example.com", default);
+        Assert.Equal("dns.provider_error", r.Error!.Code);
+    }
 }
