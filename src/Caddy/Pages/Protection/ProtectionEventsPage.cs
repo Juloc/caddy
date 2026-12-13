@@ -3,7 +3,7 @@ using Caddy.Services;
 
 namespace Caddy.Pages;
 
-/// <summary>What the guard refused, newest first: the time, the address (with its country), what it was and the host that was asked. Twenty-five to a page by cursor; the events are kept 90 days. One call, one trip.</summary>
+/// <summary>What the guard refused, newest first: the time, the address (with its country), what it was and the host that was asked. Ten to a page by cursor; the events are kept 90 days. One call, one trip.</summary>
 [Page("/protection/events", "protection.read")]
 public sealed class ProtectionEventsPage(ReadEventsPage read) : Page
 {
@@ -22,10 +22,10 @@ public sealed class ProtectionEventsPage(ReadEventsPage read) : Page
     {
         ProtectionFrame.Add(page, ProtectionFrame.Events);
         page.Add(new Table<EventRow>(_data.Rows, [
-            new("pr.col.time", static (ref Html h, EventRow e) => { h.Open(Tag.Span); h.Class("pr-time"u8); h.At(e.At); h.Close(Tag.Span); }),
+            // two lines on a phone: the title (when and what), then the address and the host (the table puts the dot between the cells of the second line)
+            new("pr.col.time", static (ref Html h, EventRow e) => { h.Open(Tag.Span); h.Class("pr-time"u8); h.At(e.At); h.Close(Tag.Span); h.Text(" · "); Kind(ref h, e); }),
             new("prot.address", static (ref Html h, EventRow e) => ProtectionWords.Address(ref h, e.Address, e.Country)),
-            new("pr.col.what", static (ref Html h, EventRow e) => Kind(ref h, e)),
-            new("pr.col.request", static (ref Html h, EventRow e) => { h.Open(Tag.Span); h.Class("mono"u8); h.Text(e.Host ?? ""); h.Close(Tag.Span); }) { OwnLine = true },
+            new("pr.col.request", static (ref Html h, EventRow e) => { h.Open(Tag.Span); h.Class("mono"u8); h.Text(e.Host ?? ""); h.Close(Tag.Span); }),
         ], "pr.ev.none")
         {
             LabelKey = "pr.tab.events",

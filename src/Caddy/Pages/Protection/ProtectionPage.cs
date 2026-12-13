@@ -15,13 +15,15 @@ public sealed class ProtectionPage(ReadBlocksPage read, ReadSuggestions suggest,
 {
     private BlocksPageData _data = null!;
     private SuggestionsData _suggestions = new([], []);
-    private bool _canWrite;
+    private bool _canWrite, _all;
     private string _here = "/protection", _span = "today";
     private DateTimeOffset _now;
+    private const int Brief = 5;
 
     public override async ValueTask Load(PageContext c)
     {
         _canWrite = c.Allows("protection.write");
+        _all = c.Query("all") == "1";
         _here = c.Here;
         _now = clock.GetUtcNow();
         _span = ProtectionSpan.Clean(c.Query(BackSpans.Param));
@@ -72,20 +74,24 @@ public sealed class ProtectionPage(ReadBlocksPage read, ReadSuggestions suggest,
         if (!_data.Continued)
         {
             page.Add(ProtectionHeadView.Spans("/protection", head.Span));
-            if (head.FileError is not null) page.Add(new Notice("warn", new T("prot.file_error")));
-            page.Add(new Deferred("/protection/guard", 40));
+            // one bar for what is wrong with the guard: a list that could not be written is said in the same bar as the state of the guard (the part reads it from the address)
+            page.Add(head.FileError is not null ? new Deferred("/protection/guard?file=1", 80) : new Deferred("/protection/guard", 40));
             page.Add(ProtectionHeadView.Numbers(head));
-            page.Add(ProtectionHeadView.Chart(head.Span));
+            page.Add(new FoldCard(head.Span == "today" ? "pr.chart" : "pr.chart.days", ProtectionHeadView.Chart(head.Span)));      // closed: the chart takes no room until it is asked for
             if (_data.Limiter.Count > 0) page.Add(new LimiterCard(_data.Limiter, _now, _canWrite));
         }
-        page.Add(new Table<BlockView>(_data.Rows, Columns(), "prot.no_blocks")
+        // the first page shows five rows and the way to all of them (twenty-five to a page by cursor); a page that was reached by a cursor, or asked for all, shows what it has
+        var brief = !_all && !_data.Continued;
+        IReadOnlyList<BlockView> rows = brief ? _data.Rows.Take(Brief).ToList() : _data.Rows;
+        page.Add(new Table<BlockView>(rows, Columns(), "prot.no_blocks")
         {
             LabelKey = "pr.tab.blocks",
             Empty = new EmptyState(Ic.Shield, "prot.no_blocks", "prot.no_blocks_text"),
             Actions = _canWrite ? Buttons : null,
             Selection = _canWrite ? new TableSelection<BlockView>("/protection/blocks/bulk", "id", static (ref Html h, BlockView b) => h.SetValue(Attr.Value, b.Id), new BulkAction("prot.release", "release", "x")) : null,
         });
-        page.Add(new Pager(_data.Next is { } next ? "/protection?" + (_span == "today" ? "" : BackSpans.Param + "=" + _span + "&") + "after=" + next : null));
+        if (brief && (_data.Rows.Count > Brief || _data.Next is not null)) page.Add(new El(Tag.Div, new El(Tag.A, new Say("pr.show_all", ("n", head.ActiveBlocks.ToString(System.Globalization.CultureInfo.InvariantCulture)))).Class("btn").Class("ghost").Class("wide").Set(Attr.Href, "/protection?" + (_span == "today" ? "" : BackSpans.Param + "=" + _span + "&") + "all=1")).Class("pager"));
+        else page.Add(new Pager(_data.Next is { } next ? "/protection?" + (_span == "today" ? "" : BackSpans.Param + "=" + _span + "&") + "after=" + next : null));
         if (!_data.Continued) page.Add(new SuggestionsSection(_suggestions, _canWrite).Section());
     }
 

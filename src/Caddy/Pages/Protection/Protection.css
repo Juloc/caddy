@@ -2,7 +2,6 @@
 .pr-addr { overflow-wrap: anywhere; }
 .pr-addr-cell { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .sh-flag { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 9px; background: var(--surface-2); color: var(--text-2); font: 600 var(--text-xs)/1.5 var(--font); white-space: nowrap; }
-.sh-flag-icon { font-size: 1.15em; line-height: 1; }
 .pr-from { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: var(--text-s); }
 .pr-from .icon { width: 15px; height: 15px; }
 .pr-ends { display: inline-flex; flex-direction: column; gap: 4px; min-width: 90px; font-size: var(--text-s); }

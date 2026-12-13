@@ -153,7 +153,7 @@ internal sealed class StatsViewBody(StatsView v, ReaderLine? reader, StatsParams
             else if (kind == "clients")
             {
                 h.Open(Tag.Span); h.Class("mono"u8); h.Text(r.Name); h.Close(Tag.Span);
-                if (r.Country is { Length: 2 } cc) { h.Open(Tag.Span); h.Class("st-sub"u8); h.Text(LogFeed.Flag(cc)); h.Text(" "); h.Text(cc); h.Close(Tag.Span); }
+                if (r.Country is { Length: 2 } cc) { h.Open(Tag.Span); h.Class("st-sub"u8); h.Text(cc); h.Close(Tag.Span); }
             }
             else
             {

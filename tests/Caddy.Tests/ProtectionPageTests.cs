@@ -135,7 +135,10 @@ public class ProtectionPageTests
         await using var kit = await AppKit.StartAsync(background: false);
         var admin = await kit.AdminAsync();
         for (var i = 1; i <= 60; i++) await BlockAsync(kit, "198.51.100." + i, minutes: 10 + i);
-        var first = (await kit.VisitAsync("/protection", admin)).Html;
+        var brief = (await kit.VisitAsync("/protection", admin)).Html;
+        Assert.Equal(5, Regex.Matches(brief, "action=\"/protection/blocks/[0-9a-f-]+/release\"").Count);          // the first page shows five rows and the way to all of them
+        Assert.Contains("Show all (60)", Flat(brief)); Assert.Contains("href=\"/protection?all=1\"", brief); Assert.DoesNotContain("rel=\"next\"", brief);
+        var first = (await kit.VisitAsync("/protection?all=1", admin)).Html;
         Assert.Equal(25, Regex.Matches(first, "action=\"/protection/blocks/[0-9a-f-]+/release\"").Count);
         Assert.Contains("198.51.100.1<", first); Assert.DoesNotContain("198.51.100.26<", first);          // the soonest to end come first
         var next = Regex.Match(first, "href=\"(/protection\\?after=[^\"]+)\"").Groups[1].Value.Replace("&amp;", "&");
@@ -256,21 +259,21 @@ public class ProtectionPageTests
     }
 
     [Fact]
-    public async Task The_events_come_newest_first_twenty_five_to_a_page_with_what_they_were()
+    public async Task The_events_come_newest_first_ten_to_a_page_with_what_they_were()
     {
         await using var kit = await AppKit.StartAsync(background: false);
         var admin = await kit.AdminAsync();
         var now = DateTimeOffset.UtcNow;
         for (var i = 0; i < 60; i++) await EventAsync(kit, i % 3 == 0 ? "rate_limit" : i % 3 == 1 ? "blocked" : "list_block", "203.0.113." + (i + 1), now.AddMinutes(-i), host: "host" + i + ".example.com");
         var first = (await kit.VisitAsync("/protection/events", admin)).Html;
-        Assert.Equal(25, Regex.Matches(first, "<tr class=\"t-row").Count);
-        Assert.Contains("203.0.113.1<", first); Assert.DoesNotContain("203.0.113.26<", first);
+        Assert.Equal(10, Regex.Matches(first, "<tr class=\"t-row").Count);
+        Assert.Contains("203.0.113.1<", first); Assert.DoesNotContain("203.0.113.11<", first);
         Assert.Contains("over the rate limit", Flat(first)); Assert.Contains("refused: blocked", Flat(first));
         var next = Regex.Match(first, "href=\"(/protection/events\\?after=[^\"]+)\"").Groups[1].Value.Replace("&amp;", "&");
         var second = (await kit.VisitAsync(next, admin)).Html;
-        Assert.Contains("203.0.113.26<", second); Assert.DoesNotContain("203.0.113.25<", second);
-        var third = Regex.Match(second, "href=\"(/protection/events\\?after=[^\"]+)\"").Groups[1].Value.Replace("&amp;", "&");
-        var last = (await kit.VisitAsync(third, admin)).Html;
+        Assert.Contains("203.0.113.11<", second); Assert.DoesNotContain("203.0.113.10<", second);
+        var last = second;
+        for (var page = 3; page <= 6; page++) last = (await kit.VisitAsync(Regex.Match(last, "href=\"(/protection/events\\?after=[^\"]+)\"").Groups[1].Value.Replace("&amp;", "&"), admin)).Html;
         Assert.Contains("203.0.113.60<", last); Assert.DoesNotContain("rel=\"next\"", last);
         // two events of the same moment are not lost at a page border
         await kit.Data.ExecAsync("delete from security_events", default);
@@ -405,7 +408,7 @@ public class ProtectionPageTests
         var s = ProtectionSettings.Read(await kit.App.Services.GetRequiredService<Base.Web.Settings.SettingsStore>().GetInstanceAsync());
         Assert.Equal(250, s.Rules.RatePerMinute); Assert.True(s.ActionOf("rate").Block); Assert.Equal(360, s.ActionOf("rate").Minutes); Assert.True(s.Rules.RateOn);
         var again = Flat((await kit.VisitAsync("/protection/rules", admin)).Html);
-        Assert.Contains("More than 250 requests a minute for 3 minutes", again); Assert.Contains("block for 6 h", again);
+        Assert.Contains("More than 250 requests a minute for 3 minutes", again); Assert.Contains("block 6 h", again);
         await kit.PostAsync("/protection/rules/rate", admin, ("enabled", "0"), ("protection.rate.perMinute", "250"), ("protection.rate.minutes", "3"), ("protection.rate.action", "suggest"));
         s = ProtectionSettings.Read(await kit.App.Services.GetRequiredService<Base.Web.Settings.SettingsStore>().GetInstanceAsync());
         Assert.False(s.Rules.RateOn); Assert.False(s.ActionOf("rate").Block);
