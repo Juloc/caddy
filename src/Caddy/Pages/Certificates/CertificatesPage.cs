@@ -24,7 +24,7 @@ public sealed class CertificatesPage(ReadAllCertificates read, CheckCertificates
         var columns = new List<Column<CertificateLine>>
         {
             new("cert.col.name", static (ref Html h, CertificateLine l) => { h.Open(Tag.Span); h.Class("mono"u8); h.Text(l.Cert.Subject); h.Close(Tag.Span); }),
-            new("cert.col.days", static (ref Html h, CertificateLine l) => CertBadge.Write(ref h, l.Cert, false)) { Width = ColumnWidth.Medium },
+            new("cert.col.days", static (ref Html h, CertificateLine l) => CertBadge.Write(ref h, l.Cert)) { Width = ColumnWidth.Medium },
             new("cert.col.until", static (ref Html h, CertificateLine l) => { if (l.Cert.NotAfter is { } until) h.On(until); else h.Text("–"); }) { Width = ColumnWidth.Medium },
             new("cert.col.issuer", static (ref Html h, CertificateLine l) => h.Text(Issuer(l.Cert.Issuer))) { PhoneHide = true, From = ColumnFrom.Xl },
             new("cert.col.domain", static (ref Html h, CertificateLine l) => h.Text(l.Domain.Length == 0 ? "–" : l.Domain)) { PhoneHide = true, From = ColumnFrom.L },

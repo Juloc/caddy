@@ -1020,6 +1020,7 @@ dp.ddns.empty.title = Kein DDNS-Auftrag
 dp.every = alle {n} Min.
 dp.routes.empty = Diese Domain hat noch keine Route
 dp.routes.open = In Routen öffnen
+dp.routes.all = Alle {n} in Routen
 
 # 1.0 pilot: the providers pages (Pages/Providers)
 hint.saved = Gespeichert.

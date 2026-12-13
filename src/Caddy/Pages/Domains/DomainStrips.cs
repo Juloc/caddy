@@ -40,7 +40,7 @@ internal sealed class DomainStrips(IReadOnlyList<DomainRow> rows, bool canEdit) 
         h.Open(Tag.Div); h.Class("dm-strip-parts"u8);
         Part(ref h, "/certificates?domain=" + Uri.EscapeDataString(d.Name), "dm.part.certs", (ref Html x) =>
         {
-            CertBadge.Write(ref x, r.Soonest, false);
+            CertBadge.Write(ref x, r.Soonest);
             if (r.Soonest is { NotAfter: { } until }) { x.Open(Tag.Span); x.Class("muted"u8); x.Class("dm-until"u8); x.On(until); x.Close(Tag.Span); }
         });
         Part(ref h, $"/domains/{d.Id}#routes", "nav.routes", (ref Html x) => { x.Open(Tag.Span); if (r.Routes == 0) x.Class("muted"u8); x.Plural("dm.routes", r.Routes); x.Close(Tag.Span); });
