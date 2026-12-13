@@ -23,7 +23,7 @@ internal static class ApplyLogic
     /// <summary>The plan from what a service read already over the request's connection.</summary>
     public static Result<ApplyPlan> Plan(Snapshot snapshot, ProxySettings settings, Snapshot? before)
     {
-        var built = ConfigBuilder.Build(snapshot, settings);
+        var built = BuildCache.Build(snapshot, settings);
         if (!built.Ok) return built.Error!;
         return new ApplyPlan(ConfigBuilder.ExpectDigest(snapshot, settings, built.Value.Digest), Changes.Compute(before, snapshot), Changes.Warnings(before, snapshot));
     }
@@ -35,12 +35,12 @@ internal static class ApplyLogic
     /// <summary>The same with the settings and the live state read already.</summary>
     public static async Task<Result<ApplyLive>> LiveAsync(Snapshot snapshot, ProxySettings settings, LiveState live, IProxyGateway gateway, CancellationToken ct)
     {
-        var built = ConfigBuilder.Build(snapshot, settings);
+        var built = BuildCache.Build(snapshot, settings);
         if (!built.Ok) return built.Error!;
         var read = await gateway.ReadConfigAsync(ct);
         var liveJson = read.Ok && read.Value.Trim() != "null" ? Canonical.Normalize(read.Value) : "null";
         var drift = read.Ok && liveJson != "null" && (live.Digest is not null && Canonical.Digest(liveJson) != live.Digest || live.Adopt);
-        var diff = Changes.LineDiff(liveJson == "null" ? "" : Changes.Pretty(liveJson), Changes.Pretty(built.Value.Json));
+        var diff = Changes.LineDiff(liveJson == "null" ? "" : Changes.Pretty(liveJson), BuildCache.Pretty(built.Value));
         return new ApplyLive(read.Ok, drift, ProxyStatusService.LiveEmpty(read, live.Digest), diff);
     }
 

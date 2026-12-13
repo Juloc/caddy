@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased (1.0.0-dev.3)
 
+- **The apply pages build the proxy document once per state**: the plan, the live part and the expected digest of the same data no longer each go over every route (PERF-01); what is shown and applied is the same text as before.
 - **Statistics: the live requests show your local time**, like the proxy log beside them (they showed UTC).
 - **Deleting a domain or a DNS provider that is still in use** now says so at once ("3 Routen nutzen diese Domain noch"), links the routes and has no delete button, instead of asking and refusing afterwards.
 - **Wrong names say what is allowed**: subdomain, target host, domain name, path, redirect target and extra wildcards no longer only say "Das ist nicht gültig."
