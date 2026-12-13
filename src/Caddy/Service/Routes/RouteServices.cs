@@ -116,7 +116,8 @@ public sealed class ReadRoutes(TargetView targets) : Service<RouteListQuery, Rou
             await pre.RunAsync(c.Ct);
             waiting = RoutePending.Ids(current.Items, [.. live.Items.Select(RoutePending.FromJson).OfType<RouteData>()], names.Items);
         }
-        string?[] cursor = Cursor.TryDecode(c.In.After, 6, out var parts) ? parts : new string?[6];
+        // a cursor that is not one of ours (a number that is none) is no cursor: the first page, not a failure
+        string?[] cursor = Cursor.TryDecode(c.In.After, 6, out var parts) && int.TryParse(parts[1], System.Globalization.CultureInfo.InvariantCulture, out _) && int.TryParse(parts[3], System.Globalization.CultureInfo.InvariantCulture, out _) ? parts : new string?[6];
         var batch = c.Sql.Batch();
         // the filter "down" is the statement's "ids that are given" filter with the ids of the routes that do not answer
         var window = batch.Add(RouteRows.Window, RouteRows.ReadRow, q.Length == 0 ? null : q, filter == "down" ? "wait" : filter, (object)(filter == "down" ? down : waiting).ToArray(),

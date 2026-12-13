@@ -398,4 +398,17 @@ public class RoutePageTests
         Assert.Contains("class=\"ap-step ok\"", page); Assert.Contains("class=\"ap-step failed\"", page); Assert.Contains("Roll back", page);
         Assert.Contains("href=\"/apply\"", page);                                                        // review again
     }
+
+    [Fact]
+    public async Task A_crafted_cursor_gives_the_first_page_and_not_an_error()   // R9
+    {
+        await using var kit = await AppKit.StartAsync();
+        var admin = await kit.AdminAsync();
+        var d = await kit.DomainAsync("example.com");
+        await kit.RouteAsync(d, "www", host: "web");
+        var crafted = Base.Core.Cursor.Encode("example.com", "not-a-number", "www", "also-not", "/", "x");
+        var (response, html) = await kit.VisitAsync("/routes?after=" + crafted, admin);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("www", html);
+    }
 }
