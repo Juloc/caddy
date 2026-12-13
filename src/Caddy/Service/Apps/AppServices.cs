@@ -17,7 +17,7 @@ public sealed record AppList(Page<GrantView> Apps, bool Blocked);
 /// <summary>One route of an app (or a host it asked for and was refused) in the words of its state.</summary>
 public sealed record AppRoute(string Host, bool Protected, string State, string? Reason, DateTimeOffset Since, bool Home = false, string? Upstream = null);
 
-public sealed record AppDetail(GrantView Grant, IReadOnlyList<AppRoute> Routes, bool MoreRoutes, IReadOnlyList<AuditRow> Audit, bool Blocked);
+public sealed record AppDetail(GrantView Grant, IReadOnlyList<AppRoute> Routes, bool MoreRoutes, IReadOnlyList<AuditRow> Audit, bool Blocked, int WrongKeyCalls = 0);
 
 public sealed record AppDomainChoice(Guid Id, string Name, string Plan);
 
@@ -58,7 +58,7 @@ public sealed class ReadAppList(AppApplier applier) : Service<PageIn, AppList>
     }
 }
 
-/// <summary>One app with its routes in the words of their states, the hosts it was refused, its last calls and the facts the form needs: ONE trip.</summary>
+/// <summary>One app with its routes in the words of their states, the hosts it was refused, its last calls (not the wrong-key calls: <see cref="AppDetail.WrongKeyCalls" /> counts them, the last 90 days) and the facts the form needs: ONE trip.</summary>
 [NoTool("the apps' access area (keys and rights) is kept from the AI")]
 public sealed class ReadApp(AppApplier applier, TimeProvider clock) : Service<ById, AppDetail>
 {
@@ -94,8 +94,10 @@ public sealed class ReadApp(AppApplier applier, TimeProvider clock) : Service<By
         var routes = batch.Add(Routes, static r => new Held(new AppRouteRow(ProxyStore.ReadRoute(r), r.GetString(N + 2), r.GetBoolean(N), r.GetFieldValue<DateTimeOffset>(N + 1)), r.IsDBNull(N + 3) ? null : r.GetBoolean(N + 3), r.IsDBNull(N + 4) ? null : r.GetBoolean(N + 4),
             r.IsDBNull(N + 6) && r.IsDBNull(N + 5) ? null : new CertificateInfo(r.TextOrNull(N + 5), r.IsDBNull(N + 6) ? null : r.GetFieldValue<DateTimeOffset>(N + 6), r.IsDBNull(N + 7) ? null : r.GetFieldValue<DateTimeOffset>(N + 7), r.IsDBNull(N + 8) ? [] : r.GetFieldValue<string[]>(N + 8), r.TextOrNull(N + 9)), r.IsDBNull(N + 10) ? false : r.GetBoolean(N + 10), r.TextOrNull(N + 11), r.IsDBNull(N + 12) ? null : r.GetInt32(N + 12)), c.In.Id);
         var refused = batch.Add($"select host, reason, at from app_removed where grant_id = $1 order by at desc limit {MaxRefused}", r => new RefusedRow(r.GetString(0), r.GetString(1), r.GetFieldValue<DateTimeOffset>(2)), c.In.Id);
-        var audit = batch.Add($"select id, at, key_id, address, call, host, result from app_audit where grant_id = $1 order by at desc, id desc limit {MaxCalls}",
+        var audit = batch.Add($"select id, at, key_id, address, call, host, result from app_audit where grant_id = $1 and result not like 'unauthorized%' order by at desc, id desc limit {MaxCalls}",
             r => new AuditRow(r.GetInt64(0), r.GetFieldValue<DateTimeOffset>(1), r.GetString(2), r.GetString(3), r.GetString(4), r.TextOrNull(5), r.GetString(6)), c.In.Id);
+        // a wrong key is written to the grant whose key id it names, so a stranger could fill the list: those calls are counted, never listed
+        var wrong = batch.Add("select count(*) from app_audit where grant_id = $1 and result like 'unauthorized%'", r => r.GetInt64(0), c.In.Id);
         var settings = batch.Add(DomainQueries.SettingsSql, DomainQueries.Setting);
         await batch.RunAsync(c.Ct);
         if (grant.Items.Count == 0) return Error.NotFound();
@@ -114,7 +116,7 @@ public sealed class ReadApp(AppApplier applier, TimeProvider clock) : Service<By
         }
         var hosts = routes.Items.Select(x => x.Row.Host).ToHashSet();
         foreach (var x in refused.Items) if (!hosts.Contains(x.Host)) list.Add(new AppRoute(x.Host, false, AppStates.Refused, x.Reason, x.At));
-        return new AppDetail(g, list, routes.Items.Count > MaxRoutes, audit.Items, blocked);
+        return new AppDetail(g, list, routes.Items.Count > MaxRoutes, audit.Items, blocked, (int)Math.Min(wrong.Items.Single(), int.MaxValue));
     }
 }
 
