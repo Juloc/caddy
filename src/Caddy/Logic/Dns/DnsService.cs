@@ -12,7 +12,6 @@ public sealed record RecordsResult(string Digest, IReadOnlyList<RecordView> Reco
 public sealed record DnsWarning(string Code, string Subject);
 public sealed record DnsPreview(string Digest, IReadOnlyList<DnsChange> Changes, IReadOnlyList<DnsWarning> Warnings, IReadOnlyList<string> ConfirmNames);
 public sealed record DnsApplied(string Result, string Digest, Guid ChangeId, IReadOnlyList<string> Differing);
-public sealed record DnsChangeView(Guid Id, DateTimeOffset At, string ActorName, string DomainName, string Kind, IReadOnlyList<DnsChange> Changes, string Result, string? ErrorCode, Guid? UndoneBy);
 
 /// <summary>
 /// Record changes (ARCHITECTURE.md, section 9): list, preview, apply with a digest and a read-back, history, undo. A wrong record takes a site off the net,
@@ -191,17 +190,6 @@ public sealed class DnsService(NpgsqlDataSource db, ProxyStore store, IDnsClient
         await db.ExecAsync("update dns_changes set ops = $2::text::jsonb, result = $3, error_code = $4 where id = $1", CancellationToken.None, id, JsonSerializer.Serialize(stored, Json), result, code);
         if (undoes is { } original && result == "applied") await db.ExecAsync("update dns_changes set undone_by = $2 where id = $1", CancellationToken.None, original, id);
         return new DnsApplied(result, after.Ok ? DnsRules.Digest(after.Value) : plan.Digest, id, differing);
-    }
-
-    private static DnsChangeView View(NpgsqlDataReader r) => new(r.GetGuid(0), r.Time(1), r.GetString(2), r.GetString(3), r.GetString(4),
-        DnsRules.Describe(JsonSerializer.Deserialize<List<RecordOp>>(r.GetString(5), Json) ?? []), r.GetString(6), r.TextOrNull(7), r.IsDBNull(8) ? null : r.GetGuid(8));
-
-    public async Task<Page<DnsChangeView>> HistoryAsync(Guid? domainId, PageRequest page, CancellationToken ct)
-    {
-        Guid? after = Cursor.TryDecode(page.Cursor, out var c) ? c : null;
-        var rows = await db.QueryAsync("select id, at, actor_name, domain_name, kind, ops::text, result, error_code, undone_by from dns_changes where ($1::uuid is null or domain_id = $1) and ($2::uuid is null or id < $2) order by id desc limit $3",
-            View, ct, domainId, after, page.Limit + 1);
-        return Page<DnsChangeView>.From(rows, page.Limit, v => Cursor.Encode(v.Id));
     }
 
     private sealed record ChangeRow(Guid? Domain, string Ops, string Result, Guid? Undone, string Kind, Guid? Provider, DateTimeOffset At);

@@ -125,15 +125,6 @@ public static partial class DnsRules
         return done;
     }
 
-    /// <summary>The zone as it would be (see <see cref="Plan"/>).</summary>
-    public static Result<DnsRecord[]> Apply(IReadOnlyList<DnsRecord> current, IReadOnlyList<RecordOp> ops, ISet<string>? owned = null)
-    {
-        var p = Plan(current, ops, owned);
-        if (!p.Ok) return p.Error!;
-        Result<DnsRecord[]> zone = p.Value.Zone;
-        return zone;
-    }
-
     /// <summary>A digest of a record set (order and ids do not matter in a way that hides a change: the id is part of each line). The module's challenge records are left out: one that appears between the preview and the apply is no change.</summary>
     public static string Digest(IEnumerable<DnsRecord> records)
     {

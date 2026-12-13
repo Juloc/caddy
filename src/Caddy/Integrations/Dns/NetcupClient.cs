@@ -84,12 +84,6 @@ public sealed class NetcupClient : IDnsClient
         finally { gate.Release(); }
     }
 
-    public async Task<Result> LoginAsync(DnsAccount account, CancellationToken ct)
-    {
-        var r = await With<bool>(account, _ => { Result<bool> ok = true; return Task.FromResult(ok); }, ct);
-        return r.Ok ? Result.Success : r.Error!;
-    }
-
     private static async Task<Result<ZoneInfo>> Zone(Session s, string domain, CancellationToken ct)
     {
         var (d, error) = await Call(s.Http, s.Endpoint, "infoDnsZone", Param(s.Account, s.Id, domain), ct);
@@ -134,7 +128,6 @@ public sealed class NetcupClient : IDnsClient
         public Task<Result<ZoneInfo>> ZoneAsync(DnsAccount account, string domain, CancellationToken ct) => Zone(s, domain, ct);
         public Task<Result<DnsRecord[]>> RecordsAsync(DnsAccount account, string domain, CancellationToken ct) => List(s, domain, ct);
         public Task<Result<DnsRecord[]>> UpdateAsync(DnsAccount account, string domain, IReadOnlyList<RecordOp> ops, CancellationToken ct) => Send(s, domain, ops, ct);
-        public Task<Result> LoginAsync(DnsAccount account, CancellationToken ct) => Task.FromResult(Result.Success);
         public Task<Result<T>> ExclusiveAsync<T>(DnsAccount account, Func<IDnsClient, Task<Result<T>>> work, CancellationToken ct) => work(this);
     }
 

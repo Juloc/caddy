@@ -35,11 +35,6 @@ internal static class DnsStagedRows
         var ops = JsonSerializer.Deserialize<List<RecordOp>>(r.GetString(6), Json) ?? [];
         return new DnsChangeRow(r.GetGuid(0), r.Time(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetGuid(3), r.GetString(4), r.GetString(5), ops, DnsRules.Describe(ops), r.GetString(7), r.TextOrNull(8), r.IsDBNull(9) ? null : r.GetGuid(9), r.GetBoolean(10));
     }
-
-    public static DdnsJob Job(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetGuid(3), r.GetString(4), r.GetString(5), r.GetInt32(6), r.GetBoolean(7), r.GetBoolean(8),
-        r.GetString(9), r.TextOrNull(10), r.TextOrNull(11), r.IsDBNull(12) ? null : r.Time(12), r.Time(13), DnsRules.FullName(r.GetString(2), r.GetString(4)));
-
-    public const string JobColumns = "j.id, j.domain_id, d.name, j.provider_id, j.name, j.record_type, j.interval_seconds, j.enabled, j.keep_on_my_address, j.state, j.state_detail, j.last_value, j.last_run_at, j.next_run_at";
 }
 
 public sealed record DnsTab(DomainHead Head, IReadOnlyList<StagedItem> Staged);
@@ -93,7 +88,7 @@ public sealed class ReadDnsTabState(TimeProvider clock) : Service<ById, DnsTabSt
         var name = batch.Add("select name from domains where id = $1", r => r.GetString(0), c.In.Id);
         var staged = batch.Add($"select {DnsStagedRows.StagedColumns} from dns_staged where user_id = $1 and domain_id = $2 and created_at > $3 order by created_at, id limit 100", DnsStagedRows.Staged, c.UserId, c.In.Id, clock.GetUtcNow() - DnsStagedRows.Life);
         var changes = batch.Add($"select {DnsStagedRows.ChangeColumns} from dns_changes where domain_id = $1 order by id desc limit 50", DnsStagedRows.Change, c.In.Id);
-        var jobs = batch.Add($"select {DnsStagedRows.JobColumns} from ddns_jobs j join domains d on d.id = j.domain_id where j.domain_id = $1 order by j.name, j.record_type limit 200", DnsStagedRows.Job, c.In.Id);
+        var jobs = batch.Add($"select {DdnsStore.Columns} from ddns_jobs j join domains d on d.id = j.domain_id where j.domain_id = $1 order by j.name, j.record_type limit 200", DdnsStore.Read, c.In.Id);
         await batch.RunAsync(c.Ct);
         return name.Items.Count == 0 ? Error.NotFound() : new DnsTabState(name.Items[0], staged.Items, changes.Items, jobs.Items);
     }
@@ -148,7 +143,7 @@ public sealed class ReadDomainDdns(TimeProvider clock) : Service<DomainPageIn, D
         var key = Cursor.TryDecode(c.In.Cursor, 2, out var parts) ? (Name: parts[0], Type: parts[1]) : (Name: (string?)null, Type: (string?)null);
         var batch = c.Sql.Batch();
         var head = HeadQuery.Add(batch, c.In.Id);
-        var jobs = batch.Add($"select {DnsStagedRows.JobColumns} from ddns_jobs j join domains d on d.id = j.domain_id where j.domain_id = $1 and ($2::text is null or (j.name, j.record_type) > ($2, $3)) order by j.name, j.record_type limit $4", DnsStagedRows.Job, c.In.Id, key.Name, key.Type, limit + 1);
+        var jobs = batch.Add($"select {DdnsStore.Columns} from ddns_jobs j join domains d on d.id = j.domain_id where j.domain_id = $1 and ($2::text is null or (j.name, j.record_type) > ($2, $3)) order by j.name, j.record_type limit $4", DdnsStore.Read, c.In.Id, key.Name, key.Type, limit + 1);
         await batch.RunAsync(c.Ct);
         return head.Build(clock.GetUtcNow()) is { } built ? new DomainDdns(built, Page<DdnsJob>.From(jobs.Items, limit, j => Cursor.Encode(j.Name, j.RecordType))) : Error.NotFound();
     }
@@ -162,7 +157,7 @@ public sealed class ReadDdnsJob : Service<ById, DdnsJob>
 
     protected override async ValueTask<Result<DdnsJob>> Run(Call<ById> c)
     {
-        var rows = await c.Sql.QueryAsync($"select {DnsStagedRows.JobColumns} from ddns_jobs j join domains d on d.id = j.domain_id where j.id = $1", DnsStagedRows.Job, c.Ct, c.In.Id);
+        var rows = await c.Sql.QueryAsync($"select {DdnsStore.Columns} from ddns_jobs j join domains d on d.id = j.domain_id where j.id = $1", DdnsStore.Read, c.Ct, c.In.Id);
         return rows.Count == 1 ? rows[0] : Error.NotFound();
     }
 }

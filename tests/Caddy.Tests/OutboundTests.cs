@@ -11,7 +11,7 @@ public class OutboundTests
     [Fact]
     public async Task Plain_http_to_the_provider_is_refused_unless_the_development_setup_allows_it_and_the_setup_is_not_a_setting()
     {
-        var refused = await new NetcupClient().LoginAsync(Account("http://provider.example.com/x", plain: false), default);
+        var refused = await new NetcupClient().RecordsAsync(Account("http://provider.example.com/x", plain: false), "example.com", default);
         Assert.Equal("dns.endpoint_insecure", refused.Error!.Code);
         // the flag of every account comes from the host environment: no row of the settings table can switch it on
         Assert.Equal(DevSetup.IsOn, new DnsAccount(Guid.Empty, "1", "", "", "", DevSetup.IsOn).AllowPlainHttp);
@@ -94,7 +94,7 @@ public class OutboundTests
     {
         using var l = Listen(out var port, async c => { var big = new byte[3 << 20]; Array.Fill(big, (byte)'x'); try { c.Response.ContentLength64 = big.Length; await c.Response.OutputStream.WriteAsync(big); c.Response.Close(); } catch { } });
         var account = new DnsAccount(Guid.NewGuid(), "12345", $"http://127.0.0.1:{port}/", "k", "p", AllowPlainHttp: true);
-        var r = await new NetcupClient().LoginAsync(account, default);
+        var r = await new NetcupClient().RecordsAsync(account, "example.com", default);
         Assert.False(r.Ok); Assert.Equal("dns.provider_error", r.Error!.Code);
     }
 
@@ -111,9 +111,9 @@ public class OutboundTests
         var old = NetcupClient.CallTimeout; NetcupClient.CallTimeout = TimeSpan.FromMilliseconds(300);
         try
         {
-            var first = await new NetcupClient().LoginAsync(account, default).WaitAsync(TimeSpan.FromSeconds(5));
+            var first = await new NetcupClient().RecordsAsync(account, "example.com", default).WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Equal("dns.unreachable", first.Error!.Code);
-            var second = await new NetcupClient().LoginAsync(account, default).WaitAsync(TimeSpan.FromSeconds(5));   // would wait for ever if the lock were still held
+            var second = await new NetcupClient().RecordsAsync(account, "example.com", default).WaitAsync(TimeSpan.FromSeconds(5));   // would wait for ever if the lock were still held
             Assert.Equal("dns.provider_error", second.Error!.Code);
         }
         finally { NetcupClient.CallTimeout = old; release.TrySetResult(); }

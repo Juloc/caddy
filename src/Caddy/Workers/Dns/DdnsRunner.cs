@@ -10,7 +10,7 @@ public sealed record DdnsJob(Guid Id, Guid DomainId, string DomainName, Guid Pro
     string State, string? StateDetail, string? LastValue, DateTimeOffset? LastRunAt, DateTimeOffset NextRunAt, string FullName);
 
 /// <summary>
-/// The DDNS jobs (ARCHITECTURE.md, section 9): save, run, resume. A job keeps one name (A or AAAA) on the address two services agree on. It touches only the one
+/// The DDNS jobs (ARCHITECTURE.md, section 9): save, run. A job keeps one name (A or AAAA) on the address two services agree on. It touches only the one
 /// record it names, only under a domain of this app that uses the same provider (checked at save and at every run), and every write is read back.
 /// </summary>
 public sealed class DdnsRunner(DdnsStore jobs, ProxyStore store, IDnsClient client, IAddressFinder finder, TimeProvider clock, ILogger<DdnsRunner> log)
@@ -66,28 +66,6 @@ public sealed class DdnsRunner(DdnsStore jobs, ProxyStore store, IDnsClient clie
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("ddns.exists", "A job for this name exists already."); }
         Poke();
         return (await FindAsync(id, ct))!;
-    }
-
-    /// <summary>Changes only what is sent (a missing field stays as it is). Switching "keep on my address" on lets the job overwrite a value somebody else set, so it needs the first-run look again (<paramref name="confirmed"/>).</summary>
-    public async Task<Result<DdnsJob?>> UpdateAsync(Guid id, int? interval, bool? enable, bool? keepOnMyAddress, bool confirmed, CancellationToken ct)
-    {
-        if (await FindAsync(id, ct) is not { } job) return (DdnsJob?)null;
-        var intervalSeconds = interval ?? job.IntervalSeconds; var enabled = enable ?? job.Enabled; var keep = keepOnMyAddress ?? job.KeepOnMyAddress;
-        if (intervalSeconds is < 60 or > 86400) return new Validator().Also(x => x.Fail("intervalSeconds", Validator.OutOfRange)).Error!;
-        if (keep && !job.KeepOnMyAddress && !confirmed) return Error.Invalid("ddns.confirm_required", "Look at what the job would do and confirm it.");
-        await jobs.UpdateAsync(id, intervalSeconds, enabled, keep, clock.GetUtcNow(), ct);
-        Poke();
-        return await FindAsync(id, ct);
-    }
-
-    public Task<bool> DeleteAsync(Guid id, CancellationToken ct) => jobs.DeleteAsync(id, ct);
-
-    /// <summary>The owner looked at a job that stopped (flapping, changed elsewhere, a refused login) and wants it to go on: it forgets its trouble and runs at once.</summary>
-    public async Task<bool> ResumeAsync(Guid id, CancellationToken ct)
-    {
-        var done = await jobs.ResumeAsync(id, clock.GetUtcNow(), ct);
-        Poke();
-        return done;
     }
 
     // ---------- the run

@@ -12,9 +12,9 @@ public sealed record DdnsRunRow(string? LastSeenValue, DateTimeOffset? LastSeenA
 /// </summary>
 public sealed class DdnsStore(NpgsqlDataSource db)
 {
-    private const string Columns = "j.id, j.domain_id, d.name, j.provider_id, j.name, j.record_type, j.interval_seconds, j.enabled, j.keep_on_my_address, j.state, j.state_detail, j.last_value, j.last_run_at, j.next_run_at";
+    public const string Columns = "j.id, j.domain_id, d.name, j.provider_id, j.name, j.record_type, j.interval_seconds, j.enabled, j.keep_on_my_address, j.state, j.state_detail, j.last_value, j.last_run_at, j.next_run_at";
     private const string Open = "j.enabled and j.state not in ('flapping', 'stopped', 'changed_elsewhere')";
-    private static DdnsJob Read(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetGuid(3), r.GetString(4), r.GetString(5), r.GetInt32(6), r.GetBoolean(7), r.GetBoolean(8),
+    public static DdnsJob Read(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetGuid(3), r.GetString(4), r.GetString(5), r.GetInt32(6), r.GetBoolean(7), r.GetBoolean(8),
         r.GetString(9), r.TextOrNull(10), r.TextOrNull(11), r.IsDBNull(12) ? null : r.Time(12), r.Time(13), DnsRules.FullName(r.GetString(2), r.GetString(4)));
 
     public Task<List<DdnsJob>> JobsAsync(CancellationToken ct) => db.QueryAsync($"select {Columns} from ddns_jobs j join domains d on d.id = j.domain_id order by d.name, j.name, j.record_type", Read, ct);
@@ -32,14 +32,6 @@ public sealed class DdnsStore(NpgsqlDataSource db)
     /// <summary>Inserts a job; throws the unique violation when the name exists already (the caller says so).</summary>
     public Task InsertAsync(Guid id, Guid domainId, Guid providerId, string name, string type, int intervalSeconds, bool keep, DateTimeOffset now, CancellationToken ct) =>
         db.ExecAsync("insert into ddns_jobs (id, domain_id, provider_id, name, record_type, interval_seconds, keep_on_my_address, next_run_at) values ($1, $2, $3, $4, $5, $6, $7, $8)", ct, id, domainId, providerId, name, type, intervalSeconds, keep, now);
-
-    public Task UpdateAsync(Guid id, int intervalSeconds, bool enabled, bool keep, DateTimeOffset now, CancellationToken ct) =>
-        db.ExecAsync("update ddns_jobs set interval_seconds = $2, enabled = $3, keep_on_my_address = $4, next_run_at = least(next_run_at, $5) where id = $1", ct, id, intervalSeconds, enabled, keep, now);
-
-    public async Task<bool> DeleteAsync(Guid id, CancellationToken ct) => await db.ExecAsync("delete from ddns_jobs where id = $1", ct, id) == 1;
-
-    public async Task<bool> ResumeAsync(Guid id, DateTimeOffset now, CancellationToken ct) =>
-        await db.ExecAsync("update ddns_jobs set state = 'new', state_detail = null, consecutive_errors = 0, change_times = '{}', last_seen_value = null, last_seen_at = null, next_run_at = $2 where id = $1", ct, id, now) == 1;
 
     public async Task<DdnsRunRow> RunRowAsync(Guid id, CancellationToken ct) =>
         await db.FirstAsync("select last_seen_value, last_seen_at, change_times, consecutive_errors, last_verify_at from ddns_jobs where id = $1",
