@@ -132,7 +132,7 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
         Assert.DoesNotContain("2001:db8:0:7::1|", FileText());
         Assert.Null(_blocks.FileError);                                                                       // the file reads back as meant
         var parsed = BlockList.Parse("2001:db8:0:7::/64|2999-01-01T00:00:00Z|x\n2001:db8:0:7::9|2999-01-01T00:00:00Z|y\n", _clock.GetUtcNow());
-        Assert.Equal(["2001:db8:0:7::/64"], parsed.Keys);                                                     // an address and its /64 are one entry
+        Assert.Equal(["2001:db8:0:7::/64"], parsed.Keys.ToArray());                                                     // an address and its /64 are one entry
     }
 
     [Fact]

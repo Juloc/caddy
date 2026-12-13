@@ -232,7 +232,7 @@ public sealed class ShieldDbTests : IClassFixture<TestDb>, IDisposable
         await _t.Db.ExecAsync("insert into fixed_addresses (key, note) values ('203.0.113.200', 'home')", default);                         // no admin session was seen at it, but it is inside a listed network
         var s = await _shield.BuildAsync(Choice("block"), default);
         Assert.Contains("203.0.113.200", s.Never);
-        Assert.Equal(["203.0.113.200"], OwnerAddresses.Compose([], [], ["203.0.113.200"]));                                                // the batch path puts the same three sources together
+        Assert.Equal(["203.0.113.200"], OwnerAddresses.Compose([], [], ["203.0.113.200"]).ToArray());                                                // the batch path puts the same three sources together
     }
 
     [Fact]
