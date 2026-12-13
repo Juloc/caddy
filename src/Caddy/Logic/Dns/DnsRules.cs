@@ -134,10 +134,10 @@ public static partial class DnsRules
         return zone;
     }
 
-    /// <summary>A digest of a record set (order and ids do not matter in a way that hides a change: the id is part of each line).</summary>
+    /// <summary>A digest of a record set (order and ids do not matter in a way that hides a change: the id is part of each line). The module's challenge records are left out: one that appears between the preview and the apply is no change.</summary>
     public static string Digest(IEnumerable<DnsRecord> records)
     {
-        var lines = records.Select(r => $"{r.Id}|{r.Name.ToLowerInvariant()}|{r.Type}|{r.Priority}|{r.Destination}").Order(StringComparer.Ordinal);
+        var lines = records.Where(r => !IsHidden(r)).Select(r => $"{r.Id}|{r.Name.ToLowerInvariant()}|{r.Type}|{r.Priority}|{r.Destination}").Order(StringComparer.Ordinal);
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', lines))));
     }
 

@@ -113,7 +113,8 @@ public class DnsRuleTests
     {
         var d = DnsRules.Digest(Zone);
         Assert.Equal(d, DnsRules.Digest(Zone.Reverse()));
-        Assert.NotEqual(d, DnsRules.Digest(Zone.Take(5)));
+        Assert.NotEqual(d, DnsRules.Digest(Zone.Take(4)));
+        Assert.Equal(d, DnsRules.Digest(Zone.Take(5)));          // a certificate challenge record appearing between preview and apply is no change
         Assert.NotEqual(d, DnsRules.Digest([.. Zone.Take(1), R("2", "app", "A", "192.0.2.21"), .. Zone.Skip(2)]));
         Assert.True(DnsRules.SameContent(Zone, Zone.Select(z => z with { Id = "x" + z.Id })));
         Assert.False(DnsRules.SameContent(Zone, Zone.Take(4)));
