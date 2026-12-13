@@ -44,14 +44,21 @@ public sealed class OwnerAddresses(NpgsqlDataSource db, TimeProvider clock, Sign
         }
     }
 
-    /// <summary>The keys of every address that must not be blocked because it is the owner's: an administrator session in the last 30 days, or the address a DDNS job keeps.</summary>
-    public async Task<HashSet<string>> KeysAsync(CancellationToken ct)
+    public const string SeenSql = "select key from owner_addresses where last_seen > $1", DdnsSql = "select last_value from ddns_jobs where last_value is not null", FixedSql = "select key from fixed_addresses";
+
+    /// <summary>The one place the owner's keys are put together: an administrator session in the last 30 days, the address a DDNS job keeps, and the fixed list (never blocked, whatever else is known). Pure.</summary>
+    public static HashSet<string> Compose(IEnumerable<string> seen, IEnumerable<string> ddns, IEnumerable<string> fixedKeys)
     {
-        var keys = (await db.QueryAsync("select key from owner_addresses where last_seen > $1", r => r.GetString(0), ct, clock.GetUtcNow().AddDays(-Days))).ToHashSet();
-        foreach (var v in await db.QueryAsync("select last_value from ddns_jobs where last_value is not null", r => r.GetString(0), ct))
-            if (AddressRules.Normalize(v) is { } ip) keys.Add(AddressRules.PrefixKey(ip));
+        var keys = seen.Concat(fixedKeys).ToHashSet(StringComparer.Ordinal);
+        foreach (var v in ddns) if (AddressRules.Normalize(v) is { } ip) keys.Add(AddressRules.PrefixKey(ip));
         return keys;
     }
+
+    /// <summary>The keys of every address that must not be blocked because it is the owner's (see <see cref="Compose"/>).</summary>
+    public async Task<HashSet<string>> KeysAsync(CancellationToken ct) => Compose(
+        await db.QueryAsync(SeenSql, r => r.GetString(0), ct, clock.GetUtcNow().AddDays(-Days)),
+        await db.QueryAsync(DdnsSql, r => r.GetString(0), ct),
+        await db.QueryAsync(FixedSql, r => r.GetString(0), ct));
 
     public async Task CleanupAsync(CancellationToken ct) => await db.ExecAsync("delete from owner_addresses where last_seen < $1", ct, clock.GetUtcNow().AddDays(-Days * 3));
 }

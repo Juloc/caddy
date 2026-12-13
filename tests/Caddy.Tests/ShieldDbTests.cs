@@ -109,7 +109,7 @@ public sealed class ShieldDbTests : IClassFixture<TestDb>, IDisposable
     {
         _t.SkipIfMissing();
         Directory.CreateDirectory(Fix);
-        await _t.Db.ExecAsync("truncate shield_lists, shield_sets, instance_settings, owner_addresses, block_trusted", default);
+        await _t.Db.ExecAsync("truncate shield_lists, shield_sets, instance_settings, owner_addresses, block_trusted, fixed_addresses", default);
         _settings = new SettingsStore(_t.Db); _owners = new OwnerAddresses(_t.Db, _clock); _memory = new MemoryRevisions();
         _shield = new ShieldService(_t.Db, _settings, _owners, new ShieldFetcher(true, Fix), revisions ?? _memory, _clock, new ConfigurationBuilder().Build(), NullLogger<ShieldService>.Instance) { DataDir = Path.Combine(_dir, "data") };
         Drop("1.10.16.0/20", "2001:678:254::/48");
@@ -222,6 +222,17 @@ public sealed class ShieldDbTests : IClassFixture<TestDb>, IDisposable
         var s = await _shield.BuildAsync(Choice(allow: ["203.0.113.7", "192.0.2.0/24"], proxies: ["198.51.100.1"]), default);
         Assert.Equal(["192.0.2.0/24", "198.51.100.1", "198.51.100.9", "203.0.113.200", "203.0.113.7"], s.Never.Order(StringComparer.Ordinal));
         Assert.DoesNotContain("9.9.9.9", s.Never); Assert.DoesNotContain("192.0.2.9", s.Never);
+    }
+
+    [Fact]
+    public async Task A_fixed_address_is_in_the_never_set_when_a_listed_range_could_block_it()
+    {
+        await Setup();
+        await _shield.RefreshListsAsync(true, default);
+        await _t.Db.ExecAsync("insert into fixed_addresses (key, note) values ('203.0.113.200', 'home')", default);                         // no admin session was seen at it, but it is inside a listed network
+        var s = await _shield.BuildAsync(Choice("block"), default);
+        Assert.Contains("203.0.113.200", s.Never);
+        Assert.Equal(["203.0.113.200"], OwnerAddresses.Compose([], [], ["203.0.113.200"]));                                                // the batch path puts the same three sources together
     }
 
     [Fact]
