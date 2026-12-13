@@ -15,6 +15,13 @@ public static class ConfigBuilder
     public const string NetcupPropagationDelay = "10m", NetcupPropagationTimeout = "15m";
     /// <summary>How long an open WebSocket or stream of a proxy route lives on after an apply replaced the configuration it came through.</summary>
     public const string StreamCloseDelay = "1h";
+    /// <summary>Whether a document names the canary server (a rollback target may not: nothing before the first apply, or an adopted configuration).</summary>
+    public static bool HasCanary(string json)
+    {
+        try { return JsonNode.Parse(json)?["apps"]?["http"]?["servers"] is JsonObject servers && servers.ContainsKey(CanaryServer); }
+        catch (System.Text.Json.JsonException) { return false; }
+    }
+
     public const string MainServer = "main", CanaryServer = "canary", AccessLogger = "main";
 
     /// <summary>The name of the environment placeholder (and of the secret file) that holds one secret of a provider.</summary>

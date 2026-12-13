@@ -90,7 +90,7 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
         if (config is null || (await settingsSource.ReadAsync(ct)) is not { } settings) { await revisions.SetStateAsync(interrupted.Id, "failed", code, "The apply was cut off in its watch and the earlier configuration is gone.", ct); return; }
         var normal = Canonical.Normalize(config);
         var load = await gateway.LoadAsync(normal, false, ct, settings.AdminSocket);
-        var ok = load.Outcome == LoadOutcome.Loaded && await gateway.ReadConfigAsync(ct, settings.AdminSocket) is { Ok: true } again && Canonical.Digest(Canonical.Normalize(again.Value)) == Canonical.Digest(normal) && await gateway.CanaryAsync(settings, ct);
+        var ok = load.Outcome == LoadOutcome.Loaded && await gateway.ReadConfigAsync(ct, settings.AdminSocket) is { Ok: true } again && Canonical.Digest(Canonical.Normalize(again.Value)) == Canonical.Digest(normal) && (!ConfigBuilder.HasCanary(normal) || await gateway.CanaryAsync(settings, ct));
         if (ok) { await revisions.SealAppliedAsync(before!.Value, Canonical.Digest(normal), ct); await revisions.SetStateAsync(interrupted.Id, "rolled_back", code, "The apply was cut off in its watch and was rolled back.", ct); }
         else await revisions.SetStateAsync(interrupted.Id, "failed", code, "The apply was cut off in its watch and the rollback failed.", ct);
     }
@@ -224,7 +224,7 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
             var restore = await gateway.LoadAsync(back, false, rt, settings.AdminSocket);
             var restored = restore.Outcome == LoadOutcome.Loaded
                 && await gateway.ReadConfigAsync(rt, settings.AdminSocket) is { Ok: true } again && again.Value.Trim() != "null" && Canonical.Digest(Canonical.Normalize(again.Value)) == backDigest
-                && await gateway.CanaryAsync(settings, rt);
+                && (!ConfigBuilder.HasCanary(back) || await gateway.CanaryAsync(settings, rt));   // a configuration without the canary (nothing before the first apply) cannot be asked for it
             return (restored, restore.Message);
         }
         // 4 verify, then the watch of a tool's apply. Whatever goes wrong in here, an error included, ends in the rollback below.

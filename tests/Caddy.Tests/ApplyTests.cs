@@ -185,6 +185,16 @@ public class ApplyTests
     }
 
     [Fact]
+    public async Task A_rollback_to_a_configuration_without_the_canary_is_not_called_failed()
+    {
+        _gw.CanaryOk = false;   // the first apply on an empty proxy: verify fails, and the admin-only document it goes back to has no canary to ask
+        var r = await Apply();
+        Assert.Equal(ApplyState.RolledBack, r.Value.State); Assert.Equal("verify.canary", r.Value.ErrorCode);
+        Assert.DoesNotContain("rollback:failed", StepNames());
+        Assert.Equal((1, 0), (_data.Restored, _data.Committed));
+    }
+
+    [Fact]
     public async Task A_rollback_that_fails_ends_failed_and_shows_a_banner_state()
     {
         await Apply();
