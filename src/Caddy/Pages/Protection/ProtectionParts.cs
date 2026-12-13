@@ -81,15 +81,3 @@ public sealed class GuardStatePart(ReadGuardState read) : Part
         }
     }
 }
-
-/// <summary>The way to all rows of a list that shows only its first few: "Show all (N)", a link in the shape of the base's pager (stopgap: the base's Pager has no words of its own, CODE-07).</summary>
-internal sealed class ShowAll(string href, int count) : IComponent
-{
-    public void Write(ref Html h)
-    {
-        h.Open(Tag.Div); h.Class("pager"u8);
-        h.Open(Tag.A); h.Class("btn"u8); h.Class("ghost"u8); h.Class("wide"u8); h.Set(Attr.Href, href);
-        new Say("pr.show_all", ("n", count.ToString(System.Globalization.CultureInfo.InvariantCulture))).Write(ref h);
-        h.Close(Tag.A); h.Close(Tag.Div);
-    }
-}

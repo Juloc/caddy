@@ -90,7 +90,7 @@ public sealed class ProtectionPage(ReadBlocksPage read, ReadSuggestions suggest,
             Actions = _canWrite ? Buttons : null,
             Selection = _canWrite ? new TableSelection<BlockView>("/protection/blocks/bulk", "id", static (ref Html h, BlockView b) => h.SetValue(Attr.Value, b.Id), new BulkAction("prot.release", "release", "x")) : null,
         });
-        if (brief && (_data.Rows.Count > Brief || _data.Next is not null)) page.Add(new ShowAll("/protection?" + (_span == "today" ? "" : BackSpans.Param + "=" + _span + "&") + "all=1", head.ActiveBlocks));
+        if (brief && (_data.Rows.Count > Brief || _data.Next is not null)) page.Add(new El(Tag.Div, new El(Tag.A, new Say("pr.show_all", ("n", head.ActiveBlocks.ToString(System.Globalization.CultureInfo.InvariantCulture)))).Class("btn").Class("ghost").Class("wide").Set(Attr.Href, "/protection?" + (_span == "today" ? "" : BackSpans.Param + "=" + _span + "&") + "all=1")).Class("pager"));
         else page.Add(new Pager(_data.Next is { } next ? "/protection?" + (_span == "today" ? "" : BackSpans.Param + "=" + _span + "&") + "after=" + next : null));
         if (!_data.Continued) page.Add(new SuggestionsSection(_suggestions, _canWrite).Section());
     }
