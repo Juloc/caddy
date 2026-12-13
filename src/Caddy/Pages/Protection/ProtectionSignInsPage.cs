@@ -45,12 +45,6 @@ internal sealed class SignInsSection(SignInsData data, bool canWrite)
         PostButton.Write(ref h, "/protection/signins/block", "pr.si.block", ButtonKind.QuietDanger, Ic.Lock, false, ("host", s.Host), ("key", s.Key));
     }
 
-    private void FixedButtons(ref Html h, FixedView f)
-    {
-        if (!canWrite) return;
-        PostButton.Write(ref h, "/protection/signins/unlist", "pr.ex.remove", ButtonKind.Neutral, Ic.Trash, false, ("address", f.Key));
-    }
-
     public IComponent Section() => new PageSection("signins", "pr.tab.signins",
         canWrite ? new LinkButton("/protection/signins/add", "pr.si.add", ButtonKind.Neutral) { IconName = Ic.Plus } : null,
         new El(Tag.P, new T("pr.si.note")).Class("pr-note"),
@@ -65,12 +59,7 @@ internal sealed class SignInsSection(SignInsData data, bool canWrite)
             LabelKey = "pr.tab.signins",
             Empty = new EmptyState(Ic.CheckCircle, "pr.si.none", "pr.si.none_text"),
             Actions = Buttons,
-        },
-        new El(Tag.P, new T("pr.si.fixed_note")).Class("pr-note"),
-        new Table<FixedView>(data.Fixed, [
-            new("prot.address", static (ref Html h, FixedView f) => { h.Open(Tag.Span); h.Class("mono"u8); h.Class("pr-addr"u8); h.Text(f.Key); h.Close(Tag.Span); }),
-            new("prot.note", static (ref Html h, FixedView f) => h.Text(f.Note)) { OwnLine = true },
-        ], "pr.si.fixed_none") { LabelKey = "pr.si.fixed_head", Empty = new EmptyState(Ic.Shield, "pr.si.fixed_none", "pr.si.fixed_none_text"), Actions = FixedButtons });
+        });
 }
 
 /// <summary>The "Mine" button of a row: the address goes on the fixed list. No page of its own (a get answers 405).</summary>
