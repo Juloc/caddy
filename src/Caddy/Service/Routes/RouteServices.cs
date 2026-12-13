@@ -361,6 +361,9 @@ public sealed class RestoreRoutes : Service<BinBatch, Changed>
 
     protected override async ValueTask<Result<Changed>> Run(Call<BinBatch> c)
     {
+        // R8 (latent): the bin keeps the whole row as json (to_jsonb), and jsonb_populate_record fills a column that did not exist then with NULL. A migration that adds a NOT NULL column
+        // to routes (or app_grants, see AppStore's restore) without a default would make this insert fail for every row still in the bin (30 days): such a migration must patch
+        // bin_items.payload in the same step (set the new key for kind = 'route' / 'app_grant'). Docs: LESSONS.md.
         try
         {
             var n = (await c.Tx.QueryAsync(

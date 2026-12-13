@@ -12,7 +12,6 @@ public sealed record ProbedRoute(Guid Id, string Host, string Target);
 /// <summary>The pure rules of the probe: which targets are asked (only what is stored as a route).</summary>
 public static class TargetProbeRules
 {
-
     public static string Key(string host, int port) => host.Trim().ToLowerInvariant() + ":" + port.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>The routes that are probed: the proxy routes that are switched on, of domains that are switched on, and nothing else. A target is never made up, only read from the stored routes.</summary>
