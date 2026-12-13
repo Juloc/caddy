@@ -19,6 +19,7 @@ The first full release. What is new since 0.5.0, in plain words:
 
 ## Unreleased (1.0.0-dev.3)
 
+- **Base copy 2.0.1-dev.7**: the live rows follow base's feed (the time of a row is written by base in the reader's zone); the three red tests of `dev` are fixed in the tests.
 - **A route has one view**: a click on a route opens its page with its facts (Erreichbarkeit, Zustand, letzte Anfragen) on top and the form below; the side panel is gone.
 - **One "Speichern" for a route**: it saves and applies at once and shows the result as a message; "Prüfen und anwenden" stays for many waiting changes.
 - **Delete without a question, with "Rückgängig"**: a route (also several chosen ones), an app (its key works again), a DNS record without a route (taken off the list of changes) and a release of a block; routes and apps stay 30 days in the bin.

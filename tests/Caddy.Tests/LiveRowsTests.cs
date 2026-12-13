@@ -32,6 +32,9 @@ public class LiveRowsTests
     [InlineData("DE", "\U0001F1E9\U0001F1EA")] [InlineData("ZZ", "\U0001F1FF\U0001F1FF")] [InlineData("de", "de")] [InlineData("D", "D")] [InlineData("DEU", "DEU")] [InlineData("1A", "1A")]
     public void A_flag_is_two_capital_letters_as_regional_indicators_and_anything_else_is_itself(string code, string shown) => Assert.Equal(shown, LogFeed.Flag(code));
 
+    /// <summary>The written text of a <c>Words.Data</c> (the type has no reader: only its page writer).</summary>
+    internal static string Text(Words? w) => (string)typeof(Words).GetField("_text", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(w)!;
+
     private static Revision Revision(string reason = "", string state = "applied", string kind = "apply", params Change[] changes) =>
         new(Guid.CreateVersion7(), At, null, "Test Admin", reason, kind, null, state, null, null, "d", At, changes);
 
@@ -54,7 +57,7 @@ public class LiveRowsTests
     {
         var row = RevisionFeed.Item(Sets["en"], Revision(state: state));
         Assert.Equal(tone, row.Tone);
-        Assert.Contains("Test Admin · ", row.Sub.ToString());
+        Assert.StartsWith("Test Admin · ", Text(row.Sub));
         Assert.Equal("01.12.2026 09:05", RevisionFeed.Time(Sets["de"], At));
     }
 }

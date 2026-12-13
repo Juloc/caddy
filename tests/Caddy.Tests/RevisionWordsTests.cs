@@ -76,7 +76,7 @@ public class RevisionWordsTests
     public void The_feed_of_the_overview_says_the_reason_and_the_actor_in_the_language_of_the_reader()
     {
         var r = new Revision(Guid.NewGuid(), DateTimeOffset.UtcNow, null, RevisionReason.Code(RevisionReason.Shield), AppApplyPlan.Reason([new("added", G, "site-x.example.com", true)], Names), "app", null, "applied", null, null, "", null);
-        Assert.Contains("Angefragt von pages: site-x.example.com (Anmeldung nötig)", RevisionFeed.Item(Sets["de"], r).Title.ToString());
-        Assert.Contains("Block lists (automatic) · ", RevisionFeed.Item(Sets["en"], r).Sub.ToString());
+        Assert.StartsWith("Angefragt von pages: site-x.example.com (Anmeldung nötig)", LiveRowsTests.Text(RevisionFeed.Item(Sets["de"], r).Title));
+        Assert.StartsWith("Block lists (automatic) · ", LiveRowsTests.Text(RevisionFeed.Item(Sets["en"], r).Sub));
     }
 }
