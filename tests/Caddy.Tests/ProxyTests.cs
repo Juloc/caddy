@@ -297,6 +297,15 @@ public class ProxyTests
     }
 
     [Fact]
+    public void The_gate_is_told_the_client_address_the_proxy_worked_out_not_the_peer()
+    {
+        var d = WildcardDomain();
+        var built = Build(Snap([d], Proxy(d) with { Protected = true }), new ProxySettings(AppUrl: "https://caddy.example.com"));
+        Assert.Contains("\"X-Gate-Client\":[\"{http.vars.client_ip}\"]", built.Json);
+        Assert.DoesNotContain("http.request.remote", built.Json);
+    }
+
+    [Fact]
     public void A_custom_route_that_dials_this_app_gets_the_apps_door_404_and_one_that_dials_another_service_does_not()
     {
         var d = WildcardDomain();

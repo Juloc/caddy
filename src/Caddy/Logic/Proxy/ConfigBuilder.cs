@@ -265,7 +265,7 @@ public static class ConfigBuilder
                     ["Host"] = new JsonArray("{http.reverse_proxy.upstream.hostport}"),
                     ["X-Gate-Secret"] = new JsonArray(GateSecretPlaceholder(s)),
                     ["X-Gate-Host"] = new JsonArray("{http.request.hostport}"),
-                    ["X-Gate-Client"] = new JsonArray("{http.request.remote.host}"),
+                    ["X-Gate-Client"] = new JsonArray("{http.vars.client_ip}"),
                     ["X-Forwarded-Uri"] = new JsonArray("{http.request.uri}"),
                 },
             },
