@@ -400,6 +400,23 @@ public class ApplyTests
     }
 
     [Fact]
+    public async Task The_start_up_reconcile_waits_for_the_apply_lock_and_for_a_proxy_that_answers()
+    {
+        _gw.Running = Canonical.Normalize("""{"admin":{"listen":"x"},"apps":{"http":{"servers":{"hand":{"listen":[":8080"]}}}}}""");
+        await using (await _lock.TryAcquireAsync(CancellationToken.None))   // an apply holds the lock
+        {
+            Assert.True(await _engine.ReconcileAtStartAsync(CancellationToken.None));
+            Assert.Empty(_rev.Items);                                        // nothing was read into the record
+        }
+        _gw.Reachable = false;
+        Assert.False(await _engine.ReconcileAtStartAsync(CancellationToken.None));   // the caller tries again
+        Assert.Empty(_rev.Items);
+        _gw.Reachable = true;
+        Assert.True(await _engine.ReconcileAtStartAsync(CancellationToken.None));
+        Assert.Equal("adopt", Assert.Single(_rev.Items).Rev.Kind);
+    }
+
+    [Fact]
     public async Task A_running_proxy_that_was_never_read_is_adopted()
     {
         _gw.Running = Canonical.Normalize("""{"admin":{"listen":"x"},"apps":{"http":{"servers":{"hand":{"listen":[":8080"]}}}}}""");

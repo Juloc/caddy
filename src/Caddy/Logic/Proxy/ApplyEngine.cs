@@ -82,6 +82,20 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
         return false;
     }
 
+    /// <summary>
+    /// The reconcile of the start-up, under the apply lock like every step that may load or change the record. False when the proxy did not answer (the caller tries again);
+    /// true when the record was brought up to date, or when an apply holds the lock (it reconciles at its own start).
+    /// </summary>
+    public async Task<bool> ReconcileAtStartAsync(CancellationToken ct)
+    {
+        await using var held = await applyLock.TryAcquireAsync(ct);
+        if (held is null) return true;
+        var read = await gateway.ReadConfigAsync(ct);
+        if (!read.Ok) return false;
+        await ReconcileAsync(read.Value, ct);
+        return true;
+    }
+
     private async Task<bool> RollBackInterruptedAsync(Revision interrupted, CancellationToken ct)
     {
         const string code = "watch.interrupted";
