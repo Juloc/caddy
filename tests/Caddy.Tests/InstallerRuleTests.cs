@@ -128,7 +128,7 @@ public class InstallerRuleTests
 
     // ---------- the body of the ask
 
-    private static InstallerAsk? Ask(string? upstream, string? reach, bool? prot = null) => InstallerRules.Parse(new InstallerBody(upstream, reach, prot), "caddy-app");
+    private static InstallerAsk? Ask(string? upstream, string? reach, bool? prot = null) => InstallerRules.Parse(new InstallerBody(upstream, reach, prot), ["caddy-app", "own-host"]);
 
     [Fact]
     public void Both_reaches_are_asked_for_and_become_the_flag()
@@ -147,7 +147,10 @@ public class InstallerRuleTests
     [Theory]
     [InlineData("todo:1", true)]
     [InlineData("todo:65535", true)]
-    [InlineData("my-app_1.web:8080", true)]
+    [InlineData("my-app_1:8080", true)]
+    [InlineData("my-app_1.web:8080", false)]         // a single label: no dotted name
+    [InlineData("db.internal.example.com:5432", false)]
+    [InlineData("own-host:8080", false)]             // the app's host name is one of its own names
     [InlineData("todo:0", false)]
     [InlineData("todo:65536", false)]
     [InlineData("todo:080", false)]
@@ -191,13 +194,14 @@ public class InstallerRuleTests
     public void Upstream_and_a_known_reach_are_both_needed(string? upstream, string? reach) => Assert.Null(Ask(upstream, reach));
 
     [Fact]
-    public void A_missing_body_is_not_an_ask() => Assert.Null(InstallerRules.Parse(null, "caddy-app"));
+    public void A_missing_body_is_not_an_ask() => Assert.Null(InstallerRules.Parse(null, ["caddy-app"]));
 
     [Fact]
     public void A_name_is_checked_against_the_alias_of_the_app_as_it_is_set()
     {
-        Assert.NotNull(InstallerRules.Parse(new InstallerBody("caddy-app:8080", "home", null), "other-alias"));
-        Assert.Null(InstallerRules.Parse(new InstallerBody("other-alias:8080", "home", null), "other-alias"));
+        Assert.NotNull(InstallerRules.Parse(new InstallerBody("caddy-app:8080", "home", null), ["other-alias"]));
+        Assert.Null(InstallerRules.Parse(new InstallerBody("other-alias:8080", "home", null), ["other-alias"]));
+        Assert.Null(InstallerRules.Parse(new InstallerBody("second:8080", "home", null), ["other-alias", "second"]));   // any of the own names
     }
 
     // ---------- the setting

@@ -61,7 +61,8 @@ public sealed class AppService(AppStore store, AppLimiter limiter, AppApplier ap
     /// <summary>An installer's ask (ARCHITECTURE.md, section 13): the shape of the body is checked first, then the same rules as for any ask.</summary>
     public async Task<DoorResult> PutInstallerAsync(AppPrincipal who, string host, InstallerBody? body, CancellationToken ct)
     {
-        var own = (await settings.ReadAsync(ct)).AppUpstream.Split(':')[0];
+        // the app's own names: its alias on the proxy's network and its host name (the container's own name)
+        string[] own = [(await settings.ReadAsync(ct)).AppUpstream.Split(':')[0].ToLowerInvariant(), System.Net.Dns.GetHostName().ToLowerInvariant()];
         if (InstallerRules.Parse(body, own) is not { } ask) return new(400, new { state = AppStates.Refused, reason = AppReasons.InvalidRequest }, "invalid");
         return await PutAsync(who, host, ask.Protected, ask, ct);
     }
