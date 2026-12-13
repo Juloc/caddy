@@ -8,8 +8,8 @@ namespace Caddy.Pages;
 /// A domain on one page (user test C11): its name and facts on top, then the sections DNS records, Certificates (a line and the way to the list of all certificates, filtered to this domain), DDNS and Routes, each with its own add button at its end; editing the domain is the one pencil in the head. The old tab addresses
 /// (<c>/domains/{id}/dns</c>, <c>/certs</c>, <c>/ddns</c>, <c>/routes</c>) lead to the section. The records are a part that arrives after the page (reading them is a login at the provider); a person without the DNS right sees no DNS and DDNS section.
 /// </summary>
-// Budget (PERF-04): three reads of the domain's head (routes, DNS tab, DDNS) on the request's connection.
-[Budget(Calls = 4, Trips = 12)]
+// Budget (PERF-04, 150 kB: the section of the records, the DDNS jobs and fifty routes are one page): three reads of the domain's head (routes, DNS tab, DDNS) on the request's connection.
+[Budget(Calls = 4, Trips = 12, Kb = 150)]
 [Page("/domains/{id:guid}", "proxy.read")]
 public sealed class DomainPage(ReadDomainRoutes readRoutes, ReadDnsTab readDns, ReadDomainDdns readDdns) : Page
 {
