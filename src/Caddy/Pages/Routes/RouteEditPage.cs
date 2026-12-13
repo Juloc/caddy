@@ -6,14 +6,15 @@ using Caddy.Services;
 namespace Caddy.Pages;
 
 /// <summary>
-/// "Edit route" as a dialog page: the same form as a new route, with "on or off" and "delete" bottom left (delete is a question of its own). A route an app made is shown, not edited: the app owns its fields, the owner may switch it off or on and delete it (the app can
+/// The ONE view of a route (C1): its facts on top (Erreichbarkeit, letzte Anfragen, Zustand), its form below, with "on or off" and "delete" bottom left (delete is at once, with "Rückgängig" in the message). A route an app made is shown, not edited: the app owns its fields, the owner may switch it off or on and delete it (the app can
 /// ask for it again, ARCHITECTURE.md, section 11).
 /// </summary>
 [Page("/routes/{id:guid}", "proxy.write")]
-public sealed class RouteEditPage(ReadRouteForm read, CheckCustomRoute check, CreateRoute create, UpdateRoute update) : Page
+public sealed class RouteEditPage(ReadRouteForm read, ReadRouteFacts factsRead, CheckCustomRoute check, CreateRoute create, UpdateRoute update, PlanApply plan, StartApply start) : Page
 {
     private RouteWithApp _route = null!;
     private IReadOnlyList<RouteDomainChoice> _domains = [];
+    private RouteNode? _facts;
 
     public override async ValueTask Load(PageContext c)
     {
@@ -21,13 +22,15 @@ public sealed class RouteEditPage(ReadRouteForm read, CheckCustomRoute check, Cr
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _route = result.Value.Route!;
         _domains = result.Value.Domains;
+        var facts = await c.Run(factsRead, new ById(_route.Route.Id));
+        if (facts.Ok) _facts = RouteFactsView.NodeOf(facts.Value);
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        var (error, then) = await RouteForm.SaveAsync(c, form, c.RouteGuid("id") ?? Guid.Empty, check, create, update);
+        var (error, result) = await RouteForm.SaveAndApplyAsync(c, form, c.RouteGuid("id") ?? Guid.Empty, check, create, update, plan, start);
         if (error is not null) return error.Code == "route.made_by_app" ? PageResult.Fail(error) : FormFail.Of(error);   // an app's route shows no form: nothing to show again
-        return PageResult.Redirect(then == "apply" ? "/apply" : "/routes", "hint.saved");
+        return result!;
     }
 
     public override void Define(PageBody page)
@@ -38,14 +41,16 @@ public sealed class RouteEditPage(ReadRouteForm read, CheckCustomRoute check, Cr
         IComponent[] start =
         [
             new Button(r.Enabled ? "rt.disable" : "rt.enable", ButtonKind.Quiet) { FormId = "toggle-form", IconName = r.Enabled ? "power" : "play" },
-            new LinkButton($"/routes/{r.Id}/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash },
+            new Button("common.delete", ButtonKind.QuietDanger) { FormId = "delete-form", IconName = Ic.Trash },
         ];
+        var facts = _facts is null ? null : new IComponent[] { new Card("rt.facts", RouteFactsView.Of(_facts)) };
+        var delete = new Form($"/routes/{r.Id}/delete", new HiddenField("next", "/routes")) { Id = "delete-form", Layout = "" };
         if (r.MadeBy is not null)
         {
-            page.AddDialog(new DialogCard("route.edit", "/routes", [new AppRouteView(_route, _domains), toggle], start, [new LinkButton("/routes", "common.close", ButtonKind.Primary) { IconName = Ic.X }]));
+            page.AddDialog(new DialogCard("route.edit", "/routes", [.. facts ?? [], new AppRouteView(_route, _domains), toggle, delete], start, [new LinkButton("/routes", "common.close", ButtonKind.Primary) { IconName = Ic.X }]));
             return;
         }
-        var dialog = RouteForm.Dialog("route.edit", $"/routes/{r.Id}", "/routes", Form, RouteDraft.Of(r), _domains, start, toggle);
+        var dialog = RouteForm.Dialog("route.edit", $"/routes/{r.Id}", "/routes", Form, RouteDraft.Of(r), _domains, start, facts ?? [], toggle, delete);
         page.AddDialog(dialog);
     }
 
