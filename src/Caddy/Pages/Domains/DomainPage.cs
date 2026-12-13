@@ -47,10 +47,11 @@ public sealed class DomainPage(ReadDomainRoutes readRoutes, ReadDnsTab readDns, 
     {
         DomainFrame.Add(page, _routes.Head, _canEdit);
         page.Add(RoutesPendingPart.Bar());
-        if (_dns is not null) page.Add(DomainDnsSection.Build(_dns, _canWriteDns, _canEdit, Form, _query, _after, _refresh));
         page.Add(DomainCertsSection.Build(_routes.Head));
         if (_ddns is not null) page.Add(DomainDdnsSection.Build(_ddns, _canWriteDns, _here));
         page.Add(DomainRoutesSection.Build(_routes, _canEdit));
+        // the records come last: they arrive after the page in a box of fixed height that is seldom their real height, and nothing may lie below them to move (SHELL-02)
+        if (_dns is not null) page.Add(DomainDnsSection.Build(_dns, _canWriteDns, _canEdit, Form, _query, _after, _refresh));
     }
 }
 
