@@ -130,7 +130,7 @@ public class ProtectionPageTests
     }
 
     [Fact]
-    public async Task The_blocks_go_on_by_cursor_twenty_five_to_a_page_and_the_last_page_has_no_link()
+    public async Task The_blocks_go_on_by_cursor_ten_to_a_page_and_the_last_page_has_no_link()
     {
         await using var kit = await AppKit.StartAsync(background: false);
         var admin = await kit.AdminAsync();
@@ -256,21 +256,21 @@ public class ProtectionPageTests
     }
 
     [Fact]
-    public async Task The_events_come_newest_first_twenty_five_to_a_page_with_what_they_were()
+    public async Task The_events_come_newest_first_ten_to_a_page_with_what_they_were()
     {
         await using var kit = await AppKit.StartAsync(background: false);
         var admin = await kit.AdminAsync();
         var now = DateTimeOffset.UtcNow;
         for (var i = 0; i < 60; i++) await EventAsync(kit, i % 3 == 0 ? "rate_limit" : i % 3 == 1 ? "blocked" : "list_block", "203.0.113." + (i + 1), now.AddMinutes(-i), host: "host" + i + ".example.com");
         var first = (await kit.VisitAsync("/protection/events", admin)).Html;
-        Assert.Equal(25, Regex.Matches(first, "<tr class=\"t-row").Count);
-        Assert.Contains("203.0.113.1<", first); Assert.DoesNotContain("203.0.113.26<", first);
+        Assert.Equal(10, Regex.Matches(first, "<tr class=\"t-row").Count);
+        Assert.Contains("203.0.113.1<", first); Assert.DoesNotContain("203.0.113.11<", first);
         Assert.Contains("over the rate limit", Flat(first)); Assert.Contains("refused: blocked", Flat(first));
         var next = Regex.Match(first, "href=\"(/protection/events\\?after=[^\"]+)\"").Groups[1].Value.Replace("&amp;", "&");
         var second = (await kit.VisitAsync(next, admin)).Html;
-        Assert.Contains("203.0.113.26<", second); Assert.DoesNotContain("203.0.113.25<", second);
-        var third = Regex.Match(second, "href=\"(/protection/events\\?after=[^\"]+)\"").Groups[1].Value.Replace("&amp;", "&");
-        var last = (await kit.VisitAsync(third, admin)).Html;
+        Assert.Contains("203.0.113.11<", second); Assert.DoesNotContain("203.0.113.10<", second);
+        var last = second;
+        for (var page = 3; page <= 6; page++) last = (await kit.VisitAsync(Regex.Match(last, "href=\"(/protection/events\\?after=[^\"]+)\"").Groups[1].Value.Replace("&amp;", "&"), admin)).Html;
         Assert.Contains("203.0.113.60<", last); Assert.DoesNotContain("rel=\"next\"", last);
         // two events of the same moment are not lost at a page border
         await kit.Data.ExecAsync("delete from security_events", default);

@@ -156,7 +156,7 @@ public sealed record EventsPageData(IReadOnlyList<EventRow> Rows, string? Next);
 [Tool]
 public sealed class ReadEventsPage : Service<PageIn, EventsPageData>
 {
-    public const int PerPage = 25;
+    public const int PerPage = 10;
 
     public override ServiceInfo Info => new(Op.Read, "protection.read", Area.Admin);
 
