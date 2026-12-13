@@ -1,23 +1,21 @@
 # Caddy
 
-Run your home server's websites from your phone. Caddy gives each of your services a proper web address with a valid certificate, keeps strangers out where you want that, and shows you who knocks. It is a friendly face for the [Caddy](https://caddyserver.com) web server: you click, it writes the setup, checks it and puts it live.
+Give every service on your home server a proper web address with a lock in the browser, keep strangers out, and see who knocks, all from your phone or desktop. It is a friendly face for the [Caddy](https://caddyserver.com) web server: you click, it checks the change and puts it live.
 
 ![The overview page: the proxy is running, requests today, protection, certificates and DDNS](docs/screenshots/overview-wide-light.png)
 
-*Screenshots show a made-up setup (example.com, example.org, documentation addresses) on the test stack, see [docs/screenshots](docs/screenshots/README.md).*
+*Screenshots show a made-up setup (example.com, example.org, documentation addresses).*
 
 ## What it does
 
-- **A web address for every service.** `photos.example.com` opens your photo app, `media.example.com` your media server. Add one in under a minute; the certificate for the lock in the browser comes by itself and is renewed before it runs out.
+- **A web address for every service.** `photos.example.com` opens your photo app, `media.example.com` your media server. Add one in under a minute; the lock in the browser comes by itself and is renewed before it runs out.
 - **Nothing breaks by accident.** You see in plain words what will change before it goes live. If something goes wrong, the old state comes back by itself, and you can return to any earlier state with one tap.
-- **Only you get in, where you want that.** Put a sign-in in front of any address: visitors have to sign in with your account and authenticator app before they reach the service.
-- **Keep unwanted visitors out.** Block an address for a while or for good, let the app suggest blocks for scanners and floods, switch on two well-known lists of bad networks, or block whole countries. Your own devices always get through.
+- **Only you get in, where you want that.** Put a sign-in in front of any address, or open it to your home network only: everyone else is turned away.
+- **Keep unwanted visitors out.** Block an address for a while or for good, let the app suggest blocks for scanners and floods, switch on well-known lists of bad networks, or block whole countries. Your own devices always get through.
 - **See who visits.** Requests, errors and traffic per day and per service, the busiest pages, the slowest answers, where visitors come from, and a live view of what is happening right now.
 - **Your home address, always right.** If your internet provider changes your home address, the app updates your domain's records by itself. You can also see and change those records here.
-- **Works with your other apps.** Apps of the same family can ask for their own web address, only within the limits you set.
+- **Works with your other apps.** Apps you install can ask for their own web address, only within the limits you set, and you see at once which service does not answer.
 - **On the phone and the desktop**, light and dark, in German and English.
-
-How each of these works inside is described in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 <p>
   <img src="docs/screenshots/routes-wide-light.png" alt="Routes grouped by domain, with the routes an app asked for, one with sign-in and a fixed answer" width="49%">
@@ -39,7 +37,7 @@ How each of these works inside is described in [docs/ARCHITECTURE.md](docs/ARCHI
 
 ## Install
 
-You need Docker with Compose. The stack is three containers: this app, its PostgreSQL, and Caddy itself in an image that has two extra modules (the limiter and the DNS challenge for the provider). Save this as `docker-compose.yml` in a clone of this repository and start it:
+You need a machine with Docker and Compose, and a domain whose records you can change. Clone this repository, save this as `docker-compose.yml` in it and start it. It runs three containers: the app, its database and the proxy.
 
 ```yaml
 name: caddy
@@ -94,7 +92,7 @@ docker compose logs caddy-app     # the setup code is in here
 ```
 
 1. Open `http://localhost:8080`. The setup assistant asks for the **setup code** from the log and creates the first account (password, authenticator app, recovery codes).
-2. **Connect a DNS provider** (page Providers): the customer number and the API key and password of your provider. Today that is [netcup](https://www.netcup.com); the app tests the login and a harmless write before it trusts it. Wildcard certificates and the DNS pages need it.
+2. **Connect a DNS provider** (page Providers): the customer number and the API key and password of your provider. Today that is [netcup](https://www.netcup.com); the app tests the login before it trusts it. Certificates for a whole domain and the DNS pages need it.
 3. **Add a domain** (page Domains), choose "wildcard" or "single", and set an e-mail for the certificate authority in Settings.
 4. **Add a route** (the button on the Routes page), then **review and apply**. The first apply also starts the certificate order.
 
@@ -106,9 +104,12 @@ The interface should not be open on the internet as plain HTTP. Make a route to 
 
 ## More
 
-- How it is built and how to work on it: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)
-- The design, step by step: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- How each part works: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- Protection, certificates and DNS in detail: [docs/SCOPE.md](docs/SCOPE.md)
+- A hardened setup for the internet: [deploy/stack/docker-compose.yml](deploy/stack/docker-compose.yml)
+- Working on the code: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)
 - Decisions and their reasons: [docs/DECISIONS.md](docs/DECISIONS.md)
+- The screenshots and how they are made: [docs/screenshots](docs/screenshots/README.md)
 - What changed in each version: [CHANGELOG.md](CHANGELOG.md)
 - The rules of the app family: [base/RULES.md](base/RULES.md)
 
