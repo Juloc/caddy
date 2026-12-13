@@ -107,7 +107,8 @@ public class LiveChannelTests
     [Fact]
     public async Task A_person_may_have_four_streams_open_the_fifth_is_refused_and_a_closed_one_gives_its_place_back()
     {
-        await using var kit = await StartAsync();
+        // base's default is 12 streams a person since decision 526; the test sets the limit to four to keep the count small
+        await using var kit = await StartAsync(services => services.AddSingleton(new LiveOptions { PerPerson = 4 }));
         var admin = await kit.AdminAsync();
         var open = new List<SseStream>();
         try

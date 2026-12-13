@@ -22,18 +22,10 @@ public class LiveRowsTests
     public void A_row_of_the_log_says_what_was_asked_who_asked_and_how_long_it_took()
     {
         var row = LogFeed.Item(Line(404, "DE"));
-        Assert.Equal("GET app.example.com/p/1", row.Title);
-        Assert.Equal("2026-12-01T09:05:07Z", row.Time);                                                      // no zone: the moment, the page's script writes it in the person's zone
+        Assert.Equal(Words.Data("GET app.example.com/p/1"), row.Title);
+        Assert.Equal(new DateTimeOffset(2026, 12, 1, 9, 5, 7, TimeSpan.Zero), row.At);                         // the moment: base writes it in the viewer's zone (decision 598)
         Assert.Equal("404 · 198.51.100.7 \U0001F1E9\U0001F1EA DE · 42 ms", row.Meta);
         Assert.Equal("200 · 198.51.100.7 · 42 ms", LogFeed.Item(Line(200)).Meta);                              // no country, no flag
-    }
-
-    [Fact]
-    public void The_time_of_a_row_is_written_in_the_zone_it_is_given()
-    {
-        var berlin = TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin");
-        Assert.Equal("10:05:07", LogFeed.Item(Line(200), berlin).Time);
-        Assert.Equal("09:05:07", LogFeed.Item(Line(200), TimeZoneInfo.Utc).Time);
     }
 
     [Theory]
@@ -49,11 +41,11 @@ public class LiveRowsTests
         var en = Sets["en"];
         var one = new Change("route.added", "wiki.example.com", [], null, null, "host:80");
         var other = new Change("route.added", "blog.example.com", [], null, null, "host:81");
-        Assert.Equal("Moved the wiki", RevisionFeed.Item(en, Revision("Moved the wiki", changes: one)).Title);
-        Assert.Equal("wiki.example.com", RevisionFeed.Item(en, Revision(changes: one)).Title);
-        Assert.Equal("2 changes", RevisionFeed.Item(en, Revision(changes: [one, other])).Title);
-        Assert.Equal("Back to an earlier state", RevisionFeed.Item(en, Revision(kind: "back_to")).Title);
-        Assert.Equal("2 Änderungen", RevisionFeed.Item(Sets["de"], Revision(changes: [one, other])).Title);
+        Assert.Equal(Words.Data("Moved the wiki"), RevisionFeed.Item(en, Revision("Moved the wiki", changes: one)).Title);
+        Assert.Equal(Words.Data("wiki.example.com"), RevisionFeed.Item(en, Revision(changes: one)).Title);
+        Assert.Equal(Words.Data("2 changes"), RevisionFeed.Item(en, Revision(changes: [one, other])).Title);
+        Assert.Equal(Words.Data("Back to an earlier state"), RevisionFeed.Item(en, Revision(kind: "back_to")).Title);
+        Assert.Equal(Words.Data("2 Änderungen"), RevisionFeed.Item(Sets["de"], Revision(changes: [one, other])).Title);
     }
 
     [Theory]
@@ -62,7 +54,7 @@ public class LiveRowsTests
     {
         var row = RevisionFeed.Item(Sets["en"], Revision(state: state));
         Assert.Equal(tone, row.Tone);
-        Assert.StartsWith("Test Admin · ", row.Sub);
+        Assert.Contains("Test Admin · ", row.Sub.ToString());
         Assert.Equal("01.12.2026 09:05", RevisionFeed.Time(Sets["de"], At));
     }
 }

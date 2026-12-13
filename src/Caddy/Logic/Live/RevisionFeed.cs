@@ -14,7 +14,7 @@ public static class RevisionFeed
     {
         var tone = r.State switch { "applied" => FeedTone.Ok, "rolled_back" => FeedTone.Warn, "applying" => FeedTone.Info, _ => FeedTone.Danger };
         var state = texts.TryGet("rev.state." + r.State, out var s) ? Encoding.UTF8.GetString(s) : r.State;
-        return new FeedItem(Title(texts, r), tone, Pages.RevisionWords.Actor(texts, r.ActorName) + " · " + state, Time(texts, r.CreatedAt));
+        return new FeedItem(Words.Data(Title(texts, r)), tone, Words.Data(Pages.RevisionWords.Actor(texts, r.ActorName) + " · " + state), r.CreatedAt);
     }
 
     public static string Time(TextSet texts, DateTimeOffset at)
