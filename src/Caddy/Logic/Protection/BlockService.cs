@@ -236,7 +236,7 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
         var fixedKeys = signIns is null ? [] : await signIns.FixedKeysAsync(ct);
         var rows = await db.QueryAsync("select address::text, expires_at, reason from blocks where released_at is null and expires_at > $1", r => (Address: Host(r.GetString(0)), Expires: r.Time(1), Reason: r.GetString(2)), ct, now);
         // an IPv6 block is written as its /64 key; the fixed list is never written as a block, whatever the table says
-        var active = rows.Where(x => AddressRules.Normalize(x.Address) is { } ip && !AddressRules.InNetworks(ip, s.Allowlist) && !trusted.Contains(AddressRules.PrefixKey(ip)) && !fixedKeys.Contains(AddressRules.PrefixKey(ip)))
+        var active = rows.Where(x => AddressRules.Normalize(x.Address) is { } ip && !AddressRules.InNetworks(ip, s.Allowlist) && !(s.TrustedProxies is { Count: > 0 } tp && AddressRules.InNetworks(ip, tp)) && !trusted.Contains(AddressRules.PrefixKey(ip)) && !fixedKeys.Contains(AddressRules.PrefixKey(ip)))
             .Select(x => new BlockLine(AddressRules.KeyOfText(x.Address), x.Expires, x.Reason)).ToList();
         // never banned nor limited by the module (the owner, 2026-11-30: an exception or a signed-in device was still stopped by the rate limiter): the exceptions and the owner's own addresses
         var (always, noLimit) = ChooseLines(trusted, fixedKeys, ownerKeys);

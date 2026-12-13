@@ -153,6 +153,17 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
     }
 
     [Fact]
+    public async Task A_front_proxy_is_dropped_from_the_file_when_the_sync_runs_after_it_was_named()
+    {
+        await Setup();
+        Assert.True((await Block("198.51.100.50")).Ok);
+        Assert.Contains("198.51.100.50|", FileText());
+        await _settings.SetInstanceAsync(ProtectionSettings.GuardTrusted, """["198.51.100.50"]""");           // the proxies' save
+        await _blocks.SyncFileAsync(default);
+        Assert.DoesNotContain("198.51.100.50", FileText());
+    }
+
+    [Fact]
     public async Task Taking_a_release_back_runs_the_same_checks_as_a_new_block_and_works_for_ten_minutes()
     {
         await Setup();

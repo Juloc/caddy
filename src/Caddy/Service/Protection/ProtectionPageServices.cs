@@ -334,7 +334,7 @@ internal static class AreaSettings
 
 /// <summary>Saves the rules of protection, the limiter's numbers and the list of addresses that are exempt (the keys <c>protection.*</c> and <c>guard.*</c> only).</summary>
 [NoTool("changes the proxy's setup or its data; a person decides")]
-public sealed class SaveProtectionSettings(SettingRules rules, SettingsStore store) : Service<SaveSettingsInput, None>
+public sealed class SaveProtectionSettings(SettingRules rules, SettingsStore store, BlockService blocks) : Service<SaveSettingsInput, None>
 {
     private static bool InArea(string key) => key.StartsWith("protection.", StringComparison.Ordinal) || key.StartsWith("guard.", StringComparison.Ordinal);
 
@@ -346,6 +346,7 @@ public sealed class SaveProtectionSettings(SettingRules rules, SettingsStore sto
     {
         var (keys, values, _) = AreaSettings.Clean(rules, c.In, InArea);
         await AreaSettings.WriteAsync(store, keys, values, c.Ct);
+        if (keys.Contains(ProtectionSettings.GuardTrusted)) await blocks.SyncFileAsync(c.Ct);   // a front proxy is never written as a block: the guard's file is written again
         return new None();
     }
 }
