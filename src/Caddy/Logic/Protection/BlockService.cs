@@ -24,10 +24,12 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
     public string? FileError { get; private set; }
     private DateTimeOffset? _nextExpiry; private bool _dirty = true;
 
-    private const string Columns = "id, address::text, reason, source, rule, rule_numbers, created_at, expires_at, released_at, actor_name, exists (select 1 from block_trusted t where t.address = blocks.address)";
-    private BlockView Read(NpgsqlDataReader r) => new(r.GetGuid(0), Host(r.GetString(1)), r.GetString(2), r.GetString(3), r.TextOrNull(4), r.GetFieldValue<int[]>(5), r.Time(6), r.Time(7), r.IsDBNull(8) ? null : r.Time(8), r.TextOrNull(9),
-        r.IsDBNull(8) && r.Time(7) > clock.GetUtcNow(), r.GetBoolean(10), Caddy.Shield.CountryLookup.Of(r.GetString(1)));
-    private static string Host(string inet) => inet.Contains('/') ? inet[..inet.IndexOf('/')] : inet;
+    /// <summary>The columns of a block and the reader that goes with them: the one source for the service and the page's services.</summary>
+    public const string Columns = "id, address::text, reason, source, rule, rule_numbers, created_at, expires_at, released_at, actor_name, exists (select 1 from block_trusted t where t.address = blocks.address)";
+    public static BlockView ReadBlock(NpgsqlDataReader r, DateTimeOffset now) => new(r.GetGuid(0), Host(r.GetString(1)), r.GetString(2), r.GetString(3), r.TextOrNull(4), r.GetFieldValue<int[]>(5), r.Time(6), r.Time(7), r.IsDBNull(8) ? null : r.Time(8), r.TextOrNull(9),
+        r.IsDBNull(8) && r.Time(7) > now, r.GetBoolean(10), Caddy.Shield.CountryLookup.Of(r.GetString(1)));
+    private BlockView Read(NpgsqlDataReader r) => ReadBlock(r, clock.GetUtcNow());
+    public static string Host(string inet) => inet.Contains('/') ? inet[..inet.IndexOf('/')] : inet;
 
     /// <summary>
     /// Why an address must never be blocked, whoever asks (a person, a rule, an import): the settings' own list, the never-block list or the owner's fixed list of own addresses (IPv6 by /64). Null when it may be blocked.
