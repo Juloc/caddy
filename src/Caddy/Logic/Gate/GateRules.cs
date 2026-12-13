@@ -12,6 +12,9 @@ public static class GateRules
     /// <summary>A nonce as <c>Ids.Token(32)</c> makes it: 43 characters of base64url. What a browser sends back is checked before it is reused.</summary>
     public static bool IsNonce(string? s) => s is { Length: 43 } && s.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
 
+    /// <summary>May a GET at <c>/__gate/out</c> end the session? Only when the browser says it is not cross-site: <c>Sec-Fetch-Site</c> missing (an old client, a plain link typed by hand), <c>same-origin</c> or <c>none</c> (typed or bookmarked). <c>cross-site</c> and <c>same-site</c> only get the redirect, so another page cannot sign the person out with an image or a link.</summary>
+    public static bool MayEndSession(string? secFetchSite) => string.IsNullOrEmpty(secFetchSite) || secFetchSite is "same-origin" or "none";
+
     /// <summary>
     /// The path to continue to after the sign-in. It must be a plain path of this host: it starts with one '/', not with '//' or '/\', has no
     /// control character and no backslash, and is not longer than 2000. Anything else becomes '/'.

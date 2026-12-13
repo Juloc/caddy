@@ -70,8 +70,12 @@ internal static class GateEndpoints
 
         app.MapGet(Prefix + "/out", async (GateService gate, HttpContext ctx) =>
         {
-            await gate.EndAsync(Cookie(ctx, GateRules.SessionCookie), ctx.RequestAborted);
-            ClearCookie(ctx, GateRules.SessionCookie);
+            // a cross-site GET (an image, a link on another page) only gets the redirect; it never signs the person out
+            if (GateRules.MayEndSession(ctx.Request.Headers["Sec-Fetch-Site"].FirstOrDefault()))
+            {
+                await gate.EndAsync(Cookie(ctx, GateRules.SessionCookie), ctx.RequestAborted);
+                ClearCookie(ctx, GateRules.SessionCookie);
+            }
             return Results.Redirect("/");
         });
     }

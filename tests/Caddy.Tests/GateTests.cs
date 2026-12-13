@@ -428,6 +428,16 @@ public class GateHostTests
         Assert.Equal(["p.example.com"], Changes.Warnings(null, snap).Where(w => w.Code == "host.mixed").Select(w => w.Subject).ToArray());
     }
 
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("", true)]
+    [InlineData("same-origin", true)]
+    [InlineData("none", true)]
+    [InlineData("cross-site", false)]
+    [InlineData("same-site", false)]
+    [InlineData("other", false)]
+    public void Only_a_request_that_is_not_cross_site_ends_the_session(string? site, bool ends) => Assert.Equal(ends, GateRules.MayEndSession(site));
+
     [Fact]
     public void A_cookie_is_read_by_its_exact_name()
     {
