@@ -96,4 +96,25 @@ public class OutboundTests
         var r = await new NetcupClient().LoginAsync(account, default);
         Assert.False(r.Ok); Assert.Equal("dns.provider_error", r.Error!.Code);
     }
+
+    [Fact]
+    public async Task A_provider_body_that_stalls_ends_the_call_within_the_timeout_and_frees_the_account_lock()
+    {
+        var calls = 0; var release = new TaskCompletionSource();
+        using var l = Listen(out var port, async c =>
+        {
+            if (Interlocked.Increment(ref calls) == 1) { c.Response.ContentLength64 = 1000; await c.Response.OutputStream.WriteAsync("{"u8.ToArray()); await c.Response.OutputStream.FlushAsync(); await release.Task; }
+            else { c.Response.OutputStream.Write("{\"status\":\"error\",\"shortmessage\":\"x\"}"u8); c.Response.Close(); }
+        });
+        var account = new DnsAccount(Guid.NewGuid(), "12345", $"http://127.0.0.1:{port}/", "k", "p", AllowPlainHttp: true);
+        var old = NetcupClient.CallTimeout; NetcupClient.CallTimeout = TimeSpan.FromMilliseconds(300);
+        try
+        {
+            var first = await new NetcupClient().LoginAsync(account, default).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal("dns.unreachable", first.Error!.Code);
+            var second = await new NetcupClient().LoginAsync(account, default).WaitAsync(TimeSpan.FromSeconds(5));   // would wait for ever if the lock were still held
+            Assert.Equal("dns.provider_error", second.Error!.Code);
+        }
+        finally { NetcupClient.CallTimeout = old; release.TrySetResult(); }
+    }
 }

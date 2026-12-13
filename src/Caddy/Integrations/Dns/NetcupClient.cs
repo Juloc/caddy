@@ -37,8 +37,14 @@ public sealed class NetcupClient : IDnsClient
         return p;
     }
 
-    private static async Task<(JsonNode? Body, Error? Error)> Call(HttpClient http, string endpoint, string action, JsonObject param, CancellationToken ct)
+    /// <summary>The whole of one call, the answer's body included (the client's own timeout ends with the headers). A stalled body would hold the account's lock for ever. Settable for the tests.</summary>
+    internal static TimeSpan CallTimeout = TimeSpan.FromSeconds(10);
+
+    private static async Task<(JsonNode? Body, Error? Error)> Call(HttpClient http, string endpoint, string action, JsonObject param, CancellationToken outer)
     {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(outer);
+        limit.CancelAfter(CallTimeout);
+        var ct = limit.Token;
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, endpoint) { Content = new StringContent(new JsonObject { ["action"] = action, ["param"] = param }.ToJsonString(), Encoding.UTF8, "application/json") };
@@ -54,7 +60,7 @@ public sealed class NetcupClient : IDnsClient
             var message = (body?["shortmessage"]?.GetValue<string>() ?? "").ToLowerInvariant();
             return (null, Fail(message.Contains("login") || message.Contains("credential") ? "dns.login_failed" : message.Contains("not found") ? "dns.zone_not_found" : message.Contains("many") ? "dns.rate_limited" : "dns.provider_error"));
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException) { return (null, Fail("dns.unreachable")); }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException or InvalidOperationException) { return (null, Fail("dns.unreachable")); }
     }
 
     /// <summary>Login, the work, logout, under the provider's lock. The work gets the session and gives a result; the logout happens whatever it gave.</summary>
