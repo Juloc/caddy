@@ -17,13 +17,16 @@ public sealed class SecretFiles(ProxyStore store, Caddy.Gate.GateService gate) :
     {
         var dir = settings.SecretDirectory;
         var previous = new Dictionary<string, string?>(StringComparer.Ordinal);   // what the files held before this sync (null = there was none)
+        var marker = Path.Combine(dir, PendingMarker);
+        var pendingBefore = false;   // an earlier apply wrote files and died before the load: Caddy has not read them
         try
         {
             if (!readOnly) Directory.CreateDirectory(dir);
+            pendingBefore = File.Exists(marker);
             var wanted = new HashSet<string>(StringComparer.Ordinal);
             foreach (var provider in data.Providers.Where(p => data.Domains.Any(d => d.Enabled && d.DnsProviderId == p.Id)))
             {
-                if (await store.SecretAsync(provider.Id, ct) is not { } secret) return Fail(dir, previous, new Error(ErrorKind.Failed, "secrets.unreadable", $"The secret of provider '{provider.Label}' cannot be read."));
+                if (await store.SecretAsync(provider.Id, ct) is not { } secret) return Fail(dir, previous, pendingBefore, new Error(ErrorKind.Failed, "secrets.unreadable", $"The secret of provider '{provider.Label}' cannot be read."));
                 if (readOnly)
                 {
                     if (!Same(dir, ConfigBuilder.SecretName(provider.Id, "KEY"), secret.ApiKey) || !Same(dir, ConfigBuilder.SecretName(provider.Id, "PASS"), secret.ApiPassword)) return new Error(ErrorKind.Conflict, "secrets.would_change", "A secret file would change.");
@@ -41,22 +44,27 @@ public sealed class SecretFiles(ProxyStore store, Caddy.Gate.GateService gate) :
             }
             if (readOnly) return new SecretSync(false, _ => Task.CompletedTask, _ => Task.CompletedTask);   // nothing was written, and no file nobody names is deleted either
             var stale = Directory.EnumerateFiles(dir).Where(f => IsOurs(Path.GetFileName(f)) && !wanted.Contains(Path.GetFileName(f))).ToList();
-            return new SecretSync(previous.Count > 0 || stale.Count > 0,
-                _ => { Restore(dir, previous); return Task.CompletedTask; },
-                _ => { foreach (var f in stale) File.Delete(f); if (stale.Count > 0) SyncDirectory(dir); return Task.CompletedTask; });
+            return new SecretSync(previous.Count > 0 || stale.Count > 0 || pendingBefore,
+                _ => { Restore(dir, previous); if (!pendingBefore) RemoveMarker(dir); return Task.CompletedTask; },   // a marker from an earlier apply stays: those files are still not loaded
+                _ => { foreach (var f in stale) File.Delete(f); if (stale.Count > 0) SyncDirectory(dir); RemoveMarker(dir); return Task.CompletedTask; });
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            return Fail(dir, previous, new Error(ErrorKind.Failed, "secrets.write_failed", e.Message));
+            return Fail(dir, previous, pendingBefore, new Error(ErrorKind.Failed, "secrets.write_failed", e.Message));
         }
     }
 
     private static bool Same(string dir, string name, string value) { var path = Path.Combine(dir, name); return File.Exists(path) && File.ReadAllText(path) == value; }
 
+    /// <summary>Written before the first file of a sync and removed when the apply ends (restored, or sealed): while it exists some file may be one Caddy has not loaded, so the next apply loads again.</summary>
+    internal const string PendingMarker = ".secrets-pending";
+
+    private static void RemoveMarker(string dir) { var path = Path.Combine(dir, PendingMarker); if (File.Exists(path)) File.Delete(path); }
+
     private static bool IsOurs(string name) => name.StartsWith("DNSP_", StringComparison.Ordinal) || name == "GATE_SECRET";
 
     /// <summary>A sync that stops half way puts back what it had changed.</summary>
-    private static Error Fail(string dir, Dictionary<string, string?> previous, Error error) { try { Restore(dir, previous); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* the original error is the one to report */ } return error; }
+    private static Error Fail(string dir, Dictionary<string, string?> previous, bool pendingBefore, Error error) { try { Restore(dir, previous); if (!pendingBefore) RemoveMarker(dir); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* the original error is the one to report */ } return error; }
 
     private static void Restore(string dir, Dictionary<string, string?> previous)
     {
@@ -75,6 +83,7 @@ public sealed class SecretFiles(ProxyStore store, Caddy.Gate.GateService gate) :
         var path = Path.Combine(dir, name);
         var before = File.Exists(path) ? File.ReadAllText(path) : null;
         if (before == value) return;
+        if (previous.Count == 0) File.WriteAllText(Path.Combine(dir, PendingMarker), "");   // before the first change, so a death after it is remembered
         previous[name] = before;
         Replace(dir, name, value);
         SyncDirectory(dir);
