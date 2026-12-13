@@ -2,11 +2,16 @@ name: build
 
 on:
   push:
-    branches: [main, dev]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+# A new push to the same branch or pull request cancels the old run. Pushes to main all run to the end.
+concurrency:
+  group: build-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -16,7 +21,8 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
-      - name: Build
-        run: dotnet build Caddy.slnx
+      # The same check a builder runs locally (TEST-03); it starts its own throwaway PostgreSQL with Docker.
+      - name: The quick check (build, rules, tests, page budgets)
+        run: base/tools/check.sh --quick
       - name: Image
         run: docker build -t caddy:ci .
