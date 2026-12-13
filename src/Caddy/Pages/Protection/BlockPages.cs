@@ -85,7 +85,14 @@ public sealed class BlockReopenPage(ReopenBlock reopen) : Page
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var result = await c.Run(reopen, new ById(c.RouteGuid("id") ?? Guid.Empty));
-        return PageResult.Redirect("/protection", result.Ok ? "prot.reopened" : "prot.reopen_gone");
+        if (result.Ok) return PageResult.Redirect("/protection", "prot.reopened");
+        return PageResult.Redirect("/protection", result.Error!.Code switch
+        {
+            "block.reopen_old" => "prot.reopen_old",
+            "block.exists" => "prot.reopen_exists",
+            "block.allowlisted" or "block.trusted" or "block.fixed" => "prot.reopen_protected",
+            _ => "prot.reopen_gone",
+        });
     }
 }
 
