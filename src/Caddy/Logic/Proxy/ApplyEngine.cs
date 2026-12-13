@@ -105,7 +105,8 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
         var normal = Canonical.Normalize(config);
         var load = await gateway.LoadAsync(normal, false, ct, settings.AdminSocket);
         var ok = load.Outcome == LoadOutcome.Loaded && await gateway.ReadConfigAsync(ct, settings.AdminSocket) is { Ok: true } again && Canonical.Digest(Canonical.Normalize(again.Value)) == Canonical.Digest(normal) && (!ConfigBuilder.HasCanary(normal) || await gateway.CanaryAsync(settings, ct));
-        if (ok) { await revisions.SealAppliedAsync(before!.Value, Canonical.Digest(normal), ct); await revisions.SetStateAsync(interrupted.Id, "rolled_back", code, "The apply was cut off in its watch and was rolled back.", ct); }
+        // the live pointer never moved (the watch comes before the seal), so the earlier revision is still the live one: no seal, which would also clear what a tool staged
+        if (ok) await revisions.SetStateAsync(interrupted.Id, "rolled_back", code, "The apply was cut off in its watch and was rolled back.", ct);
         else await revisions.SetStateAsync(interrupted.Id, "failed", code, "The apply was cut off in its watch and the rollback failed.", ct);
         return true;
     }

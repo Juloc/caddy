@@ -218,6 +218,18 @@ public class ApplyTests
     }
 
     [Fact]
+    public async Task The_rollback_of_a_cut_off_watch_does_not_seal_the_earlier_revision_again()
+    {
+        var (earlier, cut) = await CutOffInWatch();
+        var seals = _rev.Seals;   // a seal also clears what a tool staged (tool_staged)
+        await _engine.ReconcileAsync(_gw.Running!, CancellationToken.None);
+        Assert.Equal("rolled_back", _rev.Get(cut).State);
+        Assert.Equal(seals, _rev.Seals);
+        Assert.Equal(earlier, _rev.LiveId);
+        Assert.Equal(Canonical.Normalize(_rev.Items.Single(i => i.Rev.Id == earlier).Config!), _gw.Running);
+    }
+
+    [Fact]
     public async Task A_rollback_that_fails_ends_failed_and_shows_a_banner_state()
     {
         await Apply();
