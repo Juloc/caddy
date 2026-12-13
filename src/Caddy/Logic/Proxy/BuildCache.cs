@@ -21,7 +21,9 @@ public static class BuildCache
 
     public static Result<ProxyConfig> Build(Snapshot data, ProxySettings settings)
     {
-        var key = Canonical.Digest(JsonSerializer.Serialize(data, Changes.Json) + "\n" + JsonSerializer.Serialize(settings, Changes.Json));
+        // the ranges of the shield are not part of the stored form ([JsonIgnore]) and a placeholder drops the digests that stand for them: whether there are any is part of the key
+        var shield = settings.Shield;
+        var key = Canonical.Digest(JsonSerializer.Serialize(data, Changes.Json) + "\n" + JsonSerializer.Serialize(settings, Changes.Json) + "\n" + (shield?.ListRanges.Count ?? 0) + "/" + (shield?.CountryRanges.Count ?? 0));
         lock (Gate)
             if (Items.FindIndex(i => i.Key == key) is >= 0 and var at) { var hit = Items[at]; Items.RemoveAt(at); Items.Add(hit); return hit.Config; }
         var built = ConfigBuilder.Build(data, settings);
