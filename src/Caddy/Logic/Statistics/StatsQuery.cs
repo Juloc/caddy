@@ -95,7 +95,8 @@ public sealed class StatsQuery(StatsStore store, TimeProvider clock)
             var hostPart = h is null ? "" : " and host = ?";
             object[] a = h is null ? [StatsStore.Ts(from), hideOwn, hideBlocked] : [StatsStore.Ts(from), hideOwn, hideBlocked, h];
             paths = StatsStore.Query(c, $"select key, sum(requests)::bigint, sum(bytes)::bigint, host from daily_top where kind = 1 and day >= cast(? as date) and no_own = ? and no_blocked = ?{hostPart} group by host, key order by 2 desc, 4, 1 limit 10", x => new TopRow(x.GetString(0), x.GetInt64(1), x.GetInt64(2), 0, x.GetString(3)), a);
-            clients = StatsStore.Query(c, "select key, sum(requests)::bigint, sum(bytes)::bigint from daily_top where kind = 3 and day >= cast(? as date) and no_own = ? and no_blocked = ? group by key order by 2 desc, 1 limit 10", x => new TopRow(x.GetString(0), x.GetInt64(1), x.GetInt64(2), 0), [StatsStore.Ts(from), hideOwn, hideBlocked]);
+            // the client lists of a day are not kept per host: with a host asked they would be the clients of all hosts, so there is no list
+            clients = h is not null ? [] : StatsStore.Query(c, "select key, sum(requests)::bigint, sum(bytes)::bigint from daily_top where kind = 3 and day >= cast(? as date) and no_own = ? and no_blocked = ? group by key order by 2 desc, 1 limit 10", x => new TopRow(x.GetString(0), x.GetInt64(1), x.GetInt64(2), 0), [StatsStore.Ts(from), hideOwn, hideBlocked]);
             slow = StatsStore.Query(c, $"select key, bytes, millis, host from daily_top where kind = 2 and day >= cast(? as date) and no_own = ? and no_blocked = ?{hostPart} order by millis desc, host, key limit 10", x => new TopRow(x.GetString(0), 1, x.GetInt64(1), x.GetInt32(2), x.GetString(3)), a);
         }
         var early = StatsStore.Scalar<string>(c, "select value from meta where key = 'condensed_early'") == "1";

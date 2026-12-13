@@ -116,7 +116,8 @@ public sealed class ReadRoutes(TargetView targets) : Service<RouteListQuery, Rou
             await pre.RunAsync(c.Ct);
             waiting = RoutePending.Ids(current.Items, [.. live.Items.Select(RoutePending.FromJson).OfType<RouteData>()], names.Items);
         }
-        string?[] cursor = Cursor.TryDecode(c.In.After, 6, out var parts) ? parts : new string?[6];
+        // a cursor that is not one of ours (a number that is none) is no cursor: the first page, not a failure
+        string?[] cursor = Cursor.TryDecode(c.In.After, 6, out var parts) && int.TryParse(parts[1], System.Globalization.CultureInfo.InvariantCulture, out _) && int.TryParse(parts[3], System.Globalization.CultureInfo.InvariantCulture, out _) ? parts : new string?[6];
         var batch = c.Sql.Batch();
         // the filter "down" is the statement's "ids that are given" filter with the ids of the routes that do not answer
         var window = batch.Add(RouteRows.Window, RouteRows.ReadRow, q.Length == 0 ? null : q, filter == "down" ? "wait" : filter, (object)(filter == "down" ? down : waiting).ToArray(),
@@ -152,7 +153,7 @@ public sealed class ReadRoute : Service<ById, RouteWithApp>
 [NoTool("the panel of one route; ReadRoute gives the data")]
 public sealed class ReadRouteFacts(TargetView targets, Caddy.Statistics.AccessLogReader reader) : Service<ById, RouteFacts>
 {
-    public override ServiceInfo Info => new(Op.Read, "proxy.read");
+    public override ServiceInfo Info => new(Op.Read, "proxy.read", Area.Admin);   // it carries the last requests of the host with the client addresses
 
     protected override async ValueTask<Result<RouteFacts>> Run(Call<ById> c)
     {
@@ -360,6 +361,9 @@ public sealed class RestoreRoutes : Service<BinBatch, Changed>
 
     protected override async ValueTask<Result<Changed>> Run(Call<BinBatch> c)
     {
+        // R8 (latent): the bin keeps the whole row as json (to_jsonb), and jsonb_populate_record fills a column that did not exist then with NULL. A migration that adds a NOT NULL column
+        // to routes (or app_grants, see AppStore's restore) without a default would make this insert fail for every row still in the bin (30 days): such a migration must patch
+        // bin_items.payload in the same step (set the new key for kind = 'route' / 'app_grant'). Docs: LESSONS.md.
         try
         {
             var n = (await c.Tx.QueryAsync(

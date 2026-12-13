@@ -78,7 +78,7 @@ public static class AccessLine
             return new AccessEvent(ts, Caddy.Protection.SafeText.Clean(client, 64), Caddy.Protection.SafeText.Clean(host, 253).ToLowerInvariant(), Method(method), Caddy.Protection.SafeText.Clean(Shorten(uri), 130), Caddy.Protection.SafeText.Clean(uri, MaxPath), status, bytes, ms, Caddy.Protection.SafeText.Clean(ua, 200), Caddy.Protection.SafeText.Clean(type, 80))
             { Refused = Refusal.Known(Header(root, "resp_headers", Refusal.Header)), Location = LocationPath(Header(root, "resp_headers", "Location")) };
         }
-        catch (JsonException) { return null; }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or ArgumentOutOfRangeException) { return null; }   // a field of the wrong type (GetString) or a time out of range is an unparsed line, not a failed cycle
     }
 
     /// <summary>The Location of a redirect without its query and fragment (a query can carry a secret), clipped; null when there is none.</summary>
