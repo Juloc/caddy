@@ -9,13 +9,16 @@ Every session updates this page at the end of its work. Short on purpose; the fu
 - **Checked:** full check green with walkthrough (1176 views; only time faults under load, statistics pages 77 to 201 ms, not a gate); the switch from 1.0.0-dev.2 with demo data to `dev` on the same database (18 routes, 2 domains kept, one new migration, healthy) and back to 1.0.0-dev.2 (healthy). Light review of round 3 (no high; five fixes, each verified).
 - **Not checked:** the undo links and the at-once apply in a real browser against a real proxy; Caddy inside the JulOS desk window; a fresh install from the store (refused by design: the fixed addresses come from the running proxy).
 
+## Ready for release?
+
+**No.** No release while any stopgap is in the app (the owner, 13 December): 9 wait for base parts, 1 is Caddy's own (the stores, step 2). No tag per fix; a dev pre-release only when another repository needs one. Design pictures go to the coordinator, the owner looks when he has time (sent on 13 December: routes, a route on the phone, a domain page, Schutz → Regeln).
+
 ## Next step, in order
 
-1. Owner: look at the pictures of the changed pages (his yes before a release); deploy `dev` as 1.0.0-dev.3 only with his yes.
-2. Stopgaps (the owner's order of 13 December: none in a release): 9 wait for base parts (list in `handover/base-asks.md`, "Stopgaps to replace"; base tells each tag), switch to each as it lands and remove Caddy's copy.
-3. The stores onto the request's connection ([PLAN-STORES.md](PLAN-STORES.md)): waits for base ask 10 (a shared read interface of `SqlScope` and `SqlTx`); then slices Apps, Protection, DNS in parallel, then Proxy.
-4. The route tools into the base's AI-changes part (TOOL-06) after the stores.
-5. Renew the screenshots (`dev/screenshots.sh`; the list is in the README branch's report: domain, protection, routes, statistics, overview, apps); then 1.0 with the owner's yes, and the public repository from a fresh history after a scan.
+1. Stopgaps (the owner's order of 13 December: none in a release): 9 wait for base parts (list in `handover/base-asks.md`, "Stopgaps to replace"; base tells each tag), switch to each as it lands and remove Caddy's copy.
+2. The stores onto the request's connection ([PLAN-STORES.md](PLAN-STORES.md)): waits for base ask 10 (a shared read interface of `SqlScope` and `SqlTx`); then slices Apps, Protection, DNS in parallel, then Proxy.
+3. The route tools into the base's AI-changes part (TOOL-06) after the stores.
+4. Renew the screenshots (`dev/screenshots.sh`; the list is in the README branch's report: domain, protection, routes, statistics, overview, apps); then 1.0 with the owner's yes, and the public repository from a fresh history after a scan.
 
 ## How to start, test, publish
 
