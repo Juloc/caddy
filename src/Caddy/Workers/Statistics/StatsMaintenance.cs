@@ -23,8 +23,9 @@ public sealed class StatsMaintenance(StatsStore stats, SettingsStore settings, T
     {
         var s = StatsSettings.Read(await settings.GetInstanceAsync(ct));
         if (!s.Enabled) return;
-        await stats.DropOldDaysAsync(ct);
         var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        await stats.MakeTopListsAsync(today, ct);   // first: both the age limit and the ceiling delete single requests, and a finished day's top lists are made from them
+        await stats.DropOldDaysAsync(ct);
         var foldDue = forceFold || clock.GetUtcNow().UtcDateTime.Hour >= 3 && await stats.MetaAsync("last_fold", ct) != today.ToString("O");
         await stats.EnforceCeilingAsync(s.CeilingBytes, foldDue, ct);
         if (foldDue) await stats.SetMetaAsync("last_fold", today.ToString("O"), ct);

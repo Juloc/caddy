@@ -96,6 +96,27 @@ public sealed class StatsReaderFixTests : IClassFixture<TestDb>, IDisposable
         Assert.Equal(TodayCounters.MaxHosts + 1, c.Hosts().Count);
         Assert.Equal(10, c.Snapshot(StatsStore.OtherHost).Requests);
     }
+
+    [Fact]
+    public async Task The_maintenance_makes_the_top_lists_before_it_deletes_old_requests()   // R6
+    {
+        _t.SkipIfMissing();
+        Directory.CreateDirectory(_dir);
+        await _t.Db.ExecAsync("truncate domains, dns_providers cascade", default);
+        await _t.Db.ExecAsync("truncate instance_settings", default);
+        var clock = new ManualTime(DateTimeOffset.UtcNow);
+        var d = Guid.NewGuid();
+        await _t.Db.ExecAsync("insert into domains (id, name, cert_plan, cover_apex, challenge, enabled) values ($1, 'example.com', 'single', true, 'http', true)", default, d);
+        await _t.Db.ExecAsync("insert into routes (id, domain_id, label, path_prefix, kind, upstream_host, upstream_port) values ($1, $2, 'app', '/', 'proxy', 'up', 80)", default, Guid.NewGuid(), d);
+        using var store = new StatsStore(_t.Db, clock, Path.Combine(_dir, "stats.duckdb"));
+        var then = clock.GetUtcNow().AddDays(-5);
+        await store.WriteAsync([Ev("app.example.com") with { At = then }, Ev("app.example.com") with { At = then }], new TailCheckpoint([1], 1, 10), true, default);
+        Assert.Equal(0, await store.ReadAsync(c => StatsStore.Scalar<long>(c, "select count(*) from daily_top")));   // no list yet
+        clock.Advance(TimeSpan.FromDays(3));                                                   // the day is now older than level 1 keeps
+        await new StatsMaintenance(store, new SettingsStore(_t.Db), clock, NullLogger<StatsMaintenance>.Instance).RunAsync(default);
+        Assert.Equal(0, await store.ReadAsync(c => StatsStore.Scalar<long>(c, "select count(*) from requests")));   // the requests are gone
+        Assert.True(await store.ReadAsync(c => StatsStore.Scalar<long>(c, "select count(*) from daily_top where kind = 1")) > 0);   // the lists were made first
+    }
 }
 
 public static class StatsKit
