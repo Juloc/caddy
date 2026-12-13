@@ -111,6 +111,29 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
         return n == 1;
     }
 
+    private sealed record ReopenRow(string Address, DateTimeOffset Released, DateTimeOffset Expires);
+
+    /// <summary>How long after a release "Rückgängig" still works.</summary>
+    public static readonly TimeSpan ReopenWithin = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// "Rückgängig" of a release: the block runs again until its own end. The same checks as a new block: refused when the address is protected now (<c>block.allowlisted</c>, <c>block.trusted</c>, <c>block.fixed</c>), when an active block of it exists
+    /// (<c>block.exists</c>), when the release is older than <see cref="ReopenWithin"/> or the block ended meanwhile (<c>block.reopen_old</c>), and when there is no such released block (NotFound).
+    /// </summary>
+    public async Task<Result<bool>> ReopenAsync(Guid id, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        var row = await db.FirstAsync("select address::text, released_at, expires_at from blocks where id = $1 and released_at is not null", r => new ReopenRow(r.GetString(0), r.Time(1), r.Time(2)), ct, id);
+        if (row is null) return Error.NotFound();
+        if (now - row.Released > ReopenWithin || row.Expires <= now) return Error.Conflict("block.reopen_old", "Too late to take the release back.");
+        if (!IPAddress.TryParse(Host(row.Address), out var ip)) return Error.NotFound();
+        if (await ProtectedReasonAsync(ip, await SettingsAsync(ct), ct) is { } why) return Error.Conflict(why, "This address can not be blocked.");
+        if (await ActiveFor(ip, ct) is not null) return Error.Conflict("block.exists", "This address is blocked already.");
+        var n = await db.ExecAsync("update blocks set released_at = null where id = $1 and released_at is not null", ct, id);
+        if (n == 1) { _dirty = true; await SyncFileAsync(ct); }
+        return n == 1;
+    }
+
     /// <summary>Releases several blocks (the chosen rows of the list): one statement and one rewrite of the file. Returns how many were still active.</summary>
     public async Task<int> ReleaseManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct)
     {

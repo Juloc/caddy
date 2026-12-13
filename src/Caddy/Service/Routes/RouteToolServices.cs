@@ -150,7 +150,7 @@ public sealed class StageRouteDelete(IProxySettingsSource settings) : Service<By
         if (held.MadeBy is not null) return Error.Conflict("route.made_by_app", "A route made by an app belongs to the app.");
         var domain = await RouteToolRules.DomainAsync(c.Tx, held.DomainId, c.Ct);
         if (domain is not null && RouteToolRules.Refused(await settings.ReadAsync(c.Ct), ProxyValidator.HostOf(domain, held), held.Kind) is { } locked) return locked;
-        await c.Tx.QueryAsync(RouteInput.DeleteSql, r => r.GetInt64(0), c.Ct, (object)new[] { c.In.Id });
+        await c.Tx.QueryAsync(RouteInput.DeleteSql, r => r.GetInt64(0), c.Ct, (object)new[] { c.In.Id }, c.In.Id);
         await RouteToolRules.Staged(c.Tx, c.In.Id, c.Ct);
         return default(None);
     }

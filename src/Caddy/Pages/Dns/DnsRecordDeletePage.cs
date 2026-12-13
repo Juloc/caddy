@@ -6,7 +6,7 @@ using Caddy.Services;
 namespace Caddy.Pages;
 
 /// <summary>
-/// "Delete record": the question first, with what it means (the record is deleted at the provider when the change is applied, it takes about the zone's time to live to be gone everywhere, it can be undone for 24 hours). A record a route answers on needs the person's tick.
+/// "Delete record": the row's button posts it at once (a message with "Rückgängig"); this page is the question for a record a route answers on (it needs the person's tick), with what it means (the record is deleted at the provider when the change is applied, it takes about the zone's time to live to be gone everywhere, it can be undone for 24 hours). A record a route answers on needs the person's tick.
 /// The post puts the deletion on the list of changes that wait; nothing is sent.
 /// </summary>
 [Page("/domains/{id:guid}/dns/records/{rid}/delete", "dns.write")]
@@ -29,7 +29,8 @@ public sealed class DnsRecordDeletePage(ReadListedRecord listed, StageDnsDelete 
     {
         var id = c.RouteGuid("id") ?? Guid.Empty;
         var result = await c.Run(stage, new StageDeleteIn(id, c.Route("rid"), form.Get("ack") == "1"));
-        return result.Ok ? PageResult.Redirect(DnsText.Tab(id), "dns.staged_hint") : result.Error!.Code == "invalid" && result.Error.Fields?.ContainsKey("ack") == true ? PageResult.ShowAgain(result.Error) : DnsRecordForm.Refusal(id, result.Error);
+        // at once: the deletion waits on the list of changes (nothing is sent), and "Rückgängig" takes it off again
+        return result.Ok ? PageResult.Redirect(DnsText.Tab(id), "dns.deleted_staged", null, new HintAction($"/domains/{id}/dns/unstage?item={result.Value.Id}", "common.undo", Post: true)) : result.Error!.Code == "invalid" && result.Error.Fields?.ContainsKey("ack") == true ? PageResult.ShowAgain(result.Error) : DnsRecordForm.Refusal(id, result.Error);
     }
 
     public override void Define(PageBody page)

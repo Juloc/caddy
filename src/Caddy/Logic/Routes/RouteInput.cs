@@ -31,7 +31,9 @@ internal static class RouteInput
     /// <summary>The statement that makes a route go: one an app made leaves a row in <c>app_removed</c> (reason removed_by_owner), so the app's next GET says so, unless the app itself had asked for the removal. Both are one statement (DATA-01). $1 is the ids.</summary>
     public const string DeleteSql =
         """
-        with d as (delete from routes where id = any($1) returning made_by, removal_asked, domain_id, label),
+        with d as (delete from routes where id = any($1) returning *),
+             old as (delete from bin_items where deleted_at < now() - interval '30 days'),
+             b as (insert into bin_items (batch, kind, payload) select $2::uuid, 'route', to_jsonb(d) from d),
              r as (insert into app_removed (grant_id, host, reason, at)
                    select d.made_by, case when d.label = '' then dm.name else d.label || '.' || dm.name end, 'removed_by_owner', now()
                    from d join domains dm on dm.id = d.domain_id where d.made_by is not null and not d.removal_asked

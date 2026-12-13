@@ -178,14 +178,6 @@ public sealed class ReadRouteFacts(TargetView targets, Caddy.Statistics.AccessLo
     }
 }
 
-/// <summary>The last requests of one host from the live ring of the access log (memory): the no-script side panel asks it for the route that is open.</summary>
-[NoTool("the last requests of a host for the side panel of a route; the live log has them")]
-public sealed class ReadHostRecent(Caddy.Statistics.AccessLogReader reader) : Service<HostIn, HostRecent>
-{
-    public override ServiceInfo Info => new(Op.Read, "proxy.read", Area.Admin);
-    protected override ValueTask<Result<HostRecent>> Run(Call<HostIn> c) => ValueTask.FromResult<Result<HostRecent>>(new HostRecent(reader.RecentFor(c.In.Host, 10)));
-}
-
 /// <summary>The route a form edits (or none, for a new one) and the domains to choose from: one trip. At most two hundred domains are offered (a list longer than that is not a choice a person makes in a list).</summary>
 [NoTool("the form view of one route for its page; ReadRoute gives the data")]
 public sealed class ReadRouteForm : Service<RouteFormQuery, RouteForm>
@@ -341,7 +333,7 @@ public sealed class DeleteRoute : Service<ById, None>
     public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin) { Danger = Danger.Dangerous };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c) =>
-        (await c.Tx.QueryAsync(RouteInput.DeleteSql, r => r.GetInt64(0), c.Ct, (object)new[] { c.In.Id }))[0] == 1 ? default(None) : Error.NotFound();
+        (await c.Tx.QueryAsync(RouteInput.DeleteSql, r => r.GetInt64(0), c.Ct, (object)new[] { c.In.Id }, c.In.Id))[0] == 1 ? default(None) : Error.NotFound();
 }
 
 /// <summary>The name of a domain, for a sentence about one of its routes.</summary>
@@ -357,29 +349,31 @@ public sealed class ReadDomainName : Service<ById, string>
     }
 }
 
-/// <summary>"Undo" of a delete: the route comes back with its own id, as it was (a route made by hand only; nothing was applied by the delete, so the row is all there is). A host and path taken since say so.</summary>
-[NoTool("puts a deleted route back; a person decides")]
-public sealed class RestoreRoute : Service<RouteData, None>
+/// <summary>
+/// "Rückgängig" of a delete: the routes of the batch come back with their own ids, as they were (within 30 days; nothing was applied by the delete, so the row is all there is). A host and path taken since say so. A route an app made
+/// goes with its "removed by the owner" mark gone, so the app is not refused. STOPGAP bin of Caddy (see 028_bin.sql): base's Bin takes the place when it can keep the rows of a shared table.
+/// </summary>
+[NoTool("puts deleted routes back; a person decides")]
+public sealed class RestoreRoutes : Service<BinBatch, Changed>
 {
     public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
 
-    protected override async ValueTask<Result<None>> Run(Call<RouteData> c)
+    protected override async ValueTask<Result<Changed>> Run(Call<BinBatch> c)
     {
-        var r = c.In;
         try
         {
-            var rows = await c.Tx.QueryAsync(
+            var n = (await c.Tx.QueryAsync(
                 """
-                insert into routes (id, domain_id, label, path_prefix, kind, position, enabled, cert_source, upstream_host, upstream_port, upstream_tls, upstream_tls_skip_verify,
-                                    preserve_host, redirect_target, redirect_permanent, custom_text, custom_adapted, answer_status, answer_body, note, protected, access_group_id, home_only)
-                select $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::text::jsonb, $18, $19, $20, $21, $22, $23
-                where exists (select 1 from domains where id = $2)
-                returning 1
-                """, x => x.GetInt32(0), c.Ct, r.Id, r.DomainId, r.Label, r.PathPrefix, r.Kind, r.Position, r.Enabled, r.CertSource, r.UpstreamHost, r.UpstreamPort, r.UpstreamTls,
-                r.UpstreamTlsSkipVerify, r.PreserveHost, r.RedirectTarget, r.RedirectPermanent, r.CustomText, r.CustomAdapted?.ToJsonString(), r.AnswerStatus, r.AnswerBody, r.Note, r.Protected, r.AccessGroupId, r.HomeOnly);
-            return rows.Count == 1 ? default(None) : Error.NotFound();
+                with got as (delete from bin_items where batch = $1 and kind = 'route' and deleted_at > now() - interval '30 days' returning payload),
+                     put as (insert into routes select (jsonb_populate_record(null::routes, payload)).* from got returning id, made_by, domain_id, label),
+                     gone as (delete from app_removed a using put p join domains dm on dm.id = p.domain_id
+                              where p.made_by is not null and a.grant_id = p.made_by and a.host = case when p.label = '' then dm.name else p.label || '.' || dm.name end returning 1)
+                select count(*) from put
+                """, r => r.GetInt64(0), c.Ct, c.In.Batch))[0];
+            return n == 0 ? Error.NotFound() : new Changed((int)n);
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("route.duplicate", "A route for this host and prefix exists."); }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.Conflict("route.restore_missing", "The domain, the app or the access group of the route was deleted meanwhile."); }
     }
 }
 
@@ -392,7 +386,7 @@ public sealed class DeleteRoutes : Service<RouteIds, Changed>
     protected override Error? Validate(RouteIds input) => input.Ids.Count is 0 or > 500 ? Error.Invalid("invalid", "Between 1 and 500 routes.") : null;
 
     protected override async ValueTask<Result<Changed>> Run(Call<RouteIds> c) =>
-        new Changed((int)(await c.Tx.QueryAsync(RouteInput.DeleteSql, r => r.GetInt64(0), c.Ct, (object)c.In.Ids.ToArray()))[0]);
+        new Changed((int)(await c.Tx.QueryAsync(RouteInput.DeleteSql, r => r.GetInt64(0), c.Ct, (object)c.In.Ids.ToArray(), c.In.Batch ?? Guid.NewGuid()))[0]);
 }
 
 /// <summary>The switch of a domain's head in the list of routes: its routes go with it, as they did when the domain was edited with "active" off.</summary>
