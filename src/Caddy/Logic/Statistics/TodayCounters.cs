@@ -28,7 +28,7 @@ public sealed class TodayCounters(TimeProvider clock)
             foreach (var (hour, host, v) in hourly)
             {
                 if (DateOnly.FromDateTime(hour.UtcDateTime) != _day) continue;
-                var one = Get(host);
+                var one = Get(_hosts.ContainsKey(host) || _hosts.Count < MaxHosts ? host : StatsStore.OtherHost);
                 for (var i = 0; i < v.Length; i++) one.V[i] += v[i];
                 one.Hours[hour.UtcDateTime.Hour] += v[0];
             }

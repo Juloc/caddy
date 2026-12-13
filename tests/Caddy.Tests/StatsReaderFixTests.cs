@@ -67,4 +67,44 @@ public sealed class StatsReaderFixTests : IClassFixture<TestDb>, IDisposable
         var r = LogTail.Read(file, null, null, AccessLogReader.MinBatch);
         Assert.Single(r.Lines); Assert.Equal(0, r.Skipped); Assert.True(r.Checkpoint.Offset > 40 << 10);
     }
+
+    private static AccessEvent Ev(string host) => new(DateTimeOffset.UtcNow, "198.51.100.1", host, "GET", "/", "/", 200, 1, 1, "Mozilla/5.0", "text/html");
+
+    [Fact]
+    public async Task Made_up_hosts_deep_under_an_owned_domain_fold_into_other_and_only_real_route_hosts_are_rows()   // R2
+    {
+        _t.SkipIfMissing();
+        Directory.CreateDirectory(_dir);
+        await _t.Db.ExecAsync("truncate domains, dns_providers cascade", default);
+        var d = Guid.NewGuid();
+        await _t.Db.ExecAsync("insert into domains (id, name, cert_plan, cover_apex, challenge, enabled) values ($1, 'example.com', 'single', true, 'http', true)", default, d);
+        await _t.Db.ExecAsync("insert into routes (id, domain_id, label, path_prefix, kind, upstream_host, upstream_port) values ($1, $2, 'app', '/', 'proxy', 'up', 80), ($3, $2, '*.os', '/', 'proxy', 'up', 80), ($4, $2, '', '/', 'proxy', 'up', 80)", default, Guid.NewGuid(), d, Guid.NewGuid(), Guid.NewGuid());
+        using var store = new StatsStore(_t.Db, new ManualTime(DateTimeOffset.UtcNow), Path.Combine(_dir, "stats.duckdb"));
+        var random = Enumerable.Range(0, 50).Select(i => Ev($"r{i}.deep{i}.example.com")).ToList();
+        await store.WriteAsync([.. random, Ev("app.example.com"), Ev("example.com"), Ev("x.os.example.com"), Ev("y.os.example.com"), Ev("os.example.com"), Ev("a.b.os.example.com"), Ev("other.example.com")], new TailCheckpoint([1], 1, 10), true, default);
+        var hosts = await store.ReadAsync(c => StatsStore.Query(c, "select distinct host from hourly order by 1", r => r.GetString(0)));
+        Assert.Equal(["app.example.com", "example.com", "other", "x.os.example.com", "y.os.example.com"], hosts);
+        Assert.Equal("app.example.com", store.HostFor("app.example.com")); Assert.Equal("other", store.HostFor("r1.deep1.example.com"));
+    }
+
+    [Fact]
+    public void Loading_today_from_the_file_caps_the_hosts_like_adding_does()   // R2
+    {
+        var v = new long[StatsStore.SumColumns.Length]; v[0] = 1;
+        var c = new TodayCounters(TimeProvider.System); var hour = new DateTimeOffset(DateTimeOffset.UtcNow.UtcDateTime.Date, TimeSpan.Zero);
+        c.Load(Enumerable.Range(0, TodayCounters.MaxHosts + 10).Select(i => (hour, $"h{i}.example.com", (long[])v.Clone())).ToList());
+        Assert.Equal(TodayCounters.MaxHosts + 1, c.Hosts().Count);
+        Assert.Equal(10, c.Snapshot(StatsStore.OtherHost).Requests);
+    }
+}
+
+public static class StatsKit
+{
+    /// <summary>A domain with a route for the apex and one for every name of one label (what the statistics take as the hosts of the app).</summary>
+    public static async Task<Guid> DomainWithRoutesAsync(this AppKit kit, string name)
+    {
+        var d = await kit.DomainAsync(name);
+        await kit.RouteAsync(d, ""); await kit.RouteAsync(d, "*");
+        return d;
+    }
 }
