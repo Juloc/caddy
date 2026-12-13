@@ -203,6 +203,18 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
 
         // 3 load
         var load = await gateway.LoadAsync(candidate.Json, req.Force || sync.Changed, ct, settings.AdminSocket);
+        if (load.Outcome == LoadOutcome.Unknown && candidate.Digest == liveDigest)
+        {
+            // a forced reload of the same document: looking at the live config cannot tell whether the load happened (it reads the same either way), so the load is repeated once
+            steps.Add("load", "retry", Detail(("message", load.Message)));
+            load = await gateway.LoadAsync(candidate.Json, true, ct, settings.AdminSocket);
+            if (load.Outcome == LoadOutcome.Unknown)
+            {
+                steps.Add("load", "failed", Detail(("outcome", "unknown")));
+                await Finish("unknown", "proxy.unknown", "The reload got no answer, twice.");
+                return await End(ApplyState.Unknown, "proxy.unknown", "The live configuration is not known.");
+            }
+        }
         if (load.Outcome == LoadOutcome.Rejected)
         {
             steps.Add("load", "failed", Detail(("message", load.Message)));

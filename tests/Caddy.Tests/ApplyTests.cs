@@ -252,6 +252,21 @@ public class ApplyTests
     }
 
     [Fact]
+    public async Task A_forced_reload_of_the_same_document_that_gets_no_answer_is_repeated_and_ends_unknown()
+    {
+        await Apply();
+        _data.SecretsChanged = true;   // the document is the same: only the load is forced
+        _gw.LoadScript.Enqueue((_, _) => new LoadResult(LoadOutcome.Unknown, "timeout"));
+        _gw.LoadScript.Enqueue((_, _) => new LoadResult(LoadOutcome.Unknown, "timeout"));
+        var r = await Apply();
+        Assert.Equal(ApplyState.Unknown, r.Value.State);
+        Assert.Equal("unknown", _rev.Get(r.Value.RevisionId!.Value).State);
+
+        _gw.LoadScript.Enqueue((_, _) => new LoadResult(LoadOutcome.Unknown, "timeout"));   // the repeat is answered
+        Assert.Equal(ApplyState.Applied, (await Apply()).Value.State);
+    }
+
+    [Fact]
     public async Task Two_applies_at_once_run_one()
     {
         var gate = new TaskCompletionSource();
