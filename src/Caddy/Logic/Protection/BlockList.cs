@@ -55,10 +55,11 @@ public static class BlockList
         foreach (var line in text.Split('\n'))
         {
             var parts = line.Split('|', 3);
-            if (parts.Length < 2 || !IPAddress.TryParse(parts[0].Trim(), out _)) continue;
+            if (parts.Length < 2 || !IsKey(parts[0].Trim())) continue;
             if (!DateTimeOffset.TryParse(parts[1].Trim(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var expires) || expires <= now) continue;
             var reason = parts.Length == 3 && parts[2].Trim().Length > 0 ? parts[2].Trim() : "blocked by the owner";
-            result[parts[0].Trim()] = new BlockLine(parts[0].Trim(), expires, reason);
+            var key = AddressRules.KeyOfText(parts[0].Trim());   // an IPv6 address and its /64 are one entry
+            result[key] = new BlockLine(key, expires, reason);
         }
         return result;
     }
@@ -80,8 +81,8 @@ public static class BlockList
     {
         var dir = Path.GetDirectoryName(path)!;
         var temp = path + "." + Guid.NewGuid().ToString("N")[..12] + ".tmp";   // a name of its own: two writers never share a temporary file
-        // two rows for one address are one line, the later end wins
-        lines = [.. lines.GroupBy(l => l.Address).Select(g => g.OrderByDescending(l => l.ExpiresAt).First())];
+        // an IPv6 address is written as its /64 key; two rows for one key are one line, the later end wins
+        lines = [.. lines.Select(l => l with { Address = AddressRules.KeyOfText(l.Address) }).GroupBy(l => l.Address).Select(g => g.OrderByDescending(l => l.ExpiresAt).First())];
         always = [.. (always ?? []).Where(IsKey).Distinct(StringComparer.Ordinal)];
         noLimit = [.. (noLimit ?? []).Where(IsKey).Distinct(StringComparer.Ordinal)];
         var written = Encoding.UTF8.GetBytes(Format(lines, always, noLimit));

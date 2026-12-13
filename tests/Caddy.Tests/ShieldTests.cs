@@ -161,6 +161,15 @@ public class ShieldTests
     }
 
     [Fact]
+    public void A_row_wider_than_the_lists_allow_is_skipped_and_hides_no_real_row()
+    {
+        var t = Table("0.0.0.0,255.255.255.255,AU\n::,ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff,FR\n1.0.0.0,1.0.0.255,CN\n8.0.0.0,8.255.255.255,US\n2a00::,2a00:ffff:ffff:ffff:ffff:ffff:ffff:ffff,DE\n");
+        Assert.Equal("CN", t.Lookup(Ip("1.0.0.7"))); Assert.Equal("US", t.Lookup(Ip("8.1.2.3"))); Assert.Equal("DE", t.Lookup(Ip("2a00::1")));   // a /8 and a /16 are the widest
+        Assert.Null(t.Lookup(Ip("200.1.1.1"))); Assert.Null(t.Lookup(Ip("2001::1")));
+        Assert.Equal(2, t.Skipped); Assert.Equal(3, t.Rows);
+    }
+
+    [Fact]
     public void More_lines_than_allowed_is_an_error_and_a_table_does_not_need_sorted_input()
     {
         Assert.Throws<CountryTable.TooManyRows>(() => Table("1.0.0.0,1.0.0.255,AU\n1.0.1.0,1.0.1.255,AU\n1.0.2.0,1.0.2.255,AU\n", 2));

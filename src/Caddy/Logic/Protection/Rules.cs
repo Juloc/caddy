@@ -1,31 +1,7 @@
-using System.Text.Json;
-
 namespace Caddy.Protection;
 
 /// <summary>One line of Caddy's access log, reduced to what the rating needs. No body, no cookie, no header but the user agent.</summary>
 public sealed record LogEvent(DateTimeOffset At, string Client, string Host, string Path, int Status, string UserAgent);
-
-public static class AccessLogParser
-{
-    /// <summary>Reads one JSON line of the access log; null when it is not one (a partial line, another logger, no client or no status).</summary>
-    public static LogEvent? TryParse(string line)
-    {
-        try
-        {
-            using var doc = JsonDocument.Parse(line);
-            var root = doc.RootElement;
-            if (!root.TryGetProperty("request", out var req) || !root.TryGetProperty("status", out var st) || !st.TryGetInt32(out var status)) return null;
-            var client = (req.TryGetProperty("client_ip", out var c) ? c.GetString() : null) ?? (req.TryGetProperty("remote_ip", out var r) ? r.GetString() : null);
-            if (string.IsNullOrEmpty(client)) return null;
-            var ts = root.TryGetProperty("ts", out var t) && t.TryGetDouble(out var seconds) ? DateTimeOffset.FromUnixTimeMilliseconds((long)(seconds * 1000)) : TimeProvider.System.GetUtcNow();   // a line without a time (never from Caddy): now, CODE-05
-            var uri = req.TryGetProperty("uri", out var u) ? u.GetString() ?? "" : "";
-            var host = req.TryGetProperty("host", out var h) ? h.GetString() ?? "" : "";
-            var ua = req.TryGetProperty("headers", out var hs) && hs.TryGetProperty("User-Agent", out var uas) && uas.ValueKind == JsonValueKind.Array && uas.GetArrayLength() > 0 ? uas[0].GetString() ?? "" : "";
-            return new LogEvent(ts, client, host, uri.Length > 300 ? uri[..300] : uri, status, ua.Length > 200 ? ua[..200] : ua);
-        }
-        catch (JsonException) { return null; }
-    }
-}
 
 public sealed record Thresholds(
     bool RateOn = true, int RatePerMinute = 400, int RateMinutes = 3,

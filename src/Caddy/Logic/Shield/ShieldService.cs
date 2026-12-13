@@ -331,7 +331,7 @@ public sealed class ShieldService(NpgsqlDataSource db, SettingsStore settings, O
         private readonly SqlBatch.Rows<(string Key, string Json)> _settings;
         private readonly SqlBatch.Rows<Row> _rows;
         private readonly SqlBatch.Rows<(string Source, string Digest, string? Networks)> _networks;
-        private readonly SqlBatch.Rows<string> _trusted, _owners, _ddns, _live;
+        private readonly SqlBatch.Rows<string> _trusted, _owners, _ddns, _fixed, _live;
         private readonly Func<string, CancellationToken, Task<string?>> _networksOf;
 
         internal Reads(SqlBatch batch, DateTimeOffset now, string[] cached, Func<string, CancellationToken, Task<string?>> networksOf)
@@ -347,8 +347,9 @@ public sealed class ShieldService(NpgsqlDataSource db, SettingsStore settings, O
                   and coalesce((select i.value::text from instance_settings i where i.key = s.setting), 'true') = 'true'
                 """, r => (r.GetString(0), r.GetString(1), r.TextOrNull(2)), (object)cached, (object)Sources.Select(x => x.Id).ToArray(), (object)Sources.Select(x => x.Setting).ToArray());
             _trusted = batch.Add("select address::text from block_trusted", r => r.GetString(0));
-            _owners = batch.Add("select key from owner_addresses where last_seen > $1", r => r.GetString(0), now.AddDays(-OwnerAddresses.Days));
-            _ddns = batch.Add("select last_value from ddns_jobs where last_value is not null", r => r.GetString(0));
+            _owners = batch.Add(OwnerAddresses.SeenSql, r => r.GetString(0), now.AddDays(-OwnerAddresses.Days));
+            _ddns = batch.Add(OwnerAddresses.DdnsSql, r => r.GetString(0));
+            _fixed = batch.Add(OwnerAddresses.FixedSql, r => r.GetString(0));
             _live = batch.Add("select r.settings::text from proxy_state p join revisions r on r.id = p.live_revision_id where p.id = 1 and r.kind <> 'adopt' and r.settings is not null", r => r.GetString(0));
         }
 
@@ -368,12 +369,7 @@ public sealed class ShieldService(NpgsqlDataSource db, SettingsStore settings, O
                 () => Task.FromResult<IEnumerable<string>>(OwnerKeysOf()));
         }
 
-        private HashSet<string> OwnerKeysOf()
-        {
-            var keys = _owners.Items.ToHashSet();
-            foreach (var v in _ddns.Items) if (AddressRules.Normalize(v) is { } ip) keys.Add(AddressRules.PrefixKey(ip));
-            return keys;
-        }
+        private HashSet<string> OwnerKeysOf() => OwnerAddresses.Compose(_owners.Items, _ddns.Items, _fixed.Items);
     }
 
     public async Task<Shield> BuildFromSettingsAsync(CancellationToken ct) => await BuildAsync(ChoiceFrom(await settings.GetInstanceAsync(ct)), ct);

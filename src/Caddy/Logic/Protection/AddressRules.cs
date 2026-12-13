@@ -59,6 +59,13 @@ public static class AddressRules
         return new IPAddress(b).ToString() + "/64";
     }
 
+    /// <summary>The key of an address as the table or the guard's file writes it ("2001:db8::5", "2001:db8::5/128" or "2001:db8:0:0::/64" all become the /64 key; IPv4 stays as it is). Text that is no address is returned as it is.</summary>
+    public static string KeyOfText(string text)
+    {
+        var host = text.Contains('/') ? text[..text.IndexOf('/')] : text;
+        return IPAddress.TryParse(host, out var ip) ? PrefixKey(ip) : text;
+    }
+
     /// <summary>An address that can be blocked: not unspecified, not multicast, not the IPv4 broadcast.</summary>
     public static bool IsBlockable(IPAddress ip) =>
         !ip.Equals(IPAddress.Any) && !ip.Equals(IPAddress.IPv6Any) && !ip.Equals(IPAddress.Broadcast) && !ip.IsIPv6Multicast && !(ip.AddressFamily == AddressFamily.InterNetwork && ip.GetAddressBytes()[0] >= 224);

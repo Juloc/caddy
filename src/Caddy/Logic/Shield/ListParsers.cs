@@ -15,10 +15,9 @@ public static class ListParsers
     public const int MaxLine = 512;
 
     /// <summary>Spamhaus DROP as JSON lines: <c>{"cidr":"1.10.16.0/20","sblid":"SBL1"}</c>; the last line is <c>{"type":"metadata",...}</c> (its copyright text is kept).</summary>
-    public static ParsedList Drop(string text, ParsedList? into = null)
+    public static ParsedList Drop(string text)
     {
-        var list = into ?? new ParsedList([], 0, 0, null, false);
-        var ranges = list.Ranges; int accepted = list.Accepted, skipped = list.Skipped; var note = list.Note; var many = list.TooMany;
+        var ranges = new List<IpRange>(); int accepted = 0, skipped = 0; string? note = null; var many = false;
         foreach (var raw in text.Split('\n'))
         {
             var line = raw.Trim();

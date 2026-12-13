@@ -149,15 +149,14 @@ public sealed class ProtectionService(NpgsqlDataSource db, BlockService blocks, 
         var s = await blocks.SettingsAsync(ct);
         IReadOnlyList<ClientWindow> windows;
         lock (_gate) { _counters.ScannerExtra = s.Rules.ScannerExtra; windows = _counters.Snapshot(now); }
-        var (active, _) = await blocks.ListAsync(new PageRequest(1, null), ct);
-        var blocked = active.Select(b => b.Address).ToHashSet();
-        var trusted = (await blocks.TrustedAsync(ct)).Select(t => t.Address).ToHashSet();
+        var blocked = await blocks.ActiveKeysAsync(ct);
+        var trusted = (await blocks.TrustedAsync(ct)).Select(t => AddressRules.KeyOfText(t.Address)).ToHashSet(StringComparer.Ordinal);
         var ownerKeys = await blocks.OwnerKeysAsync(ct);
         var result = new List<SuggestionView>(); var made = 0;
         foreach (var w in windows.Where(w => ProtectionRules.IsActive(w, now)))
         {
             var ip = AddressRules.Normalize(w.Address ?? w.Client);   // for an IPv6 /64 the exact address last seen in it
-            if (ip is null || blocked.Contains(ip.ToString()) || trusted.Contains(ip.ToString()) || AddressRules.InNetworks(ip, s.Allowlist) || s.TrustedProxies is { Count: > 0 } tp && AddressRules.InNetworks(ip, tp) || ownerKeys.Contains(AddressRules.PrefixKey(ip)) || !AddressRules.IsBlockable(ip)) continue;
+            if (ip is null || blocked.Contains(AddressRules.PrefixKey(ip)) || trusted.Contains(AddressRules.PrefixKey(ip)) || AddressRules.InNetworks(ip, s.Allowlist) || s.TrustedProxies is { Count: > 0 } tp && AddressRules.InNetworks(ip, tp) || ownerKeys.Contains(AddressRules.PrefixKey(ip)) || !AddressRules.IsBlockable(ip)) continue;
             var hits = ProtectionRules.Evaluate(w, s.Rules, now);
             if (hits.Count == 0) continue;
             var blocking = hits.FirstOrDefault(h => s.ActionOf(h.Rule).Block);

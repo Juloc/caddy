@@ -110,6 +110,73 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
     }
 
     [Fact]
+    public async Task Two_writers_of_the_same_address_at_once_give_one_block()
+    {
+        await Setup();
+        var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(() => Block("198.51.100.44"))));
+        Assert.Single(results, r => r.Ok);
+        Assert.All(results.Where(r => !r.Ok), r => Assert.Equal("block.exists", r.Error!.Code));
+        Assert.Equal(1, await _t.Db.ScalarAsync<long>("select count(*) from blocks where address = '198.51.100.44'", default));
+    }
+
+    [Fact]
+    public async Task Two_addresses_of_one_IPv6_64_share_one_block_written_as_its_key()
+    {
+        await Setup();
+        var first = await Block("2001:db8:0:7::1");
+        Assert.True(first.Ok);
+        Assert.Equal("block.exists", (await Block("2001:db8:0:7:aaaa::2")).Error!.Code);                       // another address of the same /64
+        Assert.True((await Block("2001:db8:0:8::1")).Ok);                                                     // another /64
+        Assert.Equal(["2001:db8:0:7::/64", "2001:db8:0:8::/64"], (await _blocks.ActiveKeysAsync(default)).Order(StringComparer.Ordinal));
+        Assert.Contains("2001:db8:0:7::/64|", FileText());
+        Assert.DoesNotContain("2001:db8:0:7::1|", FileText());
+        Assert.Null(_blocks.FileError);                                                                       // the file reads back as meant
+        var parsed = BlockList.Parse("2001:db8:0:7::/64|2999-01-01T00:00:00Z|x\n2001:db8:0:7::9|2999-01-01T00:00:00Z|y\n", _clock.GetUtcNow());
+        Assert.Equal(["2001:db8:0:7::/64"], parsed.Keys.ToArray());                                                     // an address and its /64 are one entry
+    }
+
+    [Fact]
+    public async Task Release_all_by_the_command_keeps_the_always_and_nolimit_lines()
+    {
+        await Setup();
+        Assert.True((await Block("198.51.100.9")).Ok);
+        await _blocks.AddTrustedAsync("198.51.100.20", "mine", default);                                    // an "always" line
+        await _t.Db.ExecAsync("insert into fixed_addresses (key, note) values ('203.0.113.5', '')", default);   // another one
+        await new OwnerAddresses(_t.Db, _clock).SeenAsync(IPAddress.Parse("203.0.113.6"), default);          // a "nolimit" line
+        var (released, error) = await BlockCommands.ReleaseAllAsync(_t.Db, BlockFile, _clock);
+        Assert.Null(error); Assert.Equal(1, released);
+        var text = FileText();
+        Assert.DoesNotContain("198.51.100.9|", text);
+        Assert.Equal(["198.51.100.20", "203.0.113.5"], BlockList.ParseAlways(text).Order(StringComparer.Ordinal).ToArray());
+        Assert.Equal(["203.0.113.6"], BlockList.ParseNoLimit(text).ToArray());
+        Assert.Equal(0, await _blocks.ActiveTotalAsync(default));
+    }
+
+    [Fact]
+    public async Task A_front_proxy_is_dropped_from_the_file_when_the_sync_runs_after_it_was_named()
+    {
+        await Setup();
+        Assert.True((await Block("198.51.100.50")).Ok);
+        Assert.Contains("198.51.100.50|", FileText());
+        await _settings.SetInstanceAsync(ProtectionSettings.GuardTrusted, """["198.51.100.50"]""");           // the proxies' save
+        await _blocks.SyncFileAsync(default);
+        Assert.DoesNotContain("198.51.100.50", FileText());
+    }
+
+    [Fact]
+    public async Task Sign_ins_stay_under_the_cap_for_new_addresses_but_a_known_one_still_updates()
+    {
+        await Setup();
+        var signIns = new SignIns(_t.Db, _clock);
+        await _t.Db.ExecAsync("insert into seen_signins (host, key, address, first_seen, last_seen) select 'app.example.com', '10.1.' || (i / 256) || '.' || (i % 256), '10.1.' || (i / 256) || '.' || (i % 256), now(), now() - interval '1 hour' from generate_series(1, $1) i", default, SignIns.MaxRows);
+        await signIns.NoteAsync(IPAddress.Parse("198.51.100.5"), "app.example.com", default);                  // a new key: over the cap, not written
+        Assert.Equal(SignIns.MaxRows, await _t.Db.ScalarAsync<long>("select count(*) from seen_signins", default));
+        await signIns.NoteAsync(IPAddress.Parse("10.1.0.1"), "app.example.com", default);                      // a known key: updated, not added
+        Assert.Equal(SignIns.MaxRows, await _t.Db.ScalarAsync<long>("select count(*) from seen_signins", default));
+        Assert.Equal(2, await _t.Db.ScalarAsync<int>("select count from seen_signins where key = '10.1.0.1'", default));
+    }
+
+    [Fact]
     public async Task Taking_a_release_back_runs_the_same_checks_as_a_new_block_and_works_for_ten_minutes()
     {
         await Setup();

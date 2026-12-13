@@ -50,6 +50,8 @@ public sealed class CountryTable
             if (p[2] == "ZZ") { unknown++; continue; }
             var s = Nets.Number(a); var e = Nets.Number(b);
             if (s > e) { skipped++; continue; }
+            // no row is wider than the lists allow (a /8 for IPv4, a /16 for IPv6): one row for the whole address space would hide every real row, and a country is never that wide
+            if (e - s >= (UInt128)1 << ((a.AddressFamily == AddressFamily.InterNetwork ? 32 : 128) - (a.AddressFamily == AddressFamily.InterNetwork ? Nets.MinPrefix4 : Nets.MinPrefix6))) { skipped++; continue; }
             if (a.AddressFamily == AddressFamily.InterNetwork) v4.Add(((uint)s, (uint)e, Pack(p[2])));
             else if (a.IsIPv4MappedToIPv6) skipped++;   // never consulted: such an address is looked up as IPv4
             else v6.Add((s, e, Pack(p[2])));

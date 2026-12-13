@@ -36,12 +36,11 @@ internal static class ProtectionRows
 {
     public const int PerPage = 25;   // a row of the list is about 1.5 kB with its check box and its buttons: a page stays far under the 100 kB of the budget
 
-    public const string BlockColumns = "id, address::text, reason, source, rule, rule_numbers, created_at, expires_at, released_at, actor_name, exists (select 1 from block_trusted t where t.address = blocks.address)";
+    public const string BlockColumns = BlockService.Columns;
 
-    public static string Host(string inet) => inet.Contains('/') ? inet[..inet.IndexOf('/')] : inet;
+    public static string Host(string inet) => BlockService.Host(inet);
 
-    public static BlockView ReadBlock(Npgsql.NpgsqlDataReader r, DateTimeOffset now) => new(r.GetGuid(0), Host(r.GetString(1)), r.GetString(2), r.GetString(3), r.TextOrNull(4), r.GetFieldValue<int[]>(5), r.Time(6), r.Time(7),
-        r.IsDBNull(8) ? null : r.Time(8), r.TextOrNull(9), r.IsDBNull(8) && r.Time(7) > now, r.GetBoolean(10), CountryLookup.Of(r.GetString(1)));
+    public static BlockView ReadBlock(Npgsql.NpgsqlDataReader r, DateTimeOffset now) => BlockService.ReadBlock(r, now);
 
     /// <summary>What the block lists and the country rules refused since a time (the table the reader of the access log fills: <c>refused_counts</c>): the lists, then the countries.</summary>
     public const string RefusedSumSql = "select coalesce(sum(requests) filter (where rule = 'list'), 0)::int, coalesce(sum(requests) filter (where rule = 'country'), 0)::int from refused_counts where hour >= $1";
@@ -334,7 +333,7 @@ internal static class AreaSettings
 
 /// <summary>Saves the rules of protection, the limiter's numbers and the list of addresses that are exempt (the keys <c>protection.*</c> and <c>guard.*</c> only).</summary>
 [NoTool("changes the proxy's setup or its data; a person decides")]
-public sealed class SaveProtectionSettings(SettingRules rules, SettingsStore store) : Service<SaveSettingsInput, None>
+public sealed class SaveProtectionSettings(SettingRules rules, SettingsStore store, BlockService blocks) : Service<SaveSettingsInput, None>
 {
     private static bool InArea(string key) => key.StartsWith("protection.", StringComparison.Ordinal) || key.StartsWith("guard.", StringComparison.Ordinal);
 
@@ -346,6 +345,7 @@ public sealed class SaveProtectionSettings(SettingRules rules, SettingsStore sto
     {
         var (keys, values, _) = AreaSettings.Clean(rules, c.In, InArea);
         await AreaSettings.WriteAsync(store, keys, values, c.Ct);
+        if (keys.Contains(ProtectionSettings.GuardTrusted)) await blocks.SyncFileAsync(c.Ct);   // a front proxy is never written as a block: the guard's file is written again
         return new None();
     }
 }

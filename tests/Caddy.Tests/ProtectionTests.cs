@@ -120,16 +120,16 @@ public class ProtectionRuleTests
     }
 
     [Fact]
-    public void An_access_log_line_is_reduced_to_what_the_rating_needs()
+    public void An_access_log_line_is_reduced_to_what_the_live_reader_keeps()
     {
         const string line = """{"level":"info","ts":1795558532.25,"logger":"http.log.access.main","msg":"handled request","request":{"remote_ip":"198.51.100.9","client_ip":"198.51.100.10","proto":"HTTP/2.0","method":"GET","host":"app.example.com","uri":"/.env?x=1","headers":{"User-Agent":["sqlmap/1.7"]}},"status":404}""";
-        var e = AccessLogParser.TryParse(line)!;
-        Assert.Equal(("198.51.100.10", "app.example.com", "/.env?x=1", 404, "sqlmap/1.7"), (e.Client, e.Host, e.Path, e.Status, e.UserAgent));
+        var e = Caddy.Statistics.AccessLine.TryParse(line)!;
+        Assert.Equal(("198.51.100.10", "app.example.com", "/.env?x=1", 404, "sqlmap/1.7"), (e.Client, e.Host, e.RawPath, e.Status, e.UserAgent));
         Assert.Equal(1795558532, e.At.ToUnixTimeSeconds());
-        Assert.Null(AccessLogParser.TryParse("""{"msg":"x"}"""));
-        Assert.Null(AccessLogParser.TryParse("not json")); Assert.Null(AccessLogParser.TryParse("""{"request":{"host":"h"},"status":200}"""));
-        Assert.Equal("", AccessLogParser.TryParse("""{"request":{"remote_ip":"203.0.113.1","uri":"/"},"status":200}""")!.UserAgent);
-        Assert.Equal("203.0.113.1", AccessLogParser.TryParse("""{"request":{"remote_ip":"203.0.113.1","uri":"/"},"status":200}""")!.Client);
+        Assert.Null(Caddy.Statistics.AccessLine.TryParse("""{"msg":"x"}"""));
+        Assert.Null(Caddy.Statistics.AccessLine.TryParse("not json")); Assert.Null(Caddy.Statistics.AccessLine.TryParse("""{"request":{"host":"h"},"status":200}"""));
+        Assert.Equal("", Caddy.Statistics.AccessLine.TryParse("""{"request":{"remote_ip":"203.0.113.1","uri":"/"},"status":200}""")!.UserAgent);
+        Assert.Equal("203.0.113.1", Caddy.Statistics.AccessLine.TryParse("""{"request":{"remote_ip":"203.0.113.1","uri":"/"},"status":200}""")!.Client);
     }
 }
 
