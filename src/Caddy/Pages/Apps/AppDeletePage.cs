@@ -32,7 +32,8 @@ public sealed class AppRestorePage(RestoreGrant restore) : Page
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var result = await c.Run(restore, new ById(c.RouteGuid("id") ?? Guid.Empty));
-        if (result.Ok) return PageResult.Redirect("/apps", result.Value ? "ap.restored" : "ap.undo_gone");
+        if (result.Ok) return PageResult.Redirect("/apps", "ap.restored");
+        if (result.Error!.Kind == ErrorKind.NotFound) return PageResult.Redirect("/apps", "ap.undo_gone");
         return result.Error!.Code switch
         {
             "grant.name_taken" => PageResult.Redirect("/apps", "ap.undo_name_taken"),
