@@ -2,6 +2,21 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
+## Unreleased (1.0.0)
+
+The first full release. What is new since 0.5.0, in plain words:
+
+- **A new look and a phone-friendly app.** Quieter pages, a menu at the side (a short bar with "More" on the phone), sign-in in two steps, light and dark, German and English.
+- **Routes show whether the service answers.** A dot and a short text per route ("answers, 12 ms", "does not answer, since 14 min."), a filter for services that are down, and a note on the overview.
+- **Routes in one view.** A list that stays readable on every screen, search that also finds the target, a side panel with the last requests of a host, switched-off routes in grey, and "Undo" after deleting a route you made by hand.
+- **Addresses for installed apps.** Apps you install can ask for their own address on the domain you choose; routes can be limited to your home network.
+- **Protection in four tabs.** Blocks (with suggestions), Events, Rules (with block lists and countries) and Exceptions (with unknown sign-ins). Your own addresses are never blocked.
+- **A domain is one page.** DNS records, certificates, DDNS and routes are sections of one page, and all certificates have a page of their own with days left and a check button.
+- **Settings are one page.** Yours first, then the administration; small forms open as a dialog over the page.
+- **The proxy's own log.** Errors, certificate orders and configuration changes show live in the statistics, with search, pause and download. Live requests show your local time.
+- **Clearer messages.** A wrong name says what is allowed, a domain or provider still in use says so before you try to delete it, and the history names every change in words.
+- **When updating:** nothing to do. Choose the domain for proposed app addresses once in the settings.
+
 ## Unreleased (1.0.0-dev.3)
 
 - **Statistics: the live requests show your local time**, like the proxy log beside them (they showed UTC).
