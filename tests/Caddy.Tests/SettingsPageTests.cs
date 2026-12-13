@@ -84,6 +84,30 @@ public sealed class SettingsPageTests
     }
 
     [Fact]
+    public async Task Every_setting_of_the_page_is_in_its_one_form_open_or_in_a_closed_fold_exactly_once_and_the_one_form_saves_them_all()
+    {
+        // every field of the cards is in one block, the blocks hold nothing else
+        var inBlocks = ProxySettingGroups.Blocks.SelectMany(b => b.Keys).ToList();
+        Assert.Equal(ProxySettingGroups.Keys.Order(), inBlocks.Order());
+        Assert.Equal(inBlocks.Count, inBlocks.Distinct().Count());
+        await using var kit = await AppKit.StartAsync(background: false);
+        var admin = await kit.AdminAsync();
+        var (_, html) = await kit.VisitAsync("/settings/proxy", admin);
+        var closed = System.Text.RegularExpressions.Regex.Matches(html, "<details class=\"[^\"]*fold-card[^\"]*\"[^>]*>");
+        Assert.Equal(ProxySettingGroups.Blocks.Count(b => b.Fold), closed.Count);
+        Assert.DoesNotContain(" open", string.Concat(closed.Select(m => m.Value)));         // folds are closed
+        foreach (var block in ProxySettingGroups.Blocks)
+            foreach (var key in block.Keys) Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, $"name=\"{System.Text.RegularExpressions.Regex.Escape(key)}\""));
+        // a field inside a fold saves with the one form
+        var (saved, _) = await kit.PostAsync("/settings/proxy", admin, ("_form", "settings-form"), ("acme.issuer", "acme"), ("acme.staging", "1"), ("cert.warnDays", "21"), ("gate.publicPort", "8443"), ("stats.enabled", "1"), ("stats.maxMegabytes", "700"));
+        Assert.Equal(HttpStatusCode.SeeOther, saved.StatusCode);
+        Assert.Equal("true", await StoredAsync(kit, "acme.staging"));
+        Assert.Equal("21", await StoredAsync(kit, "cert.warnDays"));
+        Assert.Equal("8443", await StoredAsync(kit, "gate.publicPort"));
+        Assert.Equal("700", await StoredAsync(kit, "stats.maxMegabytes"));
+    }
+
+    [Fact]
     public async Task A_card_is_saved_through_the_service_a_value_that_is_the_default_or_empty_takes_the_setting_back_and_what_is_stored_comes_back_in_the_field()
     {
         await using var kit = await AppKit.StartAsync(background: false);
