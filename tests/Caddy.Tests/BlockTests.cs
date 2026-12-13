@@ -164,6 +164,19 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
     }
 
     [Fact]
+    public async Task Sign_ins_stay_under_the_cap_for_new_addresses_but_a_known_one_still_updates()
+    {
+        await Setup();
+        var signIns = new SignIns(_t.Db, _clock);
+        await _t.Db.ExecAsync("insert into seen_signins (host, key, address, first_seen, last_seen) select 'app.example.com', '10.1.' || (i / 256) || '.' || (i % 256), '10.1.' || (i / 256) || '.' || (i % 256), now(), now() - interval '1 hour' from generate_series(1, $1) i", default, SignIns.MaxRows);
+        await signIns.NoteAsync(IPAddress.Parse("198.51.100.5"), "app.example.com", default);                  // a new key: over the cap, not written
+        Assert.Equal(SignIns.MaxRows, await _t.Db.ScalarAsync<long>("select count(*) from seen_signins", default));
+        await signIns.NoteAsync(IPAddress.Parse("10.1.0.1"), "app.example.com", default);                      // a known key: updated, not added
+        Assert.Equal(SignIns.MaxRows, await _t.Db.ScalarAsync<long>("select count(*) from seen_signins", default));
+        Assert.Equal(2, await _t.Db.ScalarAsync<int>("select count from seen_signins where key = '10.1.0.1'", default));
+    }
+
+    [Fact]
     public async Task Taking_a_release_back_runs_the_same_checks_as_a_new_block_and_works_for_ten_minutes()
     {
         await Setup();
