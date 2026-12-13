@@ -171,6 +171,17 @@ public sealed class GateFlowTests : IClassFixture<TestDb>
     }
 
     [Fact]
+    public async Task The_cache_of_routes_follows_the_live_revision()
+    {
+        await Setup();
+        Assert.IsType<GateDecision.SignIn>(await _gate.CheckAsync(_route.ToString(), Host, "/", null, default));   // fills the cache
+        await _t.Db.ExecAsync("update routes set protected = false where id = $1", default, _route);
+        Assert.IsType<GateDecision.SignIn>(await _gate.CheckAsync(_route.ToString(), Host, "/", null, default));   // an edit closes or opens nothing before an apply
+        await GoLive();
+        Assert.Equal("gate.not_protected", Code(await _gate.CheckAsync(_route.ToString(), Host, "/", null, default)));   // the new revision replaces the cached one whole
+    }
+
+    [Fact]
     public async Task Every_wrong_request_is_closed_with_its_own_code_and_never_lets_anybody_in()
     {
         await Setup();

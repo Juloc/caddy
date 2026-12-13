@@ -54,9 +54,11 @@ public sealed class GateService(NpgsqlDataSource db, SecretBox box, IProxySettin
 
     // The gate decides from what the proxy runs (the live revision, and the one being applied: its verify asks the gate before it is sealed), never from the draft:
     // an edit in the tables closes or opens nothing before an apply. Cached per pair of revision ids; two small queries per request.
-    private (Guid? Live, Guid? Applying, Dictionary<Guid, RouteRow> Routes)? _cache;
+    // One immutable record in one volatile field: a reader sees a whole entry or the one before, never a mix of two (a tuple of several words is not written atomically).
+    private sealed record RouteCache(Guid? Live, Guid? Applying, IReadOnlyDictionary<Guid, RouteRow> Routes);
+    private volatile RouteCache? _cache;
 
-    private async Task<Dictionary<Guid, RouteRow>> LiveRoutesAsync(CancellationToken ct)
+    private async Task<IReadOnlyDictionary<Guid, RouteRow>> LiveRoutesAsync(CancellationToken ct)
     {
         var live = await revisions.LiveAsync(ct);
         var applying = await revisions.ApplyingIdAsync(ct);
@@ -70,7 +72,7 @@ public sealed class GateService(NpgsqlDataSource db, SecretBox box, IProxySettin
             foreach (var r in data.Routes.Where(r => domains.ContainsKey(r.DomainId)))
                 routes[r.Id] = new RouteRow(r.Label, domains[r.DomainId].Name, r.Protected, r.Enabled, domains[r.DomainId].Enabled, r.AccessGroupId);
         }
-        _cache = (liveId, applying, routes);
+        _cache = new RouteCache(liveId, applying, routes);
         return routes;
     }
 
