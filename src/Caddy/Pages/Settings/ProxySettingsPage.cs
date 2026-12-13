@@ -5,8 +5,6 @@ using Base.Service;
 using Base.Ui;
 using Base.Web;
 using Base.Web.Settings;
-using Caddy.Proxy;
-using Caddy.Statistics;
 
 namespace Caddy.Pages;
 
@@ -71,57 +69,13 @@ public sealed class ProxySettingsPage(ReadInstallationSettings read, SaveInstall
         }
     }
 
-    private string Shown(string key) => FoldedSettingsForm.Shown(_stored, ProxySettingGroups.Cards.SelectMany(c => c.Fields).First(f => f.Key == key));
-
-    private static int Lines(string text) => text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Length;
-
-    /// <summary>The one line a closed fold shows: its current values (what the person set), in the words of the page.</summary>
-    private IComponent? Summary(SettingBlock block)
-    {
-        var parts = new List<IComponent>();
-        void Add(IComponent part) { if (parts.Count > 0) parts.Add(new Text(" · ")); parts.Add(part); }
-        switch (block.Id)
-        {
-            case "certs-more":
-                Add(new Say("ps.sum.certs", ("warn", Shown(ProxySettingRules.CertWarnDays)), ("critical", Shown(ProxySettingRules.CertCriticalDays))));
-                if (Shown(ProxySettingRules.AcmeStaging) == "true") Add(new T("ps.sum.staging"));
-                if (Shown(ProxySettingRules.AcmeDirectory).Length > 0) Add(new T("ps.sum.directory"));
-                break;
-            case "gate-test":
-                Add(new Say("ps.sum.gate", ("port", Shown(ProxySettingRules.GatePublicPort))));
-                Add(Shown(ProxySettingRules.GateAppUpstream) is { Length: > 0 } up ? new Text(up) : new T("ps.sum.shown"));
-                break;
-            case "proxy":
-                Add(new Say("ps.sum.proxy", ("port", Shown(ProxySettingRules.CanaryPort)), ("hosts", Lines(Shown(ProxySettingRules.LockedHosts)).ToString())));
-                break;
-            case "ddns":
-                var own = Lines(Shown(ProxySettingRules.DdnsServicesV4)) + Lines(Shown(ProxySettingRules.DdnsServicesV6));
-                Add(own == 0 ? new T("ps.sum.builtin") : new Say("ps.sum.own", ("n", own.ToString())));
-                break;
-            case "custom":
-                var extra = Lines(Shown(ProxySettingRules.CustomHandlers));
-                Add(extra == 0 ? new T("ps.sum.builtin") : new Say("ps.sum.own", ("n", extra.ToString())));
-                break;
-            case "apps":
-                var names = Lines(Shown(Caddy.Apps.AppStore.ReservedKey));
-                Add(names == 0 ? new T("ps.sum.reserved_default") : new Say("ps.sum.names", ("n", names.ToString())));
-                break;
-        }
-        return parts.Count == 0 ? null : new El(Tag.Span, [.. parts]);
-    }
-
     public override void Define(PageBody page)
     {
-        // one column of about 720 px (UI-27): what people set stays open in its card, the rest is in closed folds with a line of their values, all in ONE form; the one save is the button at the end of the page (UI-25, UI-26)
+        // one column of about 720 px (UI-27): the groups are cards under each other, in ONE form, and the one save is the button at the end of the page (UI-25, UI-26)
         page.Title("ps.title").Sub("ps.sub").Back("/settings").Layout("narrow stack");
-        var cards = ProxySettingGroups.Cards.Select(card => ProxySettingGroups.WithDomains(card, _domains, StoredDomain)).SelectMany(c => c.Fields).ToDictionary(f => f.Key);
-        var blocks = ProxySettingGroups.Blocks.Select(b => (b, b.Fold ? Summary(b) : null, b.Id == ProxySettingGroups.AddressesCard ? HomeNote() : null)).ToList();
-        page.Add(new FoldedSettingsForm(blocks, _stored, Form, "/settings/proxy") { Fields = cards });
+        page.Add(new SettingsForm([.. ProxySettingGroups.Cards.Select(card => ProxySettingGroups.WithDomains(card, _domains, StoredDomain).ToSection())], _stored, Form, "/settings/proxy"));
         page.Add(new Card("ps.g.protection", new El(Tag.Div, new El(Tag.P, new T("ps.protection_note")), new El(Tag.Div, new LinkButton("/protection/rules", "ps.protection_rules", ButtonKind.Neutral) { IconName = Ic.Shield }, new LinkButton("/protection/lists", "ps.protection_lists", ButtonKind.Neutral) { IconName = Ic.List }).Class("form-actions")).Class("stack")));
         // a row of its own at the end of the page, not a bar floating over the fields (user test U11: at 375 the bar covered a heading and a label)
-        page.Add(new El(Tag.Div, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = FoldedSettingsForm.Id }).Class("form-actions"));
+        page.Add(new El(Tag.Div, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = SettingsForm.DefaultId }).Class("form-actions"));
     }
-
-    /// <summary>What "the home network" is, said once under the card where the addresses of new apps are chosen.</summary>
-    private static IComponent HomeNote() => new El(Tag.P, new T("ps.home_note"), new Text(" "), new El(Tag.A, new T("ps.home_own")).Set(Attr.Href, "/protection/exceptions#signins")).Class("field-hint");
 }

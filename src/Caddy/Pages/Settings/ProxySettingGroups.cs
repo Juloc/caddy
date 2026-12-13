@@ -21,9 +21,6 @@ internal sealed record SettingCard(string Id, string TitleKey, IReadOnlyList<Set
     };
 }
 
-/// <summary>One block of the proxy settings page: a card that is open (<paramref name="Fold"/> false) or a closed fold with a line of its values, and the keys of the fields in it, in order.</summary>
-internal sealed record SettingBlock(string Id, string TitleKey, bool Fold, string[] Keys);
-
 /// <summary>
 /// The settings of the installation that are Caddy's own, in the cards of the proxy's settings page (OPS-03): every one of them is declared as a <c>SettingRule</c> (the rule decides what is stored; this only says how a field looks), and the test of the page reads the rules
 /// and the cards against each other, so a setting that is declared and not shown is named there with its reason (<see cref="Elsewhere"/>), and one that is shown and not declared cannot be.
@@ -73,23 +70,6 @@ internal static class ProxySettingGroups
 
     public const string AddressesCard = "addresses";
 
-    /// <summary>
-    /// How the page lays the cards out on a phone: what people set stays open in its card, the rest is in a closed fold with a line of its current values. Every field of <see cref="Cards"/> is in exactly one block (the test checks it); the posting does not
-    /// know the blocks, it reads the cards, so the keys and their saving are the same.
-    /// </summary>
-    public static readonly IReadOnlyList<SettingBlock> Blocks =
-    [
-        new("certs", "ps.g.certs", false, [ProxySettingRules.AcmeIssuer, ProxySettingRules.AcmeEmail]),
-        new("gate", "ps.g.gate", false, [ProxySettingRules.GateAppUrl]),
-        new("stats", "ps.g.stats", false, [StatsSettings.EnabledKey, StatsSettings.MaxKey]),
-        new(AddressesCard, "ps.g.addresses", false, [Caddy.Apps.AppStore.ProposalDomainKey]),
-        new("certs-more", "ps.g.certs_more", true, [ProxySettingRules.AcmeStaging, ProxySettingRules.AcmeDirectory, ProxySettingRules.CertWarnDays, ProxySettingRules.CertCriticalDays]),
-        new("gate-test", "ps.g.gate_test", true, [ProxySettingRules.GateAppUpstream, ProxySettingRules.GatePublicPort]),
-        new("proxy", "ps.g.proxy", true, [ProxySettingRules.ProbeAddress, ProxySettingRules.AdminSocket, ProxySettingRules.SecretDirectory, ProxySettingRules.CanaryHost, ProxySettingRules.CanaryPort, ProxySettingRules.LockedHosts]),
-        new("ddns", "ps.g.ddns", true, [ProxySettingRules.DdnsServicesV4, ProxySettingRules.DdnsServicesV6]),
-        new("custom", "ps.g.custom", true, [ProxySettingRules.CustomHandlers]),
-        new("apps", "ps.g.apps", true, [Caddy.Apps.AppStore.ReservedKey]),
-    ];
     /// <summary>The card with the domains to choose from (the domain stored but no longer on stays a choice, so a form that shows it can be saved as it is).</summary>
     public static SettingCard WithDomains(SettingCard card, IEnumerable<string> domains, string? stored) =>
         card.Id != AddressesCard ? card : card with { Fields = [.. card.Fields.Select(f => f with { Choices = [None, .. domains.Concat(stored is { Length: > 0 } ? [stored] : []).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(d => new Choice(d, "", null, d))] })] };

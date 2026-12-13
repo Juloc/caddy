@@ -36,7 +36,7 @@ internal static class AppFormView
                 new AppsStyle(),
                 new FormControl("upstreamHost", "ap.upstream", state, maxLength: ProxyValidatorMax).Placeholder("ap.upstream.ph").Hint("ap.upstream.hint").Hints("off").Raw(),
                 new FormControl("upstreamPort", "route.upstream_port", state, ControlKind.Number).Range("1", "65535").Hints(inputmode: "numeric"),
-                new SummaryFold("ap.advanced", null, new FormSwitch("upstreamTls", "rt.tls", state))).Class("ap-for-app"));
+                new FoldCard("ap.advanced", new FormSwitch("upstreamTls", "rt.tls", state))).Class("ap-for-app"));
         }
         // the boxes are the base's CheckList; the posted ids are checked by the service against the real domains (grant.domain_missing), which is the set that counts here
         var have = g is null ? new HashSet<string>() : g.Domains.Select(d => d.Id.ToString()).ToHashSet();
@@ -47,12 +47,12 @@ internal static class AppFormView
         fields.Add(new FormControl("patterns", "ap.patterns", state, maxLength: 1500, start: g is null ? "" : string.Join(", ", g.Patterns)).Placeholder("ap.patterns.ph").Hint("ap.patterns.hint").Hints("off").Raw());
         if (!existing)
             fields.Add(new El(Tag.Div, new ChoiceTiles("mode", "ap.mode", state, [new Tile("public", "ap.mode.public", "ap.mode.public.line"), new Tile("protected", "ap.mode.protected", "ap.mode.protected.line")], "public")).Class("ap-for-app"));
-        // the three limits are rarely changed: one closed fold whose title says them (routes at once / new names a day / changes a day)
+        // the three limits are rarely changed: one closed fold whose line says them (routes at once / new names a day / changes a day)
         var (max, fresh, changes) = (state.Value("maxRoutes", (g?.MaxRoutes ?? 20).ToString()), state.Value("newNamesPerDay", (g?.NewNamesPerDay ?? 20).ToString()), state.Value("changesPerDay", (g?.ChangesPerDay ?? 100).ToString()));
-        fields.Add(new SummaryFold(new Say("ap.limits_fold", ("max", max), ("new", fresh), ("changes", changes)), null,
+        fields.Add(new FoldCard("ap.limits",
             new FormControl("maxRoutes", "ap.max_routes", state, ControlKind.Number, start: max).Range("1", "1000").Hints(inputmode: "numeric"),
             new FormControl("newNamesPerDay", "ap.new_per_day", state, ControlKind.Number, start: fresh).Range("1", "1000").Hints(inputmode: "numeric"),
-            new FormControl("changesPerDay", "ap.changes_per_day", state, ControlKind.Number, start: changes).Range("1", "5000").Hints(inputmode: "numeric")));
+            new FormControl("changesPerDay", "ap.changes_per_day", state, ControlKind.Number, start: changes).Range("1", "5000").Hints(inputmode: "numeric")) { SubText = $"{max} / {fresh} / {changes}" });
         return new DialogCard(titleKey, closeHref, deleteHref is null ? [new Form(action, [.. fields]) { Id = FormId }] : [new Form(action, [.. fields]) { Id = FormId }, new Form(deleteHref) { Id = "delete-form", Layout = "" }],
             deleteHref is null ? [] : [new Button("common.delete", ButtonKind.QuietDanger) { FormId = "delete-form", IconName = Ic.Trash }],
             [new LinkButton(closeHref, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button(existing ? "common.save" : "ap.connect", ButtonKind.Primary) { IconName = Ic.Check, FormId = FormId }], 'l');
