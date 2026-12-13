@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.RegularExpressions;
+using Caddy.Proxy;
 
 namespace Caddy.Apps;
 
@@ -30,9 +31,9 @@ public static class InstallerRules
 
     public static bool IsAppId(string? app) => app is not null && AppId.IsMatch(app);
 
-    /// <summary>A Docker service or container name: no address (any spelling that an address parser takes, "127.1" and "0x7f.1" too), not "localhost", not this app's own alias.</summary>
+    /// <summary>A Docker service or container name: no address (any spelling that an address parser takes, "127.1" and "0x7f.1" too), not "localhost", not this app's own alias; and a name the build accepts as an upstream (<see cref="ProxyValidator.IsUpstreamHost"/>: no empty label, no trailing dash), so a stored row never fails a later build.</summary>
     public static bool IsServiceName(string? name, string ownAlias) =>
-        name is not null && ServiceName.IsMatch(name) && !IPAddress.TryParse(name, out _) && !name.All(c => char.IsAsciiDigit(c) || c == '.')
+        name is not null && ServiceName.IsMatch(name) && ProxyValidator.IsUpstreamHost(name) && !IPAddress.TryParse(name, out _) && !name.All(c => char.IsAsciiDigit(c) || c == '.')
         && name != "localhost" && !name.EndsWith(".localhost", StringComparison.Ordinal) && !string.Equals(name, ownAlias, StringComparison.Ordinal);
 
     /// <summary>The ask as data, or null when it is not valid: <c>upstream</c> "name:port", <c>reach</c> home or internet, <c>protected</c> optional (false) and never with the home network (the gate lives on the internet side).</summary>

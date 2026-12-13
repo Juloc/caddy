@@ -176,6 +176,10 @@ public class InstallerRuleTests
     [InlineData("localhost:8080", false)]
     [InlineData("api.localhost:8080", false)]
     [InlineData("caddy-app:8080", false)]            // this app's own alias
+    [InlineData("app-:8080", false)]                 // names the build refuses (ProxyValidator.IsUpstreamHost)
+    [InlineData("a..b:8080", false)]
+    [InlineData("app.:8080", false)]
+    [InlineData("app\n:8080", false)]
     public void The_upstream_is_a_service_name_and_a_port(string upstream, bool valid) => Assert.Equal(valid, Ask(upstream, "internet") is not null);
 
     [Theory]
