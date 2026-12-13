@@ -196,9 +196,9 @@ public sealed class DdnsRunner(DdnsStore jobs, ProxyStore store, IDnsClient clie
         var good = after.Ok && DnsRules.SameContent(after.Value, planned.Value.Zone);
         var outcome = good ? "applied" : !after.Ok ? "unknown" : sent.Ok ? "partial" : "failed";
         var outcomeCode = good ? null : !after.Ok ? "dns.readback_failed" : sent.Ok ? "dns.readback_differs" : sent.Error!.Code;
-        // a failing write is one row of history per attempt, but not without end: beyond 6 failed rows per domain and hour the row is dropped (the job still counts the attempt)
+        // a failing write is one row of history per attempt, but not without end: beyond 6 failed rows per domain and hour a row of a plain failure is dropped (the job still counts the attempt); a write that may have happened (partial, unknown) always stays
         var failedRecently = good ? 0 : await jobs.FailedChangesSinceAsync(domain.Id, now - TimeSpan.FromHours(1), changeId, CancellationToken.None);
-        if (good || failedRecently < DdnsLogic.FlapLimitPerHour) await jobs.FinishChangeAsync(changeId, outcome, outcomeCode, CancellationToken.None);
+        if (good || outcome != "failed" || failedRecently < DdnsLogic.FlapLimitPerHour) await jobs.FinishChangeAsync(changeId, outcome, outcomeCode, CancellationToken.None);
         else await jobs.DropChangeAsync(changeId, CancellationToken.None);
         if (!good) { await Fail(job, "error", !after.Ok ? "dns.readback_failed" : sent.Ok ? "dns.readback_differs" : sent.Error!.Code, CancellationToken.None, row, sentUpdate: true); return true; }
         await Save(job, "ok", null, address, null, null, true, true, 0, interval, CancellationToken.None);

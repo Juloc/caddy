@@ -299,6 +299,18 @@ public sealed class DdnsRunnerTests : IClassFixture<TestDb>
     }
 
     [Fact]
+    public async Task A_write_that_may_have_happened_keeps_its_row_even_beyond_the_limit_of_failed_rows()
+    {
+        await Setup();
+        var job = await Run(await Job("home", "A"));
+        var store = new DdnsStore(_t.Db);
+        for (var i = 0; i < DdnsLogic.FlapLimitPerHour; i++) { var id = Ids.New(); await store.BeginChangeAsync(id, _provider, _domain, "example.com", "[]", "x", default); await store.FinishChangeAsync(id, "failed", "dns.unreachable", default); }
+        _dns.DropWrites = true; _finder.A = _finder.B = "198.51.100.9";
+        job = await Run(job); _clock.Advance(TimeSpan.FromSeconds(61)); await Run(job);
+        Assert.Equal(1, await Changes("partial"));                          // a real write leaves its trace
+    }
+
+    [Fact]
     public async Task Test_writing_says_so_when_it_may_have_left_its_record_behind()
     {
         await Setup();
