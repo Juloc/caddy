@@ -27,6 +27,9 @@ public static class DnsRows
     /// <summary>The sort key of a record, the order of the zone's list: the domain itself first, then by name, type and id.</summary>
     public static (string Name, string Type, string Id) SortKey(RecordView r) => (r.Name == "@" ? "" : r.Name, r.Type, r.Id ?? "");
 
+    /// <summary>The zone's list in the order the pages cut it: the same comparison as the cursor's, so paging can neither skip nor repeat a record.</summary>
+    public static List<RecordView> Order(IEnumerable<RecordView> records) { var l = records.ToList(); l.Sort((a, b) => Compare(SortKey(a), SortKey(b))); return l; }
+
     private static int Compare((string Name, string Type, string Id) a, (string Name, string Type, string Id) b)
     {
         var c = string.CompareOrdinal(a.Name, b.Name);

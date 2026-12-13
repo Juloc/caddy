@@ -102,7 +102,7 @@ public sealed class DnsService(NpgsqlDataSource db, ProxyStore store, IDnsClient
         var owned = await OwnedByJobsAsync(domainId, ct); var hosts = await RouteHostsAsync(domain, ct);
         var visible = list.Records.Where(r => !DnsRules.IsHidden(r)).Select(r =>
             new RecordView(r.Id, r.Name, DnsRules.FullName(domain.Name, r.Name), r.Type, r.Priority, r.Destination, DnsRules.IsEditable(r.Type) && !owned.Contains($"{r.Name}|{r.Type}"), owned.Contains($"{r.Name}|{r.Type}"), CarriesRoute(hosts, DnsRules.FullName(domain.Name, r.Name))));
-        return new RecordsResult(DnsRules.Digest(list.Records), [.. visible.OrderBy(r => r.Name == "@" ? "" : r.Name, StringComparer.Ordinal).ThenBy(r => r.Type)], list.Zone?.Ttl);
+        return new RecordsResult(DnsRules.Digest(list.Records), DnsRows.Order(visible), list.Zone?.Ttl);
     }
 
     private sealed record Plan(IReadOnlyList<DnsRecord> Current, IReadOnlyList<DnsRecord> Expected, IReadOnlyList<RecordOp> Ops, IReadOnlyList<DnsChange> Changes, IReadOnlyList<DnsWarning> Warnings, IReadOnlyList<string> Confirm, string Digest);

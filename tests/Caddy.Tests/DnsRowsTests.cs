@@ -48,6 +48,15 @@ public sealed class DnsRowsTests
     }
 
     [Fact]
+    public void Paging_cuts_the_list_in_the_order_of_its_cursor_so_ids_nine_and_ten_are_neither_skipped_nor_repeated()
+    {
+        var all = DnsRows.Order([.. Enumerable.Range(0, 49).Select(i => Rec("r" + i, "a" + i.ToString("D2"), "A", "203.0.113.1")), Rec("9", "z", "A", "203.0.113.2"), Rec("10", "z", "A", "203.0.113.2")]);
+        var first = Build(all); var second = Build(all, cursor: first.Next);
+        Assert.Equal(51, first.Rows.Count + second.Rows.Count);
+        Assert.Equal(51, first.Rows.Concat(second.Rows).Select(r => r.RecordId).Distinct().Count());
+    }
+
+    [Fact]
     public void A_change_whose_result_was_not_confirmed_flags_its_record_or_stands_in_for_it_until_it_is_forgotten_or_a_week_has_passed()
     {
         var unclear = Change("unknown", "change", TimeSpan.FromDays(2), ops: Created("blog", "A", "203.0.113.30"));
