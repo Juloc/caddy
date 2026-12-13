@@ -136,6 +136,23 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
     }
 
     [Fact]
+    public async Task Release_all_by_the_command_keeps_the_always_and_nolimit_lines()
+    {
+        await Setup();
+        Assert.True((await Block("198.51.100.9")).Ok);
+        await _blocks.AddTrustedAsync("198.51.100.20", "mine", default);                                    // an "always" line
+        await _t.Db.ExecAsync("insert into fixed_addresses (key, note) values ('203.0.113.5', '')", default);   // another one
+        await new OwnerAddresses(_t.Db, _clock).SeenAsync(IPAddress.Parse("203.0.113.6"), default);          // a "nolimit" line
+        var (released, error) = await BlockCommands.ReleaseAllAsync(_t.Db, BlockFile, _clock);
+        Assert.Null(error); Assert.Equal(1, released);
+        var text = FileText();
+        Assert.DoesNotContain("198.51.100.9|", text);
+        Assert.Equal(["198.51.100.20", "203.0.113.5"], BlockList.ParseAlways(text).Order(StringComparer.Ordinal).ToArray());
+        Assert.Equal(["203.0.113.6"], BlockList.ParseNoLimit(text).ToArray());
+        Assert.Equal(0, await _blocks.ActiveTotalAsync(default));
+    }
+
+    [Fact]
     public async Task Taking_a_release_back_runs_the_same_checks_as_a_new_block_and_works_for_ten_minutes()
     {
         await Setup();

@@ -160,6 +160,14 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
         return reopened;
     }
 
+    /// <summary>Releases every block in force and rewrites the file from the table (the command line's way out of a lock-out): the file keeps its "always" and "nolimit" lines. Returns how many were released.</summary>
+    public async Task<int> ReleaseAllAsync(CancellationToken ct)
+    {
+        var n = await db.ExecAsync("update blocks set released_at = $1 where released_at is null and expires_at > $1", ct, clock.GetUtcNow());
+        _dirty = true; await SyncFileAsync(ct);
+        return n;
+    }
+
     /// <summary>Releases several blocks (the chosen rows of the list): one statement and one rewrite of the file. Returns how many were still active.</summary>
     public async Task<int> ReleaseManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct)
     {
