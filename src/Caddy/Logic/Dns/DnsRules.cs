@@ -165,7 +165,7 @@ public static partial class DnsRules
                     break;
                 case RecordOpKind.Delete: reversed.Add(new(RecordOpKind.Create, null, o.Before! with { Id = null })); break;
                 default:
-                    var now = zoneNow.FirstOrDefault(z => z.Id == o.Before!.Id && z.Name.Equals(o.Before.Name, StringComparison.OrdinalIgnoreCase) && z.Type == o.Before.Type);   // the same record: id, name and type
+                    var now = zoneNow.FirstOrDefault(z => z.Id == o.Before!.Id && z.Name.Equals(o.Before.Name, StringComparison.OrdinalIgnoreCase) && z.Type == o.Before.Type && z.Destination == o.After!.Destination);   // the same record, still as this change left it: a later change of it is not overwritten
                     if (now is not null) reversed.Add(new(RecordOpKind.Update, now, o.Before));
                     break;
             }
