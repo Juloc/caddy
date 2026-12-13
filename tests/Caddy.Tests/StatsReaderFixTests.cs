@@ -117,6 +117,28 @@ public sealed class StatsReaderFixTests : IClassFixture<TestDb>, IDisposable
         Assert.Equal(0, await store.ReadAsync(c => StatsStore.Scalar<long>(c, "select count(*) from requests")));   // the requests are gone
         Assert.True(await store.ReadAsync(c => StatsStore.Scalar<long>(c, "select count(*) from daily_top where kind = 1")) > 0);   // the lists were made first
     }
+
+    [Fact]
+    public async Task On_a_long_period_with_a_host_the_service_gives_no_clients_because_the_daily_lists_are_not_per_host()   // R5
+    {
+        _t.SkipIfMissing();
+        Directory.CreateDirectory(_dir);
+        await _t.Db.ExecAsync("truncate domains, dns_providers cascade", default);
+        var clock = new ManualTime(DateTimeOffset.UtcNow);
+        var d = Guid.NewGuid();
+        await _t.Db.ExecAsync("insert into domains (id, name, cert_plan, cover_apex, challenge, enabled) values ($1, 'example.com', 'single', true, 'http', true)", default, d);
+        await _t.Db.ExecAsync("insert into routes (id, domain_id, label, path_prefix, kind, upstream_host, upstream_port) values ($1, $2, '*', '/', 'proxy', 'up', 80)", default, Guid.NewGuid(), d);
+        using var store = new StatsStore(_t.Db, clock, Path.Combine(_dir, "stats.duckdb"));
+        var day = clock.GetUtcNow().AddDays(-2);
+        await store.WriteAsync([Ev("a.example.com") with { At = day, Client = "198.51.100.1" }, Ev("b.example.com") with { At = day, Client = "198.51.100.2" }], new TailCheckpoint([1], 1, 10), true, default);
+        await store.MakeTopListsAsync(DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime), default);
+        var query = new StatsQuery(store, clock);
+        var all = (await query.ViewAsync("30d", null, default))!;
+        Assert.Equal("daily", all.TopSource); Assert.Equal(2, all.Clients.Count);
+        var one = (await query.ViewAsync("30d", "a.example.com", default))!;
+        Assert.Equal("daily", one.TopSource); Assert.Empty(one.Clients);                        // not the clients of every host
+        Assert.Equal(1, one.Totals.Requests);
+    }
 }
 
 public static class StatsKit
