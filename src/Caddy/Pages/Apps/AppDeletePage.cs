@@ -32,6 +32,12 @@ public sealed class AppRestorePage(RestoreGrant restore) : Page
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var result = await c.Run(restore, new ById(c.RouteGuid("id") ?? Guid.Empty));
-        return PageResult.Redirect("/apps", result.Ok ? "ap.restored" : "ap.undo_gone");
+        if (result.Ok) return PageResult.Redirect("/apps", result.Value ? "ap.restored" : "ap.undo_gone");
+        return result.Error!.Code switch
+        {
+            "grant.name_taken" => PageResult.Redirect("/apps", "ap.undo_name_taken"),
+            "grant.domain_missing" => PageResult.From(result.Error),   // the message names the domains that were deleted meanwhile
+            _ => PageResult.Redirect("/apps", "ap.undo_failed"),
+        };
     }
 }

@@ -326,6 +326,8 @@ public sealed partial class AppPageTests
         Assert.Equal($"/apps/{grant.Id}", PageKit.Location(refused));                          // with routes: back to the app, which says so
         Assert.Equal(1, await kit.CountAsync("app_grants"));
         await kit.Data.ExecAsync("delete from routes where id = $1", default, route);
+        await kit.Data.ExecAsync("insert into app_audit (at, grant_id, key_id, call, result) select now(), id, key_id, 'GET', 'ok' from app_grants where id = $1", default, grant.Id);
+        await kit.Data.ExecAsync("insert into app_removed (grant_id, host, reason) values ($1, 'old.example.com', 'removed_by_owner')", default, grant.Id);
         var (done, _) = await kit.PostAsync($"/apps/{grant.Id}/delete", admin);
         Assert.Equal("/apps", PageKit.Location(done));
         Assert.Equal(0, await kit.CountAsync("app_grants"));
@@ -334,5 +336,28 @@ public sealed partial class AppPageTests
         Assert.Equal("/apps", PageKit.Location((await kit.PostAsync($"/apps/{grant.Id}/restore", admin)).Response));
         Assert.Equal(1, await kit.CountAsync("app_grants"));
         Assert.NotEqual(HttpStatusCode.Unauthorized, await DoorAsync(kit, key));
+        Assert.Equal(1L, await kit.Data.ScalarAsync<long>("select count(*) from app_audit where grant_id = $1", default, grant.Id));        // its history is linked to it again
+        Assert.Equal(1L, await kit.Data.ScalarAsync<long>("select count(*) from app_removed where grant_id = $1 and host = 'old.example.com'", default, grant.Id));
+        Assert.Equal(1L, await kit.Data.ScalarAsync<long>("select count(*) from app_grant_domains where grant_id = $1", default, grant.Id));
+    }
+
+    [Fact]
+    public async Task An_app_is_not_restored_with_fewer_domains_and_a_taken_name_says_so()
+    {
+        var (kit, admin, domain) = await StartAsync();
+        await using var _ = kit;
+        var (grant, _) = await GrantAsync(kit, domain);
+        await kit.PostAsync($"/apps/{grant.Id}/delete", admin);
+        await kit.Data.ExecAsync("delete from domains where id = $1", default, domain);
+        var (missing, html) = await kit.PostAsync($"/apps/{grant.Id}/restore", admin);
+        Assert.Equal(HttpStatusCode.Conflict, missing.StatusCode);
+        Assert.Contains("deleted meanwhile", PageKit.Plain(html));
+        Assert.Equal(0, await kit.CountAsync("app_grants"));                                    // nothing was restored
+        Assert.Equal(1L, await kit.CountAsync("bin_items"));                                    // and it is still in the bin
+        await kit.Data.ExecAsync("update bin_items set extra = jsonb_set(extra, '{domains}', '[]')", default);
+        await kit.Data.ExecAsync("insert into app_grants (id, name, label, upstream_host, upstream_port, mode, key_id, key_hash, enabled) select gen_random_uuid(), payload ->> 'name', 'Other', 'x', 80, 'public', 'k9', 'x', true from bin_items", default);
+        var (taken, _) = await kit.PostAsync($"/apps/{grant.Id}/restore", admin);
+        Assert.Equal("/apps", PageKit.Location(taken));                                         // the message is its own text (ap.undo_name_taken)
+        Assert.Equal(1L, await kit.CountAsync("bin_items"));
     }
 }
