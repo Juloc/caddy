@@ -265,8 +265,8 @@ public class RouteToolTests
     private sealed class CountingGateway(FakeGateway inner, Func<HttpProbe?> probe) : IProxyGateway
     {
         public Func<bool>? Canary;
-        public Task<Result<string>> ReadConfigAsync(CancellationToken ct) => inner.ReadConfigAsync(ct);
-        public Task<LoadResult> LoadAsync(string json, bool force, CancellationToken ct) => inner.LoadAsync(json, force, ct);
+        public Task<Result<string>> ReadConfigAsync(CancellationToken ct, string? adminSocket = null) => inner.ReadConfigAsync(ct);
+        public Task<LoadResult> LoadAsync(string json, bool force, CancellationToken ct, string? adminSocket = null) => inner.LoadAsync(json, force, ct);
         public Task<bool> CanaryAsync(ProxySettings s, CancellationToken ct) => Task.FromResult(Canary?.Invoke() ?? true);
         public Task<HttpProbe> ProbeAsync(ProxySettings s, string host, string path, CancellationToken ct) => probe() is { } p ? Task.FromResult(p) : inner.ProbeAsync(s, host, path, ct);
         public Task<Result<string>> AdaptAsync(string caddyfile, CancellationToken ct) => inner.AdaptAsync(caddyfile, ct);

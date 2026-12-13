@@ -3,28 +3,27 @@ using Microsoft.Extensions.Hosting;
 namespace Caddy.Proxy;
 
 /// <summary>
-/// At start, and then once a minute at most while nothing else asks: read the live configuration and bring the record up to date (a revision that was
-/// loaded but not sealed becomes applied; a running proxy that was never read is adopted). It never changes the proxy.
+/// Once, at start: read the live configuration and bring the record up to date (a revision that was loaded but not sealed becomes applied; a running proxy
+/// that was never read is adopted), under the apply lock, and again until the proxy answers. Later applies reconcile at their own start. Only a cut-off watch
+/// makes it load (it goes back to the earlier revision); otherwise it never changes the proxy.
 /// </summary>
-public sealed class ProxyBackground(IProxyGateway gateway, ApplyEngine engine, ILogger<ProxyBackground> log, RevisionStore? revisions = null, ConfigFreshness? freshness = null) : BackgroundService
+public sealed class ProxyBackground(ApplyEngine engine, ILogger<ProxyBackground> log, RevisionStore? revisions = null, ConfigFreshness? freshness = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
-        // the database may still be starting; a few tries, then the apply steps do the same on their own
-        for (var attempt = 0; attempt < 5 && !stop.IsCancellationRequested; attempt++)
+        // the database or the proxy may still be starting: tried again every few seconds until the proxy answers (every apply reconciles on its own as well)
+        for (var attempt = 1; !stop.IsCancellationRequested; attempt++)
         {
             try
             {
-                var read = await gateway.ReadConfigAsync(stop);
-                if (read.Ok && !engine.Applying) await engine.ReconcileAsync(read.Value, stop);   // not while an apply (and its watch) runs: its lock is held
-                await CheckFreshnessAsync(stop);
-                return;
+                if (await engine.ReconcileAtStartAsync(stop)) { await CheckFreshnessAsync(stop); return; }
+                log.LogWarning("The proxy does not answer yet (try {Attempt})", attempt);
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {
-                log.LogWarning(e, "The first read of the proxy failed (try {Attempt})", attempt + 1);
-                await Task.Delay(TimeSpan.FromSeconds(5), stop);
+                log.LogWarning(e, "The first read of the proxy failed (try {Attempt})", attempt);
             }
+            await Task.Delay(TimeSpan.FromSeconds(5), stop);
         }
     }
 

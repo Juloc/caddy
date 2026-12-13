@@ -82,7 +82,7 @@ public sealed class ProxyStore(NpgsqlDataSource db, SecretBox box)
     internal static DomainData ReadDomain(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetBoolean(3), r.GetString(4), r.IsDBNull(5) ? null : r.GetGuid(5), r.GetBoolean(6), r.GetFieldValue<string[]>(7));
 
     public Task<List<DomainData>> DomainsAsync(CancellationToken ct = default) =>
-        db.QueryAsync($"select {DomainColumns} from domains order by name", ReadDomain, ct);
+        db.QueryAsync(DomainsSql, ReadDomain, ct);
 
     public async Task<Page<DomainData>> DomainsPageAsync(PageRequest page, CancellationToken ct = default)
     {
@@ -201,25 +201,39 @@ public sealed class ProxyStore(NpgsqlDataSource db, SecretBox box)
 
     /// <summary>The wanted state: what a revision stores and what the builder reads. Providers show only whether a secret exists.</summary>
     public async Task<Snapshot> SnapshotAsync(CancellationToken ct = default) => new(
-        (await db.QueryAsync("select id, kind, label, customer_number, endpoint, length(secret_box) > 0 from dns_providers order by label",
-            r => new ProviderData(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetBoolean(5)), ct)),
+        await db.QueryAsync(ProvidersSql, ReadProviderData, ct),
         await DomainsAsync(ct),
         await SnapshotRoutesAsync(ct));
+
+    /// <summary>The three reads of the snapshot as text and readers: the apply pages read them in one trip (ApplyReads), and must read the same rows.</summary>
+    internal const string ProvidersSql = "select id, kind, label, customer_number, endpoint, length(secret_box) > 0 from dns_providers order by label";
+    internal static ProviderData ReadProviderData(Npgsql.NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetBoolean(5));
+    internal static readonly string DomainsSql = $"select {DomainColumns} from domains order by name";
+    internal static readonly string WantedRoutesSql = $"select {RouteColumns} from routes where not removal_asked and (made_by is null or exists (select 1 from app_grants g where g.id = routes.made_by and g.enabled)) order by domain_id, label, path_prefix, position, id";
 
     /// <summary>
     /// The routes that are wanted: not those an app asked to delete (they must never go live) and not those of an app whose grant is switched off (neither the owner's apply nor
     /// "back to this revision" can make them live; ARCHITECTURE.md, section 11).
     /// </summary>
     private Task<List<RouteData>> SnapshotRoutesAsync(CancellationToken ct) =>
-        db.QueryAsync($"select {RouteColumns} from routes where not removal_asked and (made_by is null or exists (select 1 from app_grants g where g.id = routes.made_by and g.enabled)) order by domain_id, label, path_prefix, position, id", ReadRoute, ct);
+        db.QueryAsync(WantedRoutesSql, ReadRoute, ct);
 
     /// <summary>
     /// The routes of an older revision as they may be restored: a route an app made becomes the owner's own (the grant may have changed or be gone, and the old name was never
     /// checked against today's grant); a route of an app whose grant is switched off is left out.
     /// </summary>
-    public async Task<List<RouteData>> RestorableRoutesAsync(IEnumerable<RouteData> routes, CancellationToken ct = default)
+    public async Task<List<RouteData>> RestorableRoutesAsync(IEnumerable<RouteData> routes, CancellationToken ct = default) =>
+        RestorableRoutes(routes, await DisabledGrantsAsync(ct));
+
+    public static List<RouteData> RestorableRoutes(IEnumerable<RouteData> routes, IReadOnlySet<Guid> disabledGrants) =>
+        [.. routes.Where(r => r.MadeBy is not { } g || !disabledGrants.Contains(g)).Select(r => r with { MadeBy = null })];
+
+    /// <summary>"Back to this one" (one rule for the apply and its page): the data of the older revision with the providers as they are now, and only when every provider it names still exists.</summary>
+    public static Result<Snapshot> BackTo(Snapshot now, Snapshot old, IReadOnlySet<Guid> disabledGrants)
     {
-        var off = (await db.QueryAsync("select id from app_grants where not enabled", r => r.GetGuid(0), ct)).ToHashSet();
-        return [.. routes.Where(r => r.MadeBy is not { } g || !off.Contains(g)).Select(r => r with { MadeBy = null })];
+        if (old.Domains.Any(d => d.DnsProviderId is { } p && now.Providers.All(x => x.Id != p))) return Error.Conflict("back_to.provider_missing", "A DNS provider of that revision no longer exists.");
+        return new Snapshot(now.Providers, old.Domains, RestorableRoutes(old.Routes, disabledGrants));
     }
+
+    public async Task<HashSet<Guid>> DisabledGrantsAsync(CancellationToken ct = default) => (await db.QueryAsync("select id from app_grants where not enabled", r => r.GetGuid(0), ct)).ToHashSet();
 }
