@@ -130,7 +130,7 @@ public class ProtectionPageTests
     }
 
     [Fact]
-    public async Task The_blocks_go_on_by_cursor_ten_to_a_page_and_the_last_page_has_no_link()
+    public async Task The_blocks_go_on_by_cursor_twenty_five_to_a_page_and_the_last_page_has_no_link()
     {
         await using var kit = await AppKit.StartAsync(background: false);
         var admin = await kit.AdminAsync();
