@@ -74,6 +74,7 @@ public sealed class AccessLogReader(StatsStore stats, ProtectionService protecti
         events = await stats.ClassifyAsync(events, ct);
         var s = StatsSettings.Read(await settings.GetInstanceAsync(ct));
         _statsOn = s.Enabled;
+        var writeFailed = false;
         if (s.Enabled)
         {
             await _todayGate.WaitAsync(ct);
@@ -87,16 +88,47 @@ public sealed class AccessLogReader(StatsStore stats, ProtectionService protecti
                     _batch = Math.Max(MinBatch, (_batch > 0 ? _batch : MaxBatch) / 2);
                     throw;
                 }
-                if (_batch > 0 && _batch < MaxBatch) _batch = Math.Min(MaxBatch, _batch * 2);   // after a success grow back step by step
-                Today.Add(events.Select(e => e with { Host = stats.HostFor(e.Host) }));
+                catch (Exception e) when (e is DuckDB.NET.Data.DuckDBException or InvalidOperationException or IOException)
+                {
+                    // any other failure of the write must not stop protection, refusals, activity and the live ring: they get the lines once now, the file gets them when a later cycle writes
+                    // (the checkpoint did not move, so the same lines come again; _handedFrom/_handedCount keep them from being handed up twice)
+                    log.LogWarning(e, "Writing the statistics failed; the lines still go to protection and the live log, the write is tried again");
+                    writeFailed = true;
+                }
+                if (!writeFailed)
+                {
+                    if (_batch > 0 && _batch < MaxBatch) _batch = Math.Min(MaxBatch, _batch * 2);   // after a success grow back step by step
+                    Today.Add(events.Select(e => e with { Host = stats.HostFor(e.Host) }));
+                }
             }
             finally { _todayGate.Release(); }
         }
         else await stats.SaveCheckpointAsync(r.Checkpoint, ct);
+        if (writeFailed)
+        {
+            // handed up once, then wait: the checkpoint stays, the next cycle reads the same lines again
+            await HandUpAsync(events, cp?.Offset ?? -1, failed: true, ct);
+            _busyMs += (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            return false;
+        }
         _cp = r.Checkpoint; _checkHead = false;
         if (r.Gap) { _gaps++; if (s.Enabled) await stats.SetMetaAsync("gap_at", clock.GetUtcNow().ToString("O"), ct); }
         _skipped += r.Skipped; _lines += events.Count; _bytes += r.Lines.Sum(l => l.Length + 1);
-        // the same lines, after they are safe: the protection counters (memory) and the live ring (memory)
+        await HandUpAsync(events, cp?.Offset ?? -1, failed: false, ct);
+        _busyMs += (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        // a backlog just ended: its lines and events were large short-lived garbage; give the memory back at once instead of keeping it until the next collection
+        if (_bigRun && !r.More) { _bigRun = false; GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true); }
+        else if (r.Lines.Count > 5000) _bigRun = true;
+        return r.More;
+    }
+
+    private long? _handedFrom; private int _handedCount;   // after a failed write: the offset the lines started at, and how many of their events were handed up already
+
+    /// <summary>The same lines, after they are safe (or, when the write failed, once anyway): the protection counters (memory), the refusals, the activity and the live ring (memory). Events already handed up for this start (a failed write before) are skipped.</summary>
+    private async Task HandUpAsync(List<AccessEvent> all, long start, bool failed, CancellationToken ct)
+    {
+        var events = _handedFrom == start ? all.Skip(Math.Min(_handedCount, all.Count)).ToList() : all;
+        if (failed) { _handedFrom = start; _handedCount = all.Count; } else { _handedFrom = null; _handedCount = 0; }
         if (events.Count > 0)
         {
             var extra = ProtectionSettings.Read(await settings.GetInstanceAsync(ct)).Rules.ScannerExtra;
@@ -109,15 +141,10 @@ public sealed class AccessLogReader(StatsStore stats, ProtectionService protecti
             // the live channel (memory only, and nothing at all while nobody watches): the new rows of the live log, and "the numbers of today changed" for the overview
             if (beat is { Watched: true }) { beat.LogRows(fresh); beat.RequestsChanged(); }
         }
-        _busyMs += (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-        // a backlog just ended: its lines and events were large short-lived garbage; give the memory back at once instead of keeping it until the next collection
-        if (_bigRun && !r.More) { _bigRun = false; GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true); }
-        else if (r.Lines.Count > 5000) _bigRun = true;
-        return r.More;
     }
     private bool _bigRun;
     private int _batch;   // 0: MaxBatch; smaller after a round failed for memory
-    public const int MinBatch = 32 << 10;
+    public const int MinBatch = 32 << 10;   // (R3 raises it)
     private bool _checkHead = true;   // the first cycle after a start compares the file's head too, later cycles only its length
 
     protected override async Task ExecuteAsync(CancellationToken stop)
