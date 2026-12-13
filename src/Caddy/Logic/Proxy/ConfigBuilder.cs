@@ -325,7 +325,7 @@ public static class ConfigBuilder
         {
             ["match"] = new JsonArray(matcher),
             // on a host that has a protected route the others lose the gate's cookies as well: the cookie is the host's, not the route's
-            ["handle"] = r.Protected ? Concat(GateHandlers(r, settings), Handlers(r)) : settings is { } && protectedHosts.Contains(host) ? Concat(new JsonArray(DropGateCookies()), Handlers(r)) : Handlers(r),
+            ["handle"] = r.Protected ? Concat(GateHandlers(r, settings), Handlers(r)) : protectedHosts.Contains(host) ? Concat(new JsonArray(DropGateCookies()), Handlers(r)) : Handlers(r),
             ["terminal"] = true,
         };
     }

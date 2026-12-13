@@ -34,10 +34,9 @@ internal static class ApplyReads
     public static async Task<Result<ApplyRead>> RunAsync(SqlScope sql, ShieldService shield, SettingRules rules, Guid? back, CancellationToken ct)
     {
         var batch = sql.Batch();
-        var providers = batch.Add("select id, kind, label, customer_number, endpoint, length(secret_box) > 0 from dns_providers order by label",
-            r => new ProviderData(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetBoolean(5)));
-        var domains = batch.Add($"select {ProxyStore.DomainColumns} from domains order by name", ProxyStore.ReadDomain);
-        var routes = batch.Add($"select {ProxyStore.RouteColumns} from routes where not removal_asked and (made_by is null or exists (select 1 from app_grants g where g.id = routes.made_by and g.enabled)) order by domain_id, label, path_prefix, position, id", ProxyStore.ReadRoute);
+        var providers = batch.Add(ProxyStore.ProvidersSql, ProxyStore.ReadProviderData);
+        var domains = batch.Add(ProxyStore.DomainsSql, ProxyStore.ReadDomain);
+        var routes = batch.Add(ProxyStore.WantedRoutesSql, ProxyStore.ReadRoute);
         var live = batch.Add("select p.live_revision_id, p.live_digest, coalesce(r.kind = 'adopt', false), case when r.kind = 'adopt' then null else r.data::text end from proxy_state p left join revisions r on r.id = p.live_revision_id where p.id = 1",
             r => (Id: r.IsDBNull(0) ? (Guid?)null : r.GetGuid(0), Digest: r.TextOrNull(1), Adopt: r.GetBoolean(2), Data: r.TextOrNull(3)));
         var old = back is { } b ? batch.Add("select data::text from revisions where id = $1", r => r.GetString(0), b) : null;
@@ -52,12 +51,11 @@ internal static class ApplyReads
         var now = new Snapshot(providers.Items, domains.Items, routes.Items);
         if (old is null) return new ApplyRead(now, settings, before, state);
 
-        // "back to this one": the data of that revision, with the providers as they are now and only when every provider it names still exists
+        // "back to this one": the same rule as the apply itself (ProxyStore.BackTo)
         if (old.Items.Count == 0 || System.Text.Json.JsonSerializer.Deserialize<Snapshot>(old.Items[0], Changes.Json) is not { } data) return Error.NotFound();
-        if (data.Domains.Any(d => d.DnsProviderId is { } p && now.Providers.All(x => x.Id != p))) return Error.Conflict("back_to.provider_missing", "A DNS provider of that revision no longer exists.");
-        var disabled = off!.Items.ToHashSet();
-        var restorable = data.Routes.Where(r => r.MadeBy is not { } g || !disabled.Contains(g)).Select(r => r with { MadeBy = null }).ToList();
-        return new ApplyRead(new Snapshot(now.Providers, data.Domains, restorable), settings, before, state);
+        var wanted = ProxyStore.BackTo(now, data, off!.Items.ToHashSet());
+        if (!wanted.Ok) return wanted.Error!;
+        return new ApplyRead(wanted.Value, settings, before, state);
     }
 }
 

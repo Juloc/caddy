@@ -51,8 +51,6 @@ internal static class ApplyLogic
     public static async Task<Result<Snapshot>> BackToData(Guid id, RevisionStore revisions, ProxyStore store, CancellationToken ct)
     {
         if (await revisions.FindAsync(id, ct) is null || await revisions.DataAsync(id, ct) is not { } old) return Error.NotFound();
-        var now = await store.SnapshotAsync(ct);
-        if (old.Domains.Any(d => d.DnsProviderId is { } p && now.Providers.All(x => x.Id != p))) return Error.Conflict("back_to.provider_missing", "A DNS provider of that revision no longer exists.");
-        return new Snapshot(now.Providers, old.Domains, await store.RestorableRoutesAsync(old.Routes, ct));
+        return ProxyStore.BackTo(await store.SnapshotAsync(ct), old, await store.DisabledGrantsAsync(ct));
     }
 }
