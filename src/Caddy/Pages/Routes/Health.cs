@@ -19,6 +19,7 @@ internal static class Health
             h.Open(Tag.Span); h.Class("rt-quiet"u8); h.T(t.State == TargetState.Redirect ? "rt.type.redirect" : t.State == TargetState.Fixed ? "rt.type.answer" : "rt.type.custom"); h.Close(Tag.Span);
             return;
         }
+        if (!pill && t.State is TargetState.Unknown) return;          // "unknown" says nothing: the list leaves the cell empty (a phone row shows only what is known)
         if (pill)
         {
             var (state, icon) = t.State switch { TargetState.Off => ("hidden", Ic.Info), TargetState.Answers => ("ok", Ic.CheckCircle), TargetState.Errors => ("warn", Ic.Alert), TargetState.Down => ("blocked", Ic.XCircle), _ => ("hidden", Ic.Info) };
