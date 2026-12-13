@@ -54,7 +54,7 @@ public sealed class RouteRestorePage(RestoreRoutes restore) : Page
     {
         var result = await c.Run(restore, new BinBatch(c.RouteGuid("id") ?? Guid.Empty));
         if (result.Ok) return PageResult.Redirect("/routes", "route.restored");
-        return result.Error!.Code == "route.duplicate" ? PageResult.Redirect("/routes", "route.undo_taken") : PageResult.Redirect("/routes", "route.undo_gone");
+        return PageResult.Redirect("/routes", result.Error!.Code switch { "route.duplicate" => "route.undo_taken", "route.restore_missing" => "route.undo_missing", _ => "route.undo_gone" });
     }
 }
 

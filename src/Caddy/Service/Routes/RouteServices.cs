@@ -373,7 +373,7 @@ public sealed class RestoreRoutes : Service<BinBatch, Changed>
             return n == 0 ? Error.NotFound() : new Changed((int)n);
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("route.duplicate", "A route for this host and prefix exists."); }
-        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.Conflict("route.restore_missing", "The domain, the app or the access group of the route was deleted meanwhile."); }
     }
 }
 

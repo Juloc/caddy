@@ -300,6 +300,11 @@ public class RoutePageTests
         Assert.Equal(HttpStatusCode.SeeOther, (await kit.PostAsync($"/routes/restore/{id}", admin)).Response.StatusCode);
         Assert.Equal(id, await kit.Data.ScalarAsync<Guid>("select id from routes", default));
         await kit.PostAsync($"/routes/{id}/delete", admin);
+        // the domain was deleted meanwhile: the undo says so (its own text) and the route stays in the bin
+        await kit.Data.ExecAsync("delete from domains", default);
+        var (gone, _) = await kit.PostAsync($"/routes/restore/{id}", admin);
+        Assert.Equal("/routes", PageKit.Location(gone));
+        Assert.Equal(0L, await kit.CountAsync("routes")); Assert.Equal(1L, await kit.CountAsync("bin_items"));
         // without a domain the form says what is missing instead of a form that cannot be sent
         await kit.Data.ExecAsync("delete from domains", default);
         Assert.Contains("Add a domain first", (await kit.VisitAsync("/routes/new", admin)).Html);
