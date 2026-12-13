@@ -57,25 +57,39 @@ public sealed class ProtectionChartPart(ReadProtectionChart read) : Part
 public sealed class GuardStatePart(ReadGuardState read) : Part
 {
     private GuardState _state = new(null);
+    private bool _fileError;
 
     public override async ValueTask Load(PageContext c)
     {
+        _fileError = c.Query("file") == "1";       // the page's own word that the list of blocks could not be written: it stands in this bar, so the page has one bar and not two
         var result = await c.Run(read, default(None));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _state = result.Value;
     }
 
-    public override IComponent Define() => new Line(_state.Live);
+    public override IComponent Define() => new Line(_state.Live, _fileError);
 
-    private sealed class Line(bool? live) : IComponent
+    private sealed class Line(bool? live, bool fileError) : IComponent
     {
         public void Write(ref Html h)
         {
             h.Use("p/Protection.css");
-            h.Open(Tag.Div); h.Class("pr-guard"u8); if (live == false) h.Class("bad"u8);
-            Icon.Write(ref h, live == false ? Ic.Alert : live == true ? Ic.CheckCircle : Ic.Info);
-            h.Open(Tag.Span); h.T(live == false ? "prot.no_guard" : live == true ? "pr.guard_on" : "pr.guard_unknown"); h.Close(Tag.Span);
+            h.Open(Tag.Div); h.Class("pr-guard"u8); if (live == false || fileError) h.Class("bad"u8);
+            Icon.Write(ref h, live == false || fileError ? Ic.Alert : live == true ? Ic.CheckCircle : Ic.Info);
+            h.Open(Tag.Span); h.T(live == false ? "prot.no_guard" : live == true ? "pr.guard_on" : "pr.guard_unknown"); if (fileError) { h.Text(" "); h.T("prot.file_error"); } h.Close(Tag.Span);
             h.Close(Tag.Div);
         }
+    }
+}
+
+/// <summary>The way to all rows of a list that shows only its first few: "Show all (N)", a link in the shape of the base's pager (stopgap: the base's Pager has no words of its own, CODE-07).</summary>
+internal sealed class ShowAll(string href, int count) : IComponent
+{
+    public void Write(ref Html h)
+    {
+        h.Open(Tag.Div); h.Class("pager"u8);
+        h.Open(Tag.A); h.Class("btn"u8); h.Class("ghost"u8); h.Class("wide"u8); h.Set(Attr.Href, href);
+        new Say("pr.show_all", ("n", count.ToString(System.Globalization.CultureInfo.InvariantCulture))).Write(ref h);
+        h.Close(Tag.A); h.Close(Tag.Div);
     }
 }

@@ -135,7 +135,10 @@ public class ProtectionPageTests
         await using var kit = await AppKit.StartAsync(background: false);
         var admin = await kit.AdminAsync();
         for (var i = 1; i <= 60; i++) await BlockAsync(kit, "198.51.100." + i, minutes: 10 + i);
-        var first = (await kit.VisitAsync("/protection", admin)).Html;
+        var brief = (await kit.VisitAsync("/protection", admin)).Html;
+        Assert.Equal(5, Regex.Matches(brief, "action=\"/protection/blocks/[0-9a-f-]+/release\"").Count);          // the first page shows five rows and the way to all of them
+        Assert.Contains("Show all (60)", Flat(brief)); Assert.Contains("href=\"/protection?all=1\"", brief); Assert.DoesNotContain("rel=\"next\"", brief);
+        var first = (await kit.VisitAsync("/protection?all=1", admin)).Html;
         Assert.Equal(25, Regex.Matches(first, "action=\"/protection/blocks/[0-9a-f-]+/release\"").Count);
         Assert.Contains("198.51.100.1<", first); Assert.DoesNotContain("198.51.100.26<", first);          // the soonest to end come first
         var next = Regex.Match(first, "href=\"(/protection\\?after=[^\"]+)\"").Groups[1].Value.Replace("&amp;", "&");

@@ -1650,3 +1650,4 @@ pr.then.block.60 = block 1 h
 pr.then.block.360 = block 6 h
 pr.then.block.1440 = block 1 day
 pr.ex.auto_line = Always exempt:
+pr.show_all = Show all ({n})

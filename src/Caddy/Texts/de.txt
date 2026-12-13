@@ -1650,3 +1650,4 @@ pr.then.block.60 = 1 Std. sperren
 pr.then.block.360 = 6 Std. sperren
 pr.then.block.1440 = 1 Tag sperren
 pr.ex.auto_line = Immer ausgenommen:
+pr.show_all = Alle anzeigen ({n})
