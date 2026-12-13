@@ -13,24 +13,20 @@ namespace Caddy.Pages;
 public sealed class AppPage(ReadApp read) : Page
 {
     private AppDetail _app = null!;
+    private bool _allCalls;
+    private const int FewCalls = 3;
 
     private static readonly Column<AppRoute>[] RouteColumns =
     [
         new("ap.col.host", static (ref Html h, AppRoute r) => { h.Open(Tag.Code); h.Text(r.Host); h.Close(Tag.Code); }),
-        new("ap.mode", static (ref Html h, AppRoute r) => { h.Open(Tag.Span); h.Class("badge"u8); h.T(r.Protected ? "ap.mode.protected" : "ap.mode.public"); h.Close(Tag.Span); if (r.Home) { h.Text(" "); h.Open(Tag.Span); h.Class("badge"u8); h.T("rt.home"); h.Close(Tag.Span); } }) { From = ColumnFrom.M, PhoneHide = true },
+        new("ap.mode", static (ref Html h, AppRoute r) => { Badge.Write(ref h, r.Protected ? "ap.mode.protected" : "ap.mode.public", ""); if (r.Home) { h.Text(" "); Badge.Write(ref h, "rt.home", ""); } }) { From = ColumnFrom.M, PhoneHide = true },
         new("ap.col.state", static (ref Html h, AppRoute r) => StateBadge(ref h, r)) { OwnLine = true },
         new("ap.col.since", static (ref Html h, AppRoute r) => { h.Ago(r.Since); }) { From = ColumnFrom.M, PhoneHide = true },
     ];
 
-    private static readonly Column<AuditRow>[] CallColumns =
-    [
-        new("ap.col.call", static (ref Html h, AuditRow a) => { CallCell(ref h, a); }),
-        new("ap.col.result", static (ref Html h, AuditRow a) => ResultCell(ref h, a)) { OwnLine = true },
-        new("ap.col.since", static (ref Html h, AuditRow a) => { h.Ago(a.At); }) { From = ColumnFrom.M, PhoneHide = true },
-    ];
-
     public override async ValueTask Load(PageContext c)
     {
+        _allCalls = c.Query("calls") == "all";
         var result = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _app = result.Value;
@@ -41,32 +37,41 @@ public sealed class AppPage(ReadApp read) : Page
 
     private static string Tone(string state) => state switch { AppStates.Active => "ok", AppStates.Refused => "danger", _ => "warn" };
 
+    /// <summary>The state as the base's badge; the reason of a refusal stands after it as its own words (a badge holds one text key).</summary>
     private static void StateBadge(ref Html h, AppRoute r)
     {
-        h.Open(Tag.Span); h.Class("badge"u8); h.Class(Tone(r.State));
-        TextOr(ref h, "ap.state." + r.State, r.State);
-        if (r.State == AppStates.Refused && r.Reason is { } why) { h.Text(" · "); TextOr(ref h, "ap.reason." + why, why); }
-        h.Close(Tag.Span);
+        Badge.Write(ref h, "ap.state." + r.State, Tone(r.State));
+        if (r.State == AppStates.Refused && r.Reason is { } why) { h.Text(" "); h.Open(Tag.Span); h.Class("muted"u8); TextOr(ref h, "ap.reason." + why, why); h.Close(Tag.Span); }
     }
 
     /// <summary>The calls of the door as they are written in the audit, and the key of their words (a key cannot hold a slash or a brace).</summary>
     private static string? CallKey(string call) => call switch { "PUT /routes/{host}" => "ap.call.put", "GET /routes/{host}" => "ap.call.get", "GET /routes" => "ap.call.list", "GET /grant" => "ap.call.grant", "GET /proposal/{app}" => "ap.call.proposal", "DELETE /routes/{host}" => "ap.call.delete", _ => null };
 
-    private static void CallCell(ref Html h, AuditRow a)
+    private static void CallTitle(ref Html h, AuditRow a)
     {
         if (CallKey(a.Call) is { } key) h.T(key); else h.Text(a.Call);
         if (a.Host is { } host) { h.Text(" · "); h.Open(Tag.Code); h.Text(host); h.Close(Tag.Code); }
     }
 
-    private static void ResultCell(ref Html h, AuditRow a)
+    private static void ResultText(ref Html h, AuditRow a)
     {
-        var bad = a.Result.StartsWith("unauthorized", StringComparison.Ordinal) || a.Result.StartsWith("rate_limited", StringComparison.Ordinal) || a.Result.StartsWith("refused", StringComparison.Ordinal);
-        h.Open(Tag.Span); h.Class("badge"u8); if (bad) h.Class("danger"u8);
         var colon = a.Result.IndexOf(':');
         var head = colon < 0 ? a.Result : a.Result[..colon];
         TextOr(ref h, "ap.res." + head, head);
-        if (colon >= 0) { var tail = a.Result[(colon + 1)..]; h.Text(": "); TextOr(ref h, "ap.reason." + tail, tail); }
-        h.Close(Tag.Span);
+        if (colon >= 0) { var tail = a.Result[(colon + 1)..]; h.Text(" · "); TextOr(ref h, "ap.reason." + tail, tail); }
+    }
+
+    private static bool Bad(AuditRow a) => a.Result.StartsWith("unauthorized", StringComparison.Ordinal) || a.Result.StartsWith("rate_limited", StringComparison.Ordinal) || a.Result.StartsWith("refused", StringComparison.Ordinal);
+
+    /// <summary>One call as a row of the base's list: what was asked and for which name, the result on the second line, when at the right.</summary>
+    private sealed class CallRow(AuditRow a) : IComponent
+    {
+        public void Write(ref Html h) => new Base.Ui.ListRow(null, new Part(static (ref Html w, AuditRow x) => CallTitle(ref w, x), a), new Part(static (ref Html w, AuditRow x) => ResultText(ref w, x), a), new Part(static (ref Html w, AuditRow x) => w.Ago(x.At), a)) { Danger = Bad(a) }.Write(ref h);
+    }
+
+    private sealed class Part(Cell<AuditRow> cell, AuditRow row) : IComponent
+    {
+        public void Write(ref Html h) => cell(ref h, row);
     }
 
     public override void Define(PageBody page)
@@ -77,17 +82,20 @@ public sealed class AppPage(ReadApp read) : Page
         page.Action(new LinkButton($"/apps/{g.Id}/edit", "common.edit", ButtonKind.Quiet) { IconName = Ic.Edit });
         if (!g.Enabled) page.Add(new Notice("warn", new T("ap.is_off")));
         if (_app.Blocked && g.Waiting > 0) page.Add(new Notice("warn", new T("ap.blocked")));
-        page.Add(new Card("ap.may", new AppMay(g)));
+        page.Add(new Card("ap.may", new AppMay(g, true, false), new FoldCard("ap.technical", new AppMay(g, false, true))));
         page.Add(new El(Tag.H2, new T("ap.routes")).Class("section-title"));
         page.Add(new Table<AppRoute>(_app.Routes, RouteColumns, "ap.no_routes") { LabelKey = "ap.routes", Empty = new EmptyState(Ic.Globe, "ap.no_routes") });
         if (_app.MoreRoutes) page.Add(new Notice("", new Say("ap.more_routes", ("n", ReadApp.MaxRoutes.ToString()))));
         page.Add(new El(Tag.H2, new T("ap.calls")).Class("section-title"));
-        page.Add(new Table<AuditRow>(_app.Audit, CallColumns, "ap.no_calls") { LabelKey = "ap.calls", Empty = new EmptyState(Ic.Inbox, "ap.no_calls") });
+        var shown = _allCalls ? _app.Audit : [.. _app.Audit.Take(FewCalls)];
+        if (shown.Count == 0) page.Add(new EmptyState(Ic.Inbox, "ap.no_calls"));
+        else page.Add(new Card("ap.calls", new RowList([.. shown.Select(a => new CallRow(a))])));
+        if (!_allCalls && _app.Audit.Count > FewCalls) page.Add(new El(Tag.Div, new LinkButton($"/apps/{g.Id}?calls=all", "ap.calls_all", ButtonKind.Quiet) { IconName = Ic.List }).Class("form-actions"));
     }
 
     /// <summary>The facts of the grant, in the card of the page.</summary>
-    private sealed class AppMay(GrantView g) : IComponent
+    private sealed class AppMay(GrantView g, bool basics, bool technical) : IComponent
     {
-        public void Write(ref Html h) => AppsPage.May(ref h, g);
+        public void Write(ref Html h) => AppsPage.May(ref h, g, basics, technical);
     }
 }

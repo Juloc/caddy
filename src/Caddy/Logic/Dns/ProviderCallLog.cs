@@ -25,10 +25,6 @@ public sealed class ProviderCallLog(NpgsqlDataSource db, ILogger<ProviderCallLog
         }
         catch (Exception e) when (e is NpgsqlException or InvalidOperationException) { log?.LogWarning(e, "A provider call could not be logged"); }   // the log never breaks the call
     }
-
-    public async Task<List<ProviderCallView>> ListAsync(Guid providerId, int limit, CancellationToken ct) =>
-        await db.QueryAsync("select at, what, domain_name, ok, error_code, duration_ms from dns_provider_calls where provider_id = $1 order by id desc limit $2",
-            r => new ProviderCallView(r.Time(0), r.GetString(1), r.TextOrNull(2), r.GetBoolean(3), r.TextOrNull(4), r.GetInt32(5)), ct, providerId, Math.Clamp(limit, 1, MaxPerAccount));
 }
 
 /// <summary>Wraps the provider client and writes one line per call to <see cref="ProviderCallLog"/>; it changes nothing about the calls.</summary>
@@ -48,14 +44,6 @@ public sealed class LoggedDnsClient(IDnsClient inner, ProviderCallLog calls) : I
     public Task<Result<ZoneInfo>> ZoneAsync(DnsAccount account, string domain, CancellationToken ct) => Timed(account, Purpose + ".zone", domain, () => inner.ZoneAsync(account, domain, ct));
     public Task<Result<DnsRecord[]>> RecordsAsync(DnsAccount account, string domain, CancellationToken ct) => Timed(account, Purpose == "ddns" ? "ddns.check" : Purpose + ".read", domain, () => inner.RecordsAsync(account, domain, ct));
     public Task<Result<DnsRecord[]>> UpdateAsync(DnsAccount account, string domain, IReadOnlyList<RecordOp> ops, CancellationToken ct) => Timed(account, Purpose + ".write", domain, () => inner.UpdateAsync(account, domain, ops, ct));
-
-    public async Task<Result> LoginAsync(DnsAccount account, CancellationToken ct)
-    {
-        var started = System.Diagnostics.Stopwatch.GetTimestamp();
-        var r = await inner.LoginAsync(account, ct);
-        await calls.RecordAsync(account.ProviderId, r.Ok ? "login.check" : "login.failed", null, r.Ok, r.Ok ? null : r.Error!.Code, (int)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
-        return r;
-    }
 
     /// <summary>The calls inside are logged one by one; when the work never started (the login or the address was refused) that is one "login.failed".</summary>
     public async Task<Result<T>> ExclusiveAsync<T>(DnsAccount account, Func<IDnsClient, Task<Result<T>>> work, CancellationToken ct)

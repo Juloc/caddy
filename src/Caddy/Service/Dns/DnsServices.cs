@@ -36,13 +36,6 @@ public sealed class ApplyDnsChange(DnsService dns) : Service<DnsOpsIn, DnsApplie
         ProxyTouch.After(c, await dns.ApplyAsync(c.In.Id, c.In.Ops!, c.In.Expect, c.In.Confirm, "change", null, c.UserId, c.Caller.Name, c.Ct));
 }
 
-[Tool]
-public sealed class ReadDnsHistory(DnsService dns) : Service<DnsHistoryQuery, Page<DnsChangeView>>
-{
-    public override ServiceInfo Info => new(Op.Execute, "dns.read", Area.Admin);
-    protected override async ValueTask<Result<Page<DnsChangeView>>> Run(Call<DnsHistoryQuery> c) => await dns.HistoryAsync(c.In.Domain, PageRequest.From(c.In.Limit, c.In.Cursor), c.Ct);
-}
-
 [NoTool("calls the DNS provider with its keys")]
 public sealed class PreviewDnsUndo(DnsService dns) : Service<ById, DnsPreview>
 {
@@ -103,7 +96,7 @@ public sealed class UpdateDdnsJob(TimeProvider clock) : Service<DdnsJobBody, Ddn
     protected override async ValueTask<Result<DdnsJob>> Run(Call<DdnsJobBody> c)
     {
         var b = c.In;
-        var held = await c.Tx.QueryAsync($"select {DnsStagedRows.JobColumns} from ddns_jobs j join domains d on d.id = j.domain_id where j.id = $1", DnsStagedRows.Job, c.Ct, b.Id!.Value);
+        var held = await c.Tx.QueryAsync($"select {DdnsStore.Columns} from ddns_jobs j join domains d on d.id = j.domain_id where j.id = $1", DdnsStore.Read, c.Ct, b.Id!.Value);
         if (held.Count == 0) return Error.NotFound();
         var job = held[0];
         var interval = b.IntervalSeconds ?? job.IntervalSeconds; var enabled = b.Enabled ?? job.Enabled; var keep = b.KeepOnMyAddress ?? job.KeepOnMyAddress;

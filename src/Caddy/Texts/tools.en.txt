@@ -17,7 +17,6 @@ read_domain_list = Lists the domains Caddy manages, in pages, with the state of 
 read_domain = Reads one domain by its id: its provider, state and counts.
 read_domain_certs = Lists the certificates of one domain with their expiry dates and state.
 read_domain_routes = Lists the routes (public names pointing at services) that belong to one domain.
-read_dns_history = Lists DNS changes across all domains, filtered by a query, in pages.
 read_ddns_jobs = Lists every dynamic DNS job with its state.
 read_protection = Reads the state of the protection: whether it is on, the counts of blocks and refusals, and its lists.
 read_protection_span = Reads the protection numbers for one period (a day or a number of days).

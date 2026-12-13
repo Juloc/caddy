@@ -10,7 +10,7 @@ public sealed record DdnsJob(Guid Id, Guid DomainId, string DomainName, Guid Pro
     string State, string? StateDetail, string? LastValue, DateTimeOffset? LastRunAt, DateTimeOffset NextRunAt, string FullName);
 
 /// <summary>
-/// The DDNS jobs (ARCHITECTURE.md, section 9): save, run, resume. A job keeps one name (A or AAAA) on the address two services agree on. It touches only the one
+/// The DDNS jobs (ARCHITECTURE.md, section 9): save, run. A job keeps one name (A or AAAA) on the address two services agree on. It touches only the one
 /// record it names, only under a domain of this app that uses the same provider (checked at save and at every run), and every write is read back.
 /// </summary>
 public sealed class DdnsRunner(DdnsStore jobs, ProxyStore store, IDnsClient client, IAddressFinder finder, TimeProvider clock, ILogger<DdnsRunner> log)
@@ -29,6 +29,7 @@ public sealed class DdnsRunner(DdnsStore jobs, ProxyStore store, IDnsClient clie
         if (type is not ("A" or "AAAA")) v.Fail("recordType", Validator.NotValid);
         if (v.Error is { } e) return e;
         if (await store.FindDomainAsync(domainId, ct) is not { Enabled: true, DnsProviderId: { } pid } domain) return Error.Invalid("ddns.not_under_domain", "This name is not under a domain of this app that uses a DNS provider.");
+        if (DnsRules.InParentZone(domain, await store.DomainsAsync(ct))) return Error.Invalid("dns.in_parent_zone", "The records of this name are in the zone of the domain above it.");
         if (providerOfJob is { } expected && expected != pid) return Error.Invalid("ddns.not_under_domain", "The domain no longer uses the provider of this job.");
         if (await store.FindProviderAsync(pid, ct) is not { } provider || await store.SecretAsync(pid, ct) is not { } secret) return Error.Invalid("secrets.unreadable", "The stored secret cannot be read.");
         return (domain, new DnsAccount(pid, provider.CustomerNumber, provider.Endpoint, secret.ApiKey, secret.ApiPassword, await DevSetupAsync(ct)));
@@ -67,28 +68,6 @@ public sealed class DdnsRunner(DdnsStore jobs, ProxyStore store, IDnsClient clie
         return (await FindAsync(id, ct))!;
     }
 
-    /// <summary>Changes only what is sent (a missing field stays as it is). Switching "keep on my address" on lets the job overwrite a value somebody else set, so it needs the first-run look again (<paramref name="confirmed"/>).</summary>
-    public async Task<Result<DdnsJob?>> UpdateAsync(Guid id, int? interval, bool? enable, bool? keepOnMyAddress, bool confirmed, CancellationToken ct)
-    {
-        if (await FindAsync(id, ct) is not { } job) return (DdnsJob?)null;
-        var intervalSeconds = interval ?? job.IntervalSeconds; var enabled = enable ?? job.Enabled; var keep = keepOnMyAddress ?? job.KeepOnMyAddress;
-        if (intervalSeconds is < 60 or > 86400) return new Validator().Also(x => x.Fail("intervalSeconds", Validator.OutOfRange)).Error!;
-        if (keep && !job.KeepOnMyAddress && !confirmed) return Error.Invalid("ddns.confirm_required", "Look at what the job would do and confirm it.");
-        await jobs.UpdateAsync(id, intervalSeconds, enabled, keep, clock.GetUtcNow(), ct);
-        Poke();
-        return await FindAsync(id, ct);
-    }
-
-    public Task<bool> DeleteAsync(Guid id, CancellationToken ct) => jobs.DeleteAsync(id, ct);
-
-    /// <summary>The owner looked at a job that stopped (flapping, changed elsewhere, a refused login) and wants it to go on: it forgets its trouble and runs at once.</summary>
-    public async Task<bool> ResumeAsync(Guid id, CancellationToken ct)
-    {
-        var done = await jobs.ResumeAsync(id, clock.GetUtcNow(), ct);
-        Poke();
-        return done;
-    }
-
     // ---------- the run
     private readonly SemaphoreSlim _wake = new(0);
     public void Poke() { if (_wake.CurrentCount == 0) _wake.Release(); }
@@ -100,9 +79,10 @@ public sealed class DdnsRunner(DdnsStore jobs, ProxyStore store, IDnsClient clie
     public async Task<int> RunDueAsync(CancellationToken ct)
     {
         var due = await jobs.DueAsync(clock.GetUtcNow(), ct);
+        var lookups = new Dictionary<bool, Task<AddressAnswers>>();   // one question to the services per round and family, not one per job
         foreach (var job in due)
         {
-            try { await RunAsync(job, ct); }
+            try { await RunAsync(job, ct, lookups); }
             catch (Exception e) when (e is not OperationCanceledException)
             {
                 log.LogWarning(e, "A DDNS run failed");
@@ -127,7 +107,7 @@ public sealed class DdnsRunner(DdnsStore jobs, ProxyStore store, IDnsClient clie
         await Save(job, stopped ? "stopped" : state, code, job.LastValue, row?.LastSeenValue, row?.LastSeenAt, sentUpdate, false, errors, stopped ? TimeSpan.FromHours(1) : DdnsLogic.Backoff(errors), ct);
     }
 
-    public async Task RunAsync(DdnsJob job, CancellationToken ct)
+    public async Task RunAsync(DdnsJob job, CancellationToken ct, Dictionary<bool, Task<AddressAnswers>>? lookups = null)
     {
         ProviderCallLog.Purpose.Value = "ddns";
         var now = clock.GetUtcNow(); var v6 = job.RecordType == "AAAA";
@@ -136,7 +116,9 @@ public sealed class DdnsRunner(DdnsStore jobs, ProxyStore store, IDnsClient clie
         var (domain, account) = ok.Value;
         var row = await jobs.RunRowAsync(job.Id, ct);
         var dev = await DevSetupAsync(ct);
-        var seen = await finder.FindAsync(v6, dev, ct);
+        if (lookups is null) lookups = [];
+        if (!lookups.TryGetValue(v6, out var asked)) lookups[v6] = asked = finder.FindAsync(v6, dev, ct);
+        var seen = await asked;
         var d = DdnsLogic.Decide(seen.A, seen.B, v6, job.LastValue, row.LastSeenValue, row.LastSeenAt, row.ChangeTimes, now, dev);
         var interval = DdnsLogic.Next(job.IntervalSeconds, Random.Shared.NextDouble());
         if (seen.Problem is { } problem) { await Save(job, "uncertain", problem, job.LastValue, row.LastSeenValue, row.LastSeenAt, false, false, row.Errors, interval, ct); return; }   // the setting is wrong: nothing is asked or changed
@@ -196,9 +178,9 @@ public sealed class DdnsRunner(DdnsStore jobs, ProxyStore store, IDnsClient clie
         var good = after.Ok && DnsRules.SameContent(after.Value, planned.Value.Zone);
         var outcome = good ? "applied" : !after.Ok ? "unknown" : sent.Ok ? "partial" : "failed";
         var outcomeCode = good ? null : !after.Ok ? "dns.readback_failed" : sent.Ok ? "dns.readback_differs" : sent.Error!.Code;
-        // a failing write is one row of history per attempt, but not without end: beyond 6 failed rows per domain and hour the row is dropped (the job still counts the attempt)
+        // a failing write is one row of history per attempt, but not without end: beyond 6 failed rows per domain and hour a row of a plain failure is dropped (the job still counts the attempt); a write that may have happened (partial, unknown) always stays
         var failedRecently = good ? 0 : await jobs.FailedChangesSinceAsync(domain.Id, now - TimeSpan.FromHours(1), changeId, CancellationToken.None);
-        if (good || failedRecently < DdnsLogic.FlapLimitPerHour) await jobs.FinishChangeAsync(changeId, outcome, outcomeCode, CancellationToken.None);
+        if (good || outcome != "failed" || failedRecently < DdnsLogic.FlapLimitPerHour) await jobs.FinishChangeAsync(changeId, outcome, outcomeCode, CancellationToken.None);
         else await jobs.DropChangeAsync(changeId, CancellationToken.None);
         if (!good) { await Fail(job, "error", !after.Ok ? "dns.readback_failed" : sent.Ok ? "dns.readback_differs" : sent.Error!.Code, CancellationToken.None, row, sentUpdate: true); return true; }
         await Save(job, "ok", null, address, null, null, true, true, 0, interval, CancellationToken.None);

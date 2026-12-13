@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using Base.Core;
+using Caddy.Proxy;
 
 namespace Caddy.Dns;
 
@@ -23,6 +24,9 @@ public static partial class DnsRules
     public static bool IsEditable(string type) => Editable.Contains(type, StringComparer.Ordinal);
 
     /// <summary>The module's challenge records: never shown for editing, never touched by a person or a job.</summary>
+    /// <summary>A domain row that lies inside another row's zone (os.example.com under example.com) is no zone of its own at the provider: its records are the parent's and are read and changed there.</summary>
+    public static bool InParentZone(DomainData domain, IEnumerable<DomainData> all) => all.Any(d => d.Id != domain.Id && domain.Name.EndsWith("." + d.Name, StringComparison.OrdinalIgnoreCase));
+
     public static bool IsHidden(DnsRecord r) => r.Name.Equals(AcmePrefix, StringComparison.OrdinalIgnoreCase) || r.Name.StartsWith(AcmePrefix + ".", StringComparison.OrdinalIgnoreCase);
 
     public static string FullName(string domain, string name) => name == "@" ? domain : name + "." + domain;
@@ -121,19 +125,10 @@ public static partial class DnsRules
         return done;
     }
 
-    /// <summary>The zone as it would be (see <see cref="Plan"/>).</summary>
-    public static Result<DnsRecord[]> Apply(IReadOnlyList<DnsRecord> current, IReadOnlyList<RecordOp> ops, ISet<string>? owned = null)
-    {
-        var p = Plan(current, ops, owned);
-        if (!p.Ok) return p.Error!;
-        Result<DnsRecord[]> zone = p.Value.Zone;
-        return zone;
-    }
-
-    /// <summary>A digest of a record set (order and ids do not matter in a way that hides a change: the id is part of each line).</summary>
+    /// <summary>A digest of a record set (order and ids do not matter in a way that hides a change: the id is part of each line). The module's challenge records are left out: one that appears between the preview and the apply is no change.</summary>
     public static string Digest(IEnumerable<DnsRecord> records)
     {
-        var lines = records.Select(r => $"{r.Id}|{r.Name.ToLowerInvariant()}|{r.Type}|{r.Priority}|{r.Destination}").Order(StringComparer.Ordinal);
+        var lines = records.Where(r => !IsHidden(r)).Select(r => $"{r.Id}|{r.Name.ToLowerInvariant()}|{r.Type}|{r.Priority}|{r.Destination}").Order(StringComparer.Ordinal);
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', lines))));
     }
 
@@ -165,7 +160,7 @@ public static partial class DnsRules
                     break;
                 case RecordOpKind.Delete: reversed.Add(new(RecordOpKind.Create, null, o.Before! with { Id = null })); break;
                 default:
-                    var now = zoneNow.FirstOrDefault(z => z.Id == o.Before!.Id && z.Name.Equals(o.Before.Name, StringComparison.OrdinalIgnoreCase) && z.Type == o.Before.Type);   // the same record: id, name and type
+                    var now = zoneNow.FirstOrDefault(z => z.Id == o.Before!.Id && z.Name.Equals(o.Before.Name, StringComparison.OrdinalIgnoreCase) && z.Type == o.Before.Type && z.Destination == o.After!.Destination);   // the same record, still as this change left it: a later change of it is not overwritten
                     if (now is not null) reversed.Add(new(RecordOpKind.Update, now, o.Before));
                     break;
             }

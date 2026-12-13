@@ -1,4 +1,5 @@
 using Caddy.Dns;
+using Caddy.Proxy;
 
 namespace Caddy.Tests;
 
@@ -10,7 +11,7 @@ public class OutboundTests
     [Fact]
     public async Task Plain_http_to_the_provider_is_refused_unless_the_development_setup_allows_it_and_the_setup_is_not_a_setting()
     {
-        var refused = await new NetcupClient().LoginAsync(Account("http://provider.example.com/x", plain: false), default);
+        var refused = await new NetcupClient().RecordsAsync(Account("http://provider.example.com/x", plain: false), "example.com", default);
         Assert.Equal("dns.endpoint_insecure", refused.Error!.Code);
         // the flag of every account comes from the host environment: no row of the settings table can switch it on
         Assert.Equal(DevSetup.IsOn, new DnsAccount(Guid.Empty, "1", "", "", "", DevSetup.IsOn).AllowPlainHttp);
@@ -93,7 +94,51 @@ public class OutboundTests
     {
         using var l = Listen(out var port, async c => { var big = new byte[3 << 20]; Array.Fill(big, (byte)'x'); try { c.Response.ContentLength64 = big.Length; await c.Response.OutputStream.WriteAsync(big); c.Response.Close(); } catch { } });
         var account = new DnsAccount(Guid.NewGuid(), "12345", $"http://127.0.0.1:{port}/", "k", "p", AllowPlainHttp: true);
-        var r = await new NetcupClient().LoginAsync(account, default);
+        var r = await new NetcupClient().RecordsAsync(account, "example.com", default);
         Assert.False(r.Ok); Assert.Equal("dns.provider_error", r.Error!.Code);
+    }
+
+    [Fact]
+    public async Task A_provider_body_that_stalls_ends_the_call_within_the_timeout_and_frees_the_account_lock()
+    {
+        var calls = 0; var release = new TaskCompletionSource();
+        using var l = Listen(out var port, async c =>
+        {
+            if (Interlocked.Increment(ref calls) == 1) { c.Response.ContentLength64 = 1000; await c.Response.OutputStream.WriteAsync("{"u8.ToArray()); await c.Response.OutputStream.FlushAsync(); await release.Task; }
+            else { c.Response.OutputStream.Write("{\"status\":\"error\",\"shortmessage\":\"x\"}"u8); c.Response.Close(); }
+        });
+        var account = new DnsAccount(Guid.NewGuid(), "12345", $"http://127.0.0.1:{port}/", "k", "p", AllowPlainHttp: true);
+        var old = NetcupClient.CallTimeout; NetcupClient.CallTimeout = TimeSpan.FromMilliseconds(300);
+        try
+        {
+            var first = await new NetcupClient().RecordsAsync(account, "example.com", default).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal("dns.unreachable", first.Error!.Code);
+            var second = await new NetcupClient().RecordsAsync(account, "example.com", default).WaitAsync(TimeSpan.FromSeconds(5));   // would wait for ever if the lock were still held
+            Assert.Equal("dns.provider_error", second.Error!.Code);
+        }
+        finally { NetcupClient.CallTimeout = old; release.TrySetResult(); }
+    }
+
+    [Fact]
+    public async Task A_malformed_success_answer_is_a_provider_error_and_not_a_throw()
+    {
+        using var l = Listen(out var port, c => { c.Response.OutputStream.Write("{\"status\":\"success\",\"responsedata\":\"text\"}"u8); c.Response.Close(); return Task.CompletedTask; });
+        var account = new DnsAccount(Guid.NewGuid(), "12345", $"http://127.0.0.1:{port}/", "k", "p", AllowPlainHttp: true);
+        var r = await new NetcupClient().RecordsAsync(account, "example.com", default);
+        Assert.Equal("dns.provider_error", r.Error!.Code);
+    }
+
+    [Fact]
+    public void The_setting_of_the_address_services_refuses_plain_http_and_one_host_twice_and_takes_two_services()
+    {
+        string? Check(string key, string json) => ProxySettingRules.All.Single(r => r.Key == key).Normalize(System.Text.Json.JsonDocument.Parse(json).RootElement);
+        foreach (var key in new[] { ProxySettingRules.DdnsServicesV4, ProxySettingRules.DdnsServicesV6 })
+        {
+            Assert.NotNull(Check(key, """["https://a.example.com/ip","https://b.example.com/ip"]"""));
+            Assert.NotNull(Check(key, "[]"));                                                        // empty: the defaults
+            Assert.Null(Check(key, """["https://a.example.com/x","https://A.example.com/y"]"""));   // one host twice
+            Assert.Null(Check(key, """["https://a.example.com/ip",""]"""));                         // an empty entry
+            if (!DevSetup.IsOn) Assert.Null(Check(key, """["https://a.example.com/ip","http://b.example.com/ip"]"""));
+        }
     }
 }

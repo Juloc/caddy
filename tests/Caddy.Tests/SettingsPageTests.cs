@@ -84,6 +84,21 @@ public sealed class SettingsPageTests
     }
 
     [Fact]
+    public async Task Every_setting_of_the_page_is_in_its_one_form_once_and_the_one_form_saves_them()
+    {
+        await using var kit = await AppKit.StartAsync(background: false);
+        var admin = await kit.AdminAsync();
+        var (_, html) = await kit.VisitAsync("/settings/proxy", admin);
+        foreach (var key in ProxySettingGroups.Keys) Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, $"name=\"{System.Text.RegularExpressions.Regex.Escape(key)}\""));
+        var (saved, _) = await kit.PostAsync("/settings/proxy", admin, ("_form", "settings-form"), ("acme.issuer", "acme"), ("acme.staging", "1"), ("cert.warnDays", "14"), ("gate.publicPort", "8443"), ("stats.enabled", "1"), ("stats.maxMegabytes", "700"));
+        Assert.Equal(HttpStatusCode.SeeOther, saved.StatusCode);
+        Assert.Equal("true", await StoredAsync(kit, "acme.staging"));
+        Assert.Equal("14", await StoredAsync(kit, "cert.warnDays"));
+        Assert.Equal("8443", await StoredAsync(kit, "gate.publicPort"));
+        Assert.Equal("700", await StoredAsync(kit, "stats.maxMegabytes"));
+    }
+
+    [Fact]
     public async Task A_card_is_saved_through_the_service_a_value_that_is_the_default_or_empty_takes_the_setting_back_and_what_is_stored_comes_back_in_the_field()
     {
         await using var kit = await AppKit.StartAsync(background: false);

@@ -9,7 +9,7 @@ public sealed record AddressAnswers(string? A, string? B, string? Problem = null
 public interface IAddressFinder { Task<AddressAnswers> FindAsync(bool v6, bool allowPlainHttp, CancellationToken ct); }
 
 /// <summary>
-/// Asks two independent services which address the world sees (section 9). The list is a setting; https only (plain http only in the development setup), no redirects,
+/// Asks independent services (up to four listed) which address the world sees (section 9). The list is a setting; https only (plain http only in the development setup), no redirects,
 /// a 5 s timeout, the answer limited to 64 bytes and read only as an IP address. A service that fails gives no answer, never an exception.
 /// </summary>
 public sealed class AddressFinder(Caddy.Proxy.IProxySettingsSource settings) : IAddressFinder
@@ -28,12 +28,13 @@ public sealed class AddressFinder(Caddy.Proxy.IProxySettingsSource settings) : I
         else
         {
             // a list of one entry (or of two names of one host) is a mistake, not a reason to fall back to the defaults: two independent services must agree
-            urls = [.. own.DistinctBy(HostOf, StringComparer.OrdinalIgnoreCase).Take(2)];
+            urls = [.. own.DistinctBy(HostOf, StringComparer.OrdinalIgnoreCase).Take(4)];
             if (urls.Length < 2) return new AddressAnswers(null, null, "ddns.services_invalid");
         }
         using var http = Outbound.Client(allowPlainHttp, Timeout + TimeSpan.FromSeconds(1), 1024);
         var answers = await Task.WhenAll(urls.Select(u => Ask(http, u, allowPlainHttp, Timeout, ct)));
-        return new AddressAnswers(answers[0], answers[1]);
+        var got = answers.Where(a => a is not null).Take(2).ToArray();   // every listed service is asked; the first two that answer are the two that must agree
+        return new AddressAnswers(got.ElementAtOrDefault(0), got.ElementAtOrDefault(1));
     }
 
     private static string HostOf(string url) => Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.Host : url;

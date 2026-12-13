@@ -1,4 +1,7 @@
 using System.Net;
+using Base.Core;
+using Caddy.Dns;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Caddy.Tests;
 
@@ -135,5 +138,84 @@ public sealed class DdnsPageTests
         var request = kit.Get(url, who);
         request.Headers.Add("X-Base-Part", "1");
         return await (await kit.Client.SendAsync(request)).Content.ReadAsStringAsync();
+    }
+
+    // ---------- the run against the live services: what the runner does, and what the pages of the job (their services) do to it
+
+    private static DdnsRunner Runner(PagesKit kit) => kit.App.Services.GetRequiredService<DdnsRunner>();
+
+    private static async Task<DdnsJob> Job(PagesKit kit, Guid domain, string name, bool keep = false)
+    {
+        var made = await Runner(kit).CreateAsync(domain, name, "A", 60, keep, default);
+        Assert.True(made.Ok, made.Error?.Code); return made.Value;
+    }
+
+    private static async Task<DdnsJob?> Run(PagesKit kit, DdnsJob j) { await Runner(kit).RunAsync((await Runner(kit).FindAsync(j.Id, default))!, default); return await Runner(kit).FindAsync(j.Id, default); }
+
+    [Fact]
+    public async Task The_first_run_changes_a_record_it_may_overwrite_only_when_the_job_was_made_to_keep_the_name_on_the_address()
+    {
+        var (kit, admin, _, domain) = await StartAsync();
+        await using var _ = kit;
+        var refused = (await Run(kit, await Job(kit, domain, "app")))!;     // app A holds 203.0.113.21, which this job did not set
+        Assert.Equal("changed_elsewhere", refused.State); Assert.Equal(0, kit.Dns.Updates);
+        Assert.Equal("203.0.113.21", kit.Dns.Zone.First(z => z.Id == "2").Destination);
+
+        await kit.SendAsync($"/ddns/{refused.Id}/delete", admin);
+        var kept = (await Run(kit, await Job(kit, domain, "app", keep: true)))!;
+        Assert.Equal(("ok", "198.51.100.7"), (kept.State, kept.LastValue));
+        Assert.Equal("198.51.100.7", kit.Dns.Zone.First(z => z.Id == "2").Destination);
+        Assert.Equal(1, await kit.ScalarAsync<long>("select count(*) from dns_changes where kind = 'ddns' and result = 'applied'"));   // the write is in the history, by "ddns"
+    }
+
+    [Fact]
+    public async Task A_job_that_was_deleted_while_its_run_was_busy_does_not_write_once_more()
+    {
+        var (kit, admin, _, domain) = await StartAsync();
+        await using var _ = kit;
+        var job = (await Run(kit, await Job(kit, domain, "home")))!;
+        kit.Finder.A = kit.Finder.B = "203.0.113.50";
+        job = (await Run(kit, job))!;                                        // the first sight
+        await kit.ExecAsync("update ddns_jobs set last_seen_at = last_seen_at - interval '61 seconds' where id = $1", job.Id);
+        var updates = kit.Dns.Updates;
+        kit.Dns.OnList = async () => await kit.SendAsync($"/ddns/{job.Id}/delete", admin);   // the owner deletes it while the run reads the zone
+        await Run(kit, job);
+        Assert.Equal(updates, kit.Dns.Updates);
+        Assert.Equal("198.51.100.7", kit.Dns.Zone.First(z => z.Name == "home").Destination);
+    }
+
+    [Fact]
+    public async Task Changing_a_job_changes_only_what_is_sent_and_keeping_the_name_on_my_address_needs_the_look_again()
+    {
+        var (kit, admin, _, domain) = await StartAsync();
+        await using var _ = kit;
+        var job = await Job(kit, domain, "home");
+        async Task<(int, bool, bool)> Now() => (await kit.ScalarAsync<int>("select interval_seconds from ddns_jobs where id = $1", job.Id), await kit.ScalarAsync<bool>("select enabled from ddns_jobs where id = $1", job.Id), await kit.ScalarAsync<bool>("select keep_on_my_address from ddns_jobs where id = $1", job.Id));
+        await kit.SendAsync($"/ddns/{job.Id}/enabled", admin, ("enabled", "0"), ("next", "/domains"));       // only "switched off"
+        Assert.Equal((60, false, false), await Now());
+        await kit.SendAsync($"/ddns/{job.Id}", admin, ("do", "save"), ("every", "3600"));                    // only the interval: it does not switch the job on
+        Assert.Equal((3600, false, false), await Now());
+        await kit.SendAsync($"/ddns/{job.Id}", admin, ("do", "save"), ("every", "3600"), ("keepOnMyAddress", "1"));   // keep on: not without the look at the first run
+        Assert.False((await Now()).Item3);
+        await kit.SendAsync($"/ddns/{job.Id}", admin, ("do", "confirm"), ("every", "3600"), ("keepOnMyAddress", "1"));
+        Assert.True((await Now()).Item3);
+    }
+
+    [Fact]
+    public async Task A_refused_login_stops_the_job_instead_of_trying_again_and_again_the_owner_resumes_it_and_an_unreachable_provider_backs_off()
+    {
+        var (kit, admin, _, domain) = await StartAsync();
+        await using var _ = kit;
+        var job = await Job(kit, domain, "home");
+        kit.Dns.Failure = new Error(ErrorKind.Failed, "dns.login_failed", "x");
+        var stopped = (await Run(kit, job))!;
+        Assert.Equal(("stopped", "dns.login_failed"), (stopped.State, stopped.StateDetail));
+        Assert.Null(await Runner(kit).NextDueAsync(default));
+        await kit.SendAsync($"/ddns/{job.Id}", admin, ("do", "resume"));
+        Assert.Equal("new", (await Runner(kit).FindAsync(job.Id, default))!.State);
+        kit.Dns.Failure = new Error(ErrorKind.Failed, "dns.unreachable", "x");
+        var one = (await Run(kit, job))!; var first = one.NextRunAt - DateTimeOffset.UtcNow;
+        var two = (await Run(kit, job))!; var second = two.NextRunAt - DateTimeOffset.UtcNow;
+        Assert.Equal("error", two.State); Assert.True(second > first);       // 1 minute, then 2
     }
 }

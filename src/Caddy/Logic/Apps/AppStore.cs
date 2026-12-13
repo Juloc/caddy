@@ -351,10 +351,6 @@ public sealed class AppStore(NpgsqlDataSource db, SettingsStore settings, TimePr
             update app_grants set last_call_at = $1 where id = $2 and $8
             """, ct, clock.GetUtcNow(), grantId, keyId, address, call, host, result, touch);
 
-    public Task<List<AuditRow>> AuditOfAsync(Guid grantId, int limit, CancellationToken ct = default) =>
-        db.QueryAsync("select id, at, key_id, address, call, host, result from app_audit where grant_id = $1 order by at desc, id desc limit $2",
-            r => new AuditRow(r.GetInt64(0), r.Time(1), r.GetString(2), r.GetString(3), r.GetString(4), r.TextOrNull(5), r.GetString(6)), ct, grantId, limit);
-
     /// <summary>The audit is kept 90 days.</summary>
     public Task<int> TrimAuditAsync(CancellationToken ct = default) => db.ExecAsync("delete from app_audit where at < $1", ct, clock.GetUtcNow() - AuditKeep);
 

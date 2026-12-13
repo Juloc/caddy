@@ -47,7 +47,6 @@ public sealed record ApplyIn(string? Expect, bool? AcceptDrift, string? Reason);
 public sealed record BackToIn(Guid Id, string? Expect, bool? AcceptDrift, string? Reason);
 
 public sealed record DnsOpsIn(Guid Id, List<Caddy.Dns.RecordOp>? Ops, string? Expect, List<string>? Confirm);
-public sealed record DnsHistoryQuery(Guid? Domain = null, int? Limit = null, string? Cursor = null);
 
 public sealed record DdnsJobBody(Guid? Id, Guid? DomainId, string? Name, string? RecordType, int? IntervalSeconds, bool? KeepOnMyAddress, bool? Enabled, bool? Confirm);
 

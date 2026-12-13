@@ -25,9 +25,9 @@ public static class ProxySettingRules
         SettingRule.OneOf(AcmeIssuer, SettingScope.Instance, "acme", "internal"),
         Checked(AcmeEmail, v => v.Length == 0 || ProxyValidator.IsEmail(v)),
         SettingRule.Bool(AcmeStaging, SettingScope.Instance),
-        // two services that say which address the world sees (https; plain http only in development, which the finder checks)
-        SettingRule.TextList(DdnsServicesV4, SettingScope.Instance, 4, 200, ProxyValidator.IsProviderEndpoint),
-        SettingRule.TextList(DdnsServicesV6, SettingScope.Instance, 4, 200, ProxyValidator.IsProviderEndpoint),
+        // the services that say which address the world sees: https (plain http only in the development setup), no empty entry, every host once
+        AddressServices(DdnsServicesV4),
+        AddressServices(DdnsServicesV6),
         // the address people sign in at (the app itself, reached through the proxy): https://..., no path
         new SettingRule(GateAppUrl, SettingScope.Instance, v => v.ValueKind == JsonValueKind.String && v.GetString() is { } s && (s.Length == 0 || s.Length <= 200 && Uri.TryCreate(s, UriKind.Absolute, out var u) && u.Scheme is "http" or "https" && u.AbsolutePath == "/" && string.IsNullOrEmpty(u.Query) && string.IsNullOrEmpty(u.Fragment) && !s.Any(c => char.IsControl(c) || c is '{' or '}' or '\\' or ' ')) ? JsonSerializer.Serialize(s.TrimEnd('/')) : null),
         Checked(GateAppUpstream, v => v.Length == 0 || CustomRoutes.PlainDial(v)),
@@ -37,6 +37,17 @@ public static class ProxySettingRules
         SettingRule.Int(CertWarnDays, SettingScope.Instance, 2, 90),
         SettingRule.Int(CertCriticalDays, SettingScope.Instance, 1, 60),
     ];
+
+    private static SettingRule AddressServices(string key)
+    {
+        var list = SettingRule.TextList(key, SettingScope.Instance, 4, 200, s => ProxyValidator.IsProviderEndpoint(s) && (s.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || Caddy.Dns.DevSetup.IsOn && s.StartsWith("http://", StringComparison.OrdinalIgnoreCase)));
+        return new SettingRule(key, SettingScope.Instance, v =>
+        {
+            if (list.Normalize(v) is not { } json) return null;
+            var hosts = JsonSerializer.Deserialize<string[]>(json)!.Select(u => new Uri(u).Host);
+            return hosts.Distinct(StringComparer.OrdinalIgnoreCase).Count() == hosts.Count() ? json : null;
+        });
+    }
 
     /// <summary>A short text that must pass a strict check (the stored value is JSON of a plain string).</summary>
     private static SettingRule Checked(string key, Func<string, bool> ok) => new(key, SettingScope.Instance, v =>

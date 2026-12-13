@@ -69,6 +69,7 @@ internal static class ProxySettingGroups
     ];
 
     public const string AddressesCard = "addresses";
+
     /// <summary>The card with the domains to choose from (the domain stored but no longer on stays a choice, so a form that shows it can be saved as it is).</summary>
     public static SettingCard WithDomains(SettingCard card, IEnumerable<string> domains, string? stored) =>
         card.Id != AddressesCard ? card : card with { Fields = [.. card.Fields.Select(f => f with { Choices = [None, .. domains.Concat(stored is { Length: > 0 } ? [stored] : []).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(d => new Choice(d, "", null, d))] })] };

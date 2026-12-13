@@ -33,7 +33,8 @@ public sealed class ProviderChecks(NpgsqlDataSource db, ProxyStore store, IDnsCl
         var r = await client.ExclusiveAsync<ProviderTestResult>(account, async c =>
         {
             var checks = new List<DomainCheck>();
-            foreach (var d in (await store.DomainsAsync(ct)).Where(d => d.DnsProviderId == providerId && d.Enabled))
+            var all = await store.DomainsAsync(ct);
+            foreach (var d in all.Where(d => d.DnsProviderId == providerId && d.Enabled && !DnsRules.InParentZone(d, all)))   // a row inside another row's zone is no zone of its own
             {
                 var zone = await c.ZoneAsync(account, d.Name, ct);
                 if (!zone.Ok) { checks.Add(new(d.Name, false, null, zone.Error!.Code)); continue; }
@@ -49,6 +50,7 @@ public sealed class ProviderChecks(NpgsqlDataSource db, ProxyStore store, IDnsCl
     {
         ProviderCallLog.Purpose.Value = "test";
         if (await store.FindDomainAsync(domainId, ct) is not { Enabled: true } domain || domain.DnsProviderId != providerId) return Error.Invalid("dns.no_provider", "This domain does not use this provider.");
+        if (DnsRules.InParentZone(domain, await store.DomainsAsync(ct))) return Error.Invalid("dns.in_parent_zone", "The records of this name are in the zone of the domain above it.");
         if (await AccountAsync(providerId, ct) is not { } account) return Error.Invalid("secrets.unreadable", "The stored secret cannot be read.");
         return await client.ExclusiveAsync<WriteTestResult>(account, c => WriteTestLocked(c, account, domain, providerId, actorId, actorName, ct), ct);
     }

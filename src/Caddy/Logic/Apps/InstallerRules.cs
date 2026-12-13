@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.RegularExpressions;
+using Caddy.Proxy;
 
 namespace Caddy.Apps;
 
@@ -26,24 +27,28 @@ public static class InstallerRules
     public const int MaxSuffix = 9;
 
     private static readonly Regex AppId = new("^[a-z0-9][a-z0-9-]{0,39}$", RegexOptions.CultureInvariant);
-    private static readonly Regex ServiceName = new("^[a-z0-9][a-z0-9_.-]{0,62}$", RegexOptions.CultureInvariant);
+    private static readonly Regex ServiceName = new("^[a-z0-9][a-z0-9_-]{0,62}$", RegexOptions.CultureInvariant);
 
     public static bool IsAppId(string? app) => app is not null && AppId.IsMatch(app);
 
-    /// <summary>A Docker service or container name: no address (any spelling that an address parser takes, "127.1" and "0x7f.1" too), not "localhost", not this app's own alias.</summary>
-    public static bool IsServiceName(string? name, string ownAlias) =>
-        name is not null && ServiceName.IsMatch(name) && !IPAddress.TryParse(name, out _) && !name.All(c => char.IsAsciiDigit(c) || c == '.')
-        && name != "localhost" && !name.EndsWith(".localhost", StringComparison.Ordinal) && !string.Equals(name, ownAlias, StringComparison.Ordinal);
+    /// <summary>
+    /// A Docker service or container name, a single label (no dot: an installer's upstream is a name on the Docker network, never a name that resolves elsewhere): no address (a name of digits only is one too, "2130706433"),
+    /// not "localhost", not one of the app's own names (<paramref name="ownNames"/>: its alias and its host name), and a name the build accepts as an upstream (<see cref="ProxyValidator.IsUpstreamHost"/>:
+    /// no trailing dash), so a stored row never fails a later build.
+    /// </summary>
+    public static bool IsServiceName(string? name, IReadOnlyCollection<string> ownNames) =>
+        name is not null && ServiceName.IsMatch(name) && ProxyValidator.IsUpstreamHost(name) && !IPAddress.TryParse(name, out _) && !name.All(char.IsAsciiDigit)
+        && name != "localhost" && !ownNames.Contains(name, StringComparer.Ordinal);
 
     /// <summary>The ask as data, or null when it is not valid: <c>upstream</c> "name:port", <c>reach</c> home or internet, <c>protected</c> optional (false) and never with the home network (the gate lives on the internet side).</summary>
-    public static InstallerAsk? Parse(InstallerBody? body, string ownAlias)
+    public static InstallerAsk? Parse(InstallerBody? body, IReadOnlyCollection<string> ownNames)
     {
         if (body?.Upstream is not { Length: > 0 and <= 80 } up || body.Reach is not (Home or Internet)) return null;
         var colon = up.LastIndexOf(':');
         if (colon <= 0 || colon == up.Length - 1) return null;
         var (name, port) = (up[..colon], up[(colon + 1)..]);
         if (port.Length > 5 || port[0] == '0' || !port.All(char.IsAsciiDigit) || !int.TryParse(port, out var number) || number > 65535) return null;
-        if (!IsServiceName(name, ownAlias.ToLowerInvariant())) return null;
+        if (!IsServiceName(name, ownNames)) return null;
         var prot = body.Protected ?? false;
         if (prot && body.Reach == Home) return null;
         return new InstallerAsk(name, number, body.Reach == Home, prot);

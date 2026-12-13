@@ -91,8 +91,8 @@ public sealed class ReadProviders : Service<PageIn, Page<ProviderView>>
     {
         var page = c.In.Request;
         var after = Cursor.TryDecode(page.Cursor, 1, out var parts) ? parts[0] : null;
-        var rows = await c.Sql.QueryAsync("select id, kind, label, customer_number, endpoint, created_at, length(secret_box) > 0 from dns_providers where $1::text is null or label > $1 order by label limit $2",
-            r => new ProviderView(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.Time(5), r.GetBoolean(6)), c.Ct, after, page.Limit + 1);
+        var rows = await c.Sql.QueryAsync($"select {ProviderRows.Columns} from dns_providers where $1::text is null or label > $1 order by label limit $2",
+            ProviderRows.View, c.Ct, after, page.Limit + 1);
         return Page<ProviderView>.From(rows, page.Limit, p => Cursor.Encode(p.Label));
     }
 }

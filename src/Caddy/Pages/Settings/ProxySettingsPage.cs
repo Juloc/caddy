@@ -71,10 +71,10 @@ public sealed class ProxySettingsPage(ReadInstallationSettings read, SaveInstall
 
     public override void Define(PageBody page)
     {
-        // one column of about 720 px (UI-27): the groups are cards under each other, in ONE form, and the one save is the button of the action pill (UI-25, UI-26)
+        // one column of about 720 px (UI-27): the groups are cards under each other, in ONE form, and the one save is the button at the end of the page (UI-25, UI-26)
         page.Title("ps.title").Sub("ps.sub").Back("/settings").Layout("narrow stack");
         page.Add(new SettingsForm([.. ProxySettingGroups.Cards.Select(card => ProxySettingGroups.WithDomains(card, _domains, StoredDomain).ToSection())], _stored, Form, "/settings/proxy"));
-        page.Add(new Card("ps.g.protection", new El(Tag.P, new T("ps.protection_note")), new El(Tag.Div, new LinkButton("/protection/rules", "ps.protection_rules", ButtonKind.Neutral) { IconName = Ic.Shield }, new LinkButton("/protection/lists", "ps.protection_lists", ButtonKind.Neutral) { IconName = Ic.List }).Class("form-actions")));
+        page.Add(new Card("ps.g.protection", new El(Tag.Div, new El(Tag.P, new T("ps.protection_note")), new El(Tag.Div, new LinkButton("/protection/rules", "ps.protection_rules", ButtonKind.Neutral) { IconName = Ic.Shield }, new LinkButton("/protection/lists", "ps.protection_lists", ButtonKind.Neutral) { IconName = Ic.List }).Class("form-actions")).Class("stack")));
         // a row of its own at the end of the page, not a bar floating over the fields (user test U11: at 375 the bar covered a heading and a label)
         page.Add(new El(Tag.Div, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = SettingsForm.DefaultId }).Class("form-actions"));
     }

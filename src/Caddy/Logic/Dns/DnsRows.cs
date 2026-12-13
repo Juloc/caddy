@@ -27,6 +27,9 @@ public static class DnsRows
     /// <summary>The sort key of a record, the order of the zone's list: the domain itself first, then by name, type and id.</summary>
     public static (string Name, string Type, string Id) SortKey(RecordView r) => (r.Name == "@" ? "" : r.Name, r.Type, r.Id ?? "");
 
+    /// <summary>The zone's list in the order the pages cut it: the same comparison as the cursor's, so paging can neither skip nor repeat a record.</summary>
+    public static List<RecordView> Order(IEnumerable<RecordView> records) { var l = records.ToList(); l.Sort((a, b) => Compare(SortKey(a), SortKey(b))); return l; }
+
     private static int Compare((string Name, string Type, string Id) a, (string Name, string Type, string Id) b)
     {
         var c = string.CompareOrdinal(a.Name, b.Name);
@@ -58,12 +61,19 @@ public static class DnsRows
         if (window.Count > PageSize) window.RemoveAt(PageSize);
 
         var rows = window.Select(r => new DnsRow(r.Id ?? $"{r.Name}|{r.Type}|{r.Destination}", DnsRow.Rec, r.Id, r.Name, r.FullName, r.Type, ValueOf(r), r.Editable, r.OwnedByJob, r.CarriesRoute)).ToList();
-        RecordView? Find(string name, string type) => all.FirstOrDefault(r => r.Name.Equals(name, StringComparison.OrdinalIgnoreCase) && r.Type == type);
-        DnsRow? Shown(string name, string type) => rows.FirstOrDefault(x => x.Kind == DnsRow.Rec && x.Name.Equals(name, StringComparison.OrdinalIgnoreCase) && x.Type == type);
-        void Flag(string name, string type, string flag, Guid? change, Guid? job, string key2, string value)
+        // a record is its name, type and value (several records may share a name and a type); a null value asks for any record of the name and type
+        RecordView? Find(string name, string type, string? value) => all.FirstOrDefault(r => r.Name.Equals(name, StringComparison.OrdinalIgnoreCase) && r.Type == type && (value is null || r.Destination == value));
+        string DestinationOf(DnsRow x) => all.FirstOrDefault(r => x.RecordId is not null && r.Id == x.RecordId)?.Destination ?? x.Value;
+        DnsRow? Shown(string name, string type, string? value)
         {
-            if (Shown(name, type) is { } row) rows[rows.IndexOf(row)] = row with { Flag = flag, FlagChange = change, FlagJob = job };
-            else if (first && Find(name, type) is null) rows.Add(new DnsRow(key2, DnsRow.Ghost, null, name, DnsRules.FullName(domainName, name), type, value, false, false, false, Flag: flag, FlagChange: change, FlagJob: job));
+            var same = rows.Where(x => x.Kind == DnsRow.Rec && x.Name.Equals(name, StringComparison.OrdinalIgnoreCase) && x.Type == type).ToList();
+            // the exact record; a lone record of the name and type with another value carries the flag too (it is what the change aimed at)
+            return value is null ? same.FirstOrDefault() : same.FirstOrDefault(x => DestinationOf(x) == value) ?? (same.Count == 1 ? same[0] : null);
+        }
+        void Flag(string name, string type, string flag, Guid? change, Guid? job, string key2, string value, string? exact)
+        {
+            if (Shown(name, type, exact) is { } row) rows[rows.IndexOf(row)] = row with { Flag = flag, FlagChange = change, FlagJob = job };
+            else if (first && Find(name, type, exact) is null) rows.Add(new DnsRow(key2, DnsRow.Ghost, null, name, DnsRules.FullName(domainName, name), type, value, false, false, false, Flag: flag, FlagChange: change, FlagJob: job));
         }
 
         if (first && query is null or "")
@@ -75,20 +85,20 @@ public static class DnsRows
                 var age = now - change.At;
                 foreach (var op in change.Changes)
                 {
-                    var k = op.Name.ToLowerInvariant() + "|" + op.Type;
+                    var k = op.Name.ToLowerInvariant() + "|" + op.Type + "|" + (op.After ?? op.Before);
                     if (!seen.Add(k) || change.UndoneBy is not null) continue;              // only the newest change of a record counts
-                    var live = Find(op.Name, op.Type);
+                    var live = Find(op.Name, op.Type, op.Code == "dns.deleted" ? op.Before : op.After);
                     if (op.Code == "dns.deleted" && live is null && age < GoneFor && change.Result is "applied" or "partial" or "unknown")
                         rows.Add(new DnsRow("gone:" + change.Id + k, DnsRow.Gone, null, op.Name, DnsRules.FullName(domainName, op.Name), op.Type, op.Before ?? "", false, false, false, GoneChange: change.Id, At: change.At));
                     else if (change.Result == "unknown" && !change.Dismissed && age < UnclearFor && op.Code != "dns.deleted")
                     {
-                        if (live is not null && live.Destination == op.After) continue;      // it is there after all
-                        Flag(op.Name, op.Type, DnsRow.Unconfirmed, change.Id, null, "ghost:" + change.Id + k, op.After ?? "");
+                        if (live is not null) continue;      // it is there after all
+                        Flag(op.Name, op.Type, DnsRow.Unconfirmed, change.Id, null, "ghost:" + change.Id + k, op.After ?? "", op.After);
                     }
                 }
             }
         }
-        foreach (var job in jobs.Where(j => j.State == "changed_elsewhere")) Flag(job.Name, job.RecordType, DnsRow.Elsewhere, null, job.Id, "ghost:job:" + job.Id, job.LastValue ?? "");
+        foreach (var job in jobs.Where(j => j.State == "changed_elsewhere")) Flag(job.Name, job.RecordType, DnsRow.Elsewhere, null, job.Id, "ghost:job:" + job.Id, job.LastValue ?? "", null);
 
         // the changes that wait, laid over the rows: a change of a record shows its new values, a deletion strikes the row through, a new record is a row of its own (a change whose record is nowhere is shown as a new one)
         foreach (var item in staged)
