@@ -61,8 +61,6 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
         await db.QueryAsync("select address::text, note, created_at from block_trusted order by created_at desc", r => new TrustedView(Host(r.GetString(0)), r.GetString(1), r.Time(2)), ct);
 
     private async Task<bool> IsTrustedAsync(IPAddress ip, CancellationToken ct) => await db.ScalarAsync<bool>("select exists (select 1 from block_trusted where address = $1::inet)", ct, ip.ToString());
-    private async Task<BlockView?> ActiveFor(IPAddress ip, CancellationToken ct) =>
-        await db.FirstAsync($"select {Columns} from blocks where address = $1::inet and released_at is null and expires_at > $2 limit 1", Read, ct, ip.ToString(), clock.GetUtcNow());
 
     /// <summary>A block by hand. Refused for an invalid, allow-listed or trusted address and for the address the person is using right now; a duration is required, or <paramref name="forever"/> for a block that lasts until it is released.</summary>
     public async Task<Result<BlockView>> CreateManualAsync(string? address, string? reason, int? minutes, IPAddress? caller, Guid? actorId, string actorName, CancellationToken ct, bool forever = false)
@@ -77,15 +75,32 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
         if (v.Error is { } e) return e;
         if (caller is not null && (AddressRules.Normalize(caller.ToString()) ?? caller).Equals(ip)) return Error.Conflict("block.yourself", "This is the address you are using now.");
         if (await ProtectedReasonAsync(ip!, await SettingsAsync(ct), ct) is { } why2) return Error.Conflict(why2, "This address can not be blocked.");
-        if (await ActiveFor(ip!, ct) is not null) return Error.Conflict("block.exists", "This address is blocked already.");
         return await InsertAsync(ip!, why, "manual", null, [], forever ? Forever : clock.GetUtcNow().AddMinutes(minutes!.Value), actorId, actorName, ct);
     }
 
+    /// <summary>Takes the lock of one address for the transaction (released at its end): two writers of the same address take turns, so the check "no active block" and the write belong together.</summary>
+    private static Task LockAsync(NpgsqlConnection conn, NpgsqlTransaction tx, string key, CancellationToken ct) =>
+        conn.ExecAsync(tx, "select pg_advisory_xact_lock(hashtextextended($1, 0))", ct, key);
+
+    private static async Task<bool> ActiveInAsync(NpgsqlConnection conn, NpgsqlTransaction tx, string address, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var cmd = conn.Cmd(tx, "select exists (select 1 from blocks where address = $1::inet and released_at is null and expires_at > $2)", address, now);
+        return await cmd.ExecuteScalarAsync(ct) is true;
+    }
+
+    /// <summary>Checks that no block of the address is active and writes one, in one transaction under the address's lock; <c>block.exists</c> when one is.</summary>
     private async Task<Result<BlockView>> InsertAsync(IPAddress ip, string reason, string source, string? rule, int[] numbers, DateTimeOffset expires, Guid? actorId, string actorName, CancellationToken ct, bool sync = true)
     {
-        var id = Ids.New();
-        await db.ExecAsync("insert into blocks (id, address, reason, source, rule, rule_numbers, created_at, expires_at, actor_id, actor_name) values ($1, $2::inet, $3, $4, $5, $6, $7, $8, $9, $10)",
-            ct, id, ip.ToString(), reason, source, rule, numbers, clock.GetUtcNow(), expires, actorId, actorName);
+        var id = Ids.New(); var address = ip.ToString(); var now = clock.GetUtcNow();
+        var exists = await db.InTransactionAsync(async (conn, tx) =>
+        {
+            await LockAsync(conn, tx, address, ct);
+            if (await ActiveInAsync(conn, tx, address, now, ct)) return true;
+            await conn.ExecAsync(tx, "insert into blocks (id, address, reason, source, rule, rule_numbers, created_at, expires_at, actor_id, actor_name) values ($1, $2::inet, $3, $4, $5, $6, $7, $8, $9, $10)",
+                ct, id, address, reason, source, rule, numbers, now, expires, actorId, actorName);
+            return false;
+        }, ct);
+        if (exists) return Error.Conflict("block.exists", "This address is blocked already.");
         _dirty = true;
         if (sync) await SyncFileAsync(ct);
         return (await db.FirstAsync($"select {Columns} from blocks where id = $1", Read, ct, id))!;
@@ -99,7 +114,7 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
     {
         if (await db.ScalarAsync<long>("select count(*) from blocks where source = 'auto' and released_at is null and expires_at > $1", ct, clock.GetUtcNow()) >= MaxAutoActive) return null;
         if (AddressRules.Normalize(hit.Client) is not { } ip || !AddressRules.IsBlockable(ip)) return null;
-        if (await ProtectedReasonAsync(ip, await SettingsAsync(ct), ct) is not null || await ActiveFor(ip, ct) is not null) return null;
+        if (await ProtectedReasonAsync(ip, await SettingsAsync(ct), ct) is not null) return null;
         var r = await InsertAsync(ip, RuleSentences.English(hit), "auto", hit.Rule, [hit.A, hit.B], clock.GetUtcNow().AddMinutes(Math.Clamp(minutes, 1, ProtectionSettings.MaxAutoMinutes)), null, "auto", ct, sync);
         return r.Ok ? r.Value : null;
     }
@@ -128,10 +143,15 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
         if (now - row.Released > ReopenWithin || row.Expires <= now) return Error.Conflict("block.reopen_old", "Too late to take the release back.");
         if (!IPAddress.TryParse(Host(row.Address), out var ip)) return Error.NotFound();
         if (await ProtectedReasonAsync(ip, await SettingsAsync(ct), ct) is { } why) return Error.Conflict(why, "This address can not be blocked.");
-        if (await ActiveFor(ip, ct) is not null) return Error.Conflict("block.exists", "This address is blocked already.");
-        var n = await db.ExecAsync("update blocks set released_at = null where id = $1 and released_at is not null", ct, id);
-        if (n == 1) { _dirty = true; await SyncFileAsync(ct); }
-        return n == 1;
+        var address = ip.ToString();
+        var reopened = await db.InTransactionAsync<Result<bool>>(async (conn, tx) =>
+        {
+            await LockAsync(conn, tx, address, ct);
+            if (await ActiveInAsync(conn, tx, address, now, ct)) return Error.Conflict("block.exists", "This address is blocked already.");
+            return await conn.ExecAsync(tx, "update blocks set released_at = null where id = $1 and released_at is not null", ct, id) == 1;
+        }, ct);
+        if (reopened.Ok && reopened.Value) { _dirty = true; await SyncFileAsync(ct); }
+        return reopened;
     }
 
     /// <summary>Releases several blocks (the chosen rows of the list): one statement and one rewrite of the file. Returns how many were still active.</summary>

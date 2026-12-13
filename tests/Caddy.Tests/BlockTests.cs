@@ -110,6 +110,16 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
     }
 
     [Fact]
+    public async Task Two_writers_of_the_same_address_at_once_give_one_block()
+    {
+        await Setup();
+        var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(() => Block("198.51.100.44"))));
+        Assert.Single(results, r => r.Ok);
+        Assert.All(results.Where(r => !r.Ok), r => Assert.Equal("block.exists", r.Error!.Code));
+        Assert.Equal(1, await _t.Db.ScalarAsync<long>("select count(*) from blocks where address = '198.51.100.44'", default));
+    }
+
+    [Fact]
     public async Task Taking_a_release_back_runs_the_same_checks_as_a_new_block_and_works_for_ten_minutes()
     {
         await Setup();
