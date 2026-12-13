@@ -82,7 +82,7 @@ public sealed class ProtectionPage(ReadBlocksPage read, ReadSuggestions suggest,
         }
         // the first page shows five rows and the way to all of them (twenty-five to a page by cursor); a page that was reached by a cursor, or asked for all, shows what it has
         var brief = !_all && !_data.Continued;
-        var rows = brief ? [.. _data.Rows.Take(Brief)] : _data.Rows;
+        IReadOnlyList<BlockView> rows = brief ? _data.Rows.Take(Brief).ToList() : _data.Rows;
         page.Add(new Table<BlockView>(rows, Columns(), "prot.no_blocks")
         {
             LabelKey = "pr.tab.blocks",

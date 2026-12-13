@@ -13,6 +13,7 @@ namespace Caddy.Pages;
 /// may take, so it is the part <see cref="StatisticsViewPart"/> that arrives after the page in a box of a fixed height; the page itself has the filters and the names of the hosts.
 /// </summary>
 [Page("/statistics", "stats.read")]
+[Budget(Calls = 4, Trips = 4)]       // the names of the hosts and, for the card "Abgewiesen", what the lists and the countries refused
 public sealed class StatisticsPage(ReadStatsHosts hosts, ReadRefusedBy refusedBy) : Page
 {
     private StatsParams _p = null!;
