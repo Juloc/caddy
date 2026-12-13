@@ -405,7 +405,7 @@ public class ProtectionPageTests
         var s = ProtectionSettings.Read(await kit.App.Services.GetRequiredService<Base.Web.Settings.SettingsStore>().GetInstanceAsync());
         Assert.Equal(250, s.Rules.RatePerMinute); Assert.True(s.ActionOf("rate").Block); Assert.Equal(360, s.ActionOf("rate").Minutes); Assert.True(s.Rules.RateOn);
         var again = Flat((await kit.VisitAsync("/protection/rules", admin)).Html);
-        Assert.Contains("More than 250 requests a minute for 3 minutes", again); Assert.Contains("block for 6 h", again);
+        Assert.Contains("More than 250 requests a minute for 3 minutes", again); Assert.Contains("block 6 h", again);
         await kit.PostAsync("/protection/rules/rate", admin, ("enabled", "0"), ("protection.rate.perMinute", "250"), ("protection.rate.minutes", "3"), ("protection.rate.action", "suggest"));
         s = ProtectionSettings.Read(await kit.App.Services.GetRequiredService<Base.Web.Settings.SettingsStore>().GetInstanceAsync());
         Assert.False(s.Rules.RateOn); Assert.False(s.ActionOf("rate").Block);

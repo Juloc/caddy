@@ -109,19 +109,13 @@ public sealed class ProtectionRulesPage(ReadRules read, ReadShield shield) : Pag
         h.Close(Tag.Span);
     }
 
+    /// <summary>What the rule does as a badge: refuse (the limiter), only suggest, or block for the chosen time (the four lengths the rule accepts have a text of their own; a badge takes a key, no numbers).</summary>
     private void Then(ref Html h, RuleDef r)
     {
-        if (r.IsLimiter) { Chip(ref h, "", "pr.then.limiter", 0); return; }
-        if (StoredRules.Blocks(_data.Stored, r)) Chip(ref h, "danger", null, Math.Clamp(StoredRules.Int(_data.Stored, r.MinutesKey, ProtectionSettings.DefaultAutoMinutes), 1, ProtectionSettings.MaxAutoMinutes));
-        else Chip(ref h, "", "pr.then.suggest", 0);
-    }
-
-    private static void Chip(ref Html h, string kind, string? key, int blockMinutes)
-    {
-        h.Open(Tag.Span); h.Class("badge"u8); if (kind.Length > 0) h.Class(kind);
-        if (key is not null) h.T(key);
-        else { h.T("pr.then.block_pre"); h.Text(" "); ProtectionWords.Minutes(ref h, blockMinutes); }
-        h.Close(Tag.Span);
+        if (r.IsLimiter) { Badge.Write(ref h, "pr.then.limiter", ""); return; }
+        if (!StoredRules.Blocks(_data.Stored, r)) { Badge.Write(ref h, "pr.then.suggest", ""); return; }
+        var minutes = Math.Clamp(StoredRules.Int(_data.Stored, r.MinutesKey, ProtectionSettings.DefaultAutoMinutes), 1, ProtectionSettings.MaxAutoMinutes);
+        Badge.Write(ref h, RuleDef.Minutes.Contains(minutes) ? "pr.then.block." + minutes : "pr.then.block_tile", "danger");
     }
 
     private void Today(ref Html h, RuleDef r) => h.Number(_data.Today.TryGetValue(r.Key, out var n) ? n : 0);

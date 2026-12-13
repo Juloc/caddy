@@ -32,9 +32,6 @@ internal static class ProtectionWords
 {
     public static string Number(int n) => n.ToString(CultureInfo.InvariantCulture);
 
-    /// <summary>The flag of a country from its ISO code (regional indicator letters, no image).</summary>
-    public static string Flag(string code) => code.Length == 2 && code.All(char.IsAsciiLetterUpper) ? char.ConvertFromUtf32(0x1F1A5 + code[0]) + char.ConvertFromUtf32(0x1F1A5 + code[1]) : "";
-
     /// <summary>An address, monospace, with the flag and the code of its country when the data knows one (the name is its title).</summary>
     public static void Address(ref Html h, string? address, string? country)
     {
@@ -49,7 +46,6 @@ internal static class ProtectionWords
         h.Open(Tag.Span); h.Class("sh-flag"u8);
         var key = "country." + code.ToLowerInvariant();
         if (h.Texts.Has(key)) h.AttrT(Attr.Title, key);
-        h.Open(Tag.Span); h.Class("sh-flag-icon"u8); h.Set(Attr.AriaHidden, "true"); h.Text(Flag(code)); h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("sh-flag-code"u8); h.Text(code); h.Close(Tag.Span);
         h.Close(Tag.Span);
     }
