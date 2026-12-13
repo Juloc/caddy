@@ -100,6 +100,14 @@ internal sealed class RequestsTile(TodayNumbers today) : IComponent
     {
         h.Use("p/OverviewPage.css");
         OverviewTile.Begin(ref h, "req", "/statistics", "ov.req.title", "activity");
+        if (today.Requests == 0 && today.Hosts.Count == 0)
+        {
+            // without data the tile is one line: its title and the sentence that says so
+            h.Open(Tag.Span); h.Class("ov-sub"u8); h.T("ov.req.none"); h.Close(Tag.Span);
+            OverviewTile.EndTop(ref h);
+            OverviewTile.End(ref h);
+            return;
+        }
         h.Open(Tag.Div); h.Class("ov-figure"u8);
         h.Open(Tag.Div); h.Class("ov-figure-text"u8);
         h.Open(Tag.Strong); h.Class("ov-n"u8); h.Number((int)Math.Min(today.Requests, int.MaxValue)); h.Close(Tag.Strong);
@@ -113,7 +121,6 @@ internal sealed class RequestsTile(TodayNumbers today) : IComponent
         h.Close(Tag.Div);
         OverviewTile.EndTop(ref h);
         h.Open(Tag.Ul); h.Class("ov-list"u8);
-        if (today.Hosts.Count == 0) OverviewTile.Empty(ref h, "ov.req.no_hosts");
         foreach (var host in today.Hosts)
         {
             h.Open(Tag.Li); h.Class("ov-row"u8);
@@ -262,22 +269,15 @@ internal sealed class DataTiles(OverviewData data) : IComponent
         h.Close(Tag.Div);
         h.Close(Tag.Div);
         OverviewTile.EndTop(ref h);
-        h.Open(Tag.Ul); h.Class("ov-list"u8);
-        if (data.Jobs.Count == 0) OverviewTile.Empty(ref h, "ov.ddns.none");
-        foreach (var j in data.Jobs)
+        // the headline above is the state and the first job; the rest is behind the tile's own link, with the number of jobs
+        if (data.Jobs.Count == 0 || data.JobsTotal > 1)
         {
-            var trouble = OverviewData.InTrouble(j.State);
-            h.Open(Tag.Li); h.Class("ov-row"u8); if (trouble) h.Class("bad"u8);
-            h.Open(Tag.Span); h.Class("ov-row-main"u8);
-            h.Open(Tag.Span); h.Class("mono"u8); h.Text(j.FullName); h.Close(Tag.Span);
-            h.Open(Tag.Span); h.Class("ov-row-sub"u8);
-            if (j.LastRunAt is { } at) { h.T("ov.ddns.checked", "ago", ""); h.Ago(at); } else h.T("ddns.not_run");
-            h.Close(Tag.Span);
-            h.Close(Tag.Span);
-            h.Open(Tag.Span); h.Class("ov-row-end"u8); h.Text(j.LastValue is { Length: > 0 } last ? last : "–"); h.Close(Tag.Span);
+            h.Open(Tag.Ul); h.Class("ov-list"u8);
+            h.Open(Tag.Li); h.Class("ov-empty"u8);
+            if (data.Jobs.Count > 0) h.Plural("dp.jobs", data.JobsTotal); else h.T("ov.ddns.setup");
             h.Close(Tag.Li);
+            h.Close(Tag.Ul);
         }
-        h.Close(Tag.Ul);
         OverviewTile.End(ref h);
     }
 }

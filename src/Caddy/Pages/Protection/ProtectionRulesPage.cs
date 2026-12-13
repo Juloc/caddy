@@ -66,11 +66,10 @@ internal static class StoredRules
 /// </summary>
 [Page("/protection/rules", "protection.read")]
 [Budget(Calls = 5, Trips = 6)]
-public sealed class ProtectionRulesPage(ReadRules read, ReadShield shield, ReadRefusedBy refusedBy) : Page
+public sealed class ProtectionRulesPage(ReadRules read, ReadShield shield) : Page
 {
     private RulesData _data = null!;
     private ShieldView? _shield;
-    private RefusedByData _listsRefused = new("today", []), _countriesRefused = new("today", []);
     private bool _canWrite, _canShield;
     private string _here = "/protection/rules";
 
@@ -86,9 +85,6 @@ public sealed class ProtectionRulesPage(ReadRules read, ReadShield shield, ReadR
         var held = await c.Run(shield, default(None));
         if (!held.Ok) return;
         _shield = held.Value;
-        var span = c.Query(BackSpans.Param);
-        if (await c.Run(refusedBy, new RefusedByIn("list", span)) is { Ok: true } lists) _listsRefused = lists.Value;
-        if (await c.Run(refusedBy, new RefusedByIn("country", span)) is { Ok: true } countries) _countriesRefused = countries.Value;
     }
 
     private void Name(ref Html h, RuleDef r)
@@ -113,19 +109,13 @@ public sealed class ProtectionRulesPage(ReadRules read, ReadShield shield, ReadR
         h.Close(Tag.Span);
     }
 
+    /// <summary>What the rule does as a badge: refuse (the limiter), only suggest, or block for the chosen time (the four lengths the rule accepts have a text of their own; a badge takes a key, no numbers).</summary>
     private void Then(ref Html h, RuleDef r)
     {
-        if (r.IsLimiter) { Chip(ref h, "", "pr.then.limiter", 0); return; }
-        if (StoredRules.Blocks(_data.Stored, r)) Chip(ref h, "danger", null, Math.Clamp(StoredRules.Int(_data.Stored, r.MinutesKey, ProtectionSettings.DefaultAutoMinutes), 1, ProtectionSettings.MaxAutoMinutes));
-        else Chip(ref h, "", "pr.then.suggest", 0);
-    }
-
-    private static void Chip(ref Html h, string kind, string? key, int blockMinutes)
-    {
-        h.Open(Tag.Span); h.Class("badge"u8); if (kind.Length > 0) h.Class(kind);
-        if (key is not null) h.T(key);
-        else { h.T("pr.then.block_pre"); h.Text(" "); ProtectionWords.Minutes(ref h, blockMinutes); }
-        h.Close(Tag.Span);
+        if (r.IsLimiter) { Badge.Write(ref h, "pr.then.limiter", ""); return; }
+        if (!StoredRules.Blocks(_data.Stored, r)) { Badge.Write(ref h, "pr.then.suggest", ""); return; }
+        var minutes = Math.Clamp(StoredRules.Int(_data.Stored, r.MinutesKey, ProtectionSettings.DefaultAutoMinutes), 1, ProtectionSettings.MaxAutoMinutes);
+        Badge.Write(ref h, RuleDef.Minutes.Contains(minutes) ? "pr.then.block." + minutes : "pr.then.block_tile", "danger");
     }
 
     private void Today(ref Html h, RuleDef r) => h.Number(_data.Today.TryGetValue(r.Key, out var n) ? n : 0);
@@ -162,16 +152,16 @@ public sealed class ProtectionRulesPage(ReadRules read, ReadShield shield, ReadR
             new El(Tag.P, new T("pr.proxies.text")).Class("pr-note"),
         };
         if (_canWrite) card.Add(new El(Tag.Div, new LinkButton("/protection/proxies", "pr.proxies.edit", ButtonKind.Neutral) { IconName = Ic.Edit }).Class("form-actions"));
-        page.Add(new Card("pr.proxies.title", [.. card]));
+        page.Add(new FoldCard("pr.proxies.title", [.. card]) { SubKey = proxies.Length == 0 ? "pr.proxies.sub_none" : null, SubText = proxies.Length == 0 ? null : string.Join(", ", proxies) });
         if (_shield is not { } view) return;
         var canShield = _canShield;
         page.Add(new ShieldStyle());
         var lists = new List<IComponent>();
         if (view.ApplyBlocked) lists.Add(new Notice("warn", new T("sh.apply_blocked")));
         lists.Add(new ListsCard(view.Lists, Form, canShield));
-        lists.Add(new RefusedCard(_listsRefused, "/protection/rules", RefusedCard.Lists));
         page.Add(new PageSection("lists", null, null, [.. lists]));
-        page.Add(new PageSection("countries", null, null, new CountriesCard(view, Form, canShield), new RefusedCard(_countriesRefused, "/protection/rules", RefusedCard.Countries)));
+        page.Add(new PageSection("countries", null, null, new CountriesCard(view, Form, canShield)));
+        page.Add(new El(Tag.P, new LinkButton("/statistics", "pr.refused_link", ButtonKind.Quiet) { IconName = Ic.Activity }));      // what the lists and the countries turned away is on the page of the numbers
     }
 }
 

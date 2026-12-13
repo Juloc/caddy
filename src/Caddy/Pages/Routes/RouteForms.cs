@@ -47,10 +47,17 @@ internal static class RouteForm
         var proxy = new El(Tag.Div,
             new El(Tag.Div,
                 new FormControl("upstreamHost", "rt.target", state, maxLength: 253, start: d.UpstreamHost).Placeholder("rt.target.ph").Hints("off").Raw(),
-                new FormControl("upstreamPort", "route.upstream_port", state, ControlKind.Number, start: d.UpstreamPort).Hints("off", "numeric").Range("1", "65535")).Class("rt-target-row"),
-            new FormSwitch("upstreamTls", "rt.tls", state, d.UpstreamTls),
-            new El(Tag.Div, new FormSwitch("upstreamTlsSkipVerify", "rt.skip_verify", state, d.UpstreamTlsSkipVerify)).Class("rt-skip"),
-            new FormSwitch("preserveHost", "rt.preserve_host", state, d.PreserveHost)).Class("stack").Class("rt-k").Class("rt-k-proxy");
+                new FormControl("upstreamPort", "route.upstream_port", state, ControlKind.Number, start: d.UpstreamPort).Hints("off", "numeric").Range("1", "65535")).Class("rt-target-row")).Class("stack").Class("rt-k").Class("rt-k-proxy");
+        // HTTPS to the target, the Host header and the certificate choice: seldom changed, so in a closed fold of the form (they stay in the form and are posted closed)
+        var advanced = new FoldCard("rt.advanced",
+            new El(Tag.Div,
+                new FormSwitch("upstreamTls", "rt.tls", state, d.UpstreamTls),
+                new El(Tag.Div, new FormSwitch("upstreamTlsSkipVerify", "rt.skip_verify", state, d.UpstreamTlsSkipVerify)).Class("rt-skip"),
+                new FormSwitch("preserveHost", "rt.preserve_host", state, d.PreserveHost)).Class("stack").Class("rt-k").Class("rt-k-proxy"),
+            new FormSelect("certSource", "rt.cert", state, [new("inherit", "route.cert.inherit"), new("wildcard", "route.cert.wildcard"), new("own", "route.cert.own")], d.CertSource))
+        {
+            Open = state.Error("certSource") is { Length: > 0 } || state.Error("upstreamTls") is { Length: > 0 },          // a wrong field inside the fold opens it
+        };
         var redirect = new El(Tag.Div,
             new FormControl("redirectTarget", "rt.redirect_to", state, maxLength: 2000, start: d.RedirectTarget).Placeholder("rt.redirect_to.ph").Hints("off").Raw(),
             new FormSwitch("redirectPermanent", "rt.permanent", state, d.RedirectPermanent)).Class("stack").Class("rt-k").Class("rt-k-redirect");
@@ -68,7 +75,6 @@ internal static class RouteForm
             new El(Tag.Div, new FormControl("label", "rt.subdomain", state, maxLength: 200, start: d.Label).Placeholder("rt.subdomain.ph").Hints("off").Raw()).Class("rt-sub"),
             new FormSelect("domainId", "route.domain", state, domainChoices, d.DomainId.ToString()),
             new FormControl("pathPrefix", "rt.path", state, maxLength: 200, start: d.Path).Placeholder("rt.path.ph").Hints("off").Raw(),
-            new FormSelect("certSource", "rt.cert", state, [new("inherit", "route.cert.inherit"), new("wildcard", "route.cert.wildcard"), new("own", "route.cert.own")], d.CertSource),
         };
         var right = new IComponent[]
         {
@@ -78,7 +84,7 @@ internal static class RouteForm
         // who reaches the route: a section of its own below the two columns, so it is not read as one more detail of the address (0.x, the owner's wish of 2026-11-28)
         var access = new El(Tag.Div,
             new ChoiceTiles("access", "rt.access", state, [new("open", "rt.access.open", "rt.access.open.line"), new("login", "rt.access.login", "rt.access.login.line")], d.Access)).Class("rt-access");
-        var form = new Form(action, new DialogCols(left, right), access, new HiddenField("enabled", d.Enabled ? "1" : "0"), new HiddenField("position", d.Position.ToString(System.Globalization.CultureInfo.InvariantCulture)), new HiddenField("note", d.Note)) { Id = FormId };
+        var form = new Form(action, new DialogCols(left, right), access, advanced, new HiddenField("enabled", d.Enabled ? "1" : "0"), new HiddenField("position", d.Position.ToString(System.Globalization.CultureInfo.InvariantCulture)), new HiddenField("note", d.Note)) { Id = FormId };
         return new DialogCard(titleKey, closeHref, [.. top, new Styled(form), .. more], start,
             [new LinkButton(closeHref, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { FormId = FormId, IconName = Ic.Check }], 'l');
     }

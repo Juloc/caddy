@@ -13,7 +13,11 @@ namespace Caddy.Pages;
 [Page("/domains/{id:guid}", "proxy.read")]
 public sealed class DomainPage(ReadDomainRoutes readRoutes, ReadDnsTab readDns, ReadDomainDdns readDdns) : Page
 {
+    /// <summary>The routes the page shows: five, then "All N in Routes" (the list is the place for the rest).</summary>
+    internal const int RoutesShown = 5;
+
     private DomainRoutes _routes = null!;
+    private Error? _dnsError;
     private DnsTab? _dns;
     private DomainDdns? _ddns;
     private bool _canEdit, _canDns, _canWriteDns;
@@ -31,12 +35,12 @@ public sealed class DomainPage(ReadDomainRoutes readRoutes, ReadDnsTab readDns, 
         if (_query.Length > 100) _query = _query[..100];
         _after = c.Query("after") ?? "";
         _refresh = c.QueryFlag("refresh") == true;
-        var routes = await c.Run(readRoutes, new DomainPageIn(id, 50, c.Query("routes_after")));
+        var routes = await c.Run(readRoutes, new DomainPageIn(id, RoutesShown, null));
         if (!routes.Ok) { c.Fail(routes.Error!); return; }
         _routes = routes.Value;
         if (!_canDns) return;
         var dns = await c.Run(readDns, new ById(id));
-        if (!dns.Ok) { c.Fail(dns.Error!); return; }
+        if (!dns.Ok) { _dnsError = dns.Error; return; }          // the page stays; the error stands at its top
         _dns = dns.Value;
         var ddns = await c.Run(readDdns, new DomainPageIn(id, null, c.Query("ddns_after")));
         if (!ddns.Ok) { c.Fail(ddns.Error!); return; }
@@ -46,7 +50,7 @@ public sealed class DomainPage(ReadDomainRoutes readRoutes, ReadDnsTab readDns, 
     public override void Define(PageBody page)
     {
         DomainFrame.Add(page, _routes.Head, _canEdit);
-        page.Add(RoutesPendingPart.Bar());
+        if (_dnsError is { } error) page.Add(new RefusedNotice(error));
         page.Add(DomainCertsSection.Build(_routes.Head));
         if (_ddns is not null) page.Add(DomainDdnsSection.Build(_ddns, _canWriteDns, _here));
         page.Add(DomainRoutesSection.Build(_routes, _canEdit));

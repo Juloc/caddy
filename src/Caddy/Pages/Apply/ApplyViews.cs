@@ -59,6 +59,30 @@ internal static class ChangeWords
         }
     }
 
+    /// <summary>The changes as counts ("5 domains added, 21 routes added, 3 providers added"): one phrase per kind of change, in the order they first occur; the full list is in a fold below.</summary>
+    public sealed class Counts(IReadOnlyList<Change> changes, string emptyKey) : IComponent
+    {
+        public void Write(ref Html h)
+        {
+            if (changes.Count == 0) { h.Open(Tag.P); h.Class("muted"u8); h.T(emptyKey); h.Close(Tag.P); return; }
+            var order = new System.Collections.Generic.List<string>();
+            var count = new System.Collections.Generic.Dictionary<string, int>();
+            foreach (var c in changes)
+            {
+                if (!h.Texts.Has("change.sum." + c.Code + ".other")) { count["?"] = count.GetValueOrDefault("?") + 1; if (!order.Contains("?")) order.Add("?"); continue; }
+                count[c.Code] = count.GetValueOrDefault(c.Code) + 1;
+                if (!order.Contains(c.Code)) order.Add(c.Code);
+            }
+            h.Open(Tag.P);
+            for (var i = 0; i < order.Count; i++)
+            {
+                if (i > 0) h.Text(", ");
+                if (order[i] == "?") h.Plural("apply.sum.other", count["?"]); else h.Plural("change.sum." + order[i], count[order[i]]);
+            }
+            h.Close(Tag.P);
+        }
+    }
+
     /// <summary>The warnings of a plan: a new certificate is ordered (one note for all of them), the rest one line each.</summary>
     public sealed class Warnings(IReadOnlyList<Warning> warnings, bool anyChange) : IComponent
     {

@@ -24,10 +24,12 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
     public string? FileError { get; private set; }
     private DateTimeOffset? _nextExpiry; private bool _dirty = true;
 
-    private const string Columns = "id, address::text, reason, source, rule, rule_numbers, created_at, expires_at, released_at, actor_name, exists (select 1 from block_trusted t where t.address = blocks.address)";
-    private BlockView Read(NpgsqlDataReader r) => new(r.GetGuid(0), Host(r.GetString(1)), r.GetString(2), r.GetString(3), r.TextOrNull(4), r.GetFieldValue<int[]>(5), r.Time(6), r.Time(7), r.IsDBNull(8) ? null : r.Time(8), r.TextOrNull(9),
-        r.IsDBNull(8) && r.Time(7) > clock.GetUtcNow(), r.GetBoolean(10), Caddy.Shield.CountryLookup.Of(r.GetString(1)));
-    private static string Host(string inet) => inet.Contains('/') ? inet[..inet.IndexOf('/')] : inet;
+    /// <summary>The columns of a block and the reader that goes with them: the one source for the service and the page's services.</summary>
+    public const string Columns = "id, address::text, reason, source, rule, rule_numbers, created_at, expires_at, released_at, actor_name, exists (select 1 from block_trusted t where t.address = blocks.address)";
+    public static BlockView ReadBlock(NpgsqlDataReader r, DateTimeOffset now) => new(r.GetGuid(0), Host(r.GetString(1)), r.GetString(2), r.GetString(3), r.TextOrNull(4), r.GetFieldValue<int[]>(5), r.Time(6), r.Time(7), r.IsDBNull(8) ? null : r.Time(8), r.TextOrNull(9),
+        r.IsDBNull(8) && r.Time(7) > now, r.GetBoolean(10), Caddy.Shield.CountryLookup.Of(r.GetString(1)));
+    private BlockView Read(NpgsqlDataReader r) => ReadBlock(r, clock.GetUtcNow());
+    public static string Host(string inet) => inet.Contains('/') ? inet[..inet.IndexOf('/')] : inet;
 
     /// <summary>
     /// Why an address must never be blocked, whoever asks (a person, a rule, an import): the settings' own list, the never-block list or the owner's fixed list of own addresses (IPv6 by /64). Null when it may be blocked.
@@ -60,9 +62,13 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
     public async Task<List<TrustedView>> TrustedAsync(CancellationToken ct) =>
         await db.QueryAsync("select address::text, note, created_at from block_trusted order by created_at desc", r => new TrustedView(Host(r.GetString(0)), r.GetString(1), r.Time(2)), ct);
 
-    private async Task<bool> IsTrustedAsync(IPAddress ip, CancellationToken ct) => await db.ScalarAsync<bool>("select exists (select 1 from block_trusted where address = $1::inet)", ct, ip.ToString());
-    private async Task<BlockView?> ActiveFor(IPAddress ip, CancellationToken ct) =>
-        await db.FirstAsync($"select {Columns} from blocks where address = $1::inet and released_at is null and expires_at > $2 limit 1", Read, ct, ip.ToString(), clock.GetUtcNow());
+    /// <summary>An IPv6 address is trusted when its /64 holds a trusted address (the same key a block is made by); an IPv4 address by its own entry.</summary>
+    private async Task<bool> IsTrustedAsync(IPAddress ip, CancellationToken ct) => await db.ScalarAsync<bool>(
+        "select exists (select 1 from block_trusted where case when family($1::inet) = 6 then family(address) = 6 and network(set_masklen(address, 64)) = network(set_masklen($1::inet, 64)) else address = $1::inet end)", ct, ip.ToString());
+
+    /// <summary>The keys (IPv4 as it is, IPv6 as its /64) of every block in force: the plain query the rating needs, not the page's list.</summary>
+    public async Task<HashSet<string>> ActiveKeysAsync(CancellationToken ct) =>
+        (await db.QueryAsync("select address::text from blocks where released_at is null and expires_at > $1", r => AddressRules.KeyOfText(r.GetString(0)), ct, clock.GetUtcNow())).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>A block by hand. Refused for an invalid, allow-listed or trusted address and for the address the person is using right now; a duration is required, or <paramref name="forever"/> for a block that lasts until it is released.</summary>
     public async Task<Result<BlockView>> CreateManualAsync(string? address, string? reason, int? minutes, IPAddress? caller, Guid? actorId, string actorName, CancellationToken ct, bool forever = false)
@@ -77,15 +83,32 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
         if (v.Error is { } e) return e;
         if (caller is not null && (AddressRules.Normalize(caller.ToString()) ?? caller).Equals(ip)) return Error.Conflict("block.yourself", "This is the address you are using now.");
         if (await ProtectedReasonAsync(ip!, await SettingsAsync(ct), ct) is { } why2) return Error.Conflict(why2, "This address can not be blocked.");
-        if (await ActiveFor(ip!, ct) is not null) return Error.Conflict("block.exists", "This address is blocked already.");
         return await InsertAsync(ip!, why, "manual", null, [], forever ? Forever : clock.GetUtcNow().AddMinutes(minutes!.Value), actorId, actorName, ct);
     }
 
+    /// <summary>Takes the lock of one address for the transaction (released at its end): two writers of the same address take turns, so the check "no active block" and the write belong together.</summary>
+    private static Task LockAsync(NpgsqlConnection conn, NpgsqlTransaction tx, string key, CancellationToken ct) =>
+        conn.ExecAsync(tx, "select pg_advisory_xact_lock(hashtextextended($1, 0))", ct, key);
+
+    private static async Task<bool> ActiveInAsync(NpgsqlConnection conn, NpgsqlTransaction tx, string address, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var cmd = conn.Cmd(tx, "select exists (select 1 from blocks where address <<= $1::inet and released_at is null and expires_at > $2)", address, now);
+        return await cmd.ExecuteScalarAsync(ct) is true;
+    }
+
+    /// <summary>Checks that no block of the address is active and writes one, in one transaction under the address's lock; <c>block.exists</c> when one is.</summary>
     private async Task<Result<BlockView>> InsertAsync(IPAddress ip, string reason, string source, string? rule, int[] numbers, DateTimeOffset expires, Guid? actorId, string actorName, CancellationToken ct, bool sync = true)
     {
-        var id = Ids.New();
-        await db.ExecAsync("insert into blocks (id, address, reason, source, rule, rule_numbers, created_at, expires_at, actor_id, actor_name) values ($1, $2::inet, $3, $4, $5, $6, $7, $8, $9, $10)",
-            ct, id, ip.ToString(), reason, source, rule, numbers, clock.GetUtcNow(), expires, actorId, actorName);
+        var id = Ids.New(); var address = AddressRules.PrefixKey(ip); var now = clock.GetUtcNow();
+        var exists = await db.InTransactionAsync(async (conn, tx) =>
+        {
+            await LockAsync(conn, tx, address, ct);
+            if (await ActiveInAsync(conn, tx, address, now, ct)) return true;
+            await conn.ExecAsync(tx, "insert into blocks (id, address, reason, source, rule, rule_numbers, created_at, expires_at, actor_id, actor_name) values ($1, $2::inet, $3, $4, $5, $6, $7, $8, $9, $10)",
+                ct, id, address, reason, source, rule, numbers, now, expires, actorId, actorName);
+            return false;
+        }, ct);
+        if (exists) return Error.Conflict("block.exists", "This address is blocked already.");
         _dirty = true;
         if (sync) await SyncFileAsync(ct);
         return (await db.FirstAsync($"select {Columns} from blocks where id = $1", Read, ct, id))!;
@@ -99,7 +122,7 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
     {
         if (await db.ScalarAsync<long>("select count(*) from blocks where source = 'auto' and released_at is null and expires_at > $1", ct, clock.GetUtcNow()) >= MaxAutoActive) return null;
         if (AddressRules.Normalize(hit.Client) is not { } ip || !AddressRules.IsBlockable(ip)) return null;
-        if (await ProtectedReasonAsync(ip, await SettingsAsync(ct), ct) is not null || await ActiveFor(ip, ct) is not null) return null;
+        if (await ProtectedReasonAsync(ip, await SettingsAsync(ct), ct) is not null) return null;
         var r = await InsertAsync(ip, RuleSentences.English(hit), "auto", hit.Rule, [hit.A, hit.B], clock.GetUtcNow().AddMinutes(Math.Clamp(minutes, 1, ProtectionSettings.MaxAutoMinutes)), null, "auto", ct, sync);
         return r.Ok ? r.Value : null;
     }
@@ -128,10 +151,23 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
         if (now - row.Released > ReopenWithin || row.Expires <= now) return Error.Conflict("block.reopen_old", "Too late to take the release back.");
         if (!IPAddress.TryParse(Host(row.Address), out var ip)) return Error.NotFound();
         if (await ProtectedReasonAsync(ip, await SettingsAsync(ct), ct) is { } why) return Error.Conflict(why, "This address can not be blocked.");
-        if (await ActiveFor(ip, ct) is not null) return Error.Conflict("block.exists", "This address is blocked already.");
-        var n = await db.ExecAsync("update blocks set released_at = null where id = $1 and released_at is not null", ct, id);
-        if (n == 1) { _dirty = true; await SyncFileAsync(ct); }
-        return n == 1;
+        var address = AddressRules.PrefixKey(ip);
+        var reopened = await db.InTransactionAsync<Result<bool>>(async (conn, tx) =>
+        {
+            await LockAsync(conn, tx, address, ct);
+            if (await ActiveInAsync(conn, tx, address, now, ct)) return Error.Conflict("block.exists", "This address is blocked already.");
+            return await conn.ExecAsync(tx, "update blocks set released_at = null where id = $1 and released_at is not null", ct, id) == 1;
+        }, ct);
+        if (reopened.Ok && reopened.Value) { _dirty = true; await SyncFileAsync(ct); }
+        return reopened;
+    }
+
+    /// <summary>Releases every block in force and rewrites the file from the table (the command line's way out of a lock-out): the file keeps its "always" and "nolimit" lines. Returns how many were released.</summary>
+    public async Task<int> ReleaseAllAsync(CancellationToken ct)
+    {
+        var n = await db.ExecAsync("update blocks set released_at = $1 where released_at is null and expires_at > $1", ct, clock.GetUtcNow());
+        _dirty = true; await SyncFileAsync(ct);
+        return n;
     }
 
     /// <summary>Releases several blocks (the chosen rows of the list): one statement and one rewrite of the file. Returns how many were still active.</summary>
@@ -197,11 +233,13 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
     {
         var now = clock.GetUtcNow();
         var s = await SettingsAsync(ct);
-        var trusted = (await TrustedAsync(ct)).Select(t => t.Address).ToHashSet();
+        var trusted = (await TrustedAsync(ct)).Select(t => AddressRules.KeyOfText(t.Address)).ToHashSet(StringComparer.Ordinal);
         var ownerKeys = await OwnerKeysAsync(ct);
         var fixedKeys = signIns is null ? [] : await signIns.FixedKeysAsync(ct);
-        var active = (await db.QueryAsync("select address::text, expires_at, reason from blocks where released_at is null and expires_at > $1", r => new BlockLine(Host(r.GetString(0)), r.Time(1), r.GetString(2)), ct, now))
-            .Where(l => AddressRules.Normalize(l.Address) is { } ip && !AddressRules.InNetworks(ip, s.Allowlist) && !trusted.Contains(l.Address) && !fixedKeys.Contains(AddressRules.PrefixKey(ip))).ToList();   // the fixed list is never written as a block, whatever the table says
+        var rows = await db.QueryAsync("select address::text, expires_at, reason from blocks where released_at is null and expires_at > $1", r => (Address: Host(r.GetString(0)), Expires: r.Time(1), Reason: r.GetString(2)), ct, now);
+        // an IPv6 block is written as its /64 key; the fixed list is never written as a block, whatever the table says
+        var active = rows.Where(x => AddressRules.Normalize(x.Address) is { } ip && !AddressRules.InNetworks(ip, s.Allowlist) && !(s.TrustedProxies is { Count: > 0 } tp && AddressRules.InNetworks(ip, tp)) && !trusted.Contains(AddressRules.PrefixKey(ip)) && !fixedKeys.Contains(AddressRules.PrefixKey(ip)))
+            .Select(x => new BlockLine(AddressRules.KeyOfText(x.Address), x.Expires, x.Reason)).ToList();
         // never banned nor limited by the module (the owner, 2026-11-30: an exception or a signed-in device was still stopped by the rate limiter): the exceptions and the owner's own addresses
         var (always, noLimit) = ChooseLines(trusted, fixedKeys, ownerKeys);
         var error = BlockList.Write(FilePath, active, now, always, noLimit);

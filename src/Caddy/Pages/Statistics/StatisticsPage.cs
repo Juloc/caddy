@@ -13,10 +13,12 @@ namespace Caddy.Pages;
 /// may take, so it is the part <see cref="StatisticsViewPart"/> that arrives after the page in a box of a fixed height; the page itself has the filters and the names of the hosts.
 /// </summary>
 [Page("/statistics", "stats.read")]
-public sealed class StatisticsPage(ReadStatsHosts hosts) : Page
+[Budget(Calls = 4, Trips = 4)]       // the names of the hosts and, for the card "Abgewiesen", what the lists and the countries refused
+public sealed class StatisticsPage(ReadStatsHosts hosts, ReadRefusedBy refusedBy) : Page
 {
     private StatsParams _p = null!;
     private IReadOnlyList<string> _hosts = [];
+    private RefusedByData? _lists, _countries;
 
     public override async ValueTask Load(PageContext c)
     {
@@ -24,6 +26,10 @@ public sealed class StatisticsPage(ReadStatsHosts hosts) : Page
         var names = await c.Run(hosts, default(None));
         if (!names.Ok) { c.Fail(names.Error!); return; }
         _hosts = names.Value.Items;
+        // what the block lists and the countries refused, in the span of this page (the guard keeps 90 days, so a longer span shows 90); a nicety: a person without the shield's read sees no card
+        var span = _p.Period is "7d" or "30d" or "90d" ? _p.Period : _p.Period is "365d" or "all" ? "90d" : "today";
+        if (await c.Run(refusedBy, new RefusedByIn("list", span)) is { Ok: true } lists) _lists = lists.Value;
+        if (await c.Run(refusedBy, new RefusedByIn("country", span)) is { Ok: true } countries) _countries = countries.Value;
     }
 
     public override void Define(PageBody page)
@@ -33,6 +39,7 @@ public sealed class StatisticsPage(ReadStatsHosts hosts) : Page
         page.Action(new LinkButton("/statistics/log?cat=requests", "stats.open_live", ButtonKind.Neutral) { IconName = Ic.Activity });     // the live requests are on "Protokoll" only (user test C6)
         page.Add(new StatsFilters(_p, _hosts));
         page.Add(new Deferred(_p.Href("/statistics/view"), 1720, 2400) { Uses = ["p/StatisticsPage.css", "c/Chart.js"] });
+        if (_lists is not null && _countries is not null) page.Add(new RefusedCard(_lists, _countries));      // what the lists and the countries turned away; the Rules tab links here
     }
 }
 

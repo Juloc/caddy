@@ -4,7 +4,7 @@ using Base.Ui;
 namespace Caddy.Pages;
 
 /// <summary>
-/// The facts of a route (C1: one view): host, path, target, reachability (Erreichbarkeit), state, access, origin, certificate and the last requests. They stand on top of the route's own page; the cells are the list's own, so the page says what the row says.
+/// The facts of a route (C1: one view): reachability (Erreichbarkeit), state and the last requests: what the form below does not say. Host, path, target and access are in the form and are not repeated. The cells are the list's own.
 /// </summary>
 internal static class RouteFactsView
 {
@@ -18,14 +18,8 @@ internal static class RouteFactsView
         {
             h.Use("p/RoutesPage.css");
             h.Open(Tag.Dl); h.Class("rt-facts"u8);
-            Row(ref h, "rt.col.host", static (ref Html h, RouteNode n) => h.Text(n.Host));
-            Row(ref h, "rt.panel.path", static (ref Html h, RouteNode n) => { h.Open(Tag.Span); h.Class("mono"u8); h.Text(n.Route!.PathPrefix); h.Close(Tag.Span); });
-            Row(ref h, "rt.col.target", RoutesPage.Target);
             Row(ref h, "rt.col.health", static (ref Html h, RouteNode n) => Health.Write(ref h, n.Target, h.Context.Now, true));
             Row(ref h, "rt.col.state", RoutesPage.State);
-            Row(ref h, "rt.col.protect", RoutesPage.Protection);
-            Row(ref h, "rt.col.origin", RoutesPage.Origin);
-            Row(ref h, "rt.col.cert", RoutesPage.Cert);
             h.Close(Tag.Dl);
             Recent(ref h);
         }

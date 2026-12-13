@@ -97,7 +97,7 @@ public class RoutePageTests
         var wiki = await kit.RouteAsync(d, "wiki");
         var page = (await kit.VisitAsync($"/routes/{wiki}", admin)).Html;
         Assert.Contains("rt-facts", page);
-        Assert.Contains("wiki.example.com", page);
+        Assert.Contains("value=\"wiki\"", page);                                                                                       // host, path, target and access are the form's: the facts do not repeat them
         Assert.True(page.IndexOf("rt-facts", StringComparison.Ordinal) < page.IndexOf("name=\"hostMode\"", StringComparison.Ordinal));   // the facts stand above the form
         Assert.Contains($"action=\"/routes/{wiki}/delete\"", page);                                                                    // delete is a post at once
         var list = (await kit.VisitAsync("/routes", admin)).Html;
@@ -117,7 +117,8 @@ public class RoutePageTests
         var page = (await kit.VisitAsync($"/routes/{wiki}", admin)).Html;
         Assert.Contains("Waiting", list);
         Assert.Contains("Waiting", page);
-        Assert.Contains("<span class=\"rt-quiet\">10 d</span>", page);
+        // the certificate is not repeated in the facts of the page any more (slice 3): the list says it
+        Assert.Contains("<span class=\"rt-quiet\">10 d</span>", list);
     }
 
     [Fact]

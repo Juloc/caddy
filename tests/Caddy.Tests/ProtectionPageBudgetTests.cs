@@ -53,7 +53,9 @@ public sealed partial class ProtectionPageBudgetTests
         }
 
         var first = await Ask("/protection", contains: "<b-deferred data-src=\"/protection/chart\"");
-        var next = Next().Match(first).Groups[1].Value.Replace("&amp;", "&");
+        Assert.Contains("href=\"/protection?all=1\"", first);                                  // the first page shows five rows and the way to all of them
+        var all = await Ask("/protection?all=1");
+        var next = Next().Match(all).Groups[1].Value.Replace("&amp;", "&");
         Assert.NotEmpty(next);
         await Ask(next, absent: "<b-deferred");
         await Ask("/protection?span=7d"); await Ask("/protection?span=90d");

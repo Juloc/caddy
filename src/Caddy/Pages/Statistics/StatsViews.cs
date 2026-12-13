@@ -16,7 +16,7 @@ internal sealed class StatsFilters(StatsParams p, IReadOnlyList<string> hosts) :
     {
         h.Use("p/StatisticsPage.css");
         h.Open(Tag.Div); h.Class("st-filters"u8);
-        new WithSwipe(new SpanChooser("/statistics", StatsParams.SpanOf(p.Period), "stats.period", p.Keep())).Write(ref h);
+        new SpanChooser("/statistics", StatsParams.SpanOf(p.Period), "stats.period", p.Keep()).Write(ref h);
 
         // the host: a list with a search (script), a form that only asks (method get): what is chosen lands in the address; the period and the choice about the owner's requests travel along
         var choices = new List<Choice>(hosts.Count + 2) { new("", "stats.all_hosts") };
@@ -153,7 +153,7 @@ internal sealed class StatsViewBody(StatsView v, ReaderLine? reader, StatsParams
             else if (kind == "clients")
             {
                 h.Open(Tag.Span); h.Class("mono"u8); h.Text(r.Name); h.Close(Tag.Span);
-                if (r.Country is { Length: 2 } cc) { h.Open(Tag.Span); h.Class("st-sub"u8); h.Text(LogFeed.Flag(cc)); h.Text(" "); h.Text(cc); h.Close(Tag.Span); }
+                if (r.Country is { Length: 2 } cc) { h.Open(Tag.Span); h.Class("st-sub"u8); h.Text(cc); h.Close(Tag.Span); }
             }
             else
             {

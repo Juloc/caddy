@@ -63,7 +63,8 @@ public sealed class SignIns(NpgsqlDataSource db, TimeProvider clock)
         await db.ExecAsync(
             """
             insert into seen_signins (host, key, address, first_seen, last_seen)
-            select $1, $2, $3, $4, $4 where not exists (select 1 from fixed_addresses where key = $2) and (select count(*) from seen_signins) < $5
+            select $1, $2, $3, $4, $4 where not exists (select 1 from fixed_addresses where key = $2)
+                and ((select count(*) from seen_signins) < $5 or exists (select 1 from seen_signins where host = $1 and key = $2))   -- the cap is for new keys: a known one still updates
             on conflict (host, key) do update set last_seen = excluded.last_seen, address = excluded.address, count = seen_signins.count + 1
             """, ct, host, key, ip.ToString(), now, MaxRows);
     }

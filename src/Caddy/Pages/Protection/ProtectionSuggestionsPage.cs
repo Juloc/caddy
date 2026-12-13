@@ -44,7 +44,11 @@ internal sealed class SuggestionsSection(SuggestionsData data, bool canWrite)
         h.Open(Tag.A); h.Class("btn"u8); h.Class("sm"u8); h.Set(Attr.Href, BlockAddress(h.Texts, s)); h.T("prot.block"); h.Close(Tag.A);
     }
 
-    public IComponent Section() => new PageSection("suggestions", "pr.tab.suggest", null,
+    public IComponent Section() => data.Items.Count == 0
+        ? new PageSection("suggestions", null, null, new El(Tag.P, new T("pr.sug.none")).Class("muted"))        // nothing to decide: one line, no note, no empty picture
+        : Full();
+
+    private IComponent Full() => new PageSection("suggestions", "pr.tab.suggest", null,
         new El(Tag.P, new T("pr.sug.note")).Class("pr-note"),
         new Table<SuggestionView>(data.Items, [
             new("prot.address", static (ref Html h, SuggestionView s) => ProtectionWords.Address(ref h, s.Address, s.Country)),

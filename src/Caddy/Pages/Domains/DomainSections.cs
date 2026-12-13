@@ -52,8 +52,9 @@ internal static class DomainRoutesSection
                 Off = static r => !r.Enabled,
                 Empty = new EmptyState(Ic.List, "dp.routes.empty", null, canRoute ? "/routes/new?domain=" + d.Id : null, "bar.route"),
             },
-            new Pager(data.Routes.Next is { } next ? $"/domains/{d.Id}?routes_after={next}#routes" : null),
-            new El(Tag.Div, new LinkButton("/routes", "dp.routes.open", ButtonKind.Quiet) { IconName = Ic.Right }).Class("cluster"));
+            new El(Tag.Div, data.Head.Routes > data.Routes.Items.Count
+                ? new LinkButton("/routes", "dp.routes.all")
+                : new LinkButton("/routes", "dp.routes.open", ButtonKind.Quiet) { IconName = Ic.Right }).Class("cluster"));
     }
 }
 
@@ -73,9 +74,9 @@ internal static class DomainDdnsSection
     {
         h.Open(Tag.Span); h.Class("dp-state"u8);
         var kind = !j.Enabled ? "" : j.State switch { "ok" => "ok", "new" => "", "uncertain" or "error" => "warn", _ => "danger" };
-        h.Open(Tag.Span); h.Class("badge"u8); if (kind.Length > 0) h.Class(kind);
+        BadgeText.Open(ref h, kind);
         if (!j.Enabled) h.T("dd.paused"); else h.T("ddns.state." + j.State);
-        h.Close(Tag.Span);
+        BadgeText.Close(ref h);
         if (j.Enabled && Detail(ref h, j)) { }
         h.Close(Tag.Span);
     }
@@ -122,26 +123,11 @@ internal static class DomainDdnsSection
     }
 }
 
-/// <summary>The certificates of a domain are not shown a second time (user test C2): the section says how the one that runs out first stands and leads to the list of all certificates, filtered to this domain.</summary>
+/// <summary>The certificates of a domain are not shown a second time (user test C2): the head says how the one that runs out first stands, the section only leads to the list of all certificates, filtered to this domain.</summary>
 internal static class DomainCertsSection
 {
-    public static IComponent Build(DomainHead head)
-    {
-        var d = head.Domain;
-        var open = new LinkButton("/certificates?domain=" + Uri.EscapeDataString(d.Name), "dp.certs.open", ButtonKind.Tonal) { IconName = Ic.Lock };
-        return new PageSection("certs", "dm.part.certs", open,
-            new CertSummary(head.Soonest));
-    }
-
-    private sealed class CertSummary(CertificateRow? soonest) : IComponent
-    {
-        public void Write(ref Html h)
-        {
-            h.Open(Tag.P); h.Class("dm-cert-line"u8);
-            CertBadge.Write(ref h, soonest, true);
-            h.Close(Tag.P);
-        }
-    }
+    public static IComponent Build(DomainHead head) =>
+        new PageSection("certs", "dm.part.certs", new LinkButton("/certificates?domain=" + Uri.EscapeDataString(head.Domain.Name), "dp.certs.open", ButtonKind.Tonal) { IconName = Ic.Lock });
 }
 
 /// <summary>The DNS records of a domain as a section of its page. The section itself is fast and holds no call to the provider: the search, the changes that wait and, in its place at a fixed height, the records, which are a part (DnsRecordsPart) because reading them is a login at the provider. Without script the place is a link to the part. A domain without a provider, or one that lives in the zone of another domain, says so and leads to what to do.</summary>

@@ -74,6 +74,8 @@ public class ApplyPageTests
         PageKit.Dump("apply", html);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(reads, proxy.Reads);                                                                    // the page itself never reaches the proxy: it is the data and the rules
+        Assert.Contains("1 domain added, 1 route added", html);                                           // the counts stand on top; the full list is a closed fold
+        Assert.Contains("class=\"panel fold-card\"", html);
         Assert.Contains("Domain example.com added", html);
         Assert.Contains("Route wiki.example.com added", html);
         Assert.Contains("wiki-up:8081", html);                                                           // the target of a new route stands beside its change

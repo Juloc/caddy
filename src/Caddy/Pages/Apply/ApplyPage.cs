@@ -58,13 +58,15 @@ public abstract class ApplyPreviewBase(PlanApply plan, StartApply start) : Page
         }
         if (_refused is not null) page.Add(new Notice(_refused.Code == "apply.drift" ? "warn" : "danger", new ErrorLine(_refused)));
         var drift = _refused?.Code == "apply.drift";
-        page.Add(new Card("apply.changes", new ChangeWords.Lines(_plan.Changes, "apply.none.text"), new ChangeWords.Warnings(_plan.Warnings, _plan.Changes.Count > 0)));
+        // what is wanted first: the counts, the warnings and the buttons stand together at the top; the full list of changes is a closed fold below them
+        page.Add(new Card("apply.changes", new ChangeWords.Counts(_plan.Changes, "apply.none.text"), new ChangeWords.Warnings(_plan.Warnings, _plan.Changes.Count > 0)));
         page.Add(new Deferred(_live, 80, 120));
         List<IComponent> fields = [new HiddenField("expect", _plan.Digest)];
         if (drift) fields.Add(new Notice("warn", new T("apply.drift")));
         if (drift) fields.Add(new FormCheck("acceptDrift", "apply.drift_accept", Form));
         fields.Add(new El(Tag.Div, new Button("apply.apply", _plan.Changes.Count > 0 ? ButtonKind.Primary : ButtonKind.Tonal) { IconName = Ic.Check }, new LinkButton(BackHref, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }).Class("cluster"));
         page.Add(new Form(Action(_back), [.. fields]) { Id = "apply-form" });
+        if (_plan.Changes.Count > 0) page.Add(new FoldCard("apply.changes_all", new ChangeWords.Lines(_plan.Changes, "apply.none.text")));
     }
 }
 

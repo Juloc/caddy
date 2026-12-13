@@ -77,8 +77,9 @@ public partial class MergedPagesTests
         var admin = await kit.AdminAsync();
         var domain = await kit.DomainAsync("example.com");
         await kit.RouteAsync(domain, "tools");
-        foreach (var page in new[] { "/domains", $"/domains/{domain}" })
+        foreach (var page in new[] { "/domains", "/certificates" })
             Assert.Contains("href=\"/routes/pending\"", (await kit.VisitAsync(page, admin)).Html);   // the deferred part's plain link
+        Assert.DoesNotContain("href=\"/routes/pending\"", (await kit.VisitAsync($"/domains/{domain}", admin)).Html);   // slice 3: the page of one domain is shorter, without the bar
         var bar = (await kit.PartAsync("/routes/pending", admin)).Html;
         Assert.Contains("href=\"/apply\"", bar);
         Assert.Equal(HttpStatusCode.OK, (await kit.VisitAsync("/apply", admin)).Response.StatusCode);

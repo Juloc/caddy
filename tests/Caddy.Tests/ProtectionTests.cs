@@ -120,16 +120,16 @@ public class ProtectionRuleTests
     }
 
     [Fact]
-    public void An_access_log_line_is_reduced_to_what_the_rating_needs()
+    public void An_access_log_line_is_reduced_to_what_the_live_reader_keeps()
     {
         const string line = """{"level":"info","ts":1795558532.25,"logger":"http.log.access.main","msg":"handled request","request":{"remote_ip":"198.51.100.9","client_ip":"198.51.100.10","proto":"HTTP/2.0","method":"GET","host":"app.example.com","uri":"/.env?x=1","headers":{"User-Agent":["sqlmap/1.7"]}},"status":404}""";
-        var e = AccessLogParser.TryParse(line)!;
-        Assert.Equal(("198.51.100.10", "app.example.com", "/.env?x=1", 404, "sqlmap/1.7"), (e.Client, e.Host, e.Path, e.Status, e.UserAgent));
+        var e = Caddy.Statistics.AccessLine.TryParse(line)!;
+        Assert.Equal(("198.51.100.10", "app.example.com", "/.env?x=1", 404, "sqlmap/1.7"), (e.Client, e.Host, e.RawPath, e.Status, e.UserAgent));
         Assert.Equal(1795558532, e.At.ToUnixTimeSeconds());
-        Assert.Null(AccessLogParser.TryParse("""{"msg":"x"}"""));
-        Assert.Null(AccessLogParser.TryParse("not json")); Assert.Null(AccessLogParser.TryParse("""{"request":{"host":"h"},"status":200}"""));
-        Assert.Equal("", AccessLogParser.TryParse("""{"request":{"remote_ip":"203.0.113.1","uri":"/"},"status":200}""")!.UserAgent);
-        Assert.Equal("203.0.113.1", AccessLogParser.TryParse("""{"request":{"remote_ip":"203.0.113.1","uri":"/"},"status":200}""")!.Client);
+        Assert.Null(Caddy.Statistics.AccessLine.TryParse("""{"msg":"x"}"""));
+        Assert.Null(Caddy.Statistics.AccessLine.TryParse("not json")); Assert.Null(Caddy.Statistics.AccessLine.TryParse("""{"request":{"host":"h"},"status":200}"""));
+        Assert.Equal("", Caddy.Statistics.AccessLine.TryParse("""{"request":{"remote_ip":"203.0.113.1","uri":"/"},"status":200}""")!.UserAgent);
+        Assert.Equal("203.0.113.1", Caddy.Statistics.AccessLine.TryParse("""{"request":{"remote_ip":"203.0.113.1","uri":"/"},"status":200}""")!.Client);
     }
 }
 
@@ -148,8 +148,8 @@ public sealed class BlockListFileTests : IDisposable
         Assert.Equal(2, text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length);
         Assert.Contains("203.0.113.5|2026-11-25T13:00:00.0000000Z|scanner\n", text);
         var back = BlockList.Parse(text, Now);
-        Assert.Equal(["2001:db8::7", "203.0.113.5"], back.Keys.Order().ToArray());
-        Assert.Equal("manual: noisy", back["2001:db8::7"].Reason);
+        Assert.Equal(["2001:db8::/64", "203.0.113.5"], back.Keys.Order().ToArray());          // an IPv6 address is written and read as its /64 key (P3)
+        Assert.Equal("manual: noisy", back["2001:db8::/64"].Reason);
     }
 
     [Fact]

@@ -9,7 +9,7 @@ namespace Caddy.Pages;
 /// <summary>One line of the exceptions: an address of the list in the settings, one of the never-block list (with its note), or a kind of address that is exempt by itself (this server, the DDNS addresses, the signed-in devices).</summary>
 internal sealed record ExRow(string Kind, string Address, string Note)
 {
-    public const string List = "list", Trusted = "trusted", Auto = "auto";
+    public const string List = "list", Trusted = "trusted", Fixed = "fixed", Auto = "auto";
 }
 
 /// <summary>
@@ -31,29 +31,27 @@ public sealed class ProtectionExceptionsPage(ReadExceptions read, ReadSignIns si
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _data = result.Value;
         _rows = [.. _data.Allowlist.Select(a => new ExRow(ExRow.List, a, "")), .. _data.Trusted.Select(t => new ExRow(ExRow.Trusted, t.Address, t.Note))];
-        if (!_data.Continued) { _rows.Add(new ExRow(ExRow.Auto, "ex.server", "")); _rows.Add(new ExRow(ExRow.Auto, "ex.ddns", "")); _rows.Add(new ExRow(ExRow.Auto, "ex.devices", "")); }
         if (!_data.Continued && await c.Run(signIns, default(None)) is { Ok: true } found) _signIns = found.Value;      // the section under the list
+        _rows.AddRange(_signIns.Fixed.Select(f => new ExRow(ExRow.Fixed, f.Key, f.Note)));       // the fixed list of own addresses is part of this list (it stood under the sign-ins)
     }
 
     private static void Address(ref Html h, ExRow r)
     {
-        h.Open(Tag.Span); if (r.Kind != ExRow.Auto) { h.Class("mono"u8); h.Class("pr-addr"u8); }
-        if (r.Kind == ExRow.Auto) h.T("pr." + r.Address); else h.Text(r.Address);
-        h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("mono"u8); h.Class("pr-addr"u8); h.Text(r.Address); h.Close(Tag.Span);
     }
 
     private static void Note(ref Html h, ExRow r)
     {
-        if (r.Kind == ExRow.Auto) h.T("pr." + r.Address + "_note");
-        else if (r.Kind == ExRow.List) h.T("pr.ex.list");
+        if (r.Kind == ExRow.List) h.T("pr.ex.list");
         else h.Text(r.Note);
     }
 
-    private static void Origin(ref Html h, ExRow r) => h.T(r.Kind == ExRow.Auto ? "pr.ex.auto" : "pr.from.manual");
+    private static void Origin(ref Html h, ExRow r) => h.T("pr.from.manual");
 
     private void Buttons(ref Html h, ExRow r)
     {
-        if (!_canWrite || r.Kind == ExRow.Auto) return;
+        if (!_canWrite) return;
+        if (r.Kind == ExRow.Fixed) { PostButton.Write(ref h, "/protection/signins/unlist", "pr.ex.remove", ButtonKind.Neutral, Ic.Trash, false, ("address", r.Address)); return; }
         PostButton.Write(ref h, "/protection/exceptions/remove", "pr.ex.remove", ButtonKind.Neutral, Ic.Trash, false, ("kind", r.Kind), ("address", r.Address));
     }
 
@@ -68,7 +66,21 @@ public sealed class ProtectionExceptionsPage(ReadExceptions read, ReadSignIns si
             new("pr.col.origin", static (ref Html h, ExRow r) => Origin(ref h, r)) { From = ColumnFrom.M, PhoneHide = true },
         ], "pr.tab.exceptions") { LabelKey = "pr.tab.exceptions", Actions = Buttons });
         page.Add(new Pager(_data.Next is { } next ? "/protection/exceptions?after=" + next : null));
+        if (!_data.Continued) page.Add(new AutoLine());
         if (!_data.Continued) page.Add(new SignInsSection(_signIns, _canWrite).Section());
+    }
+}
+
+/// <summary>What is exempt by itself (this server and the front proxies, the DDNS addresses, the signed-in devices) as one grey line under the list: nothing there can be changed, so it takes no rows.</summary>
+internal sealed class AutoLine : IComponent
+{
+    public void Write(ref Html h)
+    {
+        h.Open(Tag.P); h.Class("muted"u8);
+        h.T("pr.ex.auto_line"); h.Text(" ");
+        string[] keys = ["pr.ex.server", "pr.ex.ddns", "pr.ex.devices"];
+        for (var i = 0; i < keys.Length; i++) { if (i > 0) h.Text(", "); h.T(keys[i]); }
+        h.Close(Tag.P);
     }
 }
 

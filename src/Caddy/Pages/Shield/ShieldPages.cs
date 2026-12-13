@@ -32,10 +32,9 @@ internal static class ShieldWords
 /// changed data into use itself; switching one on or off goes live with the next apply. Everything that is fetched, parsed and kept is the shield's (nothing is decided here). The status is one batch over the request's connection (<c>ShieldService.AddReads</c>).
 /// </summary>
 [Page("/protection/lists", "shield.read", MaxBody = 4096)]
-public sealed class ShieldListsPage(ReadShield read, SaveShieldSettings save, ReadRefusedBy refusedBy) : Page
+public sealed class ShieldListsPage(ReadShield read, SaveShieldSettings save) : Page
 {
     private ShieldView _view = null!;
-    private RefusedByData _refused = new("today", []);
     private bool _canWrite;
 
     public override async ValueTask Load(PageContext c)
@@ -45,8 +44,6 @@ public sealed class ShieldListsPage(ReadShield read, SaveShieldSettings save, Re
         var result = await c.Run(read, default(None));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _view = result.Value;
-        var counted = await c.Run(refusedBy, new RefusedByIn("list", c.Query(BackSpans.Param)));
-        if (counted.Ok) _refused = counted.Value;     // the numbers are a nicety: without them the lists still stand
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
@@ -62,36 +59,47 @@ public sealed class ShieldListsPage(ReadShield read, SaveShieldSettings save, Re
         page.Add(new ShieldStyle());
         if (_view.ApplyBlocked) page.Add(new Notice("warn", new T("sh.apply_blocked")));
         page.Add(new ListsCard(_view.Lists, Form, _canWrite));
-        page.Add(new RefusedCard(_refused, "/protection/rules", RefusedCard.Lists));
     }
 }
 
 /// <summary>
-/// "What was refused": for each block list, or for each country that had a refusal, how many requests it turned away in the chosen span (the same chooser as the head of Protection: today, 7, 30 or 90 days). The numbers are counted by the
-/// reader of the access log from the proxy's marker (<c>X-Caddy-Refused</c>), per hour, and kept 90 days. A list shows even with none; a country only when it refused something.
+/// "Abgewiesen" on the page of the numbers (Statistik): for each block list, and for each country that had a refusal, how many requests it turned away in the span the page has chosen (its own chooser decides, nothing is chosen here). Counted by the reader of the access log
+/// from the proxy's marker (<c>X-Caddy-Refused</c>), per hour, kept 90 days. A list shows even with none; a country only when it refused something. One closed card with the total as its summary.
 /// </summary>
-internal sealed class RefusedCard(RefusedByData data, string path, bool countries) : IComponent
+internal sealed class RefusedCard(RefusedByData lists, RefusedByData countries) : IComponent
 {
-    public const bool Lists = false, Countries = true;
-
     public void Write(ref Html h)
     {
-        h.Open(Tag.Section); h.Class("panel"u8); h.Class("sh-card"u8);
-        h.Open(Tag.H3); h.Class("section-title"u8); h.T("sh.refused.title"); h.Close(Tag.H3);
-        h.Open(Tag.P); h.Class("pr-note"u8); h.T(countries ? "sh.refused.countries_note" : "sh.refused.lists_note"); h.Close(Tag.P);
-        ProtectionHeadView.Spans(path, data.Span).Write(ref h);
-        var rows = new List<RefusedCount>(data.Rows.Count + ShieldService.Sources.Length);
-        if (countries) rows.AddRange(data.Rows);
-        else foreach (var s in ShieldService.Sources) rows.Add(new RefusedCount(s.Id, data.Rows.FirstOrDefault(r => r.Key == s.Id)?.Requests ?? 0));
+        long total = 0;
+        foreach (var r in lists.Rows) total += r.Requests;
+        foreach (var r in countries.Rows) total += r.Requests;
+        var sub = System.Text.Encoding.UTF8.GetString(h.Texts.Get("stats.refused.sub")).Replace("{n}", StatsViewBody.Number(h.Texts, total), StringComparison.Ordinal);
+        new FoldCard("stats.refused.title",
+            new El(Tag.H3, new T("sh.lists.title")).Class("section-title"),
+            new El(Tag.P, new T("sh.refused.lists_note")).Class("pr-note"),
+            new RefusedTable(lists, Countries: false),
+            new El(Tag.H3, new T("sh.country.title")).Class("section-title"),
+            new El(Tag.P, new T("sh.refused.countries_note")).Class("pr-note"),
+            new RefusedTable(countries, Countries: true)) { SubText = sub }.Write(ref h);
+    }
+}
+
+/// <summary>The counts of one kind as a table: the list or the country, and how many requests it refused.</summary>
+internal sealed record RefusedTable(RefusedByData Data, bool Countries) : IComponent
+{
+    public void Write(ref Html h)
+    {
+        var rows = new List<RefusedCount>(Data.Rows.Count + ShieldService.Sources.Length);
+        if (Countries) rows.AddRange(Data.Rows);
+        else foreach (var s in ShieldService.Sources) rows.Add(new RefusedCount(s.Id, Data.Rows.FirstOrDefault(r => r.Key == s.Id)?.Requests ?? 0));
         new Table<RefusedCount>(rows, [
-            new(countries ? "sh.refused.col.country" : "sh.refused.col.list", countries ? CountryCell : ListCell),
+            new(Countries ? "sh.refused.col.country" : "sh.refused.col.list", Countries ? CountryCell : ListCell),
             new("sh.refused.col.requests", static (ref Html h, RefusedCount r) => { h.Open(Tag.Span); h.Class("pr-time"u8); h.Number((int)Math.Min(r.Requests, int.MaxValue)); h.Close(Tag.Span); }) { End = true },
         ], "sh.refused.none")
         {
-            LabelKey = "sh.refused.title",
+            LabelKey = Countries ? "sh.country.title" : "sh.lists.title",
             Empty = new EmptyState(Ic.Shield, "sh.refused.none", "sh.refused.none_text"),
         }.Write(ref h);
-        h.Close(Tag.Section);
     }
 
     private static void ListCell(ref Html h, RefusedCount r) { h.Open(Tag.Strong); h.T("sh.list." + r.Key); h.Close(Tag.Strong); }
@@ -112,9 +120,11 @@ internal sealed class ListsCard(IReadOnlyList<ShieldListView> lists, FormState s
         h.Open(Tag.Section); h.Class("panel"u8); h.Class("sh-card"u8);
         h.Open(Tag.Div); h.Class("sh-head"u8);
         h.Open(Tag.H3); h.Class("section-title"u8); h.T("sh.lists.title"); h.Close(Tag.H3);
+        // "waits for the apply" once, in the head, not on each row
+        if (lists.Any(l => l.Enabled && l.State != "never" && !l.Live)) Badge.Write(ref h, "sh.state.waits", "warn");
         if (canWrite) new PostButton("/protection/lists/refresh", "sh.refresh") { Kind = ButtonKind.Tonal, Mini = false, IconName = Ic.Refresh }.Write(ref h);
         h.Close(Tag.Div);
-        h.Open(Tag.P); h.Class("pr-note"u8); h.T("sh.lists.note"); h.Close(Tag.P);
+        h.Open(Tag.P); h.Class("sh-small"u8); h.T("sh.lists.note"); h.Close(Tag.P);
         var rows = new IComponent[lists.Count + 1];
         for (var i = 0; i < lists.Count; i++) rows[i] = new ListRow(lists[i], state, canWrite);
         rows[^1] = canWrite ? new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions") : new El(Tag.Div);
@@ -124,7 +134,7 @@ internal sealed class ListsCard(IReadOnlyList<ShieldListView> lists, FormState s
     }
 }
 
-/// <summary>One list: its switch (a box of the form), its state as a chip, what is known of it (how many networks, when it was fetched), why the last fetch failed, and the way to the source.</summary>
+/// <summary>One list as one compact row: its switch (a box of the form) with its name, when it was fetched (or that it was not), why the last fetch failed, and the way to the source.</summary>
 internal sealed class ListRow(ShieldListView l, FormState state, bool canWrite) : IComponent
 {
     public void Write(ref Html h)
@@ -133,14 +143,6 @@ internal sealed class ListRow(ShieldListView l, FormState state, bool canWrite) 
         h.Open(Tag.Div); h.Class("sh-row-main"u8);
         if (canWrite) new FormSwitch(l.Id == "drop" ? ShieldService.DropKey : ShieldService.FireholKey, "sh.list." + l.Id, state, l.Enabled).Write(ref h);
         else { h.Open(Tag.Strong); h.T("sh.list." + l.Id); h.Close(Tag.Strong); }
-        if (l.State != "never" || l.FetchedAt is not null)
-        {
-            h.Open(Tag.Span); h.Class("sh-facts"u8);
-            if (l.State != "never") h.T("sh.count", ("n", l.Count));
-            if (l.State != "never" && l.FetchedAt is not null) h.Text(" · ");
-            if (l.FetchedAt is { } at) { h.T("sh.fetched_pre"); h.Text(" "); h.Ago(at); }
-            h.Close(Tag.Span);
-        }
         if (l.Note is { Length: > 0 } note) { h.Open(Tag.Span); h.Class("sh-note"u8); h.Text(note); h.Close(Tag.Span); }
         if (l.Error is not null)
         {
@@ -150,14 +152,10 @@ internal sealed class ListRow(ShieldListView l, FormState state, bool canWrite) 
         }
         h.Close(Tag.Div);
         h.Open(Tag.Div); h.Class("sh-row-end"u8);
-        h.Open(Tag.Span); h.Class("badge"u8);
-        if (!l.Enabled) h.T("sh.state.off");
-        else if (l.State == "never") { h.Class("warn"u8); h.T("sh.state.never"); }
-        else if (l.Live) { h.Class("ok"u8); h.T("sh.state.live"); }
-        else { h.Class("warn"u8); h.T("sh.state.waits"); }
-        h.Close(Tag.Span);
-        h.Open(Tag.A); h.Class("btn"u8); h.Class("sm"u8); h.Class("quiet"u8); h.Set(Attr.Href, l.Home); h.NewTab();
-        Icon.Write(ref h, "external"); h.T("sh.source"); h.Close(Tag.A);
+        if (l.Enabled && l.State == "never") Badge.Write(ref h, "sh.state.never", "warn");
+        else if (l.FetchedAt is { } at) { h.Open(Tag.Span); h.Class("sh-facts"u8); h.Ago(at); h.Close(Tag.Span); }
+        h.Open(Tag.A); h.Class("btn"u8); h.Class("sm"u8); h.Class("quiet"u8); h.Class("icon-only"u8); h.Set(Attr.Href, l.Home); h.NewTab(); h.AttrT(Attr.AriaLabel, "sh.source"); h.AttrT(Attr.Title, "sh.source");
+        Icon.Write(ref h, "external"); h.Close(Tag.A);
         h.Close(Tag.Div);
         h.Close(Tag.Div);
     }
@@ -183,10 +181,9 @@ public sealed class ShieldRefreshPage(RefreshShield refresh) : Page
 /// is DB-IP's, fetched monthly and kept in the data folder; the page says how many networks the selection is, and that more than the proxy may be given is refused at the apply (the builder decides, nothing is decided here).
 /// </summary>
 [Page("/protection/countries", "shield.read", MaxBody = 16 * 1024)]
-public sealed class ShieldCountriesPage(ReadShield read, SaveShieldSettings save, ReadRefusedBy refusedBy) : Page
+public sealed class ShieldCountriesPage(ReadShield read, SaveShieldSettings save) : Page
 {
     private ShieldView _view = null!;
-    private RefusedByData _refused = new("today", []);
     private bool _canWrite;
 
     /// <summary>What the form offers to tick: every continent and every country of the table (the post is read against these).</summary>
@@ -200,8 +197,6 @@ public sealed class ShieldCountriesPage(ReadShield read, SaveShieldSettings save
         var result = await c.Run(read, default(None));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _view = result.Value;
-        var counted = await c.Run(refusedBy, new RefusedByIn("country", c.Query(BackSpans.Param)));
-        if (counted.Ok) _refused = counted.Value;
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
@@ -233,23 +228,42 @@ public sealed class ShieldCountriesPage(ReadShield read, SaveShieldSettings save
         page.Add(new ShieldStyle());
         if (_view.ApplyBlocked) page.Add(new Notice("warn", new T("sh.apply_blocked")));
         page.Add(new CountriesCard(_view, Form, _canWrite));
-        page.Add(new RefusedCard(_refused, "/protection/rules", RefusedCard.Countries));
     }
 }
 
+/// <summary>The countries as a closed card: its summary says what the list does and for whom ("Liste sperren: China, Russland"); the form, the data and the state are inside.</summary>
 internal sealed class CountriesCard(ShieldView view, FormState state, bool canWrite) : IComponent
+{
+    private const int Named = 3;
+
+    public void Write(ref Html h)
+    {
+        var c = view.Country;
+        new FoldCard("sh.country.title", new CountriesBody(view, state, canWrite)) { SubText = Summary(ref h, c), Open = state.Error("countries") is not null || state.Error("continents") is not null }.Write(ref h);
+    }
+
+    private static string Summary(ref Html h, ShieldCountryView c)
+    {
+        var texts = h.Texts;
+        string Name(string key) => System.Text.Encoding.UTF8.GetString(texts.Get(key));
+        if (c.Mode == "off") return Name("sh.mode.off");
+        var names = c.Continents.Select(k => Name("sh.cont." + k.ToLowerInvariant())).Concat(c.Countries.Select(code => Name("country." + code.ToLowerInvariant()))).ToList();
+        var mode = Name("sh.mode." + c.Mode);
+        if (names.Count == 0) return mode;
+        return mode + ": " + string.Join(", ", names.Take(Named)) + (names.Count > Named ? " +" + (names.Count - Named).ToString(System.Globalization.CultureInfo.InvariantCulture) : "");
+    }
+}
+
+internal sealed class CountriesBody(ShieldView view, FormState state, bool canWrite) : IComponent
 {
     public void Write(ref Html h)
     {
         var c = view.Country;
-        h.Open(Tag.Section); h.Class("panel"u8); h.Class("sh-card"u8);
-        h.Open(Tag.H3); h.Class("section-title"u8); h.T("sh.country.title"); h.Close(Tag.H3);
-        h.Open(Tag.P); h.Class("pr-note"u8); h.T("sh.country.note"); h.Close(Tag.P);
+        h.Open(Tag.P); h.Class("sh-small"u8); h.T("sh.country.note"); h.Close(Tag.P);
         if (canWrite) { Choices(ref h, c); Facts(ref h, c); }
         else { Facts(ref h, c); }
         h.Open(Tag.P); h.Class("sh-small"u8); h.T("sh.never"); h.Close(Tag.P);
         ShieldWords.Credit(ref h);
-        h.Close(Tag.Section);
     }
 
     private void Choices(ref Html h, ShieldCountryView c)
@@ -288,7 +302,7 @@ internal sealed class CountriesCard(ShieldView view, FormState state, bool canWr
             var over = c.Ranges > c.MaxRanges;
             h.Open(Tag.P); h.Class("sh-range"u8); if (over) h.Class("over"u8); h.T(c.Ranges == 1 ? "sh.ranges.one" : "sh.ranges.other", [("n", ProtectionWords.Number(c.Ranges)), ("max", ProtectionWords.Number(c.MaxRanges))]); h.Close(Tag.P);
             if (over) new Notice("danger", new Say("sh.too_large", ("max", ProtectionWords.Number(c.MaxRanges)))).Write(ref h);
-            h.Open(Tag.Span); h.Class("badge"u8); h.Class(c.Live ? "ok" : "warn"); h.T(c.Live ? "sh.state.live" : "sh.state.waits"); h.Close(Tag.Span);
+            Badge.Write(ref h, c.Live ? "sh.state.live" : "sh.state.waits", c.Live ? "ok" : "warn");
         }
     }
 }
