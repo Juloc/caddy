@@ -93,6 +93,7 @@ public class ShieldFetcherTests
 }
 
 /// <summary>The lists, the country data and the automatic apply against a real database and a folder of fixtures (TEST-01).</summary>
+[Collection("country table")]   // CountryLookup is one static table for the process: the classes that set it never run at the same time (RefusalDbTests)
 public sealed class ShieldDbTests : IClassFixture<TestDb>, IDisposable
 {
     private readonly TestDb _t;

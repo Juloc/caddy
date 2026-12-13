@@ -60,13 +60,10 @@ public sealed partial class ProtectionPageBudgetTests
         await Ask("/protection/chart", part: true, contains: "class=\"panel chart\"");
         await Ask("/protection/chart?span=90d", part: true, contains: "class=\"panel chart\"");
         await Ask("/protection/guard", part: true);
-        await Ask("/protection/suggestions");
         var events = await Ask("/protection/events");
         await Ask(Next().Match(events).Groups[1].Value.Replace("&amp;", "&"));
         await Ask("/protection/rules");
         foreach (var rule in new[] { "limiter", "rate", "scanner" }) await Ask($"/protection/rules/{rule}");
-        await Ask("/protection/lists");
-        await Ask("/protection/countries");
         var exceptions = await Ask("/protection/exceptions", contains: "10.50.0.0/16");
         await Ask(Next().Match(exceptions).Groups[1].Value.Replace("&amp;", "&"), absent: "10.50.0.0/16");
         await Ask("/protection/blocks/new"); await Ask("/protection/exceptions/new"); await Ask("/protection/reload");

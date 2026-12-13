@@ -16,7 +16,7 @@ internal sealed class StatsFilters(StatsParams p, IReadOnlyList<string> hosts) :
     {
         h.Use("p/StatisticsPage.css");
         h.Open(Tag.Div); h.Class("st-filters"u8);
-        new SpanChooser("/statistics", StatsParams.SpanOf(p.Period), "stats.period", p.Keep()).Write(ref h);
+        new WithSwipe(new SpanChooser("/statistics", StatsParams.SpanOf(p.Period), "stats.period", p.Keep())).Write(ref h);
 
         // the host: a list with a search (script), a form that only asks (method get): what is chosen lands in the address; the period and the choice about the owner's requests travel along
         var choices = new List<Choice>(hosts.Count + 2) { new("", "stats.all_hosts") };

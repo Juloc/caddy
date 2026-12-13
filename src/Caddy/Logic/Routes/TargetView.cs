@@ -8,10 +8,10 @@ namespace Caddy.Proxy;
 /// </summary>
 public sealed class TargetView(TargetProbes probes, HostActivity activity, TimeProvider clock)
 {
-    public TargetStatus Of(RouteData route, string host)
+    public TargetStatus Of(RouteData route, string host, bool domainEnabled = true)
     {
         var probe = route.Kind == RouteKinds.Proxy && route.UpstreamHost is { } up && route.UpstreamPort is { } port ? probes.Get(TargetProbeRules.Key(up, port)) : null;
-        return TargetRules.Combine(route.Kind, probe, route.Kind == RouteKinds.Proxy ? activity.Get(host) : HostSignal.None, clock.GetUtcNow());
+        return TargetRules.Combine(route.Kind, probe, route.Kind == RouteKinds.Proxy ? activity.Get(host) : HostSignal.None, clock.GetUtcNow(), route.Enabled && domainEnabled);
     }
 
     /// <summary>The ids of the routes that do not answer, among the routes the last probe round read.</summary>

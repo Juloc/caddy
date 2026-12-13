@@ -1,17 +1,12 @@
-/* The statistics: the filters on top, the numbers with their change, the chart, four lists, the live log beside (below on a phone). Tokens only (COLOR-01). Ported from 0.x (app.css, .st-*). */
+/* The statistics: the filters on top, the numbers with their change, the chart, four lists, the live requests are on the tab "Protokoll". Tokens only (COLOR-01). Ported from 0.x (app.css, .st-*). */
 .st-filters { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s3) var(--s4); }
 .st-host { display: flex; align-items: end; gap: var(--s2); min-width: 0; }
 .st-host .field { min-width: 220px; }
 .st-switches { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
-.st-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: var(--s5); align-items: start; }
 .st-main { min-width: 0; }
-.st-aside { position: sticky; top: var(--s4); min-width: 0; }
-.st-aside .feed-list { max-height: calc(100vh - 160px - var(--pill-h, 0px)); overflow-y: auto; }
-/* narrow: one column, and the live log ABOVE what the part brings (a box of its own height at most): the part arrives in a box that is as tall as it can be and then takes the room it needs; nothing that lies below it may be seen to move */
-@media (max-width: 1099px) { .st-grid { grid-template-columns: minmax(0, 1fr); } .st-aside { position: static; order: -1; } .st-aside .feed-list { max-height: 260px; } }
 @media (max-width: 599px) { .st-host { flex: 1 1 100%; } .st-host .field { flex: 1 1 auto; min-width: 0; } }
 
-/* the four numbers share the width of the column beside the live log: four to a row where they fit (the base's strip asks 190 px a box, which makes three and a lonely fourth) */
+/* the four numbers share the width of the column: four to a row where they fit (the base's strip asks 190 px a box, which makes three and a lonely fourth) */
 @media (min-width: 600px) { .st-main .trio.n4 { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); } }
 
 

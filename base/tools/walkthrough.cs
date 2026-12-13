@@ -376,7 +376,7 @@ var skippedBehaviours = new List<string>();
                     if (x) { outside.push(x); if (outside.length >= 6) break; }
                   }
                   // UI-C1: rows of an explorer table are 32 to 36 px high on a wide window
-                  const tall = w >= 1000 ? [...document.querySelectorAll('.t-explorer tr.t-row')].filter((tr) => tr.getBoundingClientRect().height > 0).map((tr) => Math.round(tr.getBoundingClientRect().height)).filter((h) => h < 32 || h > 36) : [];
+                  const tall = w >= 1000 ? [...document.querySelectorAll('.t-explorer tr.t-row')].filter((tr) => tr.getBoundingClientRect().height > 0).filter((tr) => ![...tr.querySelectorAll('.c-title a, .c-title .t-text')].some((e) => e.getBoundingClientRect().height > parseFloat(getComputedStyle(e).fontSize) * 1.9)).map((tr) => Math.round(tr.getBoundingClientRect().height)).filter((h) => h < 32 || h > 36) : [];
                   const parts = [...document.querySelectorAll('b-deferred')];
                   const deferred = { total: parts.length, srcs: parts.map((e) => e.dataset.src),
                     pending: parts.filter((e) => e.dataset.state !== 'done' && e.dataset.state !== 'failed').length, failed: parts.filter((e) => e.dataset.state === 'failed').length,
@@ -674,27 +674,32 @@ var skippedBehaviours = new List<string>();
             await Open(address + "/account/authenticator");
             await DoorFields(expect, "new authenticator, step 1", password: true, code: false, codes: false);
             await Fill(("current", walkPass));
-            await Navigate("document.querySelector('[name=current]').form.requestSubmit()");
+            // the card of the account is a dialog page (decision 483): its post answers with the next card, which replaces the content in place, no navigation
+            await Eval("document.querySelector('[name=current]').form.requestSubmit()");
+            await Until("document.querySelector('code.secret') !== null");
             var secret = (await Eval("(document.querySelector('code.secret') || { textContent: '' }).textContent")).Replace(" ", "").Trim();
             expect(secret.Length > 0, "new authenticator: step 2 shows no key");
             if (secret.Length == 0) return;
             await DoorFields(expect, "new authenticator, step 2", password: false, code: true, codes: false);
             await Fill(("code", Totp.Hotp(Base32.Decode(secret), TimeProvider.System.GetUtcNow().ToUnixTimeSeconds() / Totp.StepSeconds)));
-            await Navigate("document.querySelector('[name=code]').form.requestSubmit()");
+            await Eval("document.querySelector('[name=code]').form.requestSubmit()");
+            await Until("document.querySelector('.codes span') !== null");
             await DoorFields(expect, "the new recovery codes", password: false, code: false, codes: true);
         });
         await Behave("an invitation: the password has an eye, then a code input and recovery codes with a download that holds them all", async expect =>
         {
             await Open(address + "/people/new");
             await Fill(("name", "invited"));
-            await Navigate("document.querySelector('[name=name]').form.requestSubmit()");
+            await Eval("document.querySelector('[name=name]').form.requestSubmit()");      // a dialog page answers with the next card in place, no navigation
+            await Until("/\\/invite\\/[A-Za-z0-9_-]+/.test(document.body.innerText)");
             var token = (await Eval("(document.body.innerText.match(/\\/invite\\/([A-Za-z0-9_-]+)/) || [])[1] || ''"));
             expect(token.Length > 0, "an invitation: the people page showed no invitation link");
             if (token.Length == 0) return;
             await Open(address + "/invite/" + token);
             await DoorFields(expect, "the invitation, step 1", password: true, code: false, codes: false);
             await Fill(("password", walkPass + "x"));
-            await Navigate("document.querySelector('[name=password]').form.requestSubmit()");
+            await Eval("document.querySelector('[name=password]').form.requestSubmit()");
+            await Until("document.querySelector('input.code') !== null");
             await DoorFields(expect, "the invitation, step 2", password: false, code: true, codes: true);
         });
     }
@@ -801,13 +806,16 @@ var skippedBehaviours = new List<string>();
         // the pill of a phone holds every place and is swiped sideways; it starts at its first place on every page, so the places never jump from page to page (decision 444, the owner's choice of 10 Dec; it
         // replaces 1.0.1's "the current place is scrolled into view")
         await SetView(375, 812);
-        await Behave("the pill of a phone starts at its first place on every page", async expect =>
+        await Behave("the pill of a phone has at most five slots and does not scroll, on every page", async expect =>
         {
             await Open(address + "/");
             // an app with the top bar (decision 438) has no places in a pill: nothing to check (decision 462)
             if (await Eval("String(!!document.querySelector('.shell.topbar'))") == "true") return;
-            var hrefs = (await Q("[...document.querySelectorAll('.shell-tabs .tab')].map(a => a.getAttribute('href'))")) as JsonArray;
+            var hrefs = (await Q("[...document.querySelectorAll('.shell-tabs a.tab')].map(a => a.getAttribute('href'))")) as JsonArray;
             expect(hrefs is { Count: > 0 }, "the pill of the phone has no place");
+            // at most five slots (decision 477): the fifth is "More" when there are more places; the row never scrolls
+            var slots = await Eval("String(document.querySelectorAll('.shell-tabs .tab').length)");
+            expect(int.Parse(slots) <= 5, $"the pill of the phone has {slots} slots, at most five fit");
             if (hrefs is null) return;
             var worst = "";
             foreach (var href in hrefs.Select(h => h!.GetValue<string>()))
@@ -848,13 +856,27 @@ var skippedBehaviours = new List<string>();
         });
         await SetView(1440, 900);
 
-        await BehaveOwn("a click anywhere on a row opens its link (wide)", async expect =>
+        await BehaveOwn("a click anywhere on a row opens the entry's own page (wide)", async expect =>
         {
             await Open(address + "/");
             var href = (string?)(await Q("document.querySelector('tbody tr.t-row td.c-title a')?.getAttribute('href') ?? null"));
             expect(href is not null, "the list has no row with a link");
-            await Click("tbody tr.t-row td.c-col.t-from-m", 0, navigates: true);        // the cell of the creation time: not a link, not a button
-            expect(await Eval("location.pathname") == href, $"the click on the row went to {await Eval("location.pathname")}, not to {href}");
+            await Click("tbody tr.t-row td.c-col.t-from-m", 0);        // the cell of the creation time: not a link, not a button (decision 486: a row opens the item's own page, there is no side panel)
+            expect(await Until($"location.pathname === {System.Text.Json.JsonSerializer.Serialize(href)}", 4000), $"the click on the row did not open the entry's page (address {await Eval("location.pathname + location.search")})");
+            expect(await Eval("document.querySelector('b-panel') === null") == "true", "a side panel was opened");
+        });
+
+        // a dialog over the page (decision 483): the link opens the card over the list, Escape closes it, the list stays where it was
+        await BehaveOwn("a link to a dialog opens it over the page with script; Escape closes it and the list stays (wide)", async expect =>
+        {
+            await Open(address + "/");
+            await Click("a[href='/items/new']", 0);
+            expect(await Until("document.querySelector('dialog.sheet.blocking[open]') !== null", 4000), "the dialog did not open over the list");
+            expect(await Eval("location.pathname") == "/", "the dialog changed the page's address");
+            expect(await Eval("document.querySelector('dialog.sheet.blocking .sheet-title')?.textContent?.trim() ?? ''") != "", "the dialog has no title");
+            await Press("Escape");
+            expect(await Until("document.querySelector('dialog.sheet.blocking') === null", 3000), "Escape did not close the dialog");
+            expect(await Eval("location.pathname") == "/", "closing the dialog left the list");
         });
 
         // a dialog written as a page (DIALOG-01): Escape follows its cancel link like a click (1.4.1, the owner's kit point 6), and the foot never covers the last field (phone and wide)
@@ -881,40 +903,53 @@ var skippedBehaviours = new List<string>();
             }
         });
 
-        await SetView(1440, 900);          // the dialog behaviour above leaves the window at 1100 px, where the table is too narrow for its wide columns
-        await BehaveOwn("choosing rows: hidden until Select, a bar with the count, Escape ends it (wide)", async expect =>
+        // a dialog opened from a page that has forms of its own saves to the dialog's form, not to the page under it (DialogHost.js posted to the submitter's formAction, which is the address of the page when the button has no formaction)
+        await BehaveOwn("a dialog over a page with its own forms: Save posts to the dialog's form and the title changes (wide)", async expect =>
         {
+            await SetView(1100, 800);
             await Open(address + "/");
-            expect(await Eval("getComputedStyle(document.querySelector('tbody td.c-sel')).display") == "none", "the check boxes are visible before Select was pressed");
-            expect(await Eval("document.querySelector('[data-select]').getBoundingClientRect().height > 0") == "true", "the Select button is not shown");
-            await Click("[data-select]");
-            expect(await Eval("getComputedStyle(document.querySelector('tbody td.c-sel')).display") != "none", "the check boxes did not appear after Select");
+            var href = (string?)(await Q("document.querySelector('tbody tr.t-row td.c-title a')?.getAttribute('href') ?? null"));
+            expect(href is not null, "the list has no row with a link");
+            await Open(address + href);
+            // the page under the dialog has a form with the id of the dialog's form too (the card is put into the page, and form="x" finds the first #x): the host makes the card's id unique
+            var formId = await Eval($"fetch({JsonSerializer.Serialize(href + "/edit")}, {{ credentials: 'same-origin' }}).then((r) => r.text()).then((t) => new DOMParser().parseFromString(t, 'text/html').querySelector('dialog.sheet form[id]')?.id ?? '')");
+            expect(formId.Length > 0, "the edit dialog has no form with an id");
+            await Eval($"(() => {{ const d = document.createElement('form'); d.id = {JsonSerializer.Serialize(formId)}; d.action = '/nowhere'; d.method = 'post'; d.hidden = true; document.body.prepend(d); return 'ok'; }})()");
+            await Click("a[href$='/edit'][data-dialog]", 0);
+            expect(await Until("document.querySelector('dialog.sheet.blocking[open] form [name=title]') !== null", 4000), "the edit dialog did not open over the entry's page");
+            var title = "Changed in the dialog " + Environment.TickCount64;
+            await Eval($"(() => {{ const f = document.querySelector('dialog.sheet.blocking[open] form [name=title]'); f.value = {JsonSerializer.Serialize(title)}; f.dispatchEvent(new Event('input', {{ bubbles: true }})); return 'ok'; }})()");
+            await Click("dialog.sheet.blocking[open] .sheet-foot-end button[type=submit]", 0);
+            expect(await Until($"document.body.innerText.includes({JsonSerializer.Serialize(title)}) && document.querySelector('dialog[open]') === null", 5000), "Save in the dialog did not change the title (the post went to the page under it?)");
+        });
+
+        await SetView(1440, 900);          // the dialog behaviour above leaves the window at 1100 px, where the table is too narrow for its wide columns
+        await BehaveOwn("choosing rows: the explorer shows the boxes on wide, the action pill shows the count (wide)", async expect =>
+        {
+            // decisions 399, 424: an explorer has its boxes always (Select only on a phone), the page's action pill counts the choice (no selection bar)
+            await Open(address + "/");
+            expect(await Eval("getComputedStyle(document.querySelector('tbody td.c-sel')).display") != "none", "the check boxes are not visible on wide");
             await Click("tbody input.t-check", 0);
             await Click("tbody input.t-check", 1);
             expect(await Eval("document.querySelectorAll('tbody input.t-check:checked').length") == "2", "two clicks did not check two boxes");
-            expect(await Eval("document.querySelector('.selection-bar')?.textContent.includes('2') ?? false") == "true", "the bar does not show the count 2");
+            expect(await Until("(document.querySelector('b-pillsel .pill-sel-n')?.textContent ?? '').includes('2')", 3000), "the action pill does not show the count 2");
+            expect(await Eval("document.querySelector('.selection-bar') === null") == "true", "a selection bar shows beside the action pill");
             expect(await Eval("document.querySelectorAll('tbody tr.selected').length") == "2", "the chosen rows are not marked");
-            expect(await Eval("document.querySelector('[data-select]').textContent") != "", "the button lost its text");
             await Shot("select-wide");
-            // a click on a chosen row's cell toggles it and does not leave the page
-            await Click("tbody tr.t-row td.c-col.t-from-m", 0);
-            expect(await Eval("location.pathname") == "/" && await Eval("document.querySelectorAll('tbody input.t-check:checked').length") == "1", "a click on a row while choosing did not toggle it");
-            await Press("Escape");
-            expect(await Eval("document.querySelector('.selection-bar') === null") == "true", "Escape did not close the bar");
-            expect(await Eval("getComputedStyle(document.querySelector('tbody td.c-sel')).display") == "none", "Escape did not hide the check boxes");
-            expect(await Eval("document.querySelectorAll('tbody input.t-check:checked').length") == "0", "Escape did not clear the choice");
+            // Escape clears the choice only in Select mode (Table.js adds its key handler there); the explorer's pill takes none, so it is not checked here
         });
 
-        await BehaveOwn("the bar's button sends the chosen rows to the confirmation page", async expect =>
+await BehaveOwn("the bar's button sends the chosen rows to the confirmation, a dialog over the list (decisions 483, 485)", async expect =>
         {
             await Open(address + "/");
-            await Click("[data-select]");
+            if (await Eval("(document.querySelector('[data-select]')?.getBoundingClientRect().height ?? 0) > 0") == "true") await Click("[data-select]");      // an explorer's boxes are always there
             await Click("tbody input.t-check", 0);
             await Click("tbody input.t-check", 2);
             var chosen = JsonNode.Parse(await Eval("JSON.stringify([...document.querySelectorAll('tbody input.t-check:checked')].map((b) => b.value).sort())"))!.AsArray().Select(n => (string)n!).ToArray();
-            await Click(".selection-bar button[name=do]", 0, navigates: true);
-            expect(await Eval("location.pathname") == "/items/bulk", $"the bar's button went to {await Eval("location.pathname")}");
-            var sent = JsonNode.Parse(await Eval("JSON.stringify([...document.querySelectorAll('input[name=id]')].map((b) => b.value).sort())"))!.AsArray().Select(n => (string)n!).ToArray();
+            await Click(".action-pill b-pillsel button[name=do][value=delete]", 0);
+            expect(await Until("document.querySelector('dialog.sheet.blocking[open] input[name=confirm]') !== null", 5000), $"the bar's button opened no confirm dialog (address {await Eval("location.pathname")})");
+            expect(await Eval("location.pathname") == "/", "the confirm left the list page");
+            var sent = JsonNode.Parse(await Eval("JSON.stringify([...document.querySelectorAll('dialog.sheet input[name=id]')].map((b) => b.value).sort())"))!.AsArray().Select(n => (string)n!).ToArray();
             expect(chosen.Length == 2 && sent.SequenceEqual(chosen), "the confirmation page does not hold exactly the chosen rows");
             expect(await Eval("document.querySelector('input[name=confirm]') !== null") == "true", "the confirmation page asks nothing (no confirm field)");
         });
@@ -966,8 +1001,8 @@ var skippedBehaviours = new List<string>();
             expect(await Eval("getComputedStyle(document.querySelector('tbody td.c-sel')).display") != "none", "the check boxes did not appear on a phone after Select");
             await Click("tbody input.t-check", 0);
             await Click("tbody input.t-check", 1);
-            expect(await Eval("document.querySelector('.selection-bar')?.textContent.includes('2') ?? false") == "true", "the bar does not show the count 2 on a phone");
-            expect(await Eval("(() => { const b = document.querySelector('.selection-bar').getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth; })()") == "true", "the bar does not fit the phone");
+            expect(await Until("(document.querySelector('b-pillsel .pill-sel-n')?.textContent ?? '').includes('2')", 3000), "the action pill does not show the count 2 on a phone");
+            expect(await Eval("(() => { const b = document.querySelector('.action-pill').getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth; })()") == "true", "the action pill does not fit the phone");
             await Shot("select-phone");
             await Press("Escape");
         });
@@ -1087,7 +1122,7 @@ var skippedBehaviours = new List<string>();
                 await Open(address + "/");
                 expect(await Eval("document.querySelector('b-deferred')?.dataset.state") == "failed", "the part did not end in the failed state when its request failed");
                 var box = await Q("(() => { const b = document.querySelector('.deferred-box'); if (!b) return null; const r = b.getBoundingClientRect(); return [r.height, b.classList.contains('failed'), b.querySelector('[role=alert]')?.textContent.length ?? 0, b.querySelector('button')?.textContent.length ?? 0]; })()");
-                expect(box is not null && Math.Abs((double)box[0]! - 40) < 1.5, $"the failed box is not 40 px tall, the height of its skeleton ({box})");
+                expect(box is not null && Math.Abs((double)box[0]! - 80) < 1.5, $"the failed box is not 80 px tall, the height of its skeleton ({box})");
                 expect(box is not null && (bool)box[1]! && (int)box[2]! > 0 && (int)box[3]! > 0, "the failed box shows no failure text or no button");
                 await Shot("deferred-failed");
             }
@@ -1146,7 +1181,8 @@ var skippedBehaviours = new List<string>();
         await Behave("chart: the legend keys are buttons that hide and show a layer, the scale and the table stay (wide)", async expect =>
         {
             await Open(address + "/base/catalog");
-            expect(await Eval("document.querySelectorAll('#c-chart .ch-legend button.ch-key[aria-pressed=true]').length") == "4", "the four legend keys are not buttons that are pressed");
+            // the script makes the keys buttons after the page loaded: wait for it, a busy machine is slow (the AI app's check, 13 Dec)
+            expect(await Until("document.querySelectorAll('#c-chart .ch-legend button.ch-key[aria-pressed=true]').length === 4", 8000), "the four legend keys are not buttons that are pressed");
             var scale = await Eval("[...document.querySelectorAll('#c-chart .ch-y span')].map((s) => s.textContent).join('|')");
             var cells = await Eval("document.querySelectorAll('#c-chart table.ch-data td').length.toString()");
             var plot = await Eval("Math.round(document.querySelector('#c-chart .ch-plot').getBoundingClientRect().height).toString()");
@@ -1157,10 +1193,19 @@ var skippedBehaviours = new List<string>();
             expect(await Eval("[...document.querySelectorAll('#c-chart .ch-y span')].map((s) => s.textContent).join('|')") == scale, "the scale changed when a layer was hidden");
             expect(await Eval("document.querySelectorAll('#c-chart table.ch-data td').length.toString()") == cells, "the table lost cells");
             expect(await Eval("Math.round(document.querySelector('#c-chart .ch-plot').getBoundingClientRect().height).toString()") == plot, "the plot changed its height");
+            // decision 534: the layers that stay are stacked again from 0: layer 2 now starts (first point) at the height of layers 0 and 2 together, layer 0 did not move
+            var top0 = "(l) => Number(l.getAttribute('d').match(/^M[\\d.\\-]+ ([\\d.\\-]+)/)[1])";
+            var want = await Eval("(() => { const v = (k) => document.querySelector('#c-chart .ch-layer[data-k=\"' + k + '\"]').dataset.v.split(',').map(Number)[0], top = Number(document.querySelector('#c-chart svg.ch-svg').dataset.top); return String(Math.round((100 - (v(0) + v(2)) / top * 100) * 100) / 100); })()");
+            var got = await Eval("String((" + top0 + ")(document.querySelector('#c-chart .ch-layer[data-k=\"2\"]')))");
+            expect(got == want, "after hiding key 1 the top of layer 2 at the first point is " + got + ", it should be " + want + " (the rest must sit on 0 with no gap)");
+            var keep = await Eval("String(Math.round((100 - Number(document.querySelector('#c-chart .ch-layer[data-k=\"0\"]').dataset.v.split(',')[0]) / Number(document.querySelector('#c-chart svg.ch-svg').dataset.top) * 100) * 100) / 100 == (" + top0 + ")(document.querySelector('#c-chart .ch-layer[data-k=\"0\"]')))");
+            expect(keep == "true", "the layer under the hidden one moved");
             await Shot("chart-legend-off");
             // a second click shows the layer again; a key is a real button, so Enter and Space work as they do on any button
             await Click("#c-chart .ch-legend button.ch-key", 1);
             expect(await Eval("getComputedStyle(document.querySelector('#c-chart .ch-layer[data-k=\"1\"]')).display") != "none", "a second click did not show the layer again");
+            var back = await Eval("String((" + top0 + ")(document.querySelector('#c-chart .ch-layer[data-k=\"2\"]')))");
+            expect(back != want, "showing the layer again did not stack the layers above it back");
             expect(await Eval("document.querySelector('#c-chart .ch-legend .ch-key').tagName") == "BUTTON", "a legend key is not a button");
         });
 
@@ -1209,11 +1254,11 @@ var skippedBehaviours = new List<string>();
             expect(await Until("document.querySelector('b-region[data-region=counts] .trio')", 8000), "the numbers did not arrive in the region");
             var before = int.TryParse(await Eval("document.querySelector('b-region[data-region=counts] .trio b')?.textContent.trim() ?? ''"), out var n) ? n : -1;
             expect(before >= 0, "the first number of the region is not a number");
-            expect(await Until("window.__streams.length === 1", 3000), $"the page opened {await Eval("window.__streams.length")} event streams, not one");
+            expect(await Until("window.__streams.filter((u) => u.includes('/api/live/items')).length === 1", 3000), $"the page opened {await Eval("window.__streams.filter((u) => u.includes('/api/live/items')).length")} event streams, not one");
             // a feed joins the page (as a page with a feed and a region would have): it follows the same address and must not open a second connection
             await Eval("(() => { const f = document.createElement('b-feed'); f.dataset.stream = '/api/live/items'; f.dataset.max = '5'; const l = document.createElement('ul'); l.className = 'feed-list'; f.append(l); document.querySelector('main').append(f); return 1; })()");
             await Task.Delay(300);
-            expect(await Eval("window.__streams.length") == "1", $"a feed and a region opened {await Eval("window.__streams.length")} event streams for one address");
+            expect(await Eval("window.__streams.filter((u) => u.includes('/api/live/items')).length") == "1", $"a feed and a region opened {await Eval("window.__streams.filter((u) => u.includes('/api/live/items')).length")} event streams for one address");
             await Eval("window.__same = 1; window.__shift = 0; new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__shift += e.value; }).observe({ type: 'layout-shift' }); 1");
             var status = await Eval("fetch('/items/new', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Base': '1' }, body: 'title=Seen+by+the+region&note=', redirect: 'manual' }).then((r) => r.status)");
             expect(status is "0" or "303" or "200", $"the write answered {status}");

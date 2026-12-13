@@ -72,7 +72,7 @@ public sealed class AppPage(ReadApp read) : Page
     public override void Define(PageBody page)
     {
         var g = _app.Grant;
-        page.TitleOf(g.Label).SubOf(g.Name).Back("/apps").Layout("stack");
+        page.TitleOf(g.Label).SubOf(g.Name).Back("/apps").Layout("stack cx-title");
         page.Action(new LinkButton($"/apps/{g.Id}/key", "ap.new_key", ButtonKind.Tonal) { IconName = Ic.Key });
         page.Action(new LinkButton($"/apps/{g.Id}/edit", "common.edit", ButtonKind.Quiet) { IconName = Ic.Edit });
         if (!g.Enabled) page.Add(new Notice("warn", new T("ap.is_off")));

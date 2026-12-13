@@ -28,26 +28,24 @@ internal sealed class RouteNode(string kind, RouteDomain domain, string label, R
 /// One trip to the database; twenty-five rows to a page by cursor, so a page stays small whatever the number of routes is: a domain with many routes goes on on the next page under its head again.
 /// </summary>
 [Page("/routes", "proxy.read")]
-public sealed class RoutesPage(ReadRoutes read, ReadHostRecent recentRead) : Page
+public sealed class RoutesPage(ReadRoutes read) : Page
 {
     private RouteList _list = new([], null, 0, false, false, 21);
     private string _q = "", _here = "/routes";
     private string? _filter, _after;
-    private Guid? _open;
     private bool _canWrite;
     private List<TableGroup<RouteNode>> _groups = [];
-    private IReadOnlyList<Caddy.Statistics.LiveLine> _recent = [];
 
     // UI-17, UI-18: every important property of a route is a column with text: the name, the target, who may reach it, where it came from, the certificate and the state (a tag with icon and word).
     private static readonly Column<RouteNode>[] Columns =
     [
         new("rt.col.host", static (ref Html h, RouteNode n) => Host(ref h, n)) { Link = static (ref Html h, RouteNode n) => EditLink(ref h, n) },
-        new("rt.col.health", static (ref Html h, RouteNode n) => Health.Write(ref h, n.Target, h.Context.Now, false)) { Width = ColumnWidth.Medium, OwnLine = true },
-        new("rt.col.target", static (ref Html h, RouteNode n) => Target(ref h, n)),
-        new("rt.col.state", static (ref Html h, RouteNode n) => State(ref h, n)),
-        new("rt.col.protect", static (ref Html h, RouteNode n) => Protection(ref h, n)) { PhoneHide = true },
-        new("rt.col.origin", static (ref Html h, RouteNode n) => Origin(ref h, n)) { PhoneHide = true },
-        new("rt.col.cert", static (ref Html h, RouteNode n) => Cert(ref h, n)) { PhoneHide = true },
+        new("rt.col.health", static (ref Html h, RouteNode n) => Health.Write(ref h, n.Target, h.Context.Now, false)) { Width = ColumnWidth.Medium, OwnLine = true, From = ColumnFrom.M },
+        new("rt.col.target", static (ref Html h, RouteNode n) => Target(ref h, n)) { Width = ColumnWidth.Medium },
+        new("rt.col.state", static (ref Html h, RouteNode n) => State(ref h, n)) { State = true, From = ColumnFrom.L },
+        new("rt.col.protect", static (ref Html h, RouteNode n) => Protection(ref h, n)) { PhoneHide = true, From = ColumnFrom.Xl, Width = ColumnWidth.Narrow },
+        new("rt.col.origin", static (ref Html h, RouteNode n) => Origin(ref h, n)) { PhoneHide = true, From = ColumnFrom.Xl, Width = ColumnWidth.Narrow },
+        new("rt.col.cert", static (ref Html h, RouteNode n) => Cert(ref h, n)) { PhoneHide = true, From = ColumnFrom.Xl, Width = ColumnWidth.Narrow },
     ];
 
     public override async ValueTask Load(PageContext c)
@@ -57,18 +55,11 @@ public sealed class RoutesPage(ReadRoutes read, ReadHostRecent recentRead) : Pag
         if (_q.Length > 100) _q = _q[..100];
         _filter = c.Query("f") is "wait" or "login" or "apps" or "home" or "off" or "down" ? c.Query("f") : null;
         _after = c.Query("after");
-        _open = Guid.TryParse(c.Query(TablePanel<RouteNode>.Query), out var panel) ? panel : null;
         _here = c.Here;
         var result = await c.Run(read, new RouteListQuery(_q, _filter, _after));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _list = result.Value;
         _groups = Groups(_list, _after is not null, _canWrite, _here);
-        // the panel written by the page itself (no script): the last requests of the open route's host come from the live ring, one more call only then
-        if (_open is { } id && _groups.SelectMany(g => g.Rows).FirstOrDefault(n => n.Route?.Id == id) is { } node)
-        {
-            var recent = await c.Run(recentRead, new HostIn(node.Host));
-            if (recent.Ok) _recent = recent.Value.Lines;
-        }
     }
 
     /// <summary>The rows of the page, in the order the statement gave them (a domain after a domain, a host after its paths), as the blocks of the table with their trees.</summary>
@@ -223,20 +214,15 @@ public sealed class RoutesPage(ReadRoutes read, ReadHostRecent recentRead) : Pag
             Status = new TableStatus(RoutesPendingStatusPart.Place(), TextCh: 40),
             Foot = new Pager(_list.Next is { } next ? Address(_filter, next) : null),
             Empty = new EmptyState(Ic.Search, "routes.none.title", "routes.none.text"),
-            // a click on a row opens its panel beside the table (UI-22); a row that is no route (a placeholder of a group) has none. The row's name is the link to its page without script (PAGE-01)
-            Panel = new TablePanel<RouteNode>("/routes/", "/panel", static n => n.Route?.Id ?? Guid.Empty) { IsOpen = n => n.Route?.Id == _open, Has = static n => n.Route is not null },
             // one "⋯" in every row (and a right click) holds edit and delete (UI-19)
             RowMenu = _canWrite ? new TableMenu<RouteNode>(static n => n.Route!.Id,
                 MenuItem.Link("rt.edit", "/routes/" + TableMenu<RouteNode>.IdMark, Ic.Edit),
                 MenuItem.Separator(),
-                MenuItem.Link("common.delete", "/routes/" + TableMenu<RouteNode>.IdMark + "/delete", Ic.Trash, danger: true)) : null,
+                MenuItem.Post("common.delete", "/routes/" + TableMenu<RouteNode>.IdMark + "/delete", Ic.Trash, true, ("next", TableMenu<RouteNode>.HereMark))) : null,
             Active = _canWrite ? new TableActive<RouteNode>("rt.active", static n => n.Route?.Enabled ?? true, static n => n.Route?.Id ?? Guid.Empty, "/routes/", "/active", here) { Has = static n => n.Route is not null } : null,
             Selection = _canWrite ? new TableSelection<RouteNode>("/routes/bulk", "id", static (ref Html h, RouteNode n) => h.SetValue(Attr.Value, n.Route?.Id ?? Guid.Empty),
                 new BulkAction("rt.enable", "enable", Ic.Check), new BulkAction("rt.disable", "disable", "power"), new BulkAction("common.delete", "delete", Ic.Trash, ButtonKind.QuietDanger)) { Choosable = static n => n.Route is not null } : null,
         }).Class("rt-list"));
-        // without script the page writes the panel itself, from the rows it has (the same builder as the part's)
-        if (_open is { } id && _groups.SelectMany(g => g.Rows).FirstOrDefault(n => n.Route?.Id == id) is { } node)
-            page.Add(RoutePanel.Build(new RouteNode(node.Kind, node.Domain, node.Label, node.Route, node.MadeBy, node.Pending, node.CertDays, node.Target, _recent), _canWrite, Address(_filter, _after)));
         if (!_list.AnyRoute && !filtered)
             page.Add(new EmptyState(Ic.Globe, "routes.empty.title", "routes.empty.text", _canWrite ? "/routes/new" : null, "route.new"));
     }

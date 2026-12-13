@@ -40,7 +40,7 @@ internal static class RouteForm
     /// <summary>The words of the custom text the server says in detail after the code (the adapter's own message).</summary>
     public static readonly string[] Detailed = ["custom.syntax", "custom.handler", "custom.matcher", "custom.upstream", "custom.transport"];
 
-    public static DialogCard Dialog(string titleKey, string action, string closeHref, FormState state, RouteDraft d, IReadOnlyList<RouteDomainChoice> domains, IComponent[] start, params IComponent[] more)
+    public static DialogCard Dialog(string titleKey, string action, string closeHref, FormState state, RouteDraft d, IReadOnlyList<RouteDomainChoice> domains, IComponent[] start, IComponent[] top, params IComponent[] more)
     {
         var domainChoices = new Choice[domains.Count];
         for (var i = 0; i < domainChoices.Length; i++) domainChoices[i] = new Choice(domains[i].Id.ToString(), "", Text: domains[i].Name);
@@ -49,7 +49,7 @@ internal static class RouteForm
                 new FormControl("upstreamHost", "rt.target", state, maxLength: 253, start: d.UpstreamHost).Placeholder("rt.target.ph").Hints("off").Raw(),
                 new FormControl("upstreamPort", "route.upstream_port", state, ControlKind.Number, start: d.UpstreamPort).Hints("off", "numeric").Range("1", "65535")).Class("rt-target-row"),
             new FormSwitch("upstreamTls", "rt.tls", state, d.UpstreamTls),
-            new FormSwitch("upstreamTlsSkipVerify", "rt.skip_verify", state, d.UpstreamTlsSkipVerify),
+            new El(Tag.Div, new FormSwitch("upstreamTlsSkipVerify", "rt.skip_verify", state, d.UpstreamTlsSkipVerify)).Class("rt-skip"),
             new FormSwitch("preserveHost", "rt.preserve_host", state, d.PreserveHost)).Class("stack").Class("rt-k").Class("rt-k-proxy");
         var redirect = new El(Tag.Div,
             new FormControl("redirectTarget", "rt.redirect_to", state, maxLength: 2000, start: d.RedirectTarget).Placeholder("rt.redirect_to.ph").Hints("off").Raw(),
@@ -79,8 +79,8 @@ internal static class RouteForm
         var access = new El(Tag.Div,
             new ChoiceTiles("access", "rt.access", state, [new("open", "rt.access.open", "rt.access.open.line"), new("login", "rt.access.login", "rt.access.login.line")], d.Access)).Class("rt-access");
         var form = new Form(action, new DialogCols(left, right), access, new HiddenField("enabled", d.Enabled ? "1" : "0"), new HiddenField("position", d.Position.ToString(System.Globalization.CultureInfo.InvariantCulture)), new HiddenField("note", d.Note)) { Id = FormId };
-        return new DialogCard(titleKey, closeHref, [new Styled(form), .. more], start,
-            [new LinkButton(closeHref, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new SplitButton(new SplitChoice("rt.save_apply", Name: "then", Value: "apply", IconName: Ic.Check), new SplitChoice("rt.save_only", Name: "then", Value: "save", IconName: Ic.Bookmark)) { FormId = FormId }], 'l');
+        return new DialogCard(titleKey, closeHref, [.. top, new Styled(form), .. more], start,
+            [new LinkButton(closeHref, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { FormId = FormId, IconName = Ic.Check }], 'l');
     }
 
     /// <summary>
@@ -122,17 +122,46 @@ internal static class RouteForm
     {
         var request = Read(form, id);
         var then = form.Get("then") == "save" ? "save" : "apply";
+        // "Subdomain" chosen and nothing typed would be the domain itself (an empty label): it is sent as a label no route can have, so the rest is checked and nothing is saved, and the field says "required" together with the other wrong fields (FORM-02)
+        var missing = form.Get("hostMode") == "sub" && string.IsNullOrEmpty(request.Label);
+        if (missing) request = request with { Label = "?" };
         System.Text.Json.Nodes.JsonNode? adapted = null;
         if (request.Kind == RouteKinds.Custom)
         {
             var checkedText = await c.Run(check, new CustomText(request.CustomText));
-            if (!checkedText.Ok) return (WithDetail(checkedText.Error), then);
+            if (!checkedText.Ok) return (Missing(WithDetail(checkedText.Error), missing), then);
             adapted = checkedText.Value.Adapted;
         }
         var save = new RouteSave(request, adapted);
         var error = id is null ? (await c.Run(create, save)).Error : (await c.Run(update, save)).Error;
-        return (Refusal(error), then);
+        return (Missing(Refusal(error), missing), then);
     }
+
+    /// <summary>The most changes that "Speichern" applies at once: one route is one or two changes. More waiting changes go to the review page (C3, the "N Änderungen" bar).</summary>
+    public const int AtOnceMax = 3;
+
+    /// <summary>
+    /// One "Speichern" (C3): saves, and applies at once when the person may apply and few changes wait; the result is the message after the redirect. Many waiting changes (or a refusal of the apply that needs a look: drift, busy) lead to the review page.
+    /// <c>then=save</c> (scripts, tests) only saves.
+    /// </summary>
+    public static async ValueTask<(Error? Error, PageResult? Result)> SaveAndApplyAsync(PageContext c, FormData form, Guid? id, CheckCustomRoute check, CreateRoute create, UpdateRoute update, PlanApply plan, StartApply start)
+    {
+        var (error, then) = await SaveAsync(c, form, id, check, create, update);
+        if (error is not null) return (error, null);
+        if (form.Get("then") == "save" || !c.Allows("proxy.apply")) return (null, PageResult.Redirect("/routes", "hint.saved"));
+        var planned = await c.Run(plan, new PlanIn(null));
+        if (!planned.Ok) return (null, PageResult.Redirect("/routes", "route.saved_not_applied"));
+        if (planned.Value.Changes.Count > AtOnceMax) return (null, PageResult.Redirect("/apply", "route.saved_review"));
+        var started = await c.Run(start, new StartApplyIn(planned.Value.Digest));
+        if (!started.Ok) return (null, PageResult.Redirect("/apply", "route.saved_review"));
+        if (started.Value.RevisionId is not { } rev) return (null, PageResult.Redirect("/routes", "hint.saved"));
+        if (started.Value.Done is { State: Caddy.Proxy.ApplyState.Applied } done)
+            return (null, PageResult.Redirect("/routes", done.PendingHosts.Count > 0 ? "route.applied_certs" : "route.applied"));
+        return (null, PageResult.Redirect("/apply/" + rev));   // still running, rejected or rolled back: the page of the revision says how it went
+    }
+
+    private static Error? Missing(Error? error, bool missing) =>
+        !missing || error is null ? error : error with { Fields = new Dictionary<string, string>(error.Fields ?? new Dictionary<string, string>()) { ["label"] = Validator.Required } };
 
     /// <summary>An error of the text of a custom route carries the adapter's words along (a name no control has), to be written above the field.</summary>
     private static Error? WithDetail(Error? error) =>

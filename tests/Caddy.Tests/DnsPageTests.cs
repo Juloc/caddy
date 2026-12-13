@@ -41,7 +41,7 @@ public sealed partial class DnsPageTests
         var (kit, admin, id) = await StartAsync();
         await using var _ = kit;
 
-        var tab = await kit.PageAsync($"/domains/{id}/dns", admin);
+        var tab = await kit.PageAsync($"/domains/{id}", admin);
         Assert.Contains($"data-src=\"/domains/{id}/dns/records\"", tab);                      // the records arrive after the page, in a place of fixed height
         Assert.Contains($"href=\"/domains/{id}/dns/new\"", tab);
         Assert.Equal(0, kit.Dns.Lists);
@@ -54,7 +54,7 @@ public sealed partial class DnsPageTests
         Assert.Contains("app.example.com", part);
         Assert.Contains("203.0.113.21", part);
         Assert.Contains($"href=\"/domains/{id}/dns/records/2/edit\"", part);
-        Assert.Contains($"href=\"/domains/{id}/dns/records/2/delete\"", part);
+        Assert.Contains($"action=\"/domains/{id}/dns/records/2/delete\"", part);              // a record without a route is deleted at once (a post, "Rückgängig" in the message)
         Assert.DoesNotContain("_acme-challenge", part);
         Assert.DoesNotContain("/records/4/edit", part);                                         // MX: shown, not edited
         Assert.Contains("10 mail.example.com", part);
@@ -72,8 +72,8 @@ public sealed partial class DnsPageTests
         Assert.Contains("<dialog class=\"sheet as-page", del);
         Assert.Equal(2, kit.Dns.Lists);
         // a record that is not editable, or not there, leads back to the tab (which reads again)
-        Assert.Equal($"/domains/{id}/dns?refresh=1", (await kit.GetAsync($"/domains/{id}/dns/records/4/edit", admin)).Headers.Location!.OriginalString);
-        Assert.Equal($"/domains/{id}/dns?refresh=1", (await kit.GetAsync($"/domains/{id}/dns/records/nope/delete", admin)).Headers.Location!.OriginalString);
+        Assert.Equal($"/domains/{id}?refresh=1", (await kit.GetAsync($"/domains/{id}/dns/records/4/edit", admin)).Headers.Location!.OriginalString);
+        Assert.Equal($"/domains/{id}?refresh=1", (await kit.GetAsync($"/domains/{id}/dns/records/nope/delete", admin)).Headers.Location!.OriginalString);
 
         // the provider cannot be reached: a notice in the place of the table, with "Try again", not an error page
         kit.Dns.Failure = new Base.Core.Error(Base.Core.ErrorKind.Failed, "dns.unreachable", "x");
@@ -93,12 +93,12 @@ public sealed partial class DnsPageTests
         // stage a change of a record, a new record and the deletion of the apex record: three changes wait, nothing is sent
         var changed = await kit.SendAsync($"{tab}/records/2/edit", admin, ("type", "A"), ("name", "app"), ("destination", "203.0.113.99"));
         Assert.Equal(HttpStatusCode.SeeOther, changed.StatusCode);
-        Assert.Equal(tab, changed.Headers.Location!.OriginalString);
+        Assert.Equal($"/domains/{id}", changed.Headers.Location!.OriginalString);
         await kit.SendAsync($"{tab}/new", admin, ("type", "A"), ("name", "Blog"), ("destination", "203.0.113.30"));
         await kit.SendAsync($"{tab}/records/1/delete", admin);
         Assert.Equal(3, await kit.ScalarAsync<long>("select count(*) from dns_staged"));
         Assert.Equal(0, kit.Dns.Updates);
-        var waiting = await kit.PageAsync(tab, admin);
+        var waiting = await kit.PageAsync($"/domains/{id}", admin);
         Assert.Contains("3 changes waiting", waiting);
         Assert.Contains("A record app.example.com changes from 203.0.113.21 to 203.0.113.99", waiting);
         Assert.Contains("New A record blog.example.com: 203.0.113.30", waiting);
@@ -159,8 +159,8 @@ public sealed partial class DnsPageTests
         Assert.Equal("applied", await kit.ScalarAsync<string>("select result from dns_changes order by id desc limit 1"));
         Assert.Equal("Test Admin", await kit.ScalarAsync<string>("select actor_name from dns_changes order by id desc limit 1"));
         // nothing waits, so a post of the review leads back to the tab, and a get never previews
-        Assert.Equal(tab, (await kit.SendAsync($"{tab}/review", admin)).Headers.Location!.OriginalString);
-        Assert.Equal(tab, (await kit.GetAsync($"{tab}/review", admin)).Headers.Location!.OriginalString);
+        Assert.Equal($"/domains/{id}", (await kit.SendAsync($"{tab}/review", admin)).Headers.Location!.OriginalString);
+        Assert.Equal($"/domains/{id}", (await kit.GetAsync($"{tab}/review", admin)).Headers.Location!.OriginalString);
     }
 
     [Fact]
@@ -172,23 +172,23 @@ public sealed partial class DnsPageTests
         var (_, domain2) = await kit.AddDomainAsync("example.org");
         await Part(kit, $"/domains/{id}/dns/records", admin);
         await kit.SendAsync($"/domains/{id}/dns/new", admin, ("type", "A"), ("name", "one"), ("destination", "203.0.113.1"));
-        var mine = await kit.PageAsync($"/domains/{id}/dns", admin);
+        var mine = await kit.PageAsync($"/domains/{id}", admin);
         Assert.Contains("1 change waiting", mine);
 
         // another person sees none of it and cannot take it back; another domain has its own list
-        Assert.DoesNotContain("changes waiting", await kit.PageAsync($"/domains/{id}/dns", other));
-        Assert.DoesNotContain("change waiting", await kit.PageAsync($"/domains/{domain2}/dns", admin));
+        Assert.DoesNotContain("changes waiting", await kit.PageAsync($"/domains/{id}", other));
+        Assert.DoesNotContain("change waiting", await kit.PageAsync($"/domains/{domain2}", admin));
         await kit.SendAsync($"/domains/{id}/dns/unstage", other, ("item", Item(mine)));
         Assert.Equal(1, await kit.ScalarAsync<long>("select count(*) from dns_staged"));
         await kit.SendAsync($"/domains/{id}/dns/discard", other);
         Assert.Equal(1, await kit.ScalarAsync<long>("select count(*) from dns_staged"));
-        Assert.Equal($"/domains/{id}/dns", (await kit.SendAsync($"/domains/{id}/dns/review", other)).Headers.Location!.OriginalString);   // nothing of theirs waits: no preview, no provider
+        Assert.Equal($"/domains/{id}", (await kit.SendAsync($"/domains/{id}/dns/review", other)).Headers.Location!.OriginalString);   // nothing of theirs waits: no preview, no provider
         Assert.Equal(1, kit.Dns.Lists);
 
         // after 24 hours a change is gone from the page, from the preview and from the table; the next change of the list removes the row
         await kit.ExecAsync("update dns_staged set created_at = now() - interval '25 hours'");
-        Assert.DoesNotContain("change waiting", await kit.PageAsync($"/domains/{id}/dns", admin));
-        Assert.Equal($"/domains/{id}/dns", (await kit.SendAsync($"/domains/{id}/dns/review", admin)).Headers.Location!.OriginalString);
+        Assert.DoesNotContain("change waiting", await kit.PageAsync($"/domains/{id}", admin));
+        Assert.Equal($"/domains/{id}", (await kit.SendAsync($"/domains/{id}/dns/review", admin)).Headers.Location!.OriginalString);
         await kit.SendAsync($"/domains/{id}/dns/new", admin, ("type", "A"), ("name", "two"), ("destination", "203.0.113.2"));
         Assert.Equal(1, await kit.ScalarAsync<long>("select count(*) from dns_staged"));
         Assert.Equal(0, await kit.ScalarAsync<long>("select count(*) from dns_staged where created_at < now() - interval '24 hours'"));
@@ -197,7 +197,7 @@ public sealed partial class DnsPageTests
         await kit.SendAsync($"/domains/{id}/dns/records/2/edit", admin, ("type", "A"), ("name", "app"), ("destination", "203.0.113.50"));
         await kit.SendAsync($"/domains/{id}/dns/records/2/edit", admin, ("type", "A"), ("name", "app"), ("destination", "203.0.113.51"));
         Assert.Equal(2, await kit.ScalarAsync<long>("select count(*) from dns_staged"));
-        Assert.Contains("to 203.0.113.51", await kit.PageAsync($"/domains/{id}/dns", admin));
+        Assert.Contains("to 203.0.113.51", await kit.PageAsync($"/domains/{id}", admin));
         await kit.SendAsync($"/domains/{id}/dns/discard", admin);
         Assert.Equal(0, await kit.ScalarAsync<long>("select count(*) from dns_staged"));
 
@@ -302,14 +302,14 @@ public sealed partial class DnsPageTests
         Assert.Contains("Look at the provider", ask);
         Assert.Contains("Send again", ask);
         Assert.Contains("Forget", ask);
-        Assert.Equal($"{tab}?refresh=1", (await kit.SendAsync($"{tab}/clear/{change}", admin, ("do", "look"))).Headers.Location!.OriginalString);
+        Assert.Equal($"/domains/{id}?refresh=1", (await kit.SendAsync($"{tab}/clear/{change}", admin, ("do", "look"))).Headers.Location!.OriginalString);
 
         // send again: the same change goes on the list (it is never sent behind the person's back)
         var updates = kit.Dns.Updates;
         await kit.SendAsync($"{tab}/clear/{change}", admin, ("do", "resend"));
         Assert.Equal(updates, kit.Dns.Updates);
         Assert.Equal(1, await kit.ScalarAsync<long>("select count(*) from dns_staged"));
-        Assert.Contains("New A record blog.example.com: 203.0.113.30", await kit.PageAsync(tab, admin));
+        Assert.Contains("New A record blog.example.com: 203.0.113.30", await kit.PageAsync($"/domains/{id}", admin));
 
         // forget: the note goes away and the record is as it was
         await kit.SendAsync($"{tab}/clear/{change}", admin, ("do", "forget"));
@@ -336,20 +336,20 @@ public sealed partial class DnsPageTests
 
         // a domain without a provider: no records, a way to connect one, no page of the records
         var none = (await kit.Store.CreateDomainAsync(new Caddy.Proxy.DomainData(Guid.Empty, "plain.example.net", "single", true, "http", null, true))).Value.Id;
-        var noneTab = await kit.PageAsync($"/domains/{none}/dns", admin);
+        var noneTab = await kit.PageAsync($"/domains/{none}", admin);
         Assert.Contains("no DNS provider yet", noneTab);
         Assert.Contains($"href=\"/domains/{none}/edit\"", noneTab);
-        Assert.DoesNotContain("data-src", noneTab);
-        Assert.Equal($"/domains/{none}/dns", (await kit.GetAsync($"/domains/{none}/dns/new", admin)).Headers.Location!.OriginalString);
+        Assert.DoesNotContain("/dns/records", noneTab);
+        Assert.Equal($"/domains/{none}", (await kit.GetAsync($"/domains/{none}/dns/new", admin)).Headers.Location!.OriginalString);
         // a name inside the zone of another domain of this app is no zone of its own
         var sub = (await kit.Store.CreateDomainAsync(new Caddy.Proxy.DomainData(Guid.Empty, "os.example.com", "single", true, "http", null, true))).Value.Id;
-        var subTab = await kit.PageAsync($"/domains/{sub}/dns", admin);
+        var subTab = await kit.PageAsync($"/domains/{sub}", admin);
         Assert.Contains("DNS provider", subTab);
         var inside = (await kit.Store.CreateDomainAsync(new Caddy.Proxy.DomainData(Guid.Empty, "lab.example.com", "single", true, "dns", (await kit.Store.ProvidersPageAsync(new Base.Core.PageRequest(10, null))).Items[0].Id, true))).Value.Id;
-        var insideTab = await kit.PageAsync($"/domains/{inside}/dns", admin);
+        var insideTab = await kit.PageAsync($"/domains/{inside}", admin);
         Assert.Contains("in the zone of the domain above it", insideTab);
-        Assert.Contains($"href=\"/domains/{id}/dns\"", insideTab);
-        Assert.DoesNotContain("data-src", insideTab);
+        Assert.Contains($"href=\"/domains/{id}\"", insideTab);
+        Assert.DoesNotContain("/dns/records", insideTab);
     }
 
     [Fact]

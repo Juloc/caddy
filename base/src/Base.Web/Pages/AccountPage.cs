@@ -33,7 +33,7 @@ internal sealed class AccountPage(ReadAccount read, Base.Web.Files.ReadFileUse r
             else if (h.Texts.Has(key)) h.T(key);
             else h.Text(e.Event);       // an event the base has no words for stays readable as its code
         }),
-        new("history.when", static (ref Html h, AuditEntry e) => h.Moment(e.At)) { PhoneHide = false },
+        new("history.when", static (ref Html h, AuditEntry e) => h.Stamp(e.At)) { PhoneHide = false },
         new("history.from", static (ref Html h, AuditEntry e) => { if (e.Ip is not null) h.Text(e.Ip); }) { From = ColumnFrom.M },
     ];
 
@@ -86,6 +86,8 @@ internal sealed class AccountPage(ReadAccount read, Base.Web.Files.ReadFileUse r
         if (_remembered.Count > 0)
             page.Add(new HeadedCard("remembered.title", new LinkButton("/account/remembered/forget-all", "remembered.forget_all", ButtonKind.Quiet), new RowList([.. _remembered.Select(d => (IComponent)new RememberedRow(d))])));
 
+        // a phone has no person menu: the account page ends with a way out of this device (decision 477)
+        page.Add(new HeadedCard("account.sign_out_card", null, new RowList(new ListRow(new Lead(Ic.Logout), new T("account.sign_out_here"), null, new PostButton("/sign-out", "shell.sign_out") { Kind = ButtonKind.Outline, Mini = false }))));
         page.Add(new HeadedCard("history.title", null, new Table<AuditEntry>(_history, HistoryColumns, "history.empty") { LabelKey = "history.title" }));
     }
 }
@@ -106,7 +108,7 @@ internal sealed class RememberedRow(RememberedDevice d) : IComponent
 {
     private sealed class Sub(RememberedDevice d) : IComponent
     {
-        public void Write(ref Html h) => h.T("remembered.sub", ("since", h.When(d.CreatedAt)), ("until", h.When(d.ExpiresAt)));
+        public void Write(ref Html h) => h.T("remembered.sub", ("since", h.StampText(d.CreatedAt)), ("until", h.StampText(d.ExpiresAt)));
     }
 
     public void Write(ref Html h) =>
@@ -131,10 +133,10 @@ internal sealed class DeviceRow(SessionListItem d) : IComponent
     {
         public void Write(ref Html h)
         {
-            if (d.Current) h.T("devices.now"); else h.T("devices.last_seen", ("when", h.When(d.LastSeen)));
+            if (d.Current) h.T("devices.now"); else h.T("devices.last_seen", ("when", h.StampText(d.LastSeen)));
             if (d.Ip is not null) { h.Text(" · "); h.Text(d.Ip); }
             h.Text(" · ");
-            h.T("devices.since", ("date", h.When(d.CreatedAt)));
+            h.T("devices.since", ("date", h.StampText(d.CreatedAt)));
         }
     }
 

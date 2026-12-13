@@ -11,7 +11,7 @@
 #                                      (a picture whose name ends with "menu" shows the person menu open)
 #
 # WALK_APP_ARGS gives the app command-line flags of its own (the start app's --connect-demo, for the pictures of the consent page).
-# Pictures and summary.md go outside the repository, to ~/.local/share/base-walkthrough/<app>/<time>/; the last 3 runs are kept.
+# Pictures and summary.md go outside the repository, to ~/.local/share/base-walkthrough/<app>/<time>/; only the last run is kept, and the folders of a checkout that is gone are removed.
 # An app may add two files: scripts/walkthrough-pages.txt (more paths, one per line, "#/items/<id>"; "403 /path" for a page that answers that status on purpose, a public refusal page; "@start /path" when the page a signed-in person lands on is not "/"; "@behaviours" when it has the
 # start app's own pages and wants their behaviours run too) and scripts/walkthrough-seed.sql
 # (rows for the test account, run with psql once the account exists; "select id from users limit 1" is its person).
@@ -20,6 +20,9 @@
 # WALK_PROJECT names the app's project folder when the script cannot tell; WALK_CHROME the browser; WALK_BUILT=1 skips the build.
 # Exit code 0: nothing found. 1: faults (listed). 2: the walkthrough itself failed. 3: it cannot run here (no Chromium or no Docker).
 set -uo pipefail
+# a machine with the job queue devq runs this script in one of its slots (C-08: builds and browsers one after another); a run inside a held slot
+# (DEVQ_HELD=1, which devq and this line set) goes on at once, so check.sh and its walkthrough share one slot; no devq (Windows): runs as it is
+if [ -z "${DEVQ_HELD:-}" ] && command -v devq >/dev/null 2>&1; then exec devq env DEVQ_HELD=1 nice -n 10 bash "$0" "$@"; fi
 
 # a full disk stopped the whole machine once (LESSONS): nothing heavy starts above 85 % on /
 disk_full() { local used; used=$(df -P "$(dirname "$0")" | awk 'NR==2 { v = $(NF-1); sub("%", "", v); print v }'); case "$used" in ""|*[!0-9]*) return 1 ;; esac; [ "$used" -gt 85 ] && { echo "the disk is ${used} % full: free some room first (no build, browser or test above 85 %)" >&2; return 0; }; return 1; }
@@ -75,6 +78,9 @@ app_pid=""
 cleanup() {
   [ -z "$app_pid" ] || { kill "$app_pid" 2>/dev/null; wait "$app_pid" 2>/dev/null; }
   docker rm -f -v "$pg" >/dev/null 2>&1
+  # the app's own log stays beside the pictures, also when the app did not start, so a failed run can be read afterwards
+  [ -f "$work/app.log" ] && mkdir -p "$out" && cp "$work/app.log" "$out/app.log"
+  [ -f "$work/build.log" ] && mkdir -p "$out" && cp "$work/build.log" "$out/build.log"
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -96,7 +102,9 @@ dll="$(dotnet msbuild "$csproj" -getProperty:TargetPath 2>/dev/null)"
 
 # the database: the same image as the app's stack, no volume that stays, a port on this machine only, gone at the end
 image="$(grep -ohE 'image: +postgres:[A-Za-z0-9._-]+' docker-compose.yml templates/app/docker-compose.yml 2>/dev/null | head -n1 | sed 's/image: *//')"
-docker run -d --rm --name "$pg" -e POSTGRES_PASSWORD=walk-throwaway -p 127.0.0.1::5432 "${image:-postgres}" >/dev/null || { echo "walkthrough: the throwaway PostgreSQL did not start" >&2; exit 2; }
+. "$here/probe-db.sh"; probe_sweep; probe="$(probe_args "${image:-postgres}" walk)" || { echo "walkthrough: the PostgreSQL image is missing" >&2; exit 2; }
+# shellcheck disable=SC2086 # the probe arguments are words on purpose
+docker run -d --rm --name "$pg" $probe -e POSTGRES_PASSWORD=walk-throwaway -p 127.0.0.1::5432 "${image:-postgres}" >/dev/null || { echo "walkthrough: the throwaway PostgreSQL did not start" >&2; exit 2; }
 port="$(docker port "$pg" 5432/tcp | head -n1 | sed 's/.*://')"
 for _ in $(seq 1 120); do docker exec "$pg" pg_isready -U postgres >/dev/null 2>&1 && break; sleep 0.5; done
 
@@ -123,6 +131,12 @@ mkdir -p "$out"
 status=0
 WALK_CHROME="$chrome" nice -n 10 dotnet run "$here/walkthrough.cs" -- "$address" "$(native "$out")" "$code" || status=$?
 [ -z "$pictures_dir" ] || exit "$status"           # the README's folder is not pruned
-# keep the last 3 runs
-ls -1dt "$home"/*/ 2>/dev/null | tail -n +4 | xargs -r rm -rf
+# keep only the last run (the disk, decision 476)
+ls -1dt "$home"/*/ 2>/dev/null | tail -n +2 | xargs -r rm -rf
+# remember whose runs these are; the folders of a checkout or worktree that is gone are removed (only folders with this mark, decision 476)
+native "$root" > "$home/.root"
+for d in "$home"/../*/; do
+  [ -f "$d.root" ] || continue
+  r="$(cat "$d.root")"; [ -n "$r" ] && [ ! -d "$r" ] && rm -rf "$d"
+done
 exit "$status"

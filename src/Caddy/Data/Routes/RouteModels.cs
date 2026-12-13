@@ -40,7 +40,10 @@ public sealed record CustomChecked(JsonNode? Adapted);
 public sealed record ActiveChange(Guid Id, bool Enabled);
 
 /// <summary>Several routes together: the chosen ones of the list.</summary>
-public sealed record RouteIds(IReadOnlyList<Guid> Ids);
+public sealed record RouteIds(IReadOnlyList<Guid> Ids, Guid? Batch = null);
+
+/// <summary>"Rückgängig" of a delete: the batch of the bin (what was deleted together).</summary>
+public sealed record BinBatch(Guid Batch);
 
 public sealed record RoutesActive(IReadOnlyList<Guid> Ids, bool Enabled);
 
@@ -77,13 +80,9 @@ public sealed record PendingCount(int Count);
 /// <summary>One route for its side panel: the route, its domain, the app that made it, whether a change waits for an apply and the days of its certificate when they are worth a mark (the list's rules).</summary>
 public sealed record RouteFacts(RouteData Route, RouteDomain Domain, string? MadeByLabel, bool Pending, int? CertDays, TargetStatus? Target = null, IReadOnlyList<Caddy.Statistics.LiveLine>? Recent = null);
 
-/// <summary>The host whose last requests the side panel shows (read from the live ring of the access log).</summary>
-public sealed record HostIn(string Host);
-
-public sealed record HostRecent(IReadOnlyList<Caddy.Statistics.LiveLine> Lines);
 
 /// <summary>One certificate of the page with all certificates: its row, the domain it belongs to (the longest domain name that its subject ends with) and the proxy's last attempt when something knows it.</summary>
 public sealed record CertificateLine(CertificateRow Cert, string Domain, CertificateAttempt? Attempt);
 
 /// <summary>One page of the certificates (25 to a page, those that run out first on the first page); <c>Next</c> is the offset of the next page, null on the last.</summary>
-public sealed record CertificateOverview(IReadOnlyList<CertificateLine> Lines, bool AnyAttempt, int? Next = null, int Total = 0);
+public sealed record CertificateOverview(IReadOnlyList<CertificateLine> Lines, bool AnyAttempt, int? Next = null, int Total = 0, IReadOnlyList<string>? Domains = null);

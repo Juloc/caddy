@@ -275,8 +275,31 @@ public sealed class PageBody
     internal bool IsDialog { get; private set; }
     internal bool NoHead { get; private set; }
 
+    /// <summary>The page keeps its own title on a phone (Caddy 7): the calm bar hides it there, because the bar says it already; a deep page whose bar says only the way back (an item, a person) asks for it.</summary>
+    internal bool KeepsTitle { get; private set; }
+
+    /// <summary>A deep page on a phone keeps its title and sub in the page (the bar then shows no title of its own); wide screens are as before.</summary>
+    public PageBody KeepTitle()
+    {
+        KeepsTitle = true;
+        return this;
+    }
+
     /// <summary>What the page puts into the top bar of an app with <see cref="AppFrame.TopBar"/> (decision 438), between the app's name and the bell: its tabs, a path. Ignored by the menu frame.</summary>
     internal IComponent? TopSlot { get; private set; }
+
+    /// <summary>The page's own menu lines for a phone's bar (decision 523): sort, view, refresh, an item's actions. They are the first group of the bar's one "⋮", above the bell, the settings and the account.</summary>
+    internal MenuItem[]? HeadMenuItems { get; private set; }
+
+    /// <summary>
+    /// The lines of this page that belong in a menu (sort, view, refresh, the actions of the item shown) go into the bar's one "⋮" on a phone (decision 523, "one ⋮ per phone screen"): they stand first in its popover, then a line,
+    /// then the bell, the settings and the account. A page never draws a second "⋮" of its own beside it. A wide screen has no "⋮": the page keeps its own place for these lines there (the page head, a toolbar).
+    /// </summary>
+    public PageBody HeadMenu(params MenuItem[] items)
+    {
+        HeadMenuItems = items.Length == 0 ? null : items;
+        return this;
+    }
 
     /// <summary>Puts a part into the top bar of an app with <see cref="AppFrame.TopBar"/> (decision 438), between the app's name and the bell; the menu frame ignores it.</summary>
     public PageBody TopBarSlot(IComponent part)
@@ -381,6 +404,7 @@ public sealed class PageBody
     {
         IsDialog = true;
         NoHead = true;
+        BackHref ??= dialog.CloseHref;       // without script the bar's way back leads to the page the dialog came from (decision 490); the card has no cross of its own on a phone
         Children.Add(dialog);
         return this;
     }
@@ -390,6 +414,7 @@ public sealed class PageBody
     {
         IsDialog = true;
         NoHead = true;
+        if (dialog is ConfirmDialog confirmDialog) BackHref ??= confirmDialog.CancelHref;
         Children.Add(dialog);
         return this;
     }
@@ -399,6 +424,7 @@ public sealed class PageBody
     {
         IsDialog = true;
         NoHead = true;
+        BackHref ??= confirm.CancelHref;
         Children.Add(confirm);
         return this;
     }

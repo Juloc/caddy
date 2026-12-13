@@ -32,7 +32,7 @@ public static class ConfigBuilder
         if (noApps && !shielded) return fallback;
         var d = noApps ? data : data with { Routes = [.. data.Routes.Where(r => r.MadeBy is null)] };
         var s = shielded ? settings with { Shield = settings.Shield!.Placeholder() } : settings;
-        return Build(d, s) is { Ok: true } built ? built.Value.Digest : fallback;
+        return BuildCache.Build(d, s) is { Ok: true } built ? built.Value.Digest : fallback;
     }
 
     public static Result<ProxyConfig> Build(Snapshot data, ProxySettings settings)

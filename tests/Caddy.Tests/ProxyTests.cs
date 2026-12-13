@@ -270,14 +270,14 @@ public class ProxyTests
     {
         string? Code(DomainData d) { var r = ConfigBuilder.Build(Snap([d]), new ProxySettings()); return r.Ok ? null : Fields(r)[$"domains.{Wild:N}.extraWildcards"]; }
         Assert.Null(Code(WithExtra("pages", "os-2", "a1")));
-        Assert.Equal("invalid", Code(WithExtra("Pages")));
-        Assert.Equal("invalid", Code(WithExtra("-x")));
-        Assert.Equal("invalid", Code(WithExtra("x-")));
-        Assert.Equal("invalid", Code(WithExtra("a.b")));
-        Assert.Equal("invalid", Code(WithExtra("*")));
-        Assert.Equal("invalid", Code(WithExtra("")));
-        Assert.Equal("invalid", Code(WithExtra("_x")));
-        Assert.Equal("invalid", Code(WithExtra(new string('a', 64))));
+        Assert.Equal("domain.extra_invalid", Code(WithExtra("Pages")));
+        Assert.Equal("domain.extra_invalid", Code(WithExtra("-x")));
+        Assert.Equal("domain.extra_invalid", Code(WithExtra("x-")));
+        Assert.Equal("domain.extra_invalid", Code(WithExtra("a.b")));
+        Assert.Equal("domain.extra_invalid", Code(WithExtra("*")));
+        Assert.Equal("domain.extra_invalid", Code(WithExtra("")));
+        Assert.Equal("domain.extra_invalid", Code(WithExtra("_x")));
+        Assert.Equal("domain.extra_invalid", Code(WithExtra(new string('a', 64))));
         Assert.Null(Code(WithExtra(new string('a', 63))));
         Assert.Equal("domain.extra_duplicate", Code(WithExtra("pages", "pages")));
         Assert.Null(Code(WithExtra(Enumerable.Range(1, 10).Select(i => "x" + i).ToArray())));

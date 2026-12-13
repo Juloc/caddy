@@ -17,7 +17,7 @@ internal sealed record SettingCard(string Id, string TitleKey, IReadOnlyList<Set
     {
         NoteKey = Id == ProxySettingGroups.AddressesCard ? "ps.home_note" : null,
         NoteLinkKey = Id == ProxySettingGroups.AddressesCard ? "ps.home_own" : null,
-        NoteHref = Id == ProxySettingGroups.AddressesCard ? "/protection/signins" : null,
+        NoteHref = Id == ProxySettingGroups.AddressesCard ? "/protection/exceptions#signins" : null,
     };
 }
 

@@ -79,7 +79,9 @@ public sealed class DnsRecordsPart(ReadDnsListed list, ReadDnsTabState state, Ti
         if (r.Flag == DnsRow.Unconfirmed && r.FlagChange is { } change) { Link(ref h, Base() + "/clear/" + change, "dn.clear", Ic.Check, true); return; }
         if (r.Kind != DnsRow.Rec || !r.Editable || r.RecordId is not { } rid) return;
         Link(ref h, Base() + "/records/" + Uri.EscapeDataString(rid) + "/edit", "rt.edit", Ic.Edit, false);
-        Link(ref h, Base() + "/records/" + Uri.EscapeDataString(rid) + "/delete", "common.delete", Ic.Trash, false, danger: true);
+        // a record without a route is put on the list of changes at once ("Rückgängig" in the message); one a route answers on keeps its page with the warning and the tick
+        if (r.CarriesRoute) Link(ref h, Base() + "/records/" + Uri.EscapeDataString(rid) + "/delete", "common.delete", Ic.Trash, false, danger: true);
+        else new Form(Base() + "/records/" + Uri.EscapeDataString(rid) + "/delete", new Button("common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, IconOnly = true }) { Layout = "" }.Write(ref h);
     }
 
     private static void Link(ref Html h, string href, string labelKey, string icon, bool main, bool danger = false)
@@ -100,7 +102,7 @@ public sealed class DnsRecordsPart(ReadDnsListed list, ReadDnsTabState state, Ti
         {
             new RefusedNotice(error).Write(ref h);
             h.Open(Tag.Div); h.Class("cluster"u8);
-            new LinkButton($"/domains/{domain}/dns?refresh=1", "dn.retry", ButtonKind.Tonal) { IconName = Ic.Refresh }.Write(ref h);
+            new LinkButton($"/domains/{domain}?refresh=1", "dn.retry", ButtonKind.Tonal) { IconName = Ic.Refresh }.Write(ref h);
             h.Close(Tag.Div);
         }
     }
@@ -122,7 +124,7 @@ public sealed class DnsRecordsPart(ReadDnsListed list, ReadDnsTabState state, Ti
                 new("dn.col.owner", static (ref Html w, DnsRow r) => Owner(ref w, r)) { From = ColumnFrom.M },
             ], "dn.empty")
             { LabelKey = "dm.part.dns", Empty = new EmptyState(Ic.List, "dn.empty"), Actions = part._canWrite ? part.Actions : null }.Write(ref h);
-            new Pager(part._table.Next is { } next ? $"/domains/{part._domain}/dns?after={next}" + (part._query.Length > 0 ? "&q=" + Uri.EscapeDataString(part._query) : "") : null).Write(ref h);
+            new Pager(part._table.Next is { } next ? $"/domains/{part._domain}?after={next}" + (part._query.Length > 0 ? "&q=" + Uri.EscapeDataString(part._query) : "") : null).Write(ref h);
         }
     }
 

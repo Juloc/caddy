@@ -11,6 +11,9 @@
 # skipped and named in the last line; it never turns the check red. BASE_REPO names the base repository for the file rules (default: ../base).
 # Logs of a red run stay in ~/.cache/base-check/<app>/ for reading.
 set -uo pipefail
+# a machine with the job queue devq runs this script in one of its slots (C-08: builds and browsers one after another); a run inside a held slot
+# (DEVQ_HELD=1, which devq and this line set) goes on at once, so check.sh and its walkthrough share one slot; no devq (Windows): runs as it is
+if [ -z "${DEVQ_HELD:-}" ] && command -v devq >/dev/null 2>&1; then exec devq env DEVQ_HELD=1 nice -n 10 bash "$0" "$@"; fi
 
 # a full disk stopped the whole machine once (LESSONS): nothing heavy starts above 85 % on the disk of this folder (the capacity is the field
 # before the mount point, so a file system name with a space, such as Git Bash's "C:/Program Files/Git", is read right)
@@ -56,8 +59,10 @@ tests() {
   [ -n "$projects" ] || { echo "the app has no tests yet"; return 3; }
   if [ -z "${BASE_TEST_DB:-}" ]; then
     command -v docker >/dev/null 2>&1 || { echo "Docker is not available and BASE_TEST_DB is not set"; return 3; }
-    local pg="check-pg-$$" port
-    docker run -d --rm --name "$pg" -e POSTGRES_DB=base -e POSTGRES_USER=base -e POSTGRES_PASSWORD=test-throwaway -p 127.0.0.1::5432 postgres:18 >/dev/null || return 1
+    local pg="check-pg-$$" port probe
+    . "$here/probe-db.sh"; probe_sweep; probe="$(probe_args postgres:18 check)" || return 1
+    # shellcheck disable=SC2086 # the probe arguments are words on purpose
+    docker run -d --rm --name "$pg" $probe -e POSTGRES_DB=base -e POSTGRES_USER=base -e POSTGRES_PASSWORD=test-throwaway -p 127.0.0.1::5432 postgres:18 >/dev/null || return 1
     trap 'docker rm -f -v "'"$pg"'" >/dev/null 2>&1' RETURN
     port="$(docker port "$pg" 5432/tcp | head -n1 | sed 's/.*://')"
     for _ in $(seq 1 120); do docker exec "$pg" pg_isready -U base -d base >/dev/null 2>&1 && break; sleep 0.5; done

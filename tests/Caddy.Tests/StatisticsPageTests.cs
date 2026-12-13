@@ -140,8 +140,8 @@ public class StatisticsPageTests
         Assert.Contains("<option value=\"a.example.com\">a.example.com</option>", html); Assert.Contains("<option value=\"b.example.com\">b.example.com</option>", html);
         // what is read from the file is a part in a box of its height, with the same state of the address; the live log follows the stream that hides the owner's own requests
         Assert.Contains("<b-deferred data-src=\"/statistics/view\"", html);
-        Assert.Contains("data-stream=\"/api/live/log\"", html);
-        Assert.Contains("class=\"feed-empty\"", html);                                                           // the ring of the reader holds no line yet: the feed says so (rows of the ring are tested below)
+        Assert.DoesNotContain("data-stream=\"/api/live/log\"", html);                                            // the live requests are on "Protokoll" only (C6)
+        Assert.Contains("href=\"/statistics/log?cat=requests\"", html);                                          // and the head leads there
     }
 
     [Fact]
@@ -152,11 +152,9 @@ public class StatisticsPageTests
         await kit.DomainAsync("example.com");
         var (_, html) = await kit.VisitAsync("/statistics?span=7d&host=a.example.com&own=1", admin);
         Assert.Contains("<b-deferred data-src=\"/statistics/view?span=7d&amp;host=a.example.com&amp;own=1\"", html);
-        Assert.Contains("data-stream=\"/api/live/log-all\"", html);                                              // with the owner's own requests the stream is the one that sends them
         Assert.Contains("href=\"/statistics?span=7d&amp;host=a.example.com\"", html);                          // the chip "hide my requests" leads back to hiding them
         Assert.Contains("href=\"/statistics?span=7d&amp;own=1\"", html);                                       // and the way out of the host
         Assert.Contains("<option value=\"a.example.com\" selected>", html);                                      // a host without a row is the one that was asked for all the same
-        Assert.Contains("The live log shows the requests of every host.", html);
         // an address that is not valid is the default, never an error page
         var (response, bad) = await kit.VisitAsync("/statistics?span=bogus&host=%3Cscript%3E&own=yes", admin);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);

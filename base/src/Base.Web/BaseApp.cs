@@ -85,7 +85,7 @@ public static class BaseApp
         services.AddBaseAccounts(options.Name, SecretBox.ResolveKey(cfg["BASE_SECRET_KEY"], cfg["BASE_DATA"] ?? "data"), cfg["BASE_SETUP_CODE"], options.Roles, options.Registration);
         options.Registration?.Check(options.Roles);
         if (options.Desk is not null && options.Connect is not { Enabled: true }) throw new InvalidOperationException("Desk needs Connect: the desk shows the apps that are connected to this one (decision 389). Set BaseAppOptions.Connect too.");
-        services.AddSingleton(new DeskFrames(options.Desk?.AppOrigins, options.Desk?.FramesOwnSignIn ?? false));
+        services.AddSingleton(new DeskFrames(options.Desk?.AppOrigins, options.Desk?.FramesOwnSignIn ?? false, options.Desk?.OwnPlaces ?? false));
         // the search of the desk (decision 398): the two sources of the base exist only with a desk; the host adds its own with AddSingleton<ISearchSource, ...>
         if (options.Desk is not null)
         {
@@ -141,7 +141,7 @@ public static class BaseApp
         services.AddUi(typeof(BaseApp).Assembly, options.Assembly);
         if (options.IconPack is not ("outline" or "filled")) throw new ArgumentException($"The icon pack '{options.IconPack}' is not one of outline and filled.", nameof(options));
         // the shell: the app's name, its mark (the same drawing as at the door), the places of its menu and its icon pack; a place with an icon the base does not have stops the start
-        services.AddSingleton(sp => new ShellInfo(options.Name, sp.GetRequiredService<DoorBrand>().Mark, WithBasePlaces(options), options.IconPack == "filled", options.Installable) { Badges = sp.GetService<IMenuBadges>(), Look = options.Look, Frame = options.Frame });
+        services.AddSingleton(sp => new ShellInfo(options.Name, sp.GetRequiredService<DoorBrand>().Mark, WithBasePlaces(options), options.IconPack == "filled", options.Installable) { Badges = sp.GetService<IMenuBadges>(), Look = options.Look, Frame = options.Frame, Dock = options.Dock });
         // The middleware itself believes any address, but only requests from a trusted proxy reach it at all (UseWhen in UseBase, ProxyTrust).
         services.Configure<ForwardedHeadersOptions>(o =>
         {
@@ -168,11 +168,6 @@ public static class BaseApp
         // the SETTINGS AREAS (decision 422): the places of the base's own pages under the settings. They stand in no menu of places; under the settings the side menu shows them instead of the places. The groups, in a fixed order (UI-RULES B6, decision 423): the app's own settings (its foot place), then "System" (the installation's) and last "Me" (the person's own: account, look, AI). People stay a place of work (a person who manages people does it often), so they are no area.
         // the order is fixed (UI-RULES B6, decision 423): the app's own settings first (its foot place), then System, then Me (account, appearance, AI)
         const string Person = "settings.group.person", System = "settings.group.system";
-        if (options.BaseApp.HasFlag(BasePageSet.Settings) && own.All(p => p.Path != "/settings/installation")) places.Add(new Place("/settings/installation", "install.title", Ic.Sliders, BasePermissions.Settings, MenuOnly: true, SettingsGroup: System, SubKey: "settings.sub.install"));
-        if (options.BaseApp.HasFlag(BasePageSet.Settings) && own.All(p => p.Path != "/settings/connections")) places.Add(new Place("/settings/connections", "conn.title", Ic.Globe, BasePermissions.Settings, MenuOnly: true, SettingsGroup: System, SubKey: "settings.sub.connections"));
-        if (options.BaseApp.HasFlag(BasePageSet.Settings) && own.All(p => p.Path != ConnectAskPage.Address)) places.Add(new Place(ConnectAskPage.Address, "linkto.title", Ic.Key, BasePermissions.Settings, MenuOnly: true, SettingsGroup: System, SubKey: "settings.sub.linkto"));
-        if (options.BaseApp.HasFlag(BasePageSet.Settings) && options.Connect is { Enabled: true } && own.All(p => p.Path != "/settings/connected-apps")) places.Add(new Place("/settings/connected-apps", "connect.apps_title", Ic.Key, BasePermissions.Settings, MenuOnly: true, SettingsGroup: System, SubKey: "settings.sub.connected_apps"));
-        if (options.BaseApp.HasFlag(BasePageSet.Settings) && options.Outside is { Enabled: true } && own.All(p => p.Path != OutsideClientsPage.Address)) places.Add(new Place(OutsideClientsPage.Address, "outside.title", Ic.Key, BasePermissions.Settings, MenuOnly: true, SettingsGroup: System, SubKey: "settings.sub.outside"));
         if (options.BaseApp.HasFlag(BasePageSet.Account) && own.All(p => p.Path != "/account")) places.Add(new Place("/account", "account.title", Ic.Shield, Permissions.Session, MenuOnly: true, SettingsGroup: Person, SubKey: "settings.sub.account"));
         if (options.BaseApp.HasFlag(BasePageSet.Settings) && own.All(p => p.Path != AppearanceCard.Address)) places.Add(new Place(AppearanceCard.Address, "settings.appearance", Ic.Eye, Permissions.Session, SettingsGroup: Person, SubKey: "settings.sub.appearance"));
         // the tool door is in every app (1.3), so its two pages of the person are too, whatever pages of the base the app shows (TOOL-03)
@@ -181,6 +176,17 @@ public static class BaseApp
         if (own.All(p => p.Path != AiToolsPage.Address)) places.Add(options.AiTab is { } aiTab
             ? new Place(aiTab.Path, "aimenu.title", Ic.Bolt, Permissions.Session, Also: [AiToolsPage.Address, AiActivityPage.Address, AccessTokensPage.Address, AiCard.Address], MenuOnly: true, SettingsGroup: Person, SubKey: "settings.sub.ai")
             : new Place(AiToolsPage.Address, "aimenu.title", Ic.Bolt, Permissions.Session, Also: [AiActivityPage.Address, AccessTokensPage.Address, AiCard.Address], MenuOnly: true, SettingsGroup: Person, SubKey: "settings.sub.ai"));
+        if (options.BaseApp.HasFlag(BasePageSet.Settings) && own.All(p => p.Path != "/settings/installation")) places.Add(new Place("/settings/installation", "install.title", Ic.Sliders, BasePermissions.Settings, MenuOnly: true, SettingsGroup: System, SubKey: "settings.sub.install"));
+        if (options.BaseApp.HasFlag(BasePageSet.Settings) && own.All(p => p.Path != "/settings/connections")) places.Add(new Place("/settings/connections", "conn.title", Ic.Globe, BasePermissions.Settings, MenuOnly: true, SettingsGroup: System, SubKey: "settings.sub.connections"));
+        if (options.BaseApp.HasFlag(BasePageSet.Settings) && own.All(p => p.Path != ConnectAskPage.Address)) places.Add(new Place(ConnectAskPage.Address, "linkto.title", Ic.Key, BasePermissions.Settings, MenuOnly: true, SettingsGroup: System, SubKey: "settings.sub.linkto") { Parent = "/settings/connections" });
+        if (options.BaseApp.HasFlag(BasePageSet.Settings) && options.Connect is { Enabled: true } && own.All(p => p.Path != "/settings/connected-apps")) places.Add(new Place("/settings/connected-apps", "connect.apps_title", Ic.Key, BasePermissions.Settings, MenuOnly: true, SettingsGroup: System, SubKey: "settings.sub.connected_apps") { Parent = "/settings/connections" });
+        if (options.BaseApp.HasFlag(BasePageSet.Settings) && options.Outside is { Enabled: true } && own.All(p => p.Path != OutsideClientsPage.Address)) places.Add(new Place(OutsideClientsPage.Address, "outside.title", Ic.Key, BasePermissions.Settings, MenuOnly: true, SettingsGroup: System, SubKey: "settings.sub.outside") { Parent = "/settings/connections" });
+        // the areas stand by group, so a heading is written once: Personal first, then the app's own other groups, Administration last; inside a group the app's own areas come before the base's (the order they were added in)
+        var slots = Enumerable.Range(0, places.Count).Where(i => places[i].IsArea).ToList();
+        var groups = slots.Select(i => places[i].SettingsGroup).Distinct().ToList();
+        int Rank(Place p) => p.SettingsGroup == Person ? -1 : p.SettingsGroup == System ? int.MaxValue : groups.IndexOf(p.SettingsGroup);
+        var ordered = slots.Select(i => places[i]).OrderBy(Rank).ToList();      // OrderBy is stable
+        for (var k = 0; k < slots.Count; k++) places[slots[k]] = ordered[k];
         // decision 441: an app that marks its admin areas has the base's admin areas marked the same way
         if (options.TagAdminAreas)
             for (var k = 0; k < places.Count; k++)

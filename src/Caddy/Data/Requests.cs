@@ -8,6 +8,9 @@ namespace Caddy;
 public sealed record ById(Guid Id);
 
 /// <summary>A page of a list by cursor (LIST-01).</summary>
+/// <summary>The list of all certificates: the cursor and, optionally, the name of one domain to show only its certificates (user test C2).</summary>
+public sealed record CertificatesIn(string? Cursor = null, string? Domain = null);
+
 public sealed record PageIn(int? Limit = null, string? Cursor = null)
 {
     public PageRequest Request => PageRequest.From(Limit, Cursor);

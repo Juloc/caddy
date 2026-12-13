@@ -28,6 +28,9 @@ public sealed class TableSelection<TRow>(string action, string name, RowValue<TR
     /// <summary>Which rows can be chosen (a static lambda); null: every row. A row that cannot be has no check box, only its empty cell, which keeps its room (a row of a plan that is only shown, a built-in entry).</summary>
     public Func<TRow, bool>? Choosable { get; init; }
 
+    /// <summary>The answer of the action is a dialog page (a question): with script it opens over the list (<c>DialogHost.js</c>, decision 483), without it is a page.</summary>
+    public bool Dialog { get; init; }
+
     /// <summary>The id of the form the check boxes and the buttons belong to (the form stands beside the table, because a row may hold forms of its own and forms do not nest).</summary>
     public string FormId => "bulk-" + name;
 
@@ -296,6 +299,9 @@ public sealed class Table<TRow> : IComponent
     /// </summary>
     public IComponent? Head { get; init; }
 
+    /// <summary>True when the table is empty because of a search or filter (A01): the bar (the search and the chips) stays above the empty state, so the search can be changed or cleared. False (the default): an empty table shows only its empty state.</summary>
+    public bool KeepHeadWhenEmpty { get; init; }
+
     /// <summary>A status with one action at the right end of the bar (<see cref="TableStatus"/>), for example "26 changes" and "Review"; null: none.</summary>
     public TableStatus? Status { get; init; }
 
@@ -314,12 +320,27 @@ public sealed class Table<TRow> : IComponent
     /// <summary>What stands in place of the table when there is no row (an <see cref="EmptyState"/>); the plain text of <c>emptyKey</c> when null.</summary>
     public IComponent? Empty { get; init; }
 
+    /// <summary>On a phone the row's quiet buttons stay in the row (they are hidden there otherwise: the row's own page has them). A table with no "⋯" menu whose row link opens something else (a column with <see cref="Column{TRow}.NewTab"/>) has this on by itself (Remote, round 2b), because then no page of the row offers its actions.</summary>
+    public bool ShowActionsOnPhone { get; init; }
+
+    private static bool HasNewTabLink(Column<TRow>[] columns) { for (var c = 0; c < columns.Length; c++) if (columns[c].NewTab) return true; return false; }
+
     private static ReadOnlySpan<byte> FromClass(ColumnFrom from) => from switch { ColumnFrom.M => "t-from-m"u8, ColumnFrom.L => "t-from-l"u8, ColumnFrom.Xl => "t-from-xl"u8, _ => default };
 
     public void Write(ref Html h)
     {
         if (_groups is null ? _rows.Count == 0 : _groups.Count == 0)
         {
+            // a search or filter that finds nothing keeps its bar (the search and the chips), so it can be changed or cleared (A01, round 2b); a table that is empty without a bar shows only the empty state
+            if (Explorer && Head is not null && KeepHeadWhenEmpty)
+            {
+                h.Open(Tag.Div); h.Class("panel"u8); h.Class("table-panel"u8); h.Class("t-explorer"u8);
+                h.Open(Tag.Div); h.Class("table-bar"u8); Head.Write(ref h); h.Close(Tag.Div);
+                if (Empty is not null) Empty.Write(ref h);
+                else { h.Open(Tag.Div); h.Class("empty"u8); h.Open(Tag.P); h.Class("empty-text"u8); h.T(emptyKey); h.Close(Tag.P); h.Close(Tag.Div); }
+                h.Close(Tag.Div);
+                return;
+            }
             if (Empty is not null) { Empty.Write(ref h); return; }
             h.Open(Tag.Div); h.Class("empty"u8);
             h.Open(Tag.P); h.Class("empty-text"u8); h.T(emptyKey); h.Close(Tag.P);
@@ -337,7 +358,7 @@ public sealed class Table<TRow> : IComponent
         if (Selection is { } choose)
         {
             // the form of the bulk actions stands beside the table: it holds the session's token; the check boxes and the buttons name it with form="..."
-            Form.Begin(ref h, choose.Action, "", choose.FormId);
+            Form.Begin(ref h, choose.Action, "", choose.FormId, dialog: choose.Dialog);
             h.Close(Tag.Form);
         }
         // a click on a row opens the row's link, and rows can be chosen, only with script: <b-table> is the panel itself, so nothing is wrapped and nothing moves (Table.js)
@@ -359,6 +380,7 @@ public sealed class Table<TRow> : IComponent
         if (Explorer) h.Class("t-explorer"u8);
         if (rowLink) h.Class("rowlink"u8);
         if (Detail is not null) h.Class("has-folds"u8);
+        if (ShowActionsOnPhone || (RowMenu is null && Actions is not null && HasNewTabLink(columns))) h.Class("t-showq"u8);
         if (Panel is not null) h.Class("has-panel"u8);
         if (Selection is not null) h.Class("has-select"u8);
         if (Selection is not null) { h.AttrT(DataSelected, "table.selected"); h.AttrT(DataDone, "table.done"); h.AttrT(DataClear, "table.clear"); h.AttrT(DataAll, "table.select_all"); }

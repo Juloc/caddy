@@ -6,10 +6,10 @@ namespace Caddy.Pages;
 
 /// <summary>
 /// "New route" as a dialog page of its own address (DIALOG-01): the large form in two columns. <c>?domain=</c> and <c>?label=</c> start it for the domain and host a person came from (the add button of a domain, the add button of a host).
-/// "Save and apply" (the main button) leads on to the preview of the apply; "Save only" back to the list. A custom text goes to Caddy's adapter first, in a service of its own.
+/// One "Speichern": saves and applies at once and says the result as a message (C3). A custom text goes to Caddy's adapter first, in a service of its own.
 /// </summary>
 [Page("/routes/new", "proxy.write")]
-public sealed class RouteNewPage(ReadRouteForm read, CheckCustomRoute check, CreateRoute create, UpdateRoute update) : Page
+public sealed class RouteNewPage(ReadRouteForm read, CheckCustomRoute check, CreateRoute create, UpdateRoute update, PlanApply plan, StartApply start) : Page
 {
     private IReadOnlyList<RouteDomainChoice> _domains = [];
     private RouteDraft _draft = RouteDraft.New(Guid.Empty, null);
@@ -25,9 +25,8 @@ public sealed class RouteNewPage(ReadRouteForm read, CheckCustomRoute check, Cre
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        var (error, then) = await RouteForm.SaveAsync(c, form, null, check, create, update);
-        if (error is not null) return FormFail.Of(error);
-        return PageResult.Redirect(then == "apply" ? "/apply" : "/routes", "hint.saved");
+        var (error, result) = await RouteForm.SaveAndApplyAsync(c, form, null, check, create, update, plan, start);
+        return error is not null ? FormFail.Of(error) : result!;
     }
 
     public override void Define(PageBody page)
@@ -38,6 +37,6 @@ public sealed class RouteNewPage(ReadRouteForm read, CheckCustomRoute check, Cre
             page.AddDialog(new DialogCard("route.new", "/routes", [new Notice("warn", new T("routes.empty.no_domain"))], [], [new LinkButton("/routes", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new LinkButton(DomainLinks.List, "domains.new", ButtonKind.Primary) { IconName = Ic.Plus }]));
             return;
         }
-        page.AddDialog(RouteForm.Dialog("route.new", "/routes/new", "/routes", Form, _draft, _domains, []));
+        page.AddDialog(RouteForm.Dialog("route.new", "/routes/new", "/routes", Form, _draft, _domains, [], []));
     }
 }

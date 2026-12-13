@@ -21,7 +21,7 @@ internal static class Health
         }
         if (pill)
         {
-            var (state, icon) = t.State switch { TargetState.Answers => ("ok", Ic.CheckCircle), TargetState.Errors => ("warn", Ic.Alert), TargetState.Down => ("blocked", Ic.XCircle), _ => ("hidden", Ic.Info) };
+            var (state, icon) = t.State switch { TargetState.Off => ("hidden", Ic.Info), TargetState.Answers => ("ok", Ic.CheckCircle), TargetState.Errors => ("warn", Ic.Alert), TargetState.Down => ("blocked", Ic.XCircle), _ => ("hidden", Ic.Info) };
             StateTag.Write(ref h, state, "rt.health." + Key(t.State), icon: icon, even: false);
             h.Open(Tag.Span); h.Class("rt-health-more"u8); h.Class("rt-quiet"u8); Detail(ref h, t, now, false); h.Close(Tag.Span);
             return;
@@ -32,7 +32,7 @@ internal static class Health
         h.Close(Tag.Span);
     }
 
-    private static string Key(TargetState s) => s switch { TargetState.Answers => "answers", TargetState.Errors => "errors", TargetState.Down => "down", _ => "unknown" };
+    private static string Key(TargetState s) => s switch { TargetState.Off => "off", TargetState.Answers => "answers", TargetState.Errors => "errors", TargetState.Down => "down", _ => "unknown" };
 
     /// <summary>The time of the answer, or how long it has not answered: after the words, with a dot between when <paramref name="lead"/>.</summary>
     private static void Detail(ref Html h, TargetStatus t, DateTimeOffset now, bool lead)

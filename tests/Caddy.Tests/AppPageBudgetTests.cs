@@ -62,7 +62,6 @@ public sealed partial class AppPageBudgetTests
         await Ask($"/apps/{id}", contains: "app");
         await Ask($"/apps/{id}/edit");
         await Ask($"/apps/{id}/key");
-        await Ask($"/apps/{id}/delete");
         await Ask($"/apps/{id}/off");
         await Ask("/settings");
         await Ask("/settings/proxy");

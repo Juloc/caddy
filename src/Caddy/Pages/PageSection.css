@@ -1,0 +1,4 @@
+/* a section of a page with an address to jump to (stopgap for base: page sections); the sticky bar does not cover its head */
+.pg-section { display: flex; flex-direction: column; gap: var(--s3); margin-top: var(--s5); scroll-margin-top: var(--s5); }
+.pg-section-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--s2) var(--s3); }
+.pg-section-head .section-title { margin: 0; }

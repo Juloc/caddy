@@ -1,7 +1,7 @@
 // <b-chart>: what a chart does with script (CODE-06). The picture is already drawn by the server; this adds the dashed cursor and the dark tip with every value of a place, that follow the pointer
-// (a mouse), a tap and the arrow keys (Home, End, Escape). The keys of the legend, plain text without script, become buttons that hide or show the layer of their series: the scale is not drawn again (nothing
-// jumps) and the table keeps every value; the tip leaves out what is hidden. The values are read from the hidden table the server wrote (already formatted, in the language of the page), so no number is computed here.
+// (a mouse), a tap and the arrow keys (Home, End, Escape). The keys of the legend, plain text without script, become buttons that hide or show the layer of their series: the scale is not drawn again, but the layers that stay are stacked again from 0 (ChartStack.js, decision 534) and the table keeps every value; the tip leaves out what is hidden. The values are read from the hidden table the server wrote (already formatted, in the language of the page), so no number is computed here.
 import { h } from './dom.js';
+import { stackPaths } from './ChartStack.js';
 
 class BChart extends HTMLElement {
   #plot = null;
@@ -11,10 +11,12 @@ class BChart extends HTMLElement {
   #tip = null;
   #at = -1;
   #off = new Set();
+  #kind = '';                                                                   // '' stacked areas, 'v' vertical bars, 'h' horizontal bars (a point is a slot, not a position on a line)
   #outside = (e) => { if (this.#plot && !this.#plot.contains(e.target)) this.#hide(); };
 
   connectedCallback() {
     this.#plot = this.querySelector('.ch-plot');
+    this.#kind = this.classList.contains('ch-bars-h') ? 'h' : this.classList.contains('ch-bars') ? 'v' : '';
     const table = this.querySelector('table.ch-data');
     this.#legend();
     if (!this.#plot || !table) return;
@@ -53,29 +55,41 @@ class BChart extends HTMLElement {
     if (hide) this.#off.add(k); else this.#off.delete(k);
     button.setAttribute('aria-pressed', String(!hide));
     for (const layer of this.querySelectorAll('.ch-layer[data-k]')) if (layer.dataset.k === k) layer.classList.toggle('ch-off', hide);
+    if (this.#kind === '') this.#restack();
     if (this.#at >= 0) this.#show(this.#at);
+  }
+
+  // a stacked area: the layers that stay are drawn again from 0 under the scale of the server (data-top), from the values the server wrote (data-v)
+  #restack() {
+    const svg = this.querySelector('svg.ch-svg'), top = Number(svg?.dataset.top);
+    const layers = [...this.querySelectorAll('.ch-layer[data-k][data-v]')];
+    if (!top || !layers.length) return;
+    const paths = stackPaths(layers.map((l) => l.dataset.v.split(',').map(Number)), top, (s) => !this.#off.has(layers[s].dataset.k));
+    layers.forEach((l, s) => { if (paths[s]) l.setAttribute('d', paths[s]); });
   }
 
   #indexAt(e) {
     const r = this.#plot.getBoundingClientRect();
+    if (this.#kind === 'h') return Math.floor(((e.clientY - r.top) / r.height) * this.#rows.length);
+    if (this.#kind === 'v') return Math.floor(((e.clientX - r.left) / r.width) * this.#rows.length);
     return Math.round(((e.clientX - r.left) / r.width) * (this.#rows.length - 1));
   }
 
   #key(e) {
     const last = this.#rows.length - 1;
     if (e.key === 'Escape') { this.#hide(); return; }
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return;
     e.preventDefault();
-    this.#show(e.key === 'Home' ? 0 : e.key === 'End' ? last : (this.#at < 0 ? last : this.#at) + (e.key === 'ArrowRight' ? 1 : -1));
+    this.#show(e.key === 'Home' ? 0 : e.key === 'End' ? last : (this.#at < 0 ? last : this.#at) + (e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1));
   }
 
   #show(i) {
     const last = this.#rows.length - 1;
     this.#at = Math.max(0, Math.min(last, i));
     const row = this.#rows[this.#at];
-    const pct = last === 0 ? 50 : (this.#at / last) * 100;
+    const pct = this.#kind ? ((this.#at + 0.5) / this.#rows.length) * 100 : last === 0 ? 50 : (this.#at / last) * 100;
     this.#cursor.hidden = false;
-    this.#cursor.style.left = pct + '%';
+    if (this.#kind === 'h') this.#cursor.style.top = pct + '%'; else this.#cursor.style.left = pct + '%';
     const lines = [];
     let total = null;
     for (let k = this.#head.length - 1; k >= 0; k--) {                          // the top layer first, as it stands on the picture; the total goes last
@@ -90,6 +104,13 @@ class BChart extends HTMLElement {
     if (total) lines.push(total);
     this.#tip.replaceChildren(h('b', { text: row.title }), ...lines);
     this.#tip.hidden = false;
+    if (this.#kind === 'h') {                                                    // rows: the box stands at the right, above or below the row
+      this.#tip.style.left = 'auto';
+      this.#tip.style.right = '12px';
+      this.#tip.style.top = pct > 55 ? 'auto' : `calc(${pct}% + 12px)`;
+      this.#tip.style.bottom = pct > 55 ? `calc(${100 - pct}% + 12px)` : 'auto';
+      return;
+    }
     this.#tip.style.left = pct > 55 ? 'auto' : `calc(${pct}% + 14px)`;
     this.#tip.style.right = pct > 55 ? `calc(${100 - pct}% + 14px)` : 'auto';
   }

@@ -44,7 +44,7 @@ if [ -z "$P" ]; then
 fi
 form /domains/new --data-urlencode name=example.com --data-urlencode certPlan=wildcard --data-urlencode coverApex=1 --data-urlencode challenge=dns --data-urlencode "dnsProviderId=$P" >/dev/null
 D=$(echo "$LOC" | uuid_of)
-form "/domains/$D/certs" --data-urlencode extraWildcards=os >/dev/null
+form "/domains/$D/edit" --data-urlencode name=example.com --data-urlencode certPlan=wildcard --data-urlencode coverApex=1 --data-urlencode challenge=dns --data-urlencode "dnsProviderId=$P" --data-urlencode extraWildcards=os >/dev/null
 form /domains/new --data-urlencode name=example.org --data-urlencode certPlan=single --data-urlencode challenge=dns --data-urlencode "dnsProviderId=$P" >/dev/null
 O=$(echo "$LOC" | uuid_of)
 echo "      example.com $D, example.org $O"

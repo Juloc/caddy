@@ -7,6 +7,8 @@
 /* the subdomain is only for the choice "Subdomain" */
 .rt-form:has(input[name="hostMode"][value="apex"]:checked) .rt-sub,
 .rt-form:has(input[name="hostMode"][value="all"]:checked) .rt-sub { display: none; }
+/* "do not check the target's certificate" only makes sense with HTTPS to the target: with script it shows then only; without script it stays (the switch cannot show it) */
+@media (scripting: enabled) { .rt-form:has(input[type="checkbox"][name="upstreamTls"]:not(:checked)) .rt-skip { display: none; } }
 .rt-target-row { display: grid; grid-template-columns: minmax(0, 1fr) 110px; gap: var(--s3); }
 /* who gets in: apart from the address and the target */
 .rt-access { margin-top: var(--s5); padding-top: var(--s5); border-top: 1px solid var(--line); }

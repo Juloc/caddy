@@ -114,6 +114,7 @@ public class RefusalPureTests
 }
 
 /// <summary>The counting and the clean-up against a real database, with the lists fetched from fixtures.</summary>
+[Collection("country table")]   // CountryLookup is one static table for the process: the classes that set it never run at the same time (ShieldDbTests)
 public sealed class RefusalDbTests : IClassFixture<TestDb>, IDisposable
 {
     private readonly TestDb _t;

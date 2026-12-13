@@ -1,35 +1,60 @@
 using Base.Core;
 using Base.Service;
 using Base.Ui;
+using Caddy.Proxy;
 using Caddy.Services;
+using RouteData = Caddy.Proxy.RouteData;
 
 namespace Caddy.Pages;
 
-/// <summary>The question before a route is deleted (DIALOG-01). The proxy changes at the next apply; a route an app made leaves its trace, so the app may ask for it again (the text says it).</summary>
-[Page("/routes/{id:guid}/delete", "proxy.write", MaxBody = 4096)]
-public sealed class RouteDeletePage(ReadRoute read, DeleteRoute delete) : Page
+/// <summary>
+/// A route is deleted at once and the message says "Rückgängig" (decision 484, P4): the route stays 30 days in the bin. The proxy changes at the next apply; a route an app made leaves its trace, so the app may ask for it again (the undo takes the trace away).
+/// It takes no get (the way to the page of the route is the route's own link).
+/// </summary>
+[Page("/routes/{id:guid}/delete", "proxy.write", PostOnly = true, MaxBody = 4096)]
+public sealed class RouteDeletePage(DeleteRoute delete) : Page
 {
-    private RouteWithApp _route = null!;
+    public override ValueTask Load(PageContext c) => ValueTask.CompletedTask;
 
-    public override async ValueTask Load(PageContext c)
-    {
-        var result = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
-        if (!result.Ok) { c.Fail(result.Error!); return; }
-        _route = result.Value;
-    }
+    public override void Define(PageBody page) { }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        var result = await c.Run(delete, new ById(c.RouteGuid("id") ?? Guid.Empty));
-        return result.Ok ? PageResult.Redirect("/routes", "route.deleted") : PageResult.Fail(result.Error!);
+        var id = c.RouteGuid("id") ?? Guid.Empty;
+        var result = await c.Run(delete, new ById(id));
+        if (!result.Ok) return PageResult.Fail(result.Error!);
+        return PageResult.Redirect(RequestChecks.LocalOrNull(form.Get("next")) is { } next && !next.StartsWith("/routes/" + id) ? next : "/routes", "route.deleted", null, new HintAction(Restore.Of(id), "common.undo", Post: true));
     }
 
-    public override void Define(PageBody page)
+    /// <summary>The route in words for a message: its host and path, and where it leads ("garden.example.com/trip → 192.0.2.5:8080"), and the app that made it.</summary>
+    internal static string Named(RouteWithApp r, string host)
     {
-        var id = _route.Route.Id;
-        page.Title("route.delete_title").AddDialog(_route.MadeByLabel is { } app
-            ? new Confirm("route.delete_title", "rt.app.delete_text", "name", app, "common.delete", $"/routes/{id}/delete", $"/routes/{id}") { IconName = Ic.Trash }
-            : new Confirm("route.delete_title", "route.delete_text", null, null, "common.delete", $"/routes/{id}/delete", $"/routes/{id}") { IconName = Ic.Trash });
+        var d = r.Route;
+        var name = host + (d.PathPrefix == "/" ? "" : d.PathPrefix);
+        var target = d.Kind switch { RouteKinds.Proxy => d.UpstreamHost + ":" + d.UpstreamPort, RouteKinds.Redirect => d.RedirectTarget, _ => null };
+        if (!string.IsNullOrEmpty(target)) name += " → " + target;
+        return r.MadeByLabel is { } app ? name + " (" + app + ")" : name;
+    }
+}
+
+internal static class Restore
+{
+    public static string Of(Guid batch) => "/routes/restore/" + batch;
+}
+
+/// <summary>"Rückgängig" after a delete: the routes of the batch come back as they were (same ids), when they were deleted less than 30 days ago. A host and path that were taken meanwhile say so.</summary>
+[Page("/routes/restore/{id:guid}", "proxy.write", PostOnly = true, MaxBody = 4096)]
+public sealed class RouteRestorePage(RestoreRoutes restore) : Page
+{
+    public override ValueTask Load(PageContext c) => ValueTask.CompletedTask;
+
+    public override void Define(PageBody page) { }
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var result = await c.Run(restore, new BinBatch(c.RouteGuid("id") ?? Guid.Empty));
+        if (result.Ok) return PageResult.Redirect("/routes", "route.restored");
+        return PageResult.Redirect("/routes", result.Error!.Code switch { "route.duplicate" => "route.undo_taken", "route.restore_missing" => "route.undo_missing", _ => "route.undo_gone" });
     }
 }
 
@@ -69,8 +94,7 @@ public sealed class DomainActivePage(SetDomainActive set) : Page
 }
 
 /// <summary>
-/// The chosen routes of the list acted on together. The list posts its chosen rows (<c>id</c>, one per row) and the pressed action (<c>do</c>: enable, disable or delete) here. Switching is done at once and all or none; deleting is the question first, as a
-/// page (DIALOG-01), whose button posts the same ids again with <c>confirm=1</c>. What is not an id is dropped.
+/// The chosen routes of the list acted on together. The list posts its chosen rows (<c>id</c>, one per row) and the pressed action (<c>do</c>: enable, disable or delete) here. Switching and deleting are done at once and all or none; a delete says "Rückgängig" in its message. What is not an id is dropped.
 /// </summary>
 [Page("/routes/bulk", "proxy.write", PostOnly = true, MaxBody = 64 * 1024)]
 public sealed class RoutesBulkPage(SetRoutesActive set, DeleteRoutes delete) : Page
@@ -84,15 +108,11 @@ public sealed class RoutesBulkPage(SetRoutesActive set, DeleteRoutes delete) : P
         _ids = [.. form.GetAll("id").Select(x => Guid.TryParse(x, out var id) ? id : Guid.Empty).Where(id => id != Guid.Empty).Distinct().Take(500)];
         var what = form.Get(TableSelection<RouteNode>.ActionField);
         if (_ids.Count == 0 || what is not ("enable" or "disable" or "delete")) return PageResult.Redirect("/routes");
-        if (what == "delete" && form.Get("confirm") != "1") return PageResult.Render();
-        Result<Changed> result = what == "delete" ? await c.Run(delete, new RouteIds(_ids)) : await c.Run(set, new RoutesActive(_ids, what == "enable"));
+        var batch = Guid.NewGuid();
+        Result<Changed> result = what == "delete" ? await c.Run(delete, new RouteIds(_ids, batch)) : await c.Run(set, new RoutesActive(_ids, what == "enable"));
+        if (result.Ok && what == "delete") return PageResult.Redirect("/routes", "rt.bulk_deleted", [("n", result.Value.Count)], new HintAction(Restore.Of(batch), "common.undo", Post: true));
         return result.Ok ? PageResult.Redirect("/routes", what == "delete" ? "hint.deleted" : "hint.saved") : PageResult.Fail(result.Error!);
     }
 
-    public override void Define(PageBody page) =>
-        page.Title("rt.bulk_delete.title").AddDialog(new Confirm("rt.bulk_delete.title", "rt.bulk_delete.text", "n", _ids.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), "common.delete", "/routes/bulk", "/routes")
-        {
-            IconName = Ic.Trash,
-            Fields = [.. _ids.Select(id => ("id", id.ToString())), (TableSelection<RouteNode>.ActionField, "delete"), ("confirm", "1")],
-        });
+    public override void Define(PageBody page) { }
 }

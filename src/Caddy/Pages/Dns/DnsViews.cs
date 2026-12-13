@@ -8,7 +8,7 @@ namespace Caddy.Pages;
 /// <summary>Small writers the pages of the DNS tab share: a change in plain words, an error with its fields, and the way back to the tab.</summary>
 internal static class DnsText
 {
-    public static string Tab(Guid domain) => $"/domains/{domain}/dns";
+    public static string Tab(Guid domain) => $"/domains/{domain}";
 
     /// <summary>A change in plain words (<c>dns.created</c>, <c>dns.changed</c>, <c>dns.deleted</c> with the values of the change); the record is named by its whole name (app.example.com), not by the part before the domain.</summary>
     public static void Change(ref Html h, DnsChange c, string domainName) =>

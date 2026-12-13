@@ -14,18 +14,19 @@ namespace Caddy.Pages;
 public sealed class SettingsPage : Page
 {
     private Caller _caller = null!;
-    private readonly List<SettingsLink> _you = [], _system = [], _proxy = [];
+    private readonly List<SettingsLink> _you = [], _admin = [];
 
     public override ValueTask Load(PageContext c)
     {
         _caller = c.Caller!;
         _you.Add(new SettingsLink("/account", "st.account", "st.account_line", Ic.User));
-        if (c.Allows(BasePermissions.Settings)) _proxy.Add(new SettingsLink("/settings/proxy", "ps.title", "st.proxy_line", Ic.Sliders));
-        if (c.Allows(BasePermissions.People)) _system.Add(new SettingsLink("/people", "set.people", "set.people.line", Ic.User));
+        // "Administration" (UI-12): the proxy's settings, the people, the connections and the installation, for those who may
+        if (c.Allows(BasePermissions.Settings)) _admin.Add(new SettingsLink("/settings/proxy", "ps.title", "st.proxy_line", Ic.Sliders));
+        if (c.Allows(BasePermissions.People)) _admin.Add(new SettingsLink("/people", "set.people", "set.people.line", Ic.User));
         if (c.Allows(BasePermissions.Settings))
         {
-            _system.Add(new SettingsLink("/settings/connections", "set.hub", "set.hub.line", Ic.Key));
-            _system.Add(new SettingsLink("/settings/installation", "st.installation", "st.installation_line", "database"));
+            _admin.Add(new SettingsLink("/settings/connections", "set.hub", "set.hub.line", Ic.Key));
+            _admin.Add(new SettingsLink("/settings/installation", "st.installation", "st.installation_line", "database"));
         }
         return ValueTask.CompletedTask;
     }
@@ -35,8 +36,7 @@ public sealed class SettingsPage : Page
         page.Title("settings.title").Layout("columns");
         page.Add(AppearanceCard.For(_caller, Form, "/settings"));
         page.Add(new Card("set.g.you", new SettingsLinks(_you)));
-        if (_proxy.Count > 0) page.Add(new Card("set.g.proxy", new SettingsLinks(_proxy)));
-        if (_system.Count > 0) page.Add(new Card("set.g.system", new SettingsLinks(_system)));
+        if (_admin.Count > 0) page.Add(new Card("set.g.admin", new SettingsLinks(_admin)));
     }
 }
 

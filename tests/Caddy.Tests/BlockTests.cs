@@ -110,6 +110,31 @@ public sealed class BlockTests : IClassFixture<TestDb>, IDisposable
     }
 
     [Fact]
+    public async Task Taking_a_release_back_runs_the_same_checks_as_a_new_block_and_works_for_ten_minutes()
+    {
+        await Setup();
+        var b = (await Block("198.51.100.9")).Value;
+        await _blocks.ReleaseAsync(b.Id, default);
+        Assert.True((await _blocks.ReopenAsync(b.Id, default)).Ok);                                             // the block runs again
+        Assert.Contains("198.51.100.9|", FileText());
+        await _blocks.ReleaseAsync(b.Id, default);
+        // an active block of the address exists meanwhile
+        var again = (await Block("198.51.100.9")).Value;
+        Assert.Equal("block.exists", (await _blocks.ReopenAsync(b.Id, default)).Error!.Code);
+        await _blocks.ReleaseAsync(again.Id, default);
+        // the address is protected now (allow list, never block)
+        await _settings.SetInstanceAsync(ProtectionSettings.Allow, """["198.51.100.0/24"]""");
+        Assert.Equal("block.allowlisted", (await _blocks.ReopenAsync(b.Id, default)).Error!.Code);
+        await _settings.SetInstanceAsync(ProtectionSettings.Allow, "[]");
+        await _blocks.AddTrustedAsync("198.51.100.9", "mine", default);
+        Assert.Equal("block.trusted", (await _blocks.ReopenAsync(b.Id, default)).Error!.Code);
+        await _blocks.RemoveTrustedAsync("198.51.100.9", default);
+        // older than ten minutes
+        _clock.Advance(TimeSpan.FromMinutes(11));
+        Assert.Equal("block.reopen_old", (await _blocks.ReopenAsync(b.Id, default)).Error!.Code);
+    }
+
+    [Fact]
     public async Task A_second_block_for_an_address_that_is_blocked_is_refused_and_release_frees_it()
     {
         await Setup();

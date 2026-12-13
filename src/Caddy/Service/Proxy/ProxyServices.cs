@@ -127,11 +127,11 @@ public sealed class ApplyBackTo(RevisionStore revisions, ProxyStore store, Apply
 
 /// <summary>Every certificate of every domain, from the stored checks (the checks open their own connections, so Execute like the other proxy reads), with the domain each belongs to and, where the proxy's log knows it, the last attempt.</summary>
 [NoTool("the list of all certificates for its page; the domain's certificates are ReadDomainCerts")]
-public sealed class ReadAllCertificates(CertificateService certificates, ProxyStore store, ICertificateEvents events) : Service<PageIn, CertificateOverview>
+public sealed class ReadAllCertificates(CertificateService certificates, ProxyStore store, ICertificateEvents events) : Service<CertificatesIn, CertificateOverview>
 {
     public override ServiceInfo Info => new(Op.Execute, "proxy.read", Area.Admin);
 
-    protected override async ValueTask<Result<CertificateOverview>> Run(Call<PageIn> c)
+    protected override async ValueTask<Result<CertificateOverview>> Run(Call<CertificatesIn> c)
     {
         const int PerPage = 25;
         var snapshot = await store.SnapshotAsync(c.Ct);
@@ -142,12 +142,14 @@ public sealed class ReadAllCertificates(CertificateService certificates, ProxySt
             var name = subject.StartsWith("*.", StringComparison.Ordinal) ? subject[2..] : subject;
             return domains.FirstOrDefault(d => name.Equals(d, StringComparison.OrdinalIgnoreCase) || name.EndsWith("." + d, StringComparison.OrdinalIgnoreCase)) ?? "";
         }
-        var ordered = rows.OrderBy(r => r.DaysLeft ?? int.MaxValue).ThenBy(r => r.Subject, StringComparer.Ordinal).ToList();
+        var names = snapshot.Domains.Select(d => d.Name).Order(StringComparer.Ordinal).ToList();
+        var only = names.FirstOrDefault(n => n.Equals(c.In.Domain, StringComparison.OrdinalIgnoreCase));        // a name that is none of the domains shows all
+        var ordered = rows.Where(r => only is null || DomainOf(r.Subject) == only).OrderBy(r => r.DaysLeft ?? int.MaxValue).ThenBy(r => r.Subject, StringComparer.Ordinal).ToList();
         var from = int.TryParse(c.In.Cursor, out var n) && n > 0 ? Math.Min(n, ordered.Count) : 0;
         var page = ordered.Skip(from).Take(PerPage).ToList();
         var attempts = new Dictionary<string, CertificateAttempt>(StringComparer.OrdinalIgnoreCase);
         foreach (var r in page) if (events.Last(r.Subject) is { } e) attempts[r.Subject] = CertificateAttempt.From(e);   // the proxy's own log (memory, no query)
         var lines = page.Select(r => new CertificateLine(r, DomainOf(r.Subject), attempts.TryGetValue(r.Subject, out var a) ? a : null)).ToList();
-        return new CertificateOverview(lines, attempts.Count > 0, from + PerPage < ordered.Count ? from + PerPage : null, ordered.Count);
+        return new CertificateOverview(lines, attempts.Count > 0, from + PerPage < ordered.Count ? from + PerPage : null, ordered.Count, names);
     }
 }

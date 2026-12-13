@@ -2,6 +2,45 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
+## Unreleased (1.0.0)
+
+The first full release. What is new since 0.5.0, in plain words:
+
+- **A new look and a phone-friendly app.** Quieter pages, a menu at the side (a short bar with "More" on the phone), sign-in in two steps, light and dark, German and English.
+- **Routes show whether the service answers.** A dot and a short text per route ("answers, 12 ms", "does not answer, since 14 min."), a filter for services that are down, and a note on the overview.
+- **Routes in one view.** A list that stays readable on every screen, search that also finds the target, a side panel with the last requests of a host, switched-off routes in grey, and "Undo" after deleting a route you made by hand.
+- **Addresses for installed apps.** Apps you install can ask for their own address on the domain you choose; routes can be limited to your home network.
+- **Protection in four tabs.** Blocks (with suggestions), Events, Rules (with block lists and countries) and Exceptions (with unknown sign-ins). Your own addresses are never blocked.
+- **A domain is one page.** DNS records, certificates, DDNS and routes are sections of one page, and all certificates have a page of their own with days left and a check button.
+- **Settings are one page.** Yours first, then the administration; small forms open as a dialog over the page.
+- **The proxy's own log.** Errors, certificate orders and configuration changes show live in the statistics, with search, pause and download. Live requests show your local time.
+- **Clearer messages.** A wrong name says what is allowed, a domain or provider still in use says so before you try to delete it, and the history names every change in words.
+- **When updating:** nothing to do. Choose the domain for proposed app addresses once in the settings.
+
+## Unreleased (1.0.0-dev.3)
+
+- **A route has one view**: a click on a route opens its page with its facts (Erreichbarkeit, Zustand, letzte Anfragen) on top and the form below; the side panel is gone.
+- **One "Speichern" for a route**: it saves and applies at once and shows the result as a message; "Prüfen und anwenden" stays for many waiting changes.
+- **Delete without a question, with "Rückgängig"**: a route (also several chosen ones), an app (its key works again), a DNS record without a route (taken off the list of changes) and a release of a block; routes and apps stay 30 days in the bin.
+- **The apply pages build the proxy document once per state**: the plan, the live part and the expected digest of the same data no longer each go over every route (PERF-01); what is shown and applied is the same text as before.
+- **Statistics: the live requests show your local time**, like the proxy log beside them (they showed UTC).
+- **Deleting a domain or a DNS provider that is still in use** now says so at once ("3 Routen nutzen diese Domain noch"), links the routes and has no delete button, instead of asking and refusing afterwards.
+- **Wrong names say what is allowed**: subdomain, target host, domain name, path, redirect target and extra wildcards no longer only say "Das ist nicht gültig."
+- **Phone and tablet polish**: hints under switches wrap instead of ending in "…"; the certificate pill in a domain card is short ("unter 1 Tag") and never cut; Domains and Zertifikate have the same head; the proxy settings end in a normal "Speichern" row that never covers a field; a domain and an app show their name as the heading; tab and chip rows that swipe show a soft edge and open at the chosen tab; the three country choices stand in one row; the certificate list shows the last check and the last attempt at tablet width.
+
+- **Routes list**: a route that is switched off (or of a switched-off domain) shows "aus" in grey instead of a red "antwortet nicht"; the target is readable at every width (access, origin and certificate columns show only on a very wide table, the state from 1000 px, the health from 800 px) and the table head no longer garbles at tablet width; the switch and the host link of a route have a 44 px touch area on a phone.
+- **Routes list search** also finds the target (`192.0.2.5`, `app-server:8080`) and the redirect target.
+- **Delete a route**: the message afterwards has "Rückgängig" (kept 30 days in the bin).
+- **New route**: an empty subdomain with "Subdomain" chosen says "Bitte ausfüllen" at the field instead of saving the domain itself; "Zertifikat des Ziels nicht prüfen" shows only when HTTPS to the target is on.
+- **Changes and step back** name every field in words ("Herkunft geändert" instead of "madeBy"); the history button reads "Zu diesem Stand zurück".
+- **Protection has four tabs** instead of eight: Sperren (with Vorschläge under the blocks), Ereignisse, Regeln (the rules, then Sperrlisten and Länder as sections of the same page) and Ausnahmen (with Unbekannte Anmeldungen under the list). The old addresses lead to the section.
+- **Certificates in one place**: the list beside Domains has a domain filter; a domain's page has a line with its certificate and a button to the list, filtered to that domain (no second copy).
+- **Live requests in one place**: Statistik, Protokoll, chip "Anfragen". "Zahlen" has a button "Live-Anfragen" in its head that leads there.
+- **A domain is one page with sections** (DNS-Einträge, Zertifikate, DDNS, Routen) instead of four tabs; the pencil for editing is always in the head and each section has its own add button. The old tab addresses lead to the section. The extra wildcards are changed only in the domain's edit form.
+- **Domain cards on a phone**: the three figures (certificate, routes, DDNS) are rows, so the certificate pill and its date are never cut.
+- **Phone menu**: the pill shows Übersicht, Routen, Domains, Schutz; Statistik, Apps and Anbieter are under "Mehr".
+- **Settings** are one page: your own first, then "Administration" (proxy settings, people, connections, installation). New domain, new provider, new DNS entry and new DDNS job open as a dialog over the page.
+
 ## Unreleased (1.0.0-dev.2)
 
 - **Routes show whether their target answers.** Every proxy route has a dot and a short text ("antwortet · 12 ms", "antwortet nicht · seit 14 Min."), in the list, on the phone and in the side panel (with the last ten requests of the host). Caddy checks every minute with a plain connection to the target and also reads the access log, so a service on a network the app cannot reach is not wrongly shown as down. A filter "Ziel antwortet nicht" appears when a target does not answer, and the overview says so in its head. With the side panel open the list keeps only the host, the state and the switch, so nothing is squeezed.

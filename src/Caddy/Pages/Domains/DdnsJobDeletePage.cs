@@ -24,7 +24,7 @@ public sealed class DdnsJobDeletePage(ReadDdnsJob read, DeleteDdnsJob delete) : 
         var found = await c.Run(read, new ById(id));
         if (!found.Ok) return PageResult.Fail(found.Error!);
         var result = await c.Run(delete, new ById(id));
-        return result.Ok ? PageResult.Redirect($"/domains/{found.Value.DomainId}/ddns", "hint.deleted") : PageResult.From(result.Error!);
+        return result.Ok ? PageResult.Redirect($"/domains/{found.Value.DomainId}#ddns", "hint.deleted") : PageResult.From(result.Error!);
     }
 
     public override void Define(PageBody page) =>

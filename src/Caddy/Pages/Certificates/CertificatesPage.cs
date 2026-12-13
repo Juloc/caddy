@@ -17,6 +17,7 @@ public sealed class CertificatesPage(ReadAllCertificates read, CheckCertificates
 {
     private CertificateOverview _data = new([], false);
     private bool _canCheck;
+    private string? _domain;
 
     private static Column<CertificateLine>[] Columns(bool attempts)
     {
@@ -25,8 +26,8 @@ public sealed class CertificatesPage(ReadAllCertificates read, CheckCertificates
             new("cert.col.name", static (ref Html h, CertificateLine l) => { h.Open(Tag.Span); h.Class("mono"u8); h.Text(l.Cert.Subject); h.Close(Tag.Span); }),
             new("cert.col.days", static (ref Html h, CertificateLine l) => CertBadge.Write(ref h, l.Cert, false)) { Width = ColumnWidth.Medium },
             new("cert.col.until", static (ref Html h, CertificateLine l) => { if (l.Cert.NotAfter is { } until) h.On(until); else h.Text("–"); }) { Width = ColumnWidth.Medium },
-            new("cert.col.issuer", static (ref Html h, CertificateLine l) => h.Text(Issuer(l.Cert.Issuer))) { PhoneHide = true },
-            new("cert.col.domain", static (ref Html h, CertificateLine l) => h.Text(l.Domain.Length == 0 ? "–" : l.Domain)) { PhoneHide = true },
+            new("cert.col.issuer", static (ref Html h, CertificateLine l) => h.Text(Issuer(l.Cert.Issuer))) { PhoneHide = true, From = ColumnFrom.Xl },
+            new("cert.col.domain", static (ref Html h, CertificateLine l) => h.Text(l.Domain.Length == 0 ? "–" : l.Domain)) { PhoneHide = true, From = ColumnFrom.L },
             new("cert.col.checked", static (ref Html h, CertificateLine l) => Checked(ref h, l.Cert)) { PhoneHide = true },
         };
         if (attempts) columns.Add(new("cert.col.attempt", static (ref Html h, CertificateLine l) => Attempt(ref h, l.Attempt)) { PhoneHide = true });
@@ -57,23 +58,43 @@ public sealed class CertificatesPage(ReadAllCertificates read, CheckCertificates
     public override async ValueTask Load(PageContext c)
     {
         _canCheck = c.Allows("proxy.apply");
-        var result = await c.Run(read, new PageIn(25, c.Query("after")));
+        var result = await c.Run(read, new CertificatesIn(c.Query("after"), c.Query("domain")));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _data = result.Value;
+        var asked = c.Query("domain");
+        _domain = _data.Domains?.FirstOrDefault(n => n.Equals(asked, StringComparison.OrdinalIgnoreCase));
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        if (form.Get("do") != "check") return PageResult.Redirect("/certificates");
+        var here = c.Query("domain") is { Length: > 0 } d ? "/certificates?domain=" + Uri.EscapeDataString(d) : "/certificates";
+        if (form.Get("do") != "check") return PageResult.Redirect(here);
         var checkedNow = await c.Run(check, default);
-        return checkedNow.Ok ? PageResult.Redirect("/certificates", "cert.checked") : PageResult.From(checkedNow.Error!);
+        return checkedNow.Ok ? PageResult.Redirect(here, "cert.checked") : PageResult.From(checkedNow.Error!);
     }
 
     public override void Define(PageBody page)
     {
-        page.Title("nav.domains");
-        if (_canCheck) page.Action(new PostButton("/certificates", "cert.check") { Kind = ButtonKind.Tonal, Mini = false, IconName = Ic.Refresh, Name = "do", Value = "check" });
+        page.Title("nav.domains").Sub("dm.sub");
+        if (_canCheck) page.Action(new PostButton(_domain is null ? "/certificates" : "/certificates?domain=" + Uri.EscapeDataString(_domain), "cert.check") { Kind = ButtonKind.Tonal, Mini = false, IconName = Ic.Refresh, Name = "do", Value = "check" });
         page.Add(new Tabs("dm.tabs", new NavLink("/domains", "nav.domains"), new NavLink("/certificates", "cert.title", true)));
-        page.Add(new Table<CertificateLine>(_data.Lines, Columns(_data.AnyAttempt), "cert.none") { LabelKey = "cert.title", Empty = new EmptyState(Ic.Lock, "cert.none.title", "cert.none"), Foot = new Pager(_data.Next is { } next ? "/certificates?after=" + next : null) });
+        page.Add(RoutesPendingPart.Bar());   // the same head as the tab Domains, so the page does not jump between the tabs
+        if (_data.Domains is { Count: > 1 }) page.Add(new DomainFilter(_data.Domains, _domain));
+        var keep = _domain is null ? "" : "&domain=" + Uri.EscapeDataString(_domain);
+        page.Add(new Table<CertificateLine>(_data.Lines, Columns(_data.AnyAttempt), "cert.none") { LabelKey = "cert.title", Empty = new EmptyState(Ic.Lock, "cert.none.title", "cert.none"), Foot = new Pager(_data.Next is { } next ? "/certificates?after=" + next + keep : null) });
+    }
+}
+
+/// <summary>"Which domain": a list with a search, sent as a form that only asks (method get), so the choice lands in the address and works without script; the same way as the host of the statistics.</summary>
+internal sealed class DomainFilter(IReadOnlyList<string> names, string? chosen) : IComponent
+{
+    public void Write(ref Html h)
+    {
+        var choices = new List<Choice>(names.Count + 1) { new("", "cert.filter.all") };
+        foreach (var name in names) choices.Add(new Choice(name, "stats.host", null, name));
+        h.Open(Tag.Form); h.Class("cert-filter"u8); h.Set(Attr.Method, "get"); h.Set(Attr.Action, "/certificates");
+        new FormSelect("domain", "cert.filter.label", FormState.Empty, [.. choices], chosen ?? "") { Search = true }.Write(ref h);
+        new Button("cert.filter.show", ButtonKind.Tonal).Write(ref h);
+        h.Close(Tag.Form);
     }
 }

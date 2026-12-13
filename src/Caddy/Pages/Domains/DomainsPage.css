@@ -18,7 +18,12 @@
 @media (max-width: 599px) {
   .dm-strip { padding: var(--s3) var(--s4); gap: var(--s3); border-radius: 20px; }
   .dm-strip-name { font-size: var(--text-m); }
-  .dm-strip-parts { gap: var(--s2); }
-  .dm-part-k { letter-spacing: 0; }
-  .dm-part { min-height: 0; padding: var(--s2) var(--s3); border-radius: 14px; }
+  /* three parts side by side leave a certificate pill about 100 px: on a phone each part is a row (the name left, the figures right), so the pill and its date stand whole (user test U9) */
+  .dm-strip-parts { grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
+  .dm-part-k { letter-spacing: 0; flex: none; }
+  .dm-part { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--s3); min-height: 44px; padding: var(--s2) var(--s3); border-radius: 14px; }
+  .dm-part-v { justify-content: flex-end; text-align: right; }
 }
+/* nothing is cut in a card at 375: the pill and the date wrap inside the part (user test U9) */
+.dm-part-v .badge { max-width: 100%; white-space: nowrap; }
+.dm-part-v .dm-until { min-width: 0; overflow-wrap: anywhere; }

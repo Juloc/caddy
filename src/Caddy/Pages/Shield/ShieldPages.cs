@@ -2,6 +2,7 @@ using Base.Core;
 using Base.Service;
 using Base.Ui;
 using Base.Web.Settings;
+using Microsoft.AspNetCore.Http;
 using Caddy.Services;
 using Caddy.Shield;
 
@@ -39,6 +40,7 @@ public sealed class ShieldListsPage(ReadShield read, SaveShieldSettings save, Re
 
     public override async ValueTask Load(PageContext c)
     {
+        if (HttpMethods.IsGet(c.Request.Method)) { c.Redirect("/protection/rules#lists"); return; }      // a section of "Regeln" now (user test C5); only a post that failed shows this page again
         _canWrite = c.Allows("shield.write");
         var result = await c.Run(read, default(None));
         if (!result.Ok) { c.Fail(result.Error!); return; }
@@ -51,16 +53,16 @@ public sealed class ShieldListsPage(ReadShield read, SaveShieldSettings save, Re
     {
         var changes = ShieldService.Sources.Select(s => SettingChange.Flag(s.Setting, form.Get(s.Setting) == "1")).ToList();
         var result = await c.Run(save, new SaveSettingsInput(changes));
-        return result.Ok ? PageResult.Redirect("/protection/lists", "sh.saved") : PageResult.Fail(result.Error!);
+        return result.Ok ? PageResult.Redirect("/protection/rules#lists", "sh.saved") : PageResult.Fail(result.Error!);
     }
 
     public override void Define(PageBody page)
     {
-        ProtectionFrame.Add(page, ProtectionFrame.Lists);
+        ProtectionFrame.Add(page, ProtectionFrame.Rules);
         page.Add(new ShieldStyle());
         if (_view.ApplyBlocked) page.Add(new Notice("warn", new T("sh.apply_blocked")));
         page.Add(new ListsCard(_view.Lists, Form, _canWrite));
-        page.Add(new RefusedCard(_refused, "/protection/lists", RefusedCard.Lists));
+        page.Add(new RefusedCard(_refused, "/protection/rules", RefusedCard.Lists));
     }
 }
 
@@ -172,7 +174,7 @@ public sealed class ShieldRefreshPage(RefreshShield refresh) : Page
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var result = await c.Run(refresh, default(None));
-        return result.Ok ? PageResult.Redirect("/protection/lists", "sh.refreshed") : PageResult.Fail(result.Error!);
+        return result.Ok ? PageResult.Redirect("/protection/rules#lists", "sh.refreshed") : PageResult.Fail(result.Error!);
     }
 }
 
@@ -193,6 +195,7 @@ public sealed class ShieldCountriesPage(ReadShield read, SaveShieldSettings save
 
     public override async ValueTask Load(PageContext c)
     {
+        if (HttpMethods.IsGet(c.Request.Method)) { c.Redirect("/protection/rules#countries"); return; }
         _canWrite = c.Allows("shield.write");
         var result = await c.Run(read, default(None));
         if (!result.Ok) { c.Fail(result.Error!); return; }
@@ -221,16 +224,16 @@ public sealed class ShieldCountriesPage(ReadShield read, SaveShieldSettings save
             continents.Count == 0 ? SettingChange.Reset(ShieldService.CountryContinents) : new SettingChange(ShieldService.CountryContinents, System.Text.Json.JsonSerializer.Serialize(continents)),
         };
         var result = await c.Run(save, new SaveSettingsInput(changes));
-        return result.Ok ? PageResult.Redirect("/protection/countries", "sh.saved") : FormFail.Of(result.Error!);
+        return result.Ok ? PageResult.Redirect("/protection/rules#countries", "sh.saved") : FormFail.Of(result.Error!);
     }
 
     public override void Define(PageBody page)
     {
-        ProtectionFrame.Add(page, ProtectionFrame.Countries);
+        ProtectionFrame.Add(page, ProtectionFrame.Rules);
         page.Add(new ShieldStyle());
         if (_view.ApplyBlocked) page.Add(new Notice("warn", new T("sh.apply_blocked")));
         page.Add(new CountriesCard(_view, Form, _canWrite));
-        page.Add(new RefusedCard(_refused, "/protection/countries", RefusedCard.Countries));
+        page.Add(new RefusedCard(_refused, "/protection/rules", RefusedCard.Countries));
     }
 }
 
@@ -263,7 +266,7 @@ internal sealed class CountriesCard(ShieldView view, FormState state, bool canWr
         free.Insert(0, new Choice("", "sh.country.add_choose"));
         inForm.Add(new FormSelect("add", "sh.country.add", state, [.. free]) { Search = true });
         inForm.Add(new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions"));
-        new Form("/protection/countries", [.. inForm]) { Id = "countries" }.Write(ref h);
+        new Form("/protection/countries", [.. inForm]) { Id = "countries-form" }.Write(ref h);
     }
 
     private void Facts(ref Html h, ShieldCountryView c)

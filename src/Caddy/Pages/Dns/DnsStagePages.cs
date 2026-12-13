@@ -12,7 +12,7 @@ public sealed class DnsUnstagePage(UnstageDns unstage) : Page
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        if (Guid.TryParse(form.Get("item"), out var item))
+        if (Guid.TryParse(form.Get("item") is { Length: > 0 } posted ? posted : c.Query("item"), out var item))
         {
             var result = await c.Run(unstage, new ById(item));
             if (!result.Ok) return PageResult.From(result.Error!);

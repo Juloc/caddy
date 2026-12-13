@@ -50,8 +50,8 @@ internal static class AppFormView
         fields.Add(new FormControl("maxRoutes", "ap.max_routes", state, ControlKind.Number, start: (g?.MaxRoutes ?? 20).ToString()).Range("1", "1000").Hints(inputmode: "numeric"));
         fields.Add(new FormControl("newNamesPerDay", "ap.new_per_day", state, ControlKind.Number, start: (g?.NewNamesPerDay ?? 20).ToString()).Range("1", "1000").Hints(inputmode: "numeric"));
         fields.Add(new FormControl("changesPerDay", "ap.changes_per_day", state, ControlKind.Number, start: (g?.ChangesPerDay ?? 100).ToString()).Range("1", "5000").Hints(inputmode: "numeric"));
-        return new DialogCard(titleKey, closeHref, [new Form(action, [.. fields]) { Id = FormId }],
-            deleteHref is null ? [] : [new LinkButton(deleteHref, "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }],
+        return new DialogCard(titleKey, closeHref, deleteHref is null ? [new Form(action, [.. fields]) { Id = FormId }] : [new Form(action, [.. fields]) { Id = FormId }, new Form(deleteHref) { Id = "delete-form", Layout = "" }],
+            deleteHref is null ? [] : [new Button("common.delete", ButtonKind.QuietDanger) { FormId = "delete-form", IconName = Ic.Trash }],
             [new LinkButton(closeHref, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button(existing ? "common.save" : "ap.connect", ButtonKind.Primary) { IconName = Ic.Check, FormId = FormId }], 'l');
     }
 

@@ -41,9 +41,9 @@ public sealed class DdnsPageTests
         // only the post that confirms makes it
         var made = await kit.SendAsync(page, admin, ("do", "confirm"), ("recordType", "A"), ("name", "home"), ("every", "900"), ("keepOnMyAddress", "1"));
         Assert.Equal(HttpStatusCode.SeeOther, made.StatusCode);
-        Assert.Equal($"/domains/{id}/ddns", made.Headers.Location!.OriginalString);
+        Assert.Equal($"/domains/{id}#ddns", made.Headers.Location!.OriginalString);
         Assert.Equal(("home", "A", 900, true), (await kit.ScalarAsync<string>("select name from ddns_jobs"), await kit.ScalarAsync<string>("select record_type from ddns_jobs"), await kit.ScalarAsync<int>("select interval_seconds from ddns_jobs"), await kit.ScalarAsync<bool>("select keep_on_my_address from ddns_jobs")));
-        var tab = await kit.PageAsync($"/domains/{id}/ddns", admin);
+        var tab = await kit.PageAsync($"/domains/{id}", admin);
         Assert.Contains("home.example.com", tab);
         Assert.Contains("New", tab);                                                             // its state until the first run
 
@@ -64,7 +64,7 @@ public sealed class DdnsPageTests
         await using var _ = kit;
         var job = Guid.NewGuid();
         await kit.ExecAsync("insert into ddns_jobs (id, domain_id, provider_id, name, record_type, interval_seconds, state, last_value) values ($1, $2, $3, 'home', 'A', 300, 'ok', '198.51.100.7')", job, id, provider);
-        var tab = $"/domains/{id}/ddns";
+        var tab = $"/domains/{id}";
 
         // the row carries the small form: pause now, back to the page it came from
         var list = await kit.PageAsync(tab, admin);
@@ -97,7 +97,7 @@ public sealed class DdnsPageTests
         Assert.Contains("Delete this job?", ask);
         Assert.Equal(1, await kit.ScalarAsync<long>("select count(*) from ddns_jobs"));
         var gone = await kit.SendAsync($"/ddns/{job}/delete", admin);
-        Assert.Equal(tab, gone.Headers.Location!.OriginalString);
+        Assert.Equal(tab + "#ddns", gone.Headers.Location!.OriginalString);
         Assert.Equal(0, await kit.ScalarAsync<long>("select count(*) from ddns_jobs"));
         Assert.Equal(HttpStatusCode.NotFound, (await kit.GetAsync($"/ddns/{job}", admin)).StatusCode);
     }
@@ -119,7 +119,7 @@ public sealed class DdnsPageTests
         Assert.Contains("holds another value at the provider than this job set", edit);
         Assert.Contains("name=\"do\" value=\"take_theirs\"", edit);
         Assert.Contains("name=\"do\" value=\"write_mine\"", edit);
-        Assert.Contains("found 203.0.113.9", await kit.PageAsync($"/domains/{id}/ddns", admin));
+        Assert.Contains("found 203.0.113.9", await kit.PageAsync($"/domains/{id}", admin));
 
         // "write my value again": the job keeps the name on this address again and runs at once
         await kit.SendAsync($"/ddns/{job}", admin, ("do", "write_mine"), ("every", "300"));
