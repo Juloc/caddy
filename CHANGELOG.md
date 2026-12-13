@@ -4,6 +4,9 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased (1.0.0-dev.3)
 
+- **A route has one view**: a click on a route opens its page with its facts (Erreichbarkeit, Zustand, letzte Anfragen) on top and the form below; the side panel is gone.
+- **One "Speichern" for a route**: it saves and applies at once and shows the result as a message; "Prüfen und anwenden" stays for many waiting changes.
+- **Delete without a question, with "Rückgängig"**: a route (also several chosen ones), an app (its key works again), a DNS record without a route (taken off the list of changes) and a release of a block; routes and apps stay 30 days in the bin.
 - **Statistics: the live requests show your local time**, like the proxy log beside them (they showed UTC).
 - **Deleting a domain or a DNS provider that is still in use** now says so at once ("3 Routen nutzen diese Domain noch"), links the routes and has no delete button, instead of asking and refusing afterwards.
 - **Wrong names say what is allowed**: subdomain, target host, domain name, path, redirect target and extra wildcards no longer only say "Das ist nicht gültig."
@@ -11,7 +14,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 - **Routes list**: a route that is switched off (or of a switched-off domain) shows "aus" in grey instead of a red "antwortet nicht"; the target is readable at every width (access, origin and certificate columns show only on a very wide table, the state from 1000 px, the health from 800 px) and the table head no longer garbles at tablet width; the switch and the host link of a route have a 44 px touch area on a phone.
 - **Routes list search** also finds the target (`192.0.2.5`, `app-server:8080`) and the redirect target.
-- **Delete a route**: the question names the route (host, path and target), and the message afterwards has "Rückgängig" for a route made by hand (kept ten minutes).
+- **Delete a route**: the message afterwards has "Rückgängig" (kept 30 days in the bin).
 - **New route**: an empty subdomain with "Subdomain" chosen says "Bitte ausfüllen" at the field instead of saving the domain itself; "Zertifikat des Ziels nicht prüfen" shows only when HTTPS to the target is on.
 - **Changes and step back** name every field in words ("Herkunft geändert" instead of "madeBy"); the history button reads "Zu diesem Stand zurück".
 - **Protection has four tabs** instead of eight: Sperren (with Vorschläge under the blocks), Ereignisse, Regeln (the rules, then Sperrlisten and Länder as sections of the same page) and Ausnahmen (with Unbekannte Anmeldungen under the list). The old addresses lead to the section.

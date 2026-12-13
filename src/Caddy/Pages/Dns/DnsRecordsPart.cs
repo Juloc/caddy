@@ -79,7 +79,9 @@ public sealed class DnsRecordsPart(ReadDnsListed list, ReadDnsTabState state, Ti
         if (r.Flag == DnsRow.Unconfirmed && r.FlagChange is { } change) { Link(ref h, Base() + "/clear/" + change, "dn.clear", Ic.Check, true); return; }
         if (r.Kind != DnsRow.Rec || !r.Editable || r.RecordId is not { } rid) return;
         Link(ref h, Base() + "/records/" + Uri.EscapeDataString(rid) + "/edit", "rt.edit", Ic.Edit, false);
-        Link(ref h, Base() + "/records/" + Uri.EscapeDataString(rid) + "/delete", "common.delete", Ic.Trash, false, danger: true);
+        // a record without a route is put on the list of changes at once ("Rückgängig" in the message); one a route answers on keeps its page with the warning and the tick
+        if (r.CarriesRoute) Link(ref h, Base() + "/records/" + Uri.EscapeDataString(rid) + "/delete", "common.delete", Ic.Trash, false, danger: true);
+        else new Form(Base() + "/records/" + Uri.EscapeDataString(rid) + "/delete", new Button("common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, IconOnly = true }) { Layout = "" }.Write(ref h);
     }
 
     private static void Link(ref Html h, string href, string labelKey, string icon, bool main, bool danger = false)

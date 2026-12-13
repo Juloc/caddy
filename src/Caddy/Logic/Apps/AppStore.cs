@@ -112,12 +112,34 @@ public sealed class AppStore(NpgsqlDataSource db, SettingsStore settings, TimePr
         return await db.ExecAsync("update app_grants set prev_key_hash = case when $5 then key_hash end, prev_key_until = case when $5 then $2 end, key_hash = $3, updated_at = $4 where id = $1", ct, id, now + KeyOverlap, hash, now, overlap) == 1 ? key : null;
     }
 
-    /// <summary>Deletes a grant that holds no routes; its key goes with it. A grant with routes must let go of them first. False: there is no such grant.</summary>
+    /// <summary>
+    /// Deletes a grant that holds no routes; its key goes with it. A grant with routes must let go of them first. False: there is no such grant. The grant is kept 30 days for "Rückgängig" (<see cref="RestoreAsync"/>; the key works again): STOPGAP bin of Caddy,
+    /// see 028_bin.sql (base's Bin keeps a row of a person's own table; the grants are shared).
+    /// </summary>
     public async Task<Result<bool>> DeleteAsync(Guid id, CancellationToken ct = default) =>
         await db.InTransactionAsync(async (conn, tx) =>
         {
             if (await conn.Cmd(tx, "select count(*) from routes where made_by = $1", id).ExecuteScalarAsync(ct) is long held and > 0) return Error.Conflict("grant.has_routes", "The app still holds routes.");
+            await conn.ExecAsync(tx, "delete from bin_items where deleted_at < now() - interval '30 days'", ct);
+            await conn.ExecAsync(tx,
+                "insert into bin_items (batch, kind, payload, extra) select g.id, 'app_grant', to_jsonb(g), (select coalesce(jsonb_agg(d.domain_id), '[]'::jsonb) from app_grant_domains d where d.grant_id = g.id) from app_grants g where g.id = $1", ct, id);
             return (Result<bool>)(await conn.ExecAsync(tx, "delete from app_grants where id = $1", ct, id) == 1);
+        }, ct);
+
+    /// <summary>"Rückgängig" of a delete: the grant comes back with its id, its key and its domains (within 30 days). False: not in the bin any more; a name taken since is a conflict.</summary>
+    public async Task<Result<bool>> RestoreAsync(Guid id, CancellationToken ct = default) =>
+        await db.InTransactionAsync(async (conn, tx) =>
+        {
+            try
+            {
+                if (await conn.ExecAsync(tx,
+                    "insert into app_grants select (jsonb_populate_record(null::app_grants, payload)).* from bin_items where batch = $1 and kind = 'app_grant' and deleted_at > now() - interval '30 days'", ct, id) != 1) return (Result<bool>)false;
+                await conn.ExecAsync(tx,
+                    "insert into app_grant_domains (grant_id, domain_id) select $1, x::uuid from bin_items b, jsonb_array_elements_text(b.extra) x where b.batch = $1 and b.kind = 'app_grant' and exists (select 1 from domains where id = x::uuid)", ct, id);
+                await conn.ExecAsync(tx, "delete from bin_items where batch = $1 and kind = 'app_grant'", ct, id);
+                return true;
+            }
+            catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("grant.name_taken", "An app with this name exists."); }
         }, ct);
 
     // ---------- the routes of an app

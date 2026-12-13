@@ -100,7 +100,6 @@ public static class CaddyHost
     {
         var services = builder.Services;
         services.AddSingleton<ProxyStore>();
-        services.AddSingleton<DeletedRoutes>(sp => new DeletedRoutes(sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<ProviderChecks>();
         services.AddSingleton<ProviderCallLog>();
         // TryAdd: a test that registered its own provider client (and address finder) before the app's registrations keeps it; a real start has none

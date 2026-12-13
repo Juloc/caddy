@@ -214,6 +214,19 @@ public sealed class DeleteGrant(AppStore store) : Service<ById, None>
     }
 }
 
+/// <summary>"Rückgängig" after an app was deleted: it comes back with its key (30 days).</summary>
+[NoTool("puts a deleted app back; a person decides")]
+public sealed class RestoreGrant(AppStore store) : Service<ById, None>
+{
+    public override ServiceInfo Info => new(Op.Execute, "apps.manage", Area.Admin);
+    protected override async ValueTask<Result<None>> Run(Call<ById> c)
+    {
+        var result = await store.RestoreAsync(c.In.Id, c.Ct);
+        if (!result.Ok) return result.Error!;
+        return result.Value ? default(None) : Error.NotFound();
+    }
+}
+
 internal static class ValidatorExtensions
 {
     public static Validator Also(this Validator v, Action<Validator> act) { act(v); return v; }

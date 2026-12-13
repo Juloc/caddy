@@ -111,6 +111,14 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
         return n == 1;
     }
 
+    /// <summary>"Rückgängig" of a release: the block runs again until its own end (a block that ended meanwhile stays ended).</summary>
+    public async Task<bool> ReopenAsync(Guid id, CancellationToken ct)
+    {
+        var n = await db.ExecAsync("update blocks set released_at = null where id = $1 and released_at is not null and expires_at > $2", ct, id, clock.GetUtcNow());
+        if (n == 1) { _dirty = true; await SyncFileAsync(ct); }
+        return n == 1;
+    }
+
     /// <summary>Releases several blocks (the chosen rows of the list): one statement and one rewrite of the file. Returns how many were still active.</summary>
     public async Task<int> ReleaseManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct)
     {

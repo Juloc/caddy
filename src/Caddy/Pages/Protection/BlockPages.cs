@@ -69,7 +69,23 @@ public sealed class BlockReleasePage(ReleaseBlock release) : Page
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var result = await c.Run(release, new ById(c.RouteGuid("id") ?? Guid.Empty));
-        return result.Ok ? PageResult.Redirect(RequestChecks.LocalOrNull(form.Get("next")) ?? "/protection", "prot.released") : PageResult.Fail(result.Error!);
+        var id = c.RouteGuid("id") ?? Guid.Empty;
+        return result.Ok ? PageResult.Redirect(RequestChecks.LocalOrNull(form.Get("next")) ?? "/protection", "prot.released", null, new HintAction($"/protection/blocks/{id}/reopen", "common.undo", Post: true)) : PageResult.Fail(result.Error!);
+    }
+}
+
+/// <summary>"Rückgängig" after a release: the block runs again until its own end.</summary>
+[Page("/protection/blocks/{id:guid}/reopen", "protection.write", PostOnly = true, MaxBody = 4096)]
+public sealed class BlockReopenPage(ReopenBlock reopen) : Page
+{
+    public override ValueTask Load(PageContext c) => ValueTask.CompletedTask;
+
+    public override void Define(PageBody page) { }
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var result = await c.Run(reopen, new ById(c.RouteGuid("id") ?? Guid.Empty));
+        return PageResult.Redirect("/protection", result.Ok ? "prot.reopened" : "prot.reopen_gone");
     }
 }
 

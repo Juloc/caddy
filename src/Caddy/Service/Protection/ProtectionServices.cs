@@ -62,6 +62,14 @@ public sealed class ReleaseBlock(BlockService blocks) : Service<ById, None>
     protected override async ValueTask<Result<None>> Run(Call<ById> c) => await blocks.ReleaseAsync(c.In.Id, c.Ct) ? default(None) : Error.NotFound();
 }
 
+/// <summary>"Rückgängig" of a release (the message after it): the block runs again.</summary>
+[NoTool("changes the proxy's setup or its data; a person decides")]
+public sealed class ReopenBlock(BlockService blocks) : Service<ById, None>
+{
+    public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin);
+    protected override async ValueTask<Result<None>> Run(Call<ById> c) => await blocks.ReopenAsync(c.In.Id, c.Ct) ? default(None) : Error.NotFound();
+}
+
 [NoTool("changes the proxy's setup or its data; a person decides")]
 public sealed class TrustBlockedAddress(BlockService blocks) : Service<ById, None>
 {

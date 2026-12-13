@@ -54,7 +54,7 @@ public sealed partial class DnsPageTests
         Assert.Contains("app.example.com", part);
         Assert.Contains("203.0.113.21", part);
         Assert.Contains($"href=\"/domains/{id}/dns/records/2/edit\"", part);
-        Assert.Contains($"href=\"/domains/{id}/dns/records/2/delete\"", part);
+        Assert.Contains($"action=\"/domains/{id}/dns/records/2/delete\"", part);              // a record without a route is deleted at once (a post, "Rückgängig" in the message)
         Assert.DoesNotContain("_acme-challenge", part);
         Assert.DoesNotContain("/records/4/edit", part);                                         // MX: shown, not edited
         Assert.Contains("10 mail.example.com", part);

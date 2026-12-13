@@ -42,8 +42,8 @@ public sealed partial class AppPageTests
         await using var _ = kit;
         var other = await kit.OtherAsync();
         var id = (await GrantAsync(kit, domain)).Grant.Id;
-        string[] pages = ["/apps", "/apps/new", $"/apps/{id}", $"/apps/{id}/edit", $"/apps/{id}/delete", $"/apps/{id}/key", $"/apps/{id}/off", "/settings/proxy"];
-        string[] posts = ["/apps/new", $"/apps/{id}/edit", $"/apps/{id}/delete", $"/apps/{id}/key", $"/apps/{id}/off", $"/apps/{id}/active", "/settings/proxy?g=certs"];
+        string[] pages = ["/apps", "/apps/new", $"/apps/{id}", $"/apps/{id}/edit", $"/apps/{id}/key", $"/apps/{id}/off", "/settings/proxy"];
+        string[] posts = ["/apps/new", $"/apps/{id}/edit", $"/apps/{id}/delete", $"/apps/{id}/restore", $"/apps/{id}/key", $"/apps/{id}/off", $"/apps/{id}/active", "/settings/proxy?g=certs"];
         foreach (var url in pages)
         {
             Assert.Equal(HttpStatusCode.Forbidden, (await kit.VisitAsync(url, other)).Response.StatusCode);                     // another role: nothing is shown
@@ -161,7 +161,7 @@ public sealed partial class AppPageTests
         Assert.DoesNotContain(key, await kit.Data.ScalarAsync<string>("select row_to_json(g)::text from app_grants g", default) ?? "");
         // never again: not in the list, the app's own page, its form, the question for a new key
         var id = await kit.Data.ScalarAsync<Guid>("select id from app_grants", default);
-        foreach (var url in new[] { "/apps", $"/apps/{id}", $"/apps/{id}/edit", $"/apps/{id}/key", $"/apps/{id}/delete" })
+        foreach (var url in new[] { "/apps", $"/apps/{id}", $"/apps/{id}/edit", $"/apps/{id}/key" })
             Assert.DoesNotContain(key, (await kit.VisitAsync(url, admin)).Html);
         // a reload of the answer is the form again: the key is in no address and in no later request
         Assert.DoesNotContain(key, (await kit.VisitAsync("/apps/new", admin)).Html);
@@ -315,15 +315,13 @@ public sealed partial class AppPageTests
     }
 
     [Fact]
-    public async Task Deleting_an_app_asks_first_and_is_refused_while_it_holds_routes_and_its_key_stops_working_with_it()
+    public async Task Deleting_an_app_is_at_once_with_undo_and_is_refused_while_it_holds_routes_and_its_key_stops_working_with_it()
     {
         var (kit, admin, domain) = await StartAsync();
         await using var _ = kit;
         var (grant, key) = await GrantAsync(kit, domain);
         var route = await kit.RouteAsync(domain, "preview", host: "pages-host", madeBy: grant.Id);
-        var (_, question) = await kit.VisitAsync($"/apps/{grant.Id}/delete", admin);
-        Assert.Contains("Delete this app?", question);
-        Assert.Equal(1, await kit.CountAsync("app_grants"));                                   // a visit deletes nothing
+        Assert.Contains($"action=\"/apps/{grant.Id}/delete\"", (await kit.VisitAsync($"/apps/{grant.Id}/edit", admin)).Html);   // the button posts at once
         var (refused, _) = await kit.PostAsync($"/apps/{grant.Id}/delete", admin);
         Assert.Equal($"/apps/{grant.Id}", PageKit.Location(refused));                          // with routes: back to the app, which says so
         Assert.Equal(1, await kit.CountAsync("app_grants"));
@@ -332,6 +330,9 @@ public sealed partial class AppPageTests
         Assert.Equal("/apps", PageKit.Location(done));
         Assert.Equal(0, await kit.CountAsync("app_grants"));
         Assert.Equal(HttpStatusCode.Unauthorized, await DoorAsync(kit, key));
-        Assert.Equal(HttpStatusCode.NotFound, (await kit.VisitAsync($"/apps/{grant.Id}/delete", admin)).Response.StatusCode);
+        // "Rückgängig": the app comes back with its key
+        Assert.Equal("/apps", PageKit.Location((await kit.PostAsync($"/apps/{grant.Id}/restore", admin)).Response));
+        Assert.Equal(1, await kit.CountAsync("app_grants"));
+        Assert.NotEqual(HttpStatusCode.Unauthorized, await DoorAsync(kit, key));
     }
 }
