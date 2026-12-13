@@ -144,7 +144,8 @@ public sealed class AccessLogReader(StatsStore stats, ProtectionService protecti
     }
     private bool _bigRun;
     private int _batch;   // 0: MaxBatch; smaller after a round failed for memory
-    public const int MinBatch = 32 << 10;   // (R3 raises it)
+    /// <summary>Never below two lines of the longest allowed size: a smaller batch could not hold one whole line and the reader would stall for good.</summary>
+    public const int MinBatch = 2 * LogTail.MaxLine;
     private bool _checkHead = true;   // the first cycle after a start compares the file's head too, later cycles only its length
 
     protected override async Task ExecuteAsync(CancellationToken stop)

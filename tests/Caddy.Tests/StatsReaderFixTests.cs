@@ -56,4 +56,15 @@ public sealed class StatsReaderFixTests : IClassFixture<TestDb>, IDisposable
     [InlineData("""{"ts":"x","request":{"remote_ip":5,"host":"a"},"status":200}""")]
     [InlineData("""{"ts":1e300,"request":{"remote_ip":"198.51.100.1","host":"a"},"status":200}""")]
     public void A_line_with_a_field_of_the_wrong_kind_or_a_time_out_of_range_is_nothing_and_not_an_exception(string line) => Assert.Null(AccessLine.TryParse(line));
+
+    [Fact]
+    public void The_smallest_batch_holds_two_lines_of_the_limit_so_a_long_line_still_passes_after_halving()   // R3
+    {
+        Assert.True(AccessLogReader.MinBatch >= 2 * LogTail.MaxLine);
+        Directory.CreateDirectory(_dir);
+        var file = Path.Combine(_dir, "long.json");
+        File.WriteAllText(file, Line("198.51.100.9", "/" + new string('a', 40 << 10), 200));   // a line of 40 KiB, under the limit of 64 KiB
+        var r = LogTail.Read(file, null, null, AccessLogReader.MinBatch);
+        Assert.Single(r.Lines); Assert.Equal(0, r.Skipped); Assert.True(r.Checkpoint.Offset > 40 << 10);
+    }
 }
