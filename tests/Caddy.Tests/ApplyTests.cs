@@ -39,7 +39,7 @@ internal sealed class MemoryRevisions : IRevisionStore
     public readonly List<(Revision Rev, Snapshot Data, string? Config)> Items = [];
     public readonly List<RevisionStep> Steps = [];
     public readonly Dictionary<Guid, ProxySettings> Settings = [];
-    public Guid? LiveId; public string? LiveDigest; public bool FailSeal, LiveIsAdopt;
+    public Guid? LiveId; public string? LiveDigest; public bool FailSeal, LiveIsAdopt; public int Seals;
 
     public Task<Revision> InsertAsync(NewRevision n, CancellationToken ct)
     {
@@ -55,6 +55,7 @@ internal sealed class MemoryRevisions : IRevisionStore
     public Task SealAppliedAsync(Guid id, string digest, CancellationToken ct)
     {
         if (FailSeal) throw new InvalidOperationException("database down");
+        Seals++;
         LiveIsAdopt = false;
         Set(id, r => r with { State = "applied", AppliedAt = DateTimeOffset.UtcNow }); LiveId = id; LiveDigest = digest; return Task.CompletedTask;
     }
@@ -192,6 +193,28 @@ public class ApplyTests
         Assert.Equal(ApplyState.RolledBack, r.Value.State); Assert.Equal("verify.canary", r.Value.ErrorCode);
         Assert.DoesNotContain("rollback:failed", StepNames());
         Assert.Equal((1, 0), (_data.Restored, _data.Committed));
+    }
+
+    /// <summary>A tool's apply that was cut off in its watch: the proxy runs its document, the record says "applying, watching" and still names the earlier revision as the live one.</summary>
+    private async Task<(Guid Earlier, Guid Cut)> CutOffInWatch()
+    {
+        var earlier = (await Apply()).Value.RevisionId!.Value;
+        var data = Snap(Proxy("app"), Proxy("cut"));
+        var built = ConfigBuilder.Build(data, new ProxySettings()).Value;
+        var cut = await _rev.InsertAsync(new(null, "chief", "tool", "apply", null, data, built.Json, built.Digest, "applying", ApplyEngine.WatchingMark, earlier.ToString()), CancellationToken.None);
+        _gw.Running = Canonical.Normalize(built.Json);
+        return (earlier, cut.Id);
+    }
+
+    [Fact]
+    public async Task An_apply_after_a_cut_off_watch_reads_the_live_configuration_again()
+    {
+        var (earlier, cut) = await CutOffInWatch();
+        _data.Data = Snap(Proxy("app"), Proxy("next"));
+        var r = await Apply();   // the reconcile rolls the watch back first; what runs then is the earlier revision: no drift
+        Assert.True(r.Ok, r.Error?.Code); Assert.Equal(ApplyState.Applied, r.Value.State);
+        Assert.Equal("rolled_back", _rev.Get(cut).State);
+        Assert.Equal(r.Value.RevisionId, _rev.LiveId);
     }
 
     [Fact]
