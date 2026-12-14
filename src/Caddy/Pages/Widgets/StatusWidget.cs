@@ -14,7 +14,7 @@ public sealed class StatusWidget(ReadStatusWidget read) : Widget
     public const string Address = "/widgets/status";
 
     /// <summary>How many rows the large tile shows (the list is dense; the tile has a fixed height and no scroll).</summary>
-    public const int Rows = 5;
+    public const int Rows = 4;
 
     private StatusWidgetData _data = new(0, [], []);
 
