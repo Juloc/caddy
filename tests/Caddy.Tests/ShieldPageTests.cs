@@ -102,8 +102,9 @@ public class ShieldPageTests : IDisposable
         Assert.Equal(HttpStatusCode.SeeOther, post.StatusCode); Assert.Equal("/protection/rules#lists", PageKit.Location(post));
         Assert.Equal(HttpStatusCode.MethodNotAllowed, (await kit.VisitAsync("/protection/lists/refresh", admin)).Response.StatusCode);
         var plain = Flat((await kit.VisitAsync("/protection/rules", admin)).Html);
-        Assert.Contains("2 networks", plain);                                                            // FireHOL: fetched and kept
-        Assert.Contains("fetched", plain);
+        // the compact rows (00a1f8b) say when a list was fetched, not how many networks it holds; the count is kept and counted here
+        Assert.Equal(2, await kit.Data.ScalarAsync<int>("select network_count from shield_lists where source = 'firehol'", default));
+        Assert.DoesNotContain("Not fetched yet", plain);                                                 // FireHOL was fetched, DROP failed: neither is "never"
         Assert.Contains("Fetching failed: the file is not there.", plain);                               // DROP: the source answered 404
         Assert.Equal("ok", await kit.Data.ScalarAsync<string>("select state from shield_lists where source = 'firehol'", default));
         var asked = fake.Seen;

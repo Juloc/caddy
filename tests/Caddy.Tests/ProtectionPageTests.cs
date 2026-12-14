@@ -232,7 +232,7 @@ public class ProtectionPageTests
         Assert.Contains("blocked already", dupHtml);
         var (ever, _) = await kit.PostAsync("/protection/blocks/new", admin, ("address", "2001:db8::5"), ("reason", "for good"), ("minutes", "forever"));
         Assert.Equal(HttpStatusCode.SeeOther, ever.StatusCode);
-        Assert.True(await kit.Data.ScalarAsync<bool>("select expires_at >= '9999-01-01' from blocks where address = '2001:db8::5'::inet", default));
+        Assert.True(await kit.Data.ScalarAsync<bool>("select expires_at >= '9999-01-01' from blocks where address = '2001:db8::/64'::inet", default));   // an IPv6 block is its /64 key (P3)
         Assert.Contains("no end", Flat((await kit.VisitAsync("/protection", admin)).Html));
     }
 
