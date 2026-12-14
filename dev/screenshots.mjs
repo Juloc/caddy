@@ -37,6 +37,12 @@ const SHOTS = {
 for (const [w, h] of [[375, 812], [1280, 900], [1440, 900]]) for (const dark of [false, true]) SHOTS[`routes-w${w}-${dark ? 'dark' : 'light'}`] = [{ w, h, dark, full: true }, '/routes'];
 SHOTS['routes-w1280-scrolled-light'] = [{ w: 1280, h: 900, dark: false, scroll: true }, '/routes'];
 
+// the edit dialog of a route at a small laptop window (1024x768, the footer must stay reachable) and on a phone, viewport only and scrolled to the end
+const route = await idAfter('/routes', '/routes/');
+SHOTS['route-edit-1024x768-light'] = [{ w: 1024, h: 768, dark: false }, `/routes/${route}`];
+SHOTS['route-edit-1024x768-end-light'] = [{ w: 1024, h: 768, dark: false, scroll: true }, `/routes/${route}`];
+SHOTS['route-edit-375-end-light'] = [{ w: 375, h: 812, dark: false, scroll: true }, `/routes/${route}`];
+
 const port = 9300 + Math.floor(Math.random() * 500);
 const profile = mkdtempSync(join(tmpdir(), 'caddy-shots-'));
 const chrome = spawn(process.env.CHROMIUM || 'chromium', ['--headless=new', '--no-sandbox', '--hide-scrollbars', '--disable-gpu', '--force-device-scale-factor=1',
@@ -65,6 +71,8 @@ async function shoot(name, [view, path]) {
   const wide = await evalIn(s, 'document.documentElement.scrollWidth - innerWidth');
   if (wide > 0) console.log(`WARNING ${name}: the page is ${wide}px wider than the window`);
   if (view.full) await send('Emulation.setDeviceMetricsOverride', { width: view.w, height: await evalIn(s, 'document.documentElement.scrollHeight'), deviceScaleFactor: 1, mobile: false }, s);
+  if (view.open) { await evalIn(s, `document.querySelector(${JSON.stringify(view.open)})?.click()`); await sleep(2500); }   // a dialog opened over the page by its link (the base's DialogHost), as a person opens it
+  if (view.probe) console.log(JSON.stringify(await evalIn(s, view.probe)));
   if (view.scroll) { await evalIn(s, '(document.querySelector("main")?.scrollTo?.(0, 1e6), window.scrollTo(0, 1e6), [...document.querySelectorAll("*")].filter((e) => e.scrollHeight > e.clientHeight + 50 && /(auto|scroll)/.test(getComputedStyle(e).overflowY)).forEach((e) => e.scrollTo(0, 1e6)))'); await sleep(500); }
   const { data } = await send('Page.captureScreenshot', { format: 'png' }, s);
   const raw = join(profile, name + '.png'); writeFileSync(raw, Buffer.from(data, 'base64'));
