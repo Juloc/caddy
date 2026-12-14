@@ -6,6 +6,8 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 The first full release. What is new since 0.5.0, in plain words:
 
+- Routes: a redirect target no longer breaks inside a word or a {placeholder} (it breaks after a slash, dot, question mark or ampersand, or before a placeholder).
+- Routes: the list shows a state only when it tells something ("Off" or "Waiting"); a route that is on and applied shows no green "Active" beside "does not answer". The route's own page still shows the state.
 - Base 2.0.1-dev.12: a phone row button with a plain word keeps its padding (base decision 741); Caddy's own override in Protection.css is gone.
 - **A new look and a phone-friendly app.** Quieter pages, a menu at the side (a short bar with "More" on the phone), sign-in in two steps, light and dark, German and English.
 - **Routes show whether the service answers.** A dot and a short text per route ("answers, 12 ms", "does not answer, since 14 min."), a filter for services that are down, and a note on the overview.

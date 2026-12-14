@@ -49,12 +49,16 @@ body:has(.side-panel) .rt-list .table.rich th.c-w-m { width: 16rem; }   /* the w
 .rt-list .table.rich .t-sub-m > span { flex: 0 1 auto; max-width: 100%; overflow: visible; text-overflow: clip; }
 .rt-list .table.rich .t-sub-m > span::before { content: none; }
 .rt-list .table.rich .t-sub-m .rt-health-text { white-space: normal; overflow: visible; text-overflow: clip; }
-.rt-list .table.rich .t-sub-m .rt-target { overflow-wrap: anywhere; white-space: normal; }
+.rt-list .table.rich .t-sub-m .rt-target { overflow-wrap: normal; white-space: normal; }
 /* the wide table: the health text and the target (a redirect's "301 → https://…") wrap to a second line instead of ending in dots; the row grows by a line, the words stay whole */
 .rt-list .table.rich td .rt-health { align-items: flex-start; }
-.rt-list .table.rich td .rt-health-text, .rt-list .table.rich td .rt-target { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.rt-list .table.rich td .rt-health-text, .rt-list .table.rich td .rt-target { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: normal; }
 .rt-list .table.rich td .rt-dot { margin-top: 5px; }
 .rt-list .t-explorer .table.rich td.c-col { overflow: visible; text-overflow: clip; white-space: normal; }
-.rt-list .table.rich td .rt-health-text, .rt-list .table.rich td .rt-target { text-wrap: balance; overflow-wrap: break-word; }
+.rt-list .table.rich td .rt-health-text, .rt-list .table.rich td .rt-health-text { text-wrap: balance; overflow-wrap: break-word; }
 /* the State column shows only a pill: it gives its room to health and target (the table's own widths are 16 rem for it) */
 @container t-table (min-width: 800px) { .rt-list .t-explorer .table.rich th.c-state, .rt-list .t-explorer .table.rich td.c-state { width: 9rem; } }
+/* a redirect target breaks only between its parts (after / ? & . and before a {placeholder}), never inside a word or a {placeholder}; a single part longer than the cell is the last resort and breaks (the Url parts in RoutesPage.cs) */
+.rt-target .rt-seg { display: inline-block; max-width: 100%; overflow-wrap: break-word; }
+.rt-target .rt-ph { white-space: nowrap; }
+.rt-list .table.rich td .rt-target, .rt-list .table.rich .t-sub-m .rt-target { text-wrap: wrap; overflow-wrap: normal; }

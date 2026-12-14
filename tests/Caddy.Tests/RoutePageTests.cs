@@ -1,5 +1,8 @@
 using System.Net;
 using Base.Data;
+using Base.Ui;
+using Caddy.Pages;
+using Caddy.Services;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Caddy.Tests;
@@ -88,6 +91,39 @@ public class RoutePageTests
         Assert.Contains("<b-deferred", html);                                                           // what waits for an apply arrives after the page
     }
 
+    [Theory]
+    [InlineData(true, false, "badge ok", "")]            // on and applied: the panel and page say "Active", the list shows no tag (beside "does not answer" a green "Active" read as a contradiction)
+    [InlineData(false, false, "badge no", "badge no")]   // off: both say "Off"
+    [InlineData(true, true, "badge wait", "badge wait")] // not applied yet: both say "Waiting"
+    public void The_list_shows_only_a_state_that_tells_something_and_the_route_panel_shows_all_three(bool enabled, bool pending, string panel, string list)
+    {
+        var d = new Caddy.Proxy.DomainData(Guid.NewGuid(), "example.com", "single", true, "http", null, true);
+        var route = new Caddy.Proxy.RouteData(Guid.NewGuid(), d.Id, "wiki", "/", "proxy", 0, enabled, "inherit", "up", 9000, false, false, false, null, false, null, null, null, null);
+        var node = new RouteNode("host", new RouteDomain(d.Id, d.Name, true, 1), "wiki", route, null, pending, null);
+        string Write(RouteNodeWriter w) { var b = new System.Buffers.ArrayBufferWriter<byte>(); var h = new Html(b, Texts.Load(typeof(Page).Assembly, typeof(CaddyHost).Assembly)["en"]); w(ref h, node); return System.Text.Encoding.UTF8.GetString(b.WrittenSpan); }
+        Assert.Contains(panel, Write(RoutesPage.State));
+        var shown = Write(RoutesPage.ListState);
+        if (list.Length == 0) Assert.DoesNotContain("badge", shown); else Assert.Contains(list, shown);
+    }
+
+    private delegate void RouteNodeWriter(ref Html h, RouteNode n);
+
+    [Fact]
+    public async Task A_redirect_target_breaks_only_between_its_parts_and_keeps_a_placeholder_in_one_nowrap_span()
+    {
+        await using var kit = await AppKit.StartAsync();
+        var admin = await kit.AdminAsync();
+        var a = await kit.DomainAsync("example.com");
+        var id = await kit.RouteAsync(a, "blog", host: "x");
+        await kit.Data.ExecAsync("update routes set kind = 'redirect', redirect_target = 'https://blog.example.org{uri}', redirect_permanent = true where id = $1", default, id);
+        var html = (await kit.VisitAsync("/routes", admin)).Html;
+        Assert.Contains("301 → <span class=\"rt-seg\">https:/</span>", html);                          // a part ends after a "/" ...
+        Assert.Contains("<span class=\"rt-seg\">example.</span><span class=\"rt-seg\">org</span>", html);   // ... and after a "."
+        Assert.Contains("<span class=\"rt-seg\"><span class=\"rt-ph\">{uri}</span></span>", html);   // a break before "{", and the placeholder in one span that does not wrap
+        var css = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "Caddy", "Pages", "Routes", "RoutesPage.css"));
+        Assert.Matches(@"\.rt-ph \{ white-space: nowrap; \}", css);
+    }
+
     [Fact]
     public async Task A_route_has_one_view_its_page_with_the_facts_on_top_and_the_form_below_and_no_side_panel()
     {
@@ -97,6 +133,7 @@ public class RoutePageTests
         var wiki = await kit.RouteAsync(d, "wiki");
         var page = (await kit.VisitAsync($"/routes/{wiki}", admin)).Html;
         Assert.Contains("rt-facts", page);
+        Assert.Contains("badge wait", page);                                                                                           // the route's own page shows the state, here "Waiting" (a new route is not applied)
         Assert.Contains("value=\"wiki\"", page);                                                                                       // host, path, target and access are the form's: the facts do not repeat them
         Assert.True(page.IndexOf("rt-facts", StringComparison.Ordinal) < page.IndexOf("name=\"hostMode\"", StringComparison.Ordinal));   // the facts stand above the form
         Assert.Contains($"action=\"/routes/{wiki}/delete\"", page);                                                                    // delete is a post at once

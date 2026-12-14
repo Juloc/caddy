@@ -42,7 +42,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
         new("rt.col.host", static (ref Html h, RouteNode n) => Host(ref h, n)) { Link = static (ref Html h, RouteNode n) => EditLink(ref h, n) },
         new("rt.col.health", static (ref Html h, RouteNode n) => Health.Write(ref h, n.Target, h.Context.Now, false)) { Width = ColumnWidth.Medium, From = ColumnFrom.M },
         new("rt.col.target", static (ref Html h, RouteNode n) => Target(ref h, n)) { Width = ColumnWidth.Medium },
-        new("rt.col.state", static (ref Html h, RouteNode n) => State(ref h, n)) { State = true, From = ColumnFrom.L },
+        new("rt.col.state", static (ref Html h, RouteNode n) => ListState(ref h, n)) { State = true, From = ColumnFrom.L },
         new("rt.col.protect", static (ref Html h, RouteNode n) => Protection(ref h, n)) { PhoneHide = true, From = ColumnFrom.Xl, Width = ColumnWidth.Narrow },
         new("rt.col.origin", static (ref Html h, RouteNode n) => Origin(ref h, n)) { PhoneHide = true, From = ColumnFrom.Xl, Width = ColumnWidth.Narrow },
         new("rt.col.cert", static (ref Html h, RouteNode n) => Cert(ref h, n)) { PhoneHide = true, From = ColumnFrom.Xl, Width = ColumnWidth.Narrow },
@@ -123,19 +123,51 @@ public sealed class RoutesPage(ReadRoutes read) : Page
         switch (r.Kind)
         {
             case RouteKinds.Proxy: h.Text(r.UpstreamHost + ":" + r.UpstreamPort); break;
-            case RouteKinds.Redirect: h.Text((r.RedirectPermanent ? "301 → " : "302 → ") + r.RedirectTarget); break;
+            case RouteKinds.Redirect: h.Text(r.RedirectPermanent ? "301 → " : "302 → "); Url(ref h, r.RedirectTarget ?? ""); break;
             case RouteKinds.Answer: h.T("route.answer.short", "status", (r.AnswerStatus ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture)); break;
             default: h.T("route.custom.short"); break;
         }
         h.Close(Tag.Span);
     }
 
-    /// <summary>The state in words (KIT-05, UI-08): off, waiting for an apply, or active. A tag with an icon, all of one width.</summary>
+    /// <summary>
+    /// An address that may break only after "/", "?", "&amp;" or "." and before "{", never inside a word or a {placeholder}: each part is an inline-block (a line may end between two of them), a {placeholder} sits in a span that does not wrap.
+    /// (The base has no &lt;wbr&gt; to write; the parts do the same without a character that a copy would carry along.)
+    /// </summary>
+    internal static void Url(ref Html h, string url)
+    {
+        var open = false;
+        var i = 0;
+        while (i < url.Length)
+        {
+            if (url[i] == '{' && url.IndexOf('}', i) is var end and > 0)
+            {
+                if (open) h.Close(Tag.Span);   // a line may break before "{"
+                h.Open(Tag.Span); h.Class("rt-seg"u8); open = true;
+                h.Open(Tag.Span); h.Class("rt-ph"u8); h.Text(url[i..(end + 1)]); h.Close(Tag.Span);
+                i = end + 1;
+                continue;
+            }
+            if (!open) { h.Open(Tag.Span); h.Class("rt-seg"u8); open = true; }
+            var c = url[i++];
+            h.Text(c.ToString());
+            if (c is '/' or '?' or '&' or '.') { h.Close(Tag.Span); open = false; }
+        }
+        if (open) h.Close(Tag.Span);
+    }
+
+    /// <summary>The state in words (KIT-05, UI-08): off, waiting for an apply, or active. A tag with an icon, all of one width. The route's panel and page show all three.</summary>
     internal static void State(ref Html h, RouteNode n)
     {
         if (!n.Route!.Enabled) StateTag.Write(ref h, "hidden", "rt.state.off");
         else if (n.Pending) StateTag.Write(ref h, "waiting", "rt.state.wait");
         else StateTag.Write(ref h, "ok", "rt.state.on");
+    }
+
+    /// <summary>The state in the list: only a tag that tells something, "Off" or "Waiting". A route that is on and applied shows none (its switch says it is on; beside "does not answer" a green "Active" read as a contradiction).</summary>
+    internal static void ListState(ref Html h, RouteNode n)
+    {
+        if (!n.Route!.Enabled || n.Pending) State(ref h, n);
     }
 
     internal static void Protection(ref Html h, RouteNode n)
