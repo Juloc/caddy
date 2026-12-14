@@ -148,7 +148,7 @@ public static class ConfigBuilder
         foreach (var host in ordered.Where(x => IsThisApp(x.Route, settings)).Select(x => x.Host).Distinct(StringComparer.Ordinal))
             list.Add(new JsonObject { ["match"] = new JsonArray(new JsonObject { ["host"] = new JsonArray(host), ["path"] = new JsonArray("/api/apps", "/api/apps/*") }), ["handle"] = new JsonArray(Static(404, "Not found")), ["terminal"] = true });
         // the block lists and the country rules: before the gate's doors and every route of the owner (section 12)
-        foreach (var shieldRoute in ShieldRoutes(settings.Shield)) list.Add(shieldRoute);
+        foreach (var shieldRoute in ShieldRoutes(settings.Shield, AbroadExceptions(ordered.Select(x => (x.Route, x.Host))))) list.Add(shieldRoute);
         foreach (var host in ordered.Where(x => x.Route.Protected).Select(x => x.Host).Distinct(StringComparer.Ordinal)) foreach (var gateRoute in GateRoutes(host, settings)) list.Add(gateRoute);
         var home = HomeRanges(settings);
         foreach (var (r, _, host) in ordered)
@@ -228,11 +228,18 @@ public static class ConfigBuilder
         return h;
     }
 
+    /// <summary>The paths that skip the country rule: the host and the exact path of each live route that names one (a route that is home-only never does), sorted and without doubles, so the same data gives the same bytes.</summary>
+    internal static IReadOnlyList<(string Host, string Path)> AbroadExceptions(IEnumerable<(RouteData Route, string Host)> routes) =>
+        [.. routes.Where(x => x.Route.AbroadPath is { Length: > 0 } && !x.Route.HomeOnly).Select(x => (x.Host, Path: x.Route.AbroadPath!)).Distinct()
+            .OrderBy(x => x.Host, StringComparer.Ordinal).ThenBy(x => x.Path, StringComparer.Ordinal)];
+
     /// <summary>
     /// The routes of the block lists and the country rules (section 12), in Caddy's own matcher: blocked is "in the ranges and not in the never-set", or in allow mode
-    /// "not in the allowed ranges and not in the never-set". None when nothing is on.
+    /// "not in the allowed ranges and not in the never-set". None when nothing is on. The block list refusal comes first and has no exception. The country refusal (both modes) has one more set
+    /// in its "not" for each of <paramref name="abroad"/>: the host, the exact path and the method POST, so a POST to exactly that host and path is not refused by country (the sets of a "not" are ORed:
+    /// it is true when none of them matches); a GET, another path or another host still is.
     /// </summary>
-    internal static IEnumerable<JsonObject> ShieldRoutes(Caddy.Shield.Shield? s)
+    internal static IEnumerable<JsonObject> ShieldRoutes(Caddy.Shield.Shield? s, IReadOnlyList<(string Host, string Path)>? abroad = null)
     {
         if (s is null) yield break;
         var never = Caddy.Shield.Nets.NeverAlways.Concat(s.Never).Distinct(StringComparer.Ordinal).ToArray();
@@ -241,9 +248,20 @@ public static class ConfigBuilder
         JsonObject InAndNotNever(IEnumerable<string> r) { var m = Ranges(r); m["not"] = new JsonArray(Ranges(never)); return m; }
         if (s.ListRanges.Count > 0) yield return Refuse(InAndNotNever(s.ListRanges), "Blocked by a block list.", Caddy.Statistics.Refusal.List);
         if (!s.CountriesActive) yield break;
-        if (s.CountryMode == Caddy.Shield.Shield.Block && s.CountryRanges.Count > 0) yield return Refuse(InAndNotNever(s.CountryRanges), "Not available from your country.", Caddy.Statistics.Refusal.Country);
+        JsonArray NotSets(JsonObject first)
+        {
+            var sets = new JsonArray(first);
+            foreach (var x in abroad ?? []) sets.Add(new JsonObject { ["host"] = new JsonArray(x.Host), ["path"] = new JsonArray(x.Path), ["method"] = new JsonArray("POST") });
+            return sets;
+        }
+        if (s.CountryMode == Caddy.Shield.Shield.Block && s.CountryRanges.Count > 0)
+        {
+            var m = Ranges(s.CountryRanges);
+            m["not"] = NotSets(Ranges(never));
+            yield return Refuse(m, "Not available from your country.", Caddy.Statistics.Refusal.Country);
+        }
         if (s.CountryMode == Caddy.Shield.Shield.Allow && s.CountryRanges.Count > 0)
-            yield return Refuse(new JsonObject { ["not"] = new JsonArray(Ranges(s.CountryRanges.Concat(never))) }, "Not available from your country.", Caddy.Statistics.Refusal.Country);
+            yield return Refuse(new JsonObject { ["not"] = NotSets(Ranges(s.CountryRanges.Concat(never))) }, "Not available from your country.", Caddy.Statistics.Refusal.Country);
     }
 
     private static readonly string[] GateHeaders = ["Remote-User", "X-Gate-Secret", "X-Gate-Host", "X-Gate-Client", "Remote_User", "X_Gate_Secret", "X_Gate_Host", "X_Gate_Client"];

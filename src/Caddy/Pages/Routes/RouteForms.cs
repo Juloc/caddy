@@ -18,12 +18,12 @@ internal static class DomainLinks
 /// <summary>What the fields of the route form start with: a stored route, or what a new route starts as.</summary>
 internal sealed record RouteDraft(
     string Mode, string Label, Guid DomainId, string Path, string CertSource, string Kind, string UpstreamHost, string UpstreamPort, bool UpstreamTls, bool UpstreamTlsSkipVerify, bool PreserveHost,
-    string RedirectTarget, bool RedirectPermanent, string AnswerStatus, string AnswerBody, string CustomText, string Access, bool Enabled, int Position, string Note)
+    string RedirectTarget, bool RedirectPermanent, string AnswerStatus, string AnswerBody, string CustomText, string Access, bool Enabled, int Position, string Note, string AbroadPath = "")
 {
     public static RouteDraft Of(RouteData r) => new(
         r.Label == "*" ? "all" : r.Label.Length == 0 ? "apex" : "sub", r.Label == "*" ? "" : r.Label, r.DomainId, r.PathPrefix == "/" ? "" : r.PathPrefix, r.CertSource, r.Kind, r.UpstreamHost ?? "", r.UpstreamPort?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "",
         r.UpstreamTls, r.UpstreamTlsSkipVerify, r.PreserveHost, r.RedirectTarget ?? "", r.RedirectPermanent, r.AnswerStatus?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "200", r.AnswerBody ?? "", r.CustomText ?? "",
-        r.Protected ? "login" : "open", r.Enabled, r.Position, r.Note);
+        r.Protected ? "login" : "open", r.Enabled, r.Position, r.Note, r.AbroadPath ?? "");
 
     /// <summary>A new route: for the domain (and host) the person came from, or the first domain.</summary>
     public static RouteDraft New(Guid domain, string? label) => new(label is null or { Length: > 0 } ? "sub" : "apex", label ?? "", domain, "", "inherit", "proxy", "", "80", false, false, false, "", false, "200", "", "", "open", true, 0, "");
@@ -54,9 +54,11 @@ internal static class RouteForm
                 new FormSwitch("upstreamTls", "rt.tls", state, d.UpstreamTls),
                 new El(Tag.Div, new FormSwitch("upstreamTlsSkipVerify", "rt.skip_verify", state, d.UpstreamTlsSkipVerify)).Class("rt-skip"),
                 new FormSwitch("preserveHost", "rt.preserve_host", state, d.PreserveHost)).Class("stack").Class("rt-k").Class("rt-k-proxy"),
-            new FormSelect("certSource", "rt.cert", state, [new("inherit", "route.cert.inherit"), new("wildcard", "route.cert.wildcard"), new("own", "route.cert.own")], d.CertSource))
+            new FormSelect("certSource", "rt.cert", state, [new("inherit", "route.cert.inherit"), new("wildcard", "route.cert.wildcard"), new("own", "route.cert.own")], d.CertSource),
+            // the one path a signed webhook may call from abroad (section 12): in the fold, because it is seldom needed and a choice to make with care
+            new FormControl("abroadPath", "rt.abroad", state, maxLength: ProxyValidator.MaxAbroadPath, start: d.AbroadPath).Placeholder("rt.abroad.ph").Hint("rt.abroad.hint").Hints("off").Raw())
         {
-            Open = state.Error("certSource") is { Length: > 0 } || state.Error("upstreamTls") is { Length: > 0 },          // a wrong field inside the fold opens it
+            Open = state.Error("certSource") is { Length: > 0 } || state.Error("upstreamTls") is { Length: > 0 } || state.Error("abroadPath") is { Length: > 0 },          // a wrong field inside the fold opens it
         };
         var redirect = new El(Tag.Div,
             new FormControl("redirectTarget", "rt.redirect_to", state, maxLength: 2000, start: d.RedirectTarget).Placeholder("rt.redirect_to.ph").Hints("off").Raw(),
@@ -117,7 +119,7 @@ internal static class RouteForm
             f.Get("kind"), int.TryParse(f.Get("position"), out var position) ? position : 0, f.Get("enabled") != "0", f.Get("certSource"),
             f.Get("upstreamHost"), int.TryParse(f.Get("upstreamPort"), out var port) ? port : null, f.Get("upstreamTls") == "1", f.Get("upstreamTlsSkipVerify") == "1", f.Get("preserveHost") == "1",
             f.Get("redirectTarget"), f.Get("redirectPermanent") == "1", f.Get("customText"), int.TryParse(f.Get("answerStatus"), out var status) ? status : null, f.Get("answerBody"), f.Get("note"),
-            f.Get("access") == "login", id);
+            f.Get("access") == "login", id, f.Get("abroadPath").Trim());
     }
 
     /// <summary>

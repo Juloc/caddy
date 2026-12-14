@@ -39,7 +39,7 @@ public sealed record DomainRequest(Guid? Id, string? Name, string? CertPlan, boo
 public sealed record RouteRequest(
     Guid? DomainId, string? Label, string? PathPrefix, string? Kind, int? Position, bool? Enabled, string? CertSource,
     string? UpstreamHost, int? UpstreamPort, bool? UpstreamTls, bool? UpstreamTlsSkipVerify, bool? PreserveHost,
-    string? RedirectTarget, bool? RedirectPermanent, string? CustomText, int? AnswerStatus, string? AnswerBody, string? Note, bool? Protected = null, Guid? Id = null);
+    string? RedirectTarget, bool? RedirectPermanent, string? CustomText, int? AnswerStatus, string? AnswerBody, string? Note, bool? Protected = null, Guid? Id = null, string? AbroadPath = null);
 
 public sealed record RoutesQuery(Guid? Domain = null, int? Limit = null, string? Cursor = null);
 

@@ -231,11 +231,11 @@ public sealed class CreateRoute : Service<RouteSave, RouteData>
             var rows = await tx.QueryAsync(
                 $"""
                  insert into routes (id, domain_id, label, path_prefix, kind, position, enabled, cert_source, upstream_host, upstream_port, upstream_tls, upstream_tls_skip_verify,
-                                     preserve_host, redirect_target, redirect_permanent, custom_text, custom_adapted, answer_status, answer_body, note, protected, access_group_id)
-                 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::text::jsonb, $18, $19, $20, $21, $22)
+                                     preserve_host, redirect_target, redirect_permanent, custom_text, custom_adapted, answer_status, answer_body, note, protected, access_group_id, abroad_path)
+                 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::text::jsonb, $18, $19, $20, $21, $22, $23)
                  returning {ProxyStore.RouteColumns}
                  """, ProxyStore.ReadRoute, ct, Ids.New(), r.DomainId, r.Label, r.PathPrefix, r.Kind, r.Position, r.Enabled, r.CertSource, r.UpstreamHost, r.UpstreamPort, r.UpstreamTls,
-                r.UpstreamTlsSkipVerify, r.PreserveHost, r.RedirectTarget, r.RedirectPermanent, r.CustomText, r.CustomAdapted?.ToJsonString(), r.AnswerStatus, r.AnswerBody, r.Note, r.Protected, r.AccessGroupId);
+                r.UpstreamTlsSkipVerify, r.PreserveHost, r.RedirectTarget, r.RedirectPermanent, r.CustomText, r.CustomAdapted?.ToJsonString(), r.AnswerStatus, r.AnswerBody, r.Note, r.Protected, r.AccessGroupId, r.AbroadPath);
             return rows[0];
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("route.duplicate", "A route for this host and prefix exists."); }
@@ -261,7 +261,7 @@ public sealed class UpdateRoute : Service<RouteSave, RouteWithApp>
             return await Switch(c.Tx, id, c.In.Route.Enabled ?? held.Enabled, c.Ct);
         }
         var domain = c.In.Route.DomainId is { } did ? (await c.Tx.QueryAsync($"select {RouteInput.DomainColumns} from domains where id = $1", RouteInput.ReadDomain, c.Ct, did)).FirstOrDefault() : null;
-        var (route, error) = RouteInput.Build(id, c.In.Route, domain, c.In.Adapted);
+        var (route, error) = RouteInput.Build(id, c.In.Route, domain, c.In.Adapted, held.HomeOnly);
         if (error is not null) return error;
         return await Save(c.Tx, route!, c.Ct);
     }
@@ -275,10 +275,10 @@ public sealed class UpdateRoute : Service<RouteSave, RouteWithApp>
                 $"""
                  update routes set domain_id = $2, label = $3, path_prefix = $4, kind = $5, position = $6, enabled = $7, cert_source = $8, upstream_host = $9, upstream_port = $10,
                         upstream_tls = $11, upstream_tls_skip_verify = $12, preserve_host = $13, redirect_target = $14, redirect_permanent = $15, custom_text = $16,
-                        custom_adapted = $17::text::jsonb, answer_status = $18, answer_body = $19, note = $20, protected = $21, access_group_id = $22, updated_at = now()
+                        custom_adapted = $17::text::jsonb, answer_status = $18, answer_body = $19, note = $20, protected = $21, access_group_id = $22, abroad_path = $23, updated_at = now()
                  where id = $1 returning {ProxyStore.RouteColumns}
                  """, ProxyStore.ReadRoute, ct, r.Id, r.DomainId, r.Label, r.PathPrefix, r.Kind, r.Position, r.Enabled, r.CertSource, r.UpstreamHost, r.UpstreamPort, r.UpstreamTls,
-                r.UpstreamTlsSkipVerify, r.PreserveHost, r.RedirectTarget, r.RedirectPermanent, r.CustomText, r.CustomAdapted?.ToJsonString(), r.AnswerStatus, r.AnswerBody, r.Note, r.Protected, r.AccessGroupId);
+                r.UpstreamTlsSkipVerify, r.PreserveHost, r.RedirectTarget, r.RedirectPermanent, r.CustomText, r.CustomAdapted?.ToJsonString(), r.AnswerStatus, r.AnswerBody, r.Note, r.Protected, r.AccessGroupId, r.AbroadPath);
             return new RouteWithApp(rows[0], null);
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("route.duplicate", "A route for this host and prefix exists."); }

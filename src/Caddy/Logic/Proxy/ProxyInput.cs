@@ -23,7 +23,7 @@ internal static class ProxyInput
             || Text(b.CertSource, held.CertSource) || Text(b.UpstreamHost, held.UpstreamHost, true) || b.UpstreamPort is { } port && port != held.UpstreamPort
             || b.UpstreamTls is { } tls && tls != held.UpstreamTls || b.UpstreamTlsSkipVerify is { } skip && skip != held.UpstreamTlsSkipVerify || b.PreserveHost is { } ph && ph != held.PreserveHost
             || Text(b.RedirectTarget, held.RedirectTarget) || b.RedirectPermanent is true && !held.RedirectPermanent || Text(b.CustomText, held.CustomText) || b.AnswerStatus is { } a && a != held.AnswerStatus
-            || Text(b.AnswerBody, held.AnswerBody) || Text(b.Note, held.Note) || b.Protected is { } pr && pr != held.Protected;
+            || Text(b.AnswerBody, held.AnswerBody) || Text(b.Note, held.Note) || Text(b.AbroadPath, held.AbroadPath) || b.Protected is { } pr && pr != held.Protected;
     }
 
     public static string Endpoint(Validator v, string? value, bool internalIssuer)

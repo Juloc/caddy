@@ -59,7 +59,7 @@ route $D notes 192.168.10.22 3000 --data-urlencode "note=Notes and todo lists"
 route $D recipes 192.168.10.22 9925
 route $D media 192.168.10.23 8096 --data-urlencode "note=Films and music"
 route $D home 192.168.10.30 8123 --data-urlencode "note=Home automation"
-route $D git 192.168.10.24 3001
+route $D git 192.168.10.24 3001 --data-urlencode abroadPath=/api/hooks/deploy --data-urlencode "note=Git server; its deploy hook is called by the CI runners"
 route $D docs 192.168.10.22 8000
 route $D status 192.168.10.25 3001
 route $D nas.os 192.168.10.5 5001 --data-urlencode upstreamTls=1 --data-urlencode upstreamTlsSkipVerify=1 --data-urlencode "note=The NAS web interface"

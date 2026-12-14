@@ -37,6 +37,16 @@ public static partial class ProxyValidator
     public static bool IsPathPrefix(string? s) =>
         s is { Length: >= 1 and <= 200 } && PrefixRx().IsMatch(s) && !s.Contains("..") && !s.Contains("//") && (s == "/" || !s.EndsWith('/'));
 
+    /// <summary>The longest path a route may name as reachable from abroad.</summary>
+    public const int MaxAbroadPath = 200;
+
+    /// <summary>
+    /// The one path of a route that is reachable from abroad (a signed webhook): an exact path, so it starts with "/" and holds no wildcard, no query, no "..", no space and nothing the proxy would read as a placeholder or a percent escape
+    /// (the same characters a path prefix may hold, minus "%"), at most <see cref="MaxAbroadPath"/> characters.
+    /// </summary>
+    public static bool IsAbroadPath(string? s) =>
+        s is { Length: >= 2 and <= MaxAbroadPath } && PrefixRx().IsMatch(s) && !s.Contains('%') && !s.Contains("..") && !s.Contains("//");
+
     /// <summary>A host name, an IPv4 or an IPv6 address. No path, no port, nothing that could be a unix socket (a route to the admin socket would publish the admin API).</summary>
     public static bool IsUpstreamHost(string? s)
     {
@@ -153,6 +163,7 @@ public static partial class ProxyValidator
         if (!IsRouteLabel(r.Label)) v.Fail(prefix + "label", "route.label_invalid");
         else if (HostOf(d, r).Length > MaxHost) v.Fail(prefix + "label", Validator.TooLong);
         if (!IsPathPrefix(r.PathPrefix)) v.Fail(prefix + "pathPrefix", "route.path_invalid");
+        if (r.AbroadPath is not null) CheckAbroadPath(r, v, prefix);
         if (!RouteKinds.All.Contains(r.Kind)) { v.Fail(prefix + "kind", Validator.NotValid); return; }
         if (r.CertSource is not ("inherit" or "wildcard" or "own")) v.Fail(prefix + "certSource", Validator.NotValid);
         else if (IsRouteLabel(r.Label) && ResolveCertificate(d, r).ErrorCode is { } cert) v.Fail(prefix + "certSource", cert);
@@ -181,6 +192,18 @@ public static partial class ProxyValidator
                 if (r.CustomAdapted is null) v.Fail(prefix + "customText", "custom.not_checked");
                 break;
         }
+    }
+
+    /// <summary>
+    /// The path reachable from abroad (section 12): the path rules, not on a home-only route (it is closed to everyone outside the home network, so there is nothing to open), and inside the route's own prefix (a route cannot open a path
+    /// that another route serves).
+    /// </summary>
+    private static void CheckAbroadPath(RouteData r, Validator v, string prefix)
+    {
+        if (r.AbroadPath!.Length > MaxAbroadPath) v.Fail(prefix + "abroadPath", Validator.TooLong);
+        else if (!IsAbroadPath(r.AbroadPath)) v.Fail(prefix + "abroadPath", "route.abroad_invalid");
+        else if (r.HomeOnly) v.Fail(prefix + "abroadPath", "route.abroad_home");
+        else if (r.PathPrefix != "/" && r.AbroadPath != r.PathPrefix && !r.AbroadPath.StartsWith(r.PathPrefix + "/", StringComparison.Ordinal)) v.Fail(prefix + "abroadPath", "route.abroad_outside");
     }
 
     /// <summary>The whole snapshot at once: every wrong field of every enabled domain and route, plus the rules that look at several rows.</summary>
