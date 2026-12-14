@@ -23,7 +23,8 @@ public sealed record RouteData(
     string? CustomText, JsonNode? CustomAdapted,
     int? AnswerStatus, string? AnswerBody, string Note = "", bool Protected = false, Guid? AccessGroupId = null,
     Guid? MadeBy = null,   // milestone 7: the grant of the app that made this route (null = by hand)
-    bool HomeOnly = false);   // section 13: a client outside the home network is answered 403 before anything else
+    bool HomeOnly = false,   // section 13: a client outside the home network is answered 403 before anything else
+    string? AbroadPath = null);   // section 12: one exact path where only a POST skips the country rule (a signed webhook); null = none
 
 /// <summary>The wanted state at one moment: what a revision stores as its data, and the whole input of the pure builder.</summary>
 public sealed record Snapshot(IReadOnlyList<ProviderData> Providers, IReadOnlyList<DomainData> Domains, IReadOnlyList<RouteData> Routes);

@@ -12,7 +12,7 @@ namespace Caddy;
 internal static class RouteInput
 {
     /// <summary>The route the request describes, or every wrong field at once (FORM-02). <paramref name="adapted"/> is what the adapter made of a custom text; without it a custom route is refused (<c>custom.not_checked</c>).</summary>
-    public static (RouteData?, Error?) Build(Guid id, RouteRequest b, DomainData? domain, JsonNode? adapted)
+    public static (RouteData?, Error?) Build(Guid id, RouteRequest b, DomainData? domain, JsonNode? adapted, bool homeOnly = false)
     {
         var v = new Validator();
         var kind = v.OneOf("kind", b.Kind, RouteKinds.All);
@@ -23,7 +23,7 @@ internal static class RouteInput
             kind == RouteKinds.Redirect ? b.RedirectTarget?.Trim() : null, kind == RouteKinds.Redirect && (b.RedirectPermanent ?? false),
             kind == RouteKinds.Custom ? b.CustomText : null, kind == RouteKinds.Custom ? adapted : null,
             kind == RouteKinds.Answer ? b.AnswerStatus : null, kind == RouteKinds.Answer ? b.AnswerBody ?? "" : null,
-            v.OptionalText("note", b.Note, 500), b.Protected ?? false);
+            v.OptionalText("note", b.Note, 500), b.Protected ?? false, HomeOnly: homeOnly, AbroadPath: string.IsNullOrWhiteSpace(b.AbroadPath) ? null : b.AbroadPath.Trim());
         ProxyValidator.CheckRoute(route, domain, v);
         return v.Error is { } e ? (null, e) : (route, null);
     }

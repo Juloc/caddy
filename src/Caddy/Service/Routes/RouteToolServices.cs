@@ -67,7 +67,7 @@ internal static class RouteToolRules
         domainId ?? held?.DomainId, i.Label ?? held?.Label, i.PathPrefix ?? held?.PathPrefix, i.Kind ?? held?.Kind ?? RouteKinds.Proxy, held?.Position, i.Enabled ?? held?.Enabled, held?.CertSource,
         i.UpstreamHost ?? held?.UpstreamHost, i.UpstreamPort ?? held?.UpstreamPort, i.UpstreamTls ?? held?.UpstreamTls, held?.UpstreamTlsSkipVerify, held?.PreserveHost,
         i.RedirectTarget ?? held?.RedirectTarget, i.RedirectPermanent ?? held?.RedirectPermanent, null, i.AnswerStatus ?? held?.AnswerStatus, i.AnswerBody ?? held?.AnswerBody, held?.Note,
-        held?.Protected, held?.Id);
+        held?.Protected, held?.Id, held?.AbroadPath);
 }
 
 [Tool]
@@ -109,7 +109,7 @@ public sealed class StageRouteUpdate(IProxySettingsSource settings) : Service<St
         if (oldDomain is not null && RouteToolRules.Refused(s, ProxyValidator.HostOf(oldDomain, held), held.Kind) is { } was) return was;
         var domain = i.Domain is { Length: > 0 } name ? await RouteToolRules.DomainByNameAsync(c.Tx, name, c.Ct) : oldDomain;
         if (domain is null) return Error.NotFound();
-        var (route, error) = RouteInput.Build(held.Id, RouteToolRules.Request(i, domain.Id, held), domain, null);
+        var (route, error) = RouteInput.Build(held.Id, RouteToolRules.Request(i, domain.Id, held), domain, null, held.HomeOnly);
         if (error is not null) return error;
         if (RouteToolRules.Refused(s, ProxyValidator.HostOf(domain, route!), route!.Kind) is { } will) return will;
         var saved = await UpdateRoute.Save(c.Tx, route!, c.Ct);
