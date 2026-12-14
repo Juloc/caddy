@@ -133,7 +133,7 @@ internal sealed class StatsViewBody(StatsView v, ReaderLine? reader, StatsParams
 
     private void List(string kind, ref Html h, List<Rank> rows, Func<Rank, string> number)
     {
-        h.Open(Tag.Section); h.Class("st-colbox"u8);
+        h.Open(Tag.Section); h.Class("st-colbox"u8); h.Class("st-k-" + kind);
         h.Open(Tag.H3); h.Class("st-coltitle"u8); h.T("stats." + kind); h.Close(Tag.H3);
         if (rows.Count == 0) { h.Open(Tag.P); h.Class("st-none"u8); h.T("stats.no_data"); h.Close(Tag.P); h.Close(Tag.Section); return; }
         var top = 1L;

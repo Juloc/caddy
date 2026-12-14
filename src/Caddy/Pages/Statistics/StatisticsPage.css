@@ -29,3 +29,5 @@
 .st-pathhost { color: var(--text-2); font-weight: 500; text-decoration: none; }
 .st-note { margin: var(--s2) var(--s2) 0; color: var(--text-2); font-size: var(--text-xs); }
 .st-reader { margin: 0; color: var(--text-2); font-size: var(--text-xs); text-align: center; }
+/* a phone: the lists of paths, the slowest and the loudest clients show their first five (the page was four screens long); the hosts, which filter the page, and the wide page show all */
+@media (max-width: 559px) { .st-k-paths .st-row:nth-child(n+6), .st-k-slowest .st-row:nth-child(n+6), .st-k-clients .st-row:nth-child(n+6) { display: none; } }

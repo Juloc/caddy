@@ -44,3 +44,9 @@ body:has(.side-panel) .rt-list .table.rich th.c-w-m { width: 16rem; }   /* the w
   .rt-list .t-switch-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }
   .rt-list .t-name .t-text > a { display: block; padding-block: 12px; margin-block: -12px; }
 }
+/* a phone row's second line (health, target, state) wraps instead of cutting each part to a few letters (the base keeps it on one line and shortens the parts; here the health text is the longest and was the first to go). The dot between parts stays out: after a wrap it would stand at a line's start */
+.rt-list .table.rich .t-sub-m { flex-wrap: wrap; white-space: normal; overflow: visible; gap: 2px var(--s3); }
+.rt-list .table.rich .t-sub-m > span { flex: 0 1 auto; max-width: 100%; overflow: visible; text-overflow: clip; }
+.rt-list .table.rich .t-sub-m > span::before { content: none; }
+.rt-list .table.rich .t-sub-m .rt-health-text { white-space: normal; overflow: visible; text-overflow: clip; }
+.rt-list .table.rich .t-sub-m .rt-target { overflow-wrap: anywhere; white-space: normal; }

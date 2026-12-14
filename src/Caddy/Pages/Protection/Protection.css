@@ -34,3 +34,6 @@
   .table.rich tr.t-row:has(form[action="/protection/signins/mine"]) td.c-act { text-align: left; }
   .table.rich tr.t-row:has(form[action="/protection/signins/mine"]) .t-acts { justify-content: flex-start; flex-wrap: wrap; }
 }
+/* a phone row's own buttons (Remove, Mine, Block) are written by the page, so the base's phone rule that squeezes a row button to a round icon (padding 0) finds no .btn-text in them and cut their words: they keep their padding and a gap */
+@media (max-width: 759px) { .t-acts .btn.sm:not(.icon-only):not(:has(.btn-text)) { padding: 0 var(--s3); min-width: 0; } }
+.pr-auto { margin: 0; padding: 0 var(--s4); font-size: var(--text-s); }

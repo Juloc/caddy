@@ -21,6 +21,7 @@ The first full release. What is new since 0.5.0, in plain words:
 
 - **Statistics read smaller pieces**: a backlog is read 1 MiB at a time (was 2 MiB) and a piece that runs the statistics out of memory is halved on the next round.
 - **Base copy 2.0.1-dev.7**: the live rows follow base's feed (the time of a row is written by base in the reader's zone); the three red tests of `dev` are fixed in the tests.
+- **Layout pass (phone)**: a route's second line wraps instead of cutting its parts to a few letters; the block lists are one compact row each; Remove, Mine and Block keep their padding; the exempt line reads like the other notes; Statistics shows the first five of paths, slowest and loudest clients on a phone.
 - **A route has one view**: a click on a route opens its page with its facts (Erreichbarkeit, Zustand, letzte Anfragen) on top and the form below; the side panel is gone.
 - **One "Speichern" for a route**: it saves and applies at once and shows the result as a message; "Prüfen und anwenden" stays for many waiting changes.
 - **Delete without a question, with "Rückgängig"**: a route (also several chosen ones), an app (its key works again), a DNS record without a route (taken off the list of changes) and a release of a block; routes and apps stay 30 days in the bin.

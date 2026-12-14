@@ -76,7 +76,7 @@ internal sealed class AutoLine : IComponent
 {
     public void Write(ref Html h)
     {
-        h.Open(Tag.P); h.Class("muted"u8);
+        h.Open(Tag.P); h.Class("muted"u8); h.Class("pr-auto"u8);
         h.T("pr.ex.auto_line"); h.Text(" ");
         string[] keys = ["pr.ex.server", "pr.ex.ddns", "pr.ex.devices"];
         for (var i = 0; i < keys.Length; i++) { if (i > 0) h.Text(", "); h.T(keys[i]); }
