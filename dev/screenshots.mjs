@@ -37,6 +37,11 @@ const SHOTS = {
 for (const [w, h] of [[375, 812], [1280, 900], [1440, 900]]) for (const dark of [false, true]) SHOTS[`routes-w${w}-${dark ? 'dark' : 'light'}`] = [{ w, h, dark, full: true }, '/routes'];
 SHOTS['routes-w1280-scrolled-light'] = [{ w: 1280, h: 900, dark: false, scroll: true }, '/routes'];
 
+// the widget "Proxy status" at the three tile sizes (172 px a cell on a desk; 360 px high for 2x2) and the notifications with a Caddy warning
+for (const dark of [false, true]) for (const [size, w, h] of [['1x1', 172, 172], ['2x1', 356, 172], ['2x2', 356, 360]]) SHOTS[`widget-status-${size}-${dark ? 'dark' : 'light'}`] = [{ w, h, dark }, `/widgets/status?size=${size}`];
+for (const dark of [false, true]) SHOTS[`notifications-w375-${dark ? 'dark' : 'light'}`] = [{ w: 375, h: 812, dark }, '/notifications'];
+SHOTS['notifications-wide-light'] = [{ w: 1440, h: 900, dark: false }, '/notifications'];
+
 const port = 9300 + Math.floor(Math.random() * 500);
 const profile = mkdtempSync(join(tmpdir(), 'caddy-shots-'));
 const chrome = spawn(process.env.CHROMIUM || 'chromium', ['--headless=new', '--no-sandbox', '--hide-scrollbars', '--disable-gpu', '--force-device-scale-factor=1',
