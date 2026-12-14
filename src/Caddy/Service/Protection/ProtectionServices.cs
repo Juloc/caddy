@@ -126,7 +126,7 @@ public sealed class RemoveTrusted(BlockService blocks) : Service<AddressIn, None
 
 // ---------- shield: block lists and countries
 
-public sealed record ShieldView(IReadOnlyList<ShieldListView> Lists, ShieldCountryView Country, IReadOnlyList<CatalogEntry> Catalog, IReadOnlyList<string> Continents, bool DevFixtures, bool ApplyBlocked);
+public sealed record ShieldView(IReadOnlyList<ShieldListView> Lists, ShieldCountryView Country, IReadOnlyList<CatalogEntry> Catalog, IReadOnlyList<string> Continents, bool DevFixtures, bool ApplyBlocked, int AbroadPaths = 0);
 
 [ServiceEndpoint("GET", "/api/shield")]
 [Tool]
@@ -138,9 +138,10 @@ public sealed class ReadShield(ShieldService shield, ShieldApplier applier, Sett
         // everything the status needs travels in ONE trip over the request's connection (the first read of a list that is not in memory yet takes its networks with it)
         var batch = c.Sql.Batch();
         var reads = shield.AddReads(batch);
+        var abroad = batch.Add("select count(*)::int from routes r join domains d on d.id = r.domain_id where r.enabled and d.enabled and r.abroad_path is not null and not r.home_only", r => r.GetInt32(0));   // the paths the country rule lets a POST through
         await batch.RunAsync(c.Ct);
         var s = await shield.StatusAsync(reads, rules, c.Ct);
-        return new ShieldView(s.Lists, s.Country, s.Catalog, s.Continents, s.DevFixtures, applier.Blocked);
+        return new ShieldView(s.Lists, s.Country, s.Catalog, s.Continents, s.DevFixtures, applier.Blocked, abroad.Items.FirstOrDefault());
     }
 }
 

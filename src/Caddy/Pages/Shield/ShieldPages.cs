@@ -263,6 +263,12 @@ internal sealed class CountriesBody(ShieldView view, FormState state, bool canWr
         if (canWrite) { Choices(ref h, c); Facts(ref h, c); }
         else { Facts(ref h, c); }
         h.Open(Tag.P); h.Class("sh-small"u8); h.T("sh.never"); h.Close(Tag.P);
+        if (view.AbroadPaths > 0 && c.Mode != "off")
+        {
+            h.Open(Tag.P); h.Class("sh-small"u8);
+            h.Open(Tag.A); h.Set(Attr.Href, "/routes"); h.Plural("sh.abroad", view.AbroadPaths); h.Close(Tag.A);
+            h.Close(Tag.P);
+        }
         ShieldWords.Credit(ref h);
     }
 

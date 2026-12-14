@@ -20,6 +20,7 @@ internal static class RouteFactsView
             h.Open(Tag.Dl); h.Class("rt-facts"u8);
             Row(ref h, "rt.col.health", static (ref Html h, RouteNode n) => Health.Write(ref h, n.Target, h.Context.Now, true));
             Row(ref h, "rt.col.state", RoutesPage.State);
+            if (n.Route?.AbroadPath is { Length: > 0 } abroad) Row(ref h, "rt.abroad.fact", (ref Html h, RouteNode _) => { h.Open(Tag.Span); h.Class("mono"u8); h.Text(abroad); h.Close(Tag.Span); h.Text(" "); Badge.Write(ref h, "rt.abroad.tag", "warn"); });
             h.Close(Tag.Dl);
             Recent(ref h);
         }
