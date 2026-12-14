@@ -33,6 +33,9 @@ const SHOTS = {
   'overview-phone-dark': [PHONE, '/overview'],
   'routes-phone-dark': [PHONE, '/routes'],
 };
+// the routes list at 375, 1280 and 1440 (light and dark), whole page; and one viewport-only picture scrolled to the bottom (the sidebar stays: it is sticky)
+for (const [w, h] of [[375, 812], [1280, 900], [1440, 900]]) for (const dark of [false, true]) SHOTS[`routes-w${w}-${dark ? 'dark' : 'light'}`] = [{ w, h, dark, full: true }, '/routes'];
+SHOTS['routes-w1280-scrolled-light'] = [{ w: 1280, h: 900, dark: false, scroll: true }, '/routes'];
 
 const port = 9300 + Math.floor(Math.random() * 500);
 const profile = mkdtempSync(join(tmpdir(), 'caddy-shots-'));
@@ -61,6 +64,8 @@ async function shoot(name, [view, path]) {
   await send('Page.navigate', { url: BASE + path }, s); await sleep(4000);   // the live parts fill in
   const wide = await evalIn(s, 'document.documentElement.scrollWidth - innerWidth');
   if (wide > 0) console.log(`WARNING ${name}: the page is ${wide}px wider than the window`);
+  if (view.full) await send('Emulation.setDeviceMetricsOverride', { width: view.w, height: await evalIn(s, 'document.documentElement.scrollHeight'), deviceScaleFactor: 1, mobile: false }, s);
+  if (view.scroll) { await evalIn(s, '(document.querySelector("main")?.scrollTo?.(0, 1e6), window.scrollTo(0, 1e6), [...document.querySelectorAll("*")].filter((e) => e.scrollHeight > e.clientHeight + 50 && /(auto|scroll)/.test(getComputedStyle(e).overflowY)).forEach((e) => e.scrollTo(0, 1e6)))'); await sleep(500); }
   const { data } = await send('Page.captureScreenshot', { format: 'png' }, s);
   const raw = join(profile, name + '.png'); writeFileSync(raw, Buffer.from(data, 'base64'));
   mkdirSync(OUT, { recursive: true });
