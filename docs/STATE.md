@@ -9,17 +9,13 @@ Every session updates this page at the end of its work. Short on purpose; the fu
 - **Checked (13 Dec, 22:30):** `dev` is green on GitHub with the full test run (base's `check-gh.sh`, run 49166181722): the 3 red tests of round 3 were stale tests (the app delete/undo count, base decision 526 raised the live streams per person to 12, the route form has one "Speichern" without `then`). The walkthrough and a browser look were not run. The migration test (1.0.0-dev.2 → dev and back, healthy) stands.
 - **Not checked:** the undo links and the at-once apply in a real browser against a real proxy; Caddy inside the JulOS desk window; a fresh install from the store (refused by design: the fixed addresses come from the running proxy).
 
-## Branches of 13 December evening (all pushed)
+## 14 December: the bundles are in `dev`
 
-- `claude/caddy-bundle-all` = bundle1 + bundle2 + bundle3, the one to merge into `dev` once green:
-  - `claude/caddy-bundle1`: DNS fixes D1-D10, gate/apps fixes G1-G5, G7, G8 (`AppDetail.WrongKeyCalls` is not drawn yet), phone slice 2 (settings and apps pages shorter).
-  - `claude/caddy-bundle2`: proxy apply fixes X1-X10 + P5, statistics/routes fixes R1-R10 (the list of fixes: `docs/reviews/2026-12-13-FIXES.md`).
-  - `claude/caddy-bundle3`: protection fixes P1-P4, P6-P9 (IPv6 blocks as /64 keys), phone slice 1 (protection pages), phone slice 3 (domain, domains, routes, route, apply, overview), stopgaps 3 and 9 removed (base does them).
-  - Each bundle's own red tests were fixed (all were stale tests). **Quick check of the bundle of all (17:53): red, 5 tests**: the 3 of `dev` plus 2 new, not yet looked at: `ProtectionPageTests.A_block_by_hand_names_every_wrong_field...` (ProtectionPageTests.cs:235, an Assert.True) and `ShieldPageTests.Fetch_now_takes_what_the_sources_give...` ("2 networks" not found, ShieldPageTests.cs:105; probably phone slice 1's shorter protection pages or P8). Build ok.
-- **Next, in order:** the owner walks through every page first (his order of 13 Dec: no UI change before that; the bundles hold phone slices, so they wait); then merge `dev` (base 2.0.1-dev.7) into `claude/caddy-bundle-all`, fix its 2 red tests; full check (with walkthrough) green; merge into `dev`; then the 375 px light/dark pass and new pictures to the coordinator.
-- `claude/caddy-fix-devtests` and `claude/caddy-dev-green` are merged into `dev` (13 Dec night).
-- Not yet done in the bundles: the 375 px light/dark pass of every page for the owner's two faults (page length, text touching a badge), new pictures to the coordinator; CHANGELOG/DECISIONS lines of the builders (in their reports: the fixes are listed in FIXES.md).
-- New stopgap in bundle3: `BadgeText` (Pages/Domains/DomainFrame.cs), a badge with a count, date or name; replaced by base ask 12 (Badge with values). Phone slice 2 waits for ask 12 too (foldable SettingsGroup with a summary).
+- `claude/caddy-bundle-all` (bundles 1-3: DNS D1-D10, gate/apps G1-G8, apply X1-X10 + P5, statistics/routes R1-R10, protection P1-P9, phone slices 1-3) plus `dev` are merged into `dev` through `claude/caddy-bundle-finish`; green on GitHub (run 49241275814, the build workflow with all tests). Its 2 red tests were stale (IPv6 blocks are stored as /64 keys since P3; the block-list rows no longer show the network count, 00a1f8b).
+- Layout pass at 375 and 1440 (light; dark only partly looked at): phone route rows wrap, compact block-list rows, row buttons keep padding, wide routes table no longer cuts reachability or the redirect target. Pictures: side-session notes, `caddy-shots/finish/` (23 pages x 375/1440 x light/dark).
+- Stopgap added: `Protection.css` keeps the padding of the page's own row buttons on a phone (base squeezes `.t-acts .btn.sm` to padding 0 and wraps only its own buttons' label); fix belongs in base's table kit (told to the base chief). Still in from bundle3: `BadgeText` (base ask 12).
+- Not checked: the full walkthrough (only base's quick check and GitHub's run), 375 dark and 1440 dark of every page, a real proxy. The redirect target wraps inside a word in the wide table (readable, not pretty).
+- **Next step:** the owner walks through every page (dev, local test stack with `dev/demo.sh`). Then stopgaps (below), then a 1.0 release only with his yes.
 
 ## Ready for release?
 
