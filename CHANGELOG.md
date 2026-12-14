@@ -6,6 +6,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 The first full release. What is new since 0.5.0, in plain words:
 
+- Base 2.0.1-dev.12: a phone row button with a plain word keeps its padding (base decision 741); Caddy's own override in Protection.css is gone.
 - **A new look and a phone-friendly app.** Quieter pages, a menu at the side (a short bar with "More" on the phone), sign-in in two steps, light and dark, German and English.
 - **Routes show whether the service answers.** A dot and a short text per route ("answers, 12 ms", "does not answer, since 14 min."), a filter for services that are down, and a note on the overview.
 - **Routes in one view.** A list that stays readable on every screen, search that also finds the target, a side panel with the last requests of a host, switched-off routes in grey, and "Undo" after deleting a route you made by hand.
