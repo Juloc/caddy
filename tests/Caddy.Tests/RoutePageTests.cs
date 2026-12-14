@@ -264,7 +264,7 @@ public class RoutePageTests
         Assert.Contains("<dialog class=\"sheet as-page size-l\"", html);
         Assert.Contains("<div class=\"sheet-cols\">", html);
         Assert.Contains("action=\"/routes/new\"", html);
-        Assert.Contains("name=\"then\" value=\"apply\"", html); Assert.Contains("name=\"then\" value=\"save\"", html);
+        Assert.DoesNotContain("name=\"then\"", html);   // one "Speichern" that applies at once (round 3): no split button; a script or test posts then=save to only save
         Assert.Contains("value=\"wiki\"", html);
         Assert.Contains($"<option value=\"{d}\" selected>example.com</option>", html);
         // several wrong fields at once: the status is 422, each is named at its field, what was typed stays

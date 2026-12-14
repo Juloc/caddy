@@ -20,7 +20,7 @@ public sealed class AccessLogReader(StatsStore stats, ProtectionService protecti
     /// <summary>The passive signal for the target check: per host the requests, the upstream errors and the last good answer of the last 15 minutes, in memory.</summary>
     public HostActivity Activity { get; } = hostActivity ?? new HostActivity(clock);
     /// <summary>Bytes of log per cycle (at most): small batches keep the peak of memory low during a backlog (measured: 8 MiB peaks near 400 MB, 2 MiB near 310 MB).</summary>
-    public int MaxBatch { get; init; } = 2 << 20;
+    public int MaxBatch { get; init; } = 1 << 20;   // about 1,700 lines of a typical log
     /// <summary>The wait between two cycles while a backlog lasts (never a tight loop).</summary>
     public TimeSpan BacklogPause { get; init; } = TimeSpan.FromMilliseconds(300);
 
@@ -85,7 +85,7 @@ public sealed class AccessLogReader(StatsStore stats, ProtectionService protecti
                 catch (DuckDB.NET.Data.DuckDBException e) when (e.Message.Contains("Out of Memory", StringComparison.OrdinalIgnoreCase))
                 {
                     // a piece of backlog over many days can exceed the statistics' memory ceiling; the same piece again would fail for ever: take half next round
-                    _batch = Math.Max(MinBatch, (_batch > 0 ? _batch : MaxBatch) / 2);
+                    _batch = NextBatch(_batch > 0 ? _batch : MaxBatch, MaxBatch, failed: true);
                     throw;
                 }
                 catch (Exception e) when (e is DuckDB.NET.Data.DuckDBException or InvalidOperationException or IOException)
@@ -97,7 +97,7 @@ public sealed class AccessLogReader(StatsStore stats, ProtectionService protecti
                 }
                 if (!writeFailed)
                 {
-                    if (_batch > 0 && _batch < MaxBatch) _batch = Math.Min(MaxBatch, _batch * 2);   // after a success grow back step by step
+                    if (_batch > 0 && _batch < MaxBatch) _batch = NextBatch(_batch, MaxBatch, failed: false);   // after a success grow back step by step
                     Today.Add(events.Select(e => e with { Host = stats.HostFor(e.Host) }));
                 }
             }
@@ -146,6 +146,8 @@ public sealed class AccessLogReader(StatsStore stats, ProtectionService protecti
     private int _batch;   // 0: MaxBatch; smaller after a round failed for memory
     /// <summary>Never below two lines of the longest allowed size: a smaller batch could not hold one whole line and the reader would stall for good.</summary>
     public const int MinBatch = 2 * LogTail.MaxLine;
+    /// <summary>The next batch size: half after an out-of-memory failure (never below MinBatch), double after a success (never above max).</summary>
+    public static int NextBatch(int current, int max, bool failed) => failed ? Math.Max(MinBatch, current / 2) : Math.Min(max, current * 2);
     private bool _checkHead = true;   // the first cycle after a start compares the file's head too, later cycles only its length
 
     protected override async Task ExecuteAsync(CancellationToken stop)
