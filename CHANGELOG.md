@@ -6,6 +6,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 The first full release. What is new since 0.5.0, in plain words:
 
+- Routes: one path of a route can be reachable from abroad, for a signed webhook such as a deploy hook (advanced fold, "Reachable from abroad"). Only a POST to exactly that path skips the country rule; the block list still applies. The route page shows it with a tag, the apply preview names it, and Protection says how many paths there are. Migration 029.
 - Routes: a redirect target no longer breaks inside a word or a {placeholder} (it breaks after a slash, dot, question mark or ampersand, or before a placeholder).
 - Routes: the list shows a state only when it tells something ("Off" or "Waiting"); a route that is on and applied shows no green "Active" beside "does not answer". The route's own page still shows the state.
 - Base 2.0.1-dev.12: a phone row button with a plain word keeps its padding (base decision 741); Caddy's own override in Protection.css is gone.
