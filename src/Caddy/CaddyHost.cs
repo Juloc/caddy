@@ -7,6 +7,7 @@ using Base.Web;
 using Caddy.Apps;
 using Caddy.Dns;
 using Caddy.Gate;
+using Caddy.Notify;
 using Caddy.Protection;
 using Caddy.Proxy;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -54,6 +55,10 @@ public static class CaddyHost
         ],
         // the gate and the door of the apps are own doors: the proxy proves itself with the gate secret, an app with its key; the session cookie never counts there (SEC-07)
         Doors = [GateEndpoints.Door, AppEndpoints.Door],
+        // warnings (a target that does not answer, a certificate in trouble) go through the base's outbox to the hub (CONTRACT-04) and the base's bell and push (SHELL-05): Logic/Notify/NotifyRound.cs
+        SendsHubMessages = true,
+        // the widget "Proxy status" for the desk and a phone's home (SHELL-04): a part of the app at /widgets/status (Pages/Widgets/StatusWidget.cs)
+        Widgets = [new("status", new Localized("Proxy status", "Proxy-Status"), [WidgetSize.Small, WidgetSize.Wide, WidgetSize.Large], Pages.StatusWidget.Address, "proxy.read")],
         // "Afterwards you go on to {host}" under the sign-in card of a visit the gate sent away: the host is what this server checked, found by the nonce (Gate/GateVisits.cs), never read from the address
         SignInHost = Caddy.Gate.GateVisits.HostFor,
     };
@@ -160,6 +165,8 @@ public static class CaddyHost
         services.AddSingleton<TargetProbes>();
         services.AddSingleton<TargetView>();
         services.TryAddSingleton<ITargetProber, TcpTargetProber>();
+        services.AddSingleton<NotifyRound>();
+        services.AddHostedService<NotifyBackground>();
         services.AddSingleton<TargetProbeBackground>();
         services.AddHostedService(sp => sp.GetRequiredService<TargetProbeBackground>());
         // the apps of the family (milestone 7): the grants, the door with its limits, and the one worker that applies what the apps asked

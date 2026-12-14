@@ -23,4 +23,11 @@ public sealed class TargetView(TargetProbes probes, HostActivity activity, TimeP
             if (TargetRules.Combine(RouteKinds.Proxy, probes.Get(r.Target), activity.Get(r.Host), now).State == TargetState.Down) ids.Add(r.Id);
         return ids;
     }
+
+    /// <summary>What the notices need per probed route: its state and, when it does not answer, since when (the probe's first failure of this outage).</summary>
+    public IReadOnlyList<(ProbedRoute Route, TargetStatus Status)> States()
+    {
+        var now = clock.GetUtcNow();
+        return [.. probes.Routes.Select(r => (r, TargetRules.Combine(RouteKinds.Proxy, probes.Get(r.Target), activity.Get(r.Host), now)))];
+    }
 }
