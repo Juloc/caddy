@@ -10,6 +10,7 @@ The first full release. What is new since 0.5.0, in plain words:
 - Routes: one path of a route can be reachable from abroad, for a signed webhook such as a deploy hook (advanced fold, "Reachable from abroad"). Only a POST to exactly that path skips the country rule; the block list still applies. The route page shows it with a tag, the apply preview names it, and Protection says how many paths there are. Migration 029.
 - Routes: a redirect target no longer breaks inside a word or a {placeholder} (it breaks after a slash, dot, question mark or ampersand, or before a placeholder).
 - Routes: the list shows a state only when it tells something ("Off" or "Waiting"); a route that is on and applied shows no green "Active" beside "does not answer". The route's own page still shows the state.
+- Base 2.0.1-dev.13: the "A new version is ready" note is gone; a new version arrives by itself at the next page load (base decision 742).
 - Base 2.0.1-dev.12: a phone row button with a plain word keeps its padding (base decision 741); Caddy's own override in Protection.css is gone.
 - **A new look and a phone-friendly app.** Quieter pages, a menu at the side (a short bar with "More" on the phone), sign-in in two steps, light and dark, German and English.
 - **Routes show whether the service answers.** A dot and a short text per route ("answers, 12 ms", "does not answer, since 14 min."), a filter for services that are down, and a note on the overview.
