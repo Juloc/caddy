@@ -62,6 +62,9 @@ public static class Changes
         var oldRoutes = (before?.Routes ?? []).ToDictionary(r => r.Id);
         foreach (var r in after.Routes.Where(r => r.Enabled && r.Kind == RouteKinds.Custom && domains.TryGetValue(r.DomainId, out var d) && d.Enabled))
             if (!oldRoutes.TryGetValue(r.Id, out var o) || o.CustomText != r.CustomText || !o.Enabled) list.Add(new("route.custom", ProxyValidator.HostOf(domains[r.DomainId], r)));
+        // a path that a POST may reach from abroad, new or changed: the country rule skips it (the block list does not)
+        foreach (var r in after.Routes.Where(r => r.Enabled && r.AbroadPath is { Length: > 0 } && !r.HomeOnly && domains.TryGetValue(r.DomainId, out var d) && d.Enabled))
+            if (!oldRoutes.TryGetValue(r.Id, out var o) || o.AbroadPath != r.AbroadPath || !o.Enabled) list.Add(new("route.abroad", ProxyValidator.HostOf(domains[r.DomainId], r) + r.AbroadPath));
         // one host with protected and unprotected routes: protection by path prefix is only as strong as the upstream's reading of paths
         foreach (var g in after.Routes.Where(r => r.Enabled && domains.TryGetValue(r.DomainId, out var d) && d.Enabled).GroupBy(r => ProxyValidator.HostOf(domains[r.DomainId], r)))
             if (g.Any(r => r.Protected) && g.Any(r => !r.Protected)) list.Add(new("host.mixed", g.Key));
