@@ -117,8 +117,6 @@ table.shown = {n} shown
 number.strip = Numbers
 
 # the installable app (1.0 step 6a): the offer that a new version waits, in the module that registers the worker
-pwa.update = A new version is ready.
-pwa.update_now = Update
 
 # a page that moves on by itself (GoOn)
 goon.title = One moment

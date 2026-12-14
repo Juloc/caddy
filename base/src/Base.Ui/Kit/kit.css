@@ -697,12 +697,6 @@ body:has(.action-bar, .float-bar, .selection-bar) .toasts { bottom: calc(var(--p
 .status-line .icon { width: 16px; height: 16px; flex: none; }
 .status-line .quiet-link { min-height: var(--touch); margin-block: -10px; margin-inline: 0 -8px; color: var(--accent-ink); font-weight: 700; }
 
-/* the note that a new version waits (pwa.js): in the flow, first in the main part, so it covers nothing; the text wraps, the buttons keep their size */
-.update-note { display: flex; align-items: center; gap: var(--s2); margin-bottom: var(--s3); padding: var(--s2) var(--s2) var(--s2) var(--s4); border-radius: var(--r-m); background: var(--accent-soft); color: var(--on-accent-soft); font-size: var(--text-s); }
-.update-note-text { flex: 1 1 auto; min-width: 0; }
-.update-note .btn { flex: none; }
-.update-note-close { font-size: var(--text-l); line-height: 1; }
-
 /* ---------- bars above the content (0.4): the action bar is a white card (radius 14), centred above the menu on a phone and at the bottom of the content on a wide screen;
  * the selection bar is dark and takes its place while rows are selected. floatBar() is the same bar. ---------- */
 .action-bar, .float-bar {
