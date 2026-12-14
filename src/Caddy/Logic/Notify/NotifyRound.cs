@@ -26,12 +26,11 @@ public sealed class NotifyRound(NpgsqlDataSource db, HubMessages messages, Notif
     public async Task RunAsync(DateTimeOffset now, CancellationToken ct)
     {
         var told = (await db.QueryAsync("select key, told_on from notify_told", r => (Key: r.GetString(0), On: r.GetFieldValue<DateOnly>(1)), ct)).ToDictionary(x => x.Key, x => x.On, StringComparer.Ordinal);
-        var words = texts.For(null);
-        await TargetsAsync(now, told, words, ct);
-        await CertificatesAsync(now, told, words, ct);
+        await TargetsAsync(now, told, ct);
+        await CertificatesAsync(now, told, ct);
     }
 
-    private async Task TargetsAsync(DateTimeOffset now, Dictionary<string, DateOnly> told, TextSet words, CancellationToken ct)
+    private async Task TargetsAsync(DateTimeOffset now, Dictionary<string, DateOnly> told, CancellationToken ct)
     {
         var states = targets.States();
         foreach (var (route, status) in states)
@@ -41,10 +40,10 @@ public sealed class NotifyRound(NpgsqlDataSource db, HubMessages messages, Notif
             if (call == TargetCall.Nothing) continue;
             var link = "/routes/" + route.Id.ToString("D");
             var host = route.Host;
-            var notice = call == TargetCall.Down
+            Notice Make(TextSet words) => call == TargetCall.Down
                 ? new Notice("caddy.target", "danger", Cut(Say(words, "notify.down.title", ("host", host)), HubMessage.MaxTitle), Say(words, "notify.down.body"), link, key, key)
                 : new Notice("caddy.target", "ok", Cut(Say(words, "notify.back.title", ("host", host)), HubMessage.MaxTitle), Say(words, "notify.back.body"), link, key, Cut(key + ":" + now.ToString("yyyyMMddHHmm", CultureInfo.InvariantCulture), HubMessage.MaxDedupe));
-            await TryTellAsync(key, NotifyRules.Day(now), now, notice, forget: call == TargetCall.Back, ct);
+            await TryTellAsync(key, NotifyRules.Day(now), now, Make, forget: call == TargetCall.Back, ct);
         }
         // a route that is gone (deleted, switched off, its domain switched off) takes its open outage with it, silently; an empty list is an app that has not probed yet, never "all gone"
         if (probes.Routes.Count == 0) return;
@@ -52,7 +51,7 @@ public sealed class NotifyRound(NpgsqlDataSource db, HubMessages messages, Notif
         foreach (var key in told.Keys.Where(k => k.StartsWith(Down, StringComparison.Ordinal) && !live.Contains(k))) await ForgetAsync(key, ct);
     }
 
-    private async Task CertificatesAsync(DateTimeOffset now, Dictionary<string, DateOnly> told, TextSet words, CancellationToken ct)
+    private async Task CertificatesAsync(DateTimeOffset now, Dictionary<string, DateOnly> told, CancellationToken ct)
     {
         var snapshot = await store.SnapshotAsync(ct);
         var rows = await certificates.ListAsync(ct, snapshot);
@@ -71,21 +70,22 @@ public sealed class NotifyRound(NpgsqlDataSource db, HubMessages messages, Notif
             var domain = snapshot.Domains.Where(d => row.Subject.Equals(d.Name, StringComparison.OrdinalIgnoreCase) || row.Subject.EndsWith("." + d.Name, StringComparison.OrdinalIgnoreCase)).OrderByDescending(d => d.Name.Length).FirstOrDefault();
             var link = domain is null ? "/domains" : "/domains/" + domain.Id.ToString("D");
             var days = Math.Max(0, row.DaysLeft ?? 0);
-            var notice = call == CertCall.Expired
+            Notice Make(TextSet words) => call == CertCall.Expired
                 ? new Notice("caddy.cert", "danger", Cut(Say(words, "notify.cert.expired.title", ("host", row.Subject)), HubMessage.MaxTitle), Say(words, "notify.cert.expired.body"), link, Cut(key, NotificationRules.MaxKey), Cut(key + ":" + NotifyRules.Day(now).ToString("yyyyMMdd", CultureInfo.InvariantCulture), HubMessage.MaxDedupe))
                 : new Notice("caddy.cert", "warn", Cut(Say(words, "notify.cert.soon.title", ("host", row.Subject)), HubMessage.MaxTitle), Plural(words, "notify.cert.soon.body", days), link, Cut(key, NotificationRules.MaxKey), Cut(key + ":" + NotifyRules.Day(now).ToString("yyyyMMdd", CultureInfo.InvariantCulture), HubMessage.MaxDedupe));
-            await TryTellAsync(key, NotifyRules.Day(now), now, notice, forget: false, ct);
+            await TryTellAsync(key, NotifyRules.Day(now), now, Make, forget: false, ct);
         }
         foreach (var key in told.Keys.Where(k => k.StartsWith(Cert, StringComparison.Ordinal) && !seen.Contains(k))) await ForgetAsync(key, ct);
     }
 
-    private async Task TryTellAsync(string key, DateOnly day, DateTimeOffset now, Notice notice, bool forget, CancellationToken ct)
+    private async Task TryTellAsync(string key, DateOnly day, DateTimeOffset now, Func<TextSet, Notice> make, bool forget, CancellationToken ct)
     {
         try
         {
-            if (!await WriteAsync(key, day, now, notice, forget, ct)) return;
-            foreach (var person in await AdminsAsync(ct))
+            if (!await WriteAsync(key, day, now, make(texts.For(null)), forget, ct)) return;   // the hub has one text per message: the default language
+            foreach (var (person, language) in await AdminsAsync(ct))
             {
+                var notice = make(texts.For(language));   // the bell and the push speak the person's language
                 try { await notifier.SendAsync(person, new NotificationDraft(notice.Kind, notice.Title, notice.Body, notice.Link, notice.Level, notice.Key), ct); }
                 catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning("A notice could not be sent to a person ({Type}).", e.GetType().Name); }   // never the text
             }
@@ -113,8 +113,8 @@ public sealed class NotifyRound(NpgsqlDataSource db, HubMessages messages, Notif
     }
 
     /// <summary>Everybody who holds Caddy's role admin and can sign in.</summary>
-    private async Task<List<Guid>> AdminsAsync(CancellationToken ct) =>
-        [.. await db.QueryAsync("select id from users where state = $1 and $2 = any(roles) order by id", r => r.GetGuid(0), ct, PersonState.Active, Roles.Admin)];
+    private async Task<List<(Guid Id, string? Language)>> AdminsAsync(CancellationToken ct) =>
+        [.. await db.QueryAsync("select u.id, (select value #>> '{}' from user_settings where user_id = u.id and key = 'lang') from users u where u.state = $1 and $2 = any(u.roles) order by u.id", r => (r.GetGuid(0), r.IsDBNull(1) ? null : r.GetString(1)), ct, PersonState.Active, Roles.Admin)];
 
     private static string Say(TextSet words, string key, params (string Name, string Value)[] values)
     {

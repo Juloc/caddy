@@ -66,8 +66,8 @@ public sealed class StatusWidget(ReadStatusWidget read) : Widget
         private void List(ref Html h)
         {
             var rows = new List<IComponent>();
-            foreach (var host in data.Down) rows.Add(new Base.Ui.ListRow(new Lead(Ic.Alert, "d"), new Text(host), new T("widget.row_down")) { Danger = true });
-            foreach (var c in data.Certs) rows.Add(new Base.Ui.ListRow(new Lead(Ic.Lock, null), new Text(c.Subject), c.Expired ? new T("cert.state.expired") : new Count("cert.days_left", c.DaysLeft)));
+            foreach (var host in data.Down) rows.Add(new Base.Ui.ListRow(new Lead(Ic.Alert, "d"), new Text(host), null, new T("widget.row_down")) { Danger = true });
+            foreach (var c in data.Certs) rows.Add(new Base.Ui.ListRow(new Lead(Ic.Lock, null), new Text(c.Subject), null, c.Expired ? new T("cert.state.expired") : new Count("cert.days_left", c.DaysLeft)));
             if (rows.Count == 0) { Certs(ref h); return; }
             new RowList(rows.Take(Rows)) { Variant = ListVariant.Dense }.Write(ref h);
             if (rows.Count > Rows) { h.Open(Tag.P); h.Class("muted small"u8); h.Plural("widget.more", rows.Count - Rows); h.Close(Tag.P); }
