@@ -15,7 +15,9 @@ Every session updates this page at the end of its work. Short on purpose; the fu
 - Layout pass at 375 and 1440 (light; dark only partly looked at): phone route rows wrap, compact block-list rows, row buttons keep padding, wide routes table no longer cuts reachability or the redirect target. Pictures: side-session notes, `caddy-shots/finish/` (23 pages x 375/1440 x light/dark).
 - Stopgap added: `Protection.css` keeps the padding of the page's own row buttons on a phone (base squeezes `.t-acts .btn.sm` to padding 0 and wraps only its own buttons' label); fix belongs in base's table kit (told to the base chief). Still in from bundle3: `BadgeText` (base ask 12).
 - Not checked: the full walkthrough (only base's quick check and GitHub's run), 375 dark and 1440 dark of every page, a real proxy. The redirect target wraps inside a word in the wide table (readable, not pretty).
-- **Next step:** the owner walks through every page (dev, local test stack with `dev/demo.sh`). Then stopgaps (below), then a 1.0 release only with his yes.
+- **Next slice (the coordinator's look at routes-p-light and routes-w1280-light, 14 Dec):** (1) wide: the sidebar panel ends at about 900 px while the page goes on; it should fill the height or be sticky (probably base's shell: then a base branch, C-14); (2) phone: the "Sign-in required" filter chip is cut at the right edge; chips wrap or scroll with a visible fade (base chips?); (3) the redirect target breaks as "https://blog.example.org{uri" + "}": keep `{uri}` together or shorten with an ellipsis and show it whole on the route page; (4) phone rows: red "does not answer" beside a green "Active" reads as a contradiction; say "On" (the route is switched on) or show only the switch. Then new pictures of these pages to the coordinator.
+- Base branch `claude/kit-row-buttons` (base repo): a phone row button with a plain word keeps its padding; when base tags it, sync Caddy and drop the override in `Protection.css`.
+- **Then:** the owner walks through every page (dev, local test stack with `dev/demo.sh`). Then stopgaps (below), then a 1.0 release only with his yes.
 
 ## Ready for release?
 
