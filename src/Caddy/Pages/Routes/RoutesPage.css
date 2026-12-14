@@ -55,7 +55,7 @@ body:has(.side-panel) .rt-list .table.rich th.c-w-m { width: 16rem; }   /* the w
 .rt-list .table.rich td .rt-health-text, .rt-list .table.rich td .rt-target { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: normal; }
 .rt-list .table.rich td .rt-dot { margin-top: 5px; }
 .rt-list .t-explorer .table.rich td.c-col { overflow: visible; text-overflow: clip; white-space: normal; }
-.rt-list .table.rich td .rt-health-text, .rt-list .table.rich td .rt-health-text { text-wrap: balance; overflow-wrap: break-word; }
+.rt-list .table.rich td .rt-health-text { text-wrap: balance; overflow-wrap: break-word; }
 /* the State column shows only a pill: it gives its room to health and target (the table's own widths are 16 rem for it) */
 @container t-table (min-width: 800px) { .rt-list .t-explorer .table.rich th.c-state, .rt-list .t-explorer .table.rich td.c-state { width: 9rem; } }
 /* a redirect target breaks only between its parts (after / ? & . and before a {placeholder}), never inside a word or a {placeholder}; a single part longer than the cell is the last resort and breaks (the Url parts in RoutesPage.cs) */
