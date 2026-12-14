@@ -6,6 +6,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 The first full release. What is new since 0.5.0, in plain words:
 
+- **Caddy tells you when something is wrong.** A target that has not answered for 5 minutes and a certificate that is expired or has fewer than 14 days left reach every administrator in the bell and on the phone, and JulOS collects them; one warning per outage, one "answers again", a certificate at most once a day. A new widget "Proxy status" (small, wide, large) shows the same for the desk.
 - Routes: one path of a route can be reachable from abroad, for a signed webhook such as a deploy hook (advanced fold, "Reachable from abroad"). Only a POST to exactly that path skips the country rule; the block list still applies. The route page shows it with a tag, the apply preview names it, and Protection says how many paths there are. Migration 029.
 - Routes: a redirect target no longer breaks inside a word or a {placeholder} (it breaks after a slash, dot, question mark or ampersand, or before a placeholder).
 - Routes: the list shows a state only when it tells something ("Off" or "Waiting"); a route that is on and applied shows no green "Active" beside "does not answer". The route's own page still shows the state.

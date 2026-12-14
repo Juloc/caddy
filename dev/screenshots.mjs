@@ -42,6 +42,10 @@ const route = await idAfter('/routes', '/routes/');
 SHOTS['route-edit-1024x768-light'] = [{ w: 1024, h: 768, dark: false }, `/routes/${route}`];
 SHOTS['route-edit-1024x768-end-light'] = [{ w: 1024, h: 768, dark: false, scroll: true }, `/routes/${route}`];
 SHOTS['route-edit-375-end-light'] = [{ w: 375, h: 812, dark: false, scroll: true }, `/routes/${route}`];
+// the widget "Proxy status" at the three tile sizes (172 px a cell on a desk; 360 px high for 2x2) and the notifications with a Caddy warning
+for (const dark of [false, true]) for (const [size, w, h] of [['1x1', 172, 172], ['2x1', 356, 172], ['2x2', 356, 360]]) SHOTS[`widget-status-${size}-${dark ? 'dark' : 'light'}`] = [{ w, h, dark }, `/widgets/status?size=${size}`];
+for (const dark of [false, true]) SHOTS[`notifications-w375-${dark ? 'dark' : 'light'}`] = [{ w: 375, h: 812, dark }, '/notifications'];
+SHOTS['notifications-wide-light'] = [{ w: 1440, h: 900, dark: false }, '/notifications'];
 
 const port = 9300 + Math.floor(Math.random() * 500);
 const profile = mkdtempSync(join(tmpdir(), 'caddy-shots-'));

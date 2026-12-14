@@ -117,3 +117,32 @@ public sealed class RecheckProxy(ProxyLive live) : Service<None, None>
         return ValueTask.FromResult<Result<None>>(default(None));
     }
 }
+
+/// <summary>The state the widget "Proxy status" shows: how many targets are asked, the hosts that do not answer and the certificates that run out (expired, or in the page's warning state), the most urgent first.</summary>
+public sealed record StatusWidgetData(int Targets, IReadOnlyList<string> Down, IReadOnlyList<StatusCert> Certs);
+
+public sealed record StatusCert(string Subject, int DaysLeft, bool Expired);
+
+/// <summary>The data of the widget at <c>/widgets/status</c>: the target view (memory) and the stored certificate checks (one batch, one trip, like the overview); host names only, no address.</summary>
+[NoTool("the state of the widget tile; the overview reads cover it")]
+public sealed class ReadStatusWidget(TargetView targets, TimeProvider clock) : Service<None, StatusWidgetData>
+{
+    public override ServiceInfo Info => new(Op.Read, "proxy.read", Area.Admin);   // host names
+
+    protected override async ValueTask<Result<StatusWidgetData>> Run(Call<None> c)
+    {
+        var now = clock.GetUtcNow();
+        var batch = c.Sql.Batch();
+        var certs = batch.Add($"select {DomainQueries.CertColumns} from certificate_checks c order by c.subject limit {ReadOverview.CertRows}", DomainQueries.Cert);
+        var settings = batch.Add(DomainQueries.SettingsSql, DomainQueries.Setting);
+        await batch.RunAsync(c.Ct);
+        var (warn, critical) = DomainQueries.Days(settings.Items);
+        var trouble = certs.Items.Select(x => DomainQueries.Row(x, now, warn, critical))
+            .Where(r => r.State is CertificateRules.Warning or CertificateRules.Critical or CertificateRules.Expired && r.NotAfter is not null)
+            .OrderBy(r => r.NotAfter).ThenBy(r => r.Subject, StringComparer.Ordinal)
+            .Select(r => new StatusCert(r.Subject, Math.Max(0, r.DaysLeft ?? 0), r.State == CertificateRules.Expired)).ToList();
+        var states = targets.States();
+        var down = states.Where(s => s.Status.State == TargetState.Down).Select(s => s.Route.Host).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+        return new StatusWidgetData(states.Count, down, trouble);
+    }
+}
