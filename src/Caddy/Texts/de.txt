@@ -1701,3 +1701,7 @@ widget.certs_ok = Zertifikate sind in Ordnung
 widget.row_down = Antwortet nicht
 widget.more.one = 1 weiteres
 widget.more.other = {n} weitere
+notify.down_n.title = {n} Ziele antworten nicht
+notify.back_n.title = {n} Ziele antworten wieder
+notify.cert_n.title = {n} Zertifikate brauchen Aufmerksamkeit
+notify.group.more = {hosts} und {n} weitere

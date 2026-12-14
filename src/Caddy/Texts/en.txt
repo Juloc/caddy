@@ -1701,3 +1701,7 @@ widget.certs_ok = Certificates are fine
 widget.row_down = Does not answer
 widget.more.one = 1 more
 widget.more.other = {n} more
+notify.down_n.title = {n} targets do not answer
+notify.back_n.title = {n} targets answer again
+notify.cert_n.title = {n} certificates need attention
+notify.group.more = {hosts} and {n} more

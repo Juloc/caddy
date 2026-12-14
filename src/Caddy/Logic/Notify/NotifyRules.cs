@@ -43,6 +43,14 @@ public static class NotifyRules
         return (end - now).TotalDays < CertDays ? CertCall.RunsOut : CertCall.Nothing;
     }
 
+    /// <summary>When a round has this many things to tell of one sort (a server or a network that is down takes many targets at once), they are ONE notice, not one each.</summary>
+    public const int GroupFrom = 3;
+
+    /// <summary>How many names the notice of a group lists before "and n more".</summary>
+    public const int NamedInGroup = 3;
+
+    public static bool Grouped(int count) => count >= GroupFrom;
+
     /// <summary>The day of a moment, in UTC (the "once a day" counts in the same day everywhere).</summary>
     public static DateOnly Day(DateTimeOffset at) => DateOnly.FromDateTime(at.UtcDateTime);
 }
