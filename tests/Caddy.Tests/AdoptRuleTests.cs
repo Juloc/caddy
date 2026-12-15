@@ -72,16 +72,59 @@ public class AdoptRuleTests
     [Theory]
     [InlineData("192.0.2.10:8090", true)]
     [InlineData("docker-host:8090", true)]
+    [InlineData(":8090", true)]
+    [InlineData(":0", false)]
+    [InlineData(":70000", false)]
+    [InlineData(":08090", false)]
+    [InlineData(":", false)]
+    [InlineData(":80a", false)]
     [InlineData("192.0.2.10", false)]
     [InlineData("192.0.2.10:0", false)]
     [InlineData("192.0.2.10:70000", false)]
     [InlineData("192.0.2.10:08090", false)]
-    [InlineData(":8090", false)]
     [InlineData("a b:80", false)]
     [InlineData("/run/admin.sock:80", false)]
     [InlineData("", false)]
     public void The_same_as_address_is_checked_like_an_upstream_and_may_be_an_address(string sameAs, bool valid) =>
         Assert.Equal(valid, InstallerRules.Parse(new InstallerBody("todo:8080", "internet", null, true, sameAs), []) is not null);
+
+    [Theory]
+    [InlineData("10.0.0.5", true)]
+    [InlineData("172.16.0.5", true)]
+    [InlineData("fd00::5", true)]
+    [InlineData("host.docker.internal", true)]
+    [InlineData("Host.Docker.Internal", true)]
+    [InlineData("172.32.0.1", false)]          // outside 172.16/12
+    [InlineData("192.169.0.1", false)]
+    [InlineData("192.0.2.10", false)]          // public
+    [InlineData("127.0.0.1", false)]           // loopback
+    [InlineData("::1", false)]
+    [InlineData("localhost", false)]
+    [InlineData("docker-host", false)]         // a host name
+    [InlineData("pages.example.com", false)]
+    [InlineData("2001:db8::1", false)]
+    public void A_port_only_same_as_matches_only_a_private_address_or_the_docker_host_name(string upstream, bool matches)
+    {
+        var a = Adopt(Hand(upstream: upstream, port: 8090), Ask(sameAsHost: "", sameAsPort: 8090));
+        Assert.Equal(matches, a.Ok);
+        if (matches) Assert.Equal("same_as", a.Basis); else Assert.Equal("held_by_hand", a.Why);
+        Assert.False(Adopt(Hand(upstream: upstream, port: 8091), Ask(sameAsHost: "", sameAsPort: 8090)).Ok);   // another port never
+    }
+
+    [Fact]
+    public void The_port_only_form_keeps_every_other_limit()
+    {
+        var hand = Hand(upstream: "10.0.0.5", port: 8090);
+        var ask = Ask(sameAsHost: "", sameAsPort: 8090);
+        Assert.True(Adopt(hand, ask).Ok);
+        Assert.False(Adopt(hand with { Protected = true }, ask).Ok);
+        Assert.False(Adopt(hand with { HomeOnly = true }, ask).Ok);
+        Assert.False(Adopt(hand with { UpstreamTls = true }, ask).Ok);
+        Assert.Equal("held_by_app", Adopt(hand, ask, new WorldRoute(Host, Other)).Why);
+        var two = AppRules.Adopt(Grant(), "todo-2.example.com", ask, World(hand with { Host = "todo-2.example.com" }, new WorldRoute("todo-2.example.com", null)), Now);
+        Assert.False(two.Ok);                                                                               // never another label than the plain name
+        Assert.Equal((Host, true), (Propose(World(hand), ask).Host, Propose(World(hand), ask).Adopt));     // the proposal knows it too
+    }
 
     [Fact]
     public void The_proposal_knows_same_as_and_the_plain_name_check_leaves_the_alternatives_out()

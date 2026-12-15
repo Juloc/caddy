@@ -369,4 +369,31 @@ public sealed class AdoptFlowTests : IClassFixture<TestDb>
         var answer = (RouteAnswer)(await _service.PutAsync(who, "todo.example.com", body.Protected!.Value, default)).Body!;   // ... and the app path is only handed the protected flag
         Assert.Equal(("name_unavailable", "held_by_hand"), (answer.Reason, answer.Why));
     }
+
+    [Fact]
+    public async Task A_port_only_same_as_takes_a_route_to_a_private_address_on_that_port_and_nothing_else()
+    {
+        await Setup();
+        var route = await HandRoute(upstream: "10.0.0.5", port: 8090);
+        var (grant, key) = await MakeInstaller();
+        var who = await Who(key);
+        Assert.Equal("held_by_hand", ((RouteAnswer)(await Put(who, Body(sameAs: ":8091"))).Body!).Why);        // another port
+        Assert.Null(await MadeBy(route));
+        var yes = (ProposalAnswer)(await _service.ProposalAsync(who, "todo", default, new("todo:8080", "internet", null, true, ":8090"))).Body!;
+        Assert.Equal(("todo.example.com", true), (yes.Host, yes.Adopt));
+        Assert.Equal(201, (await Put(who, Body(sameAs: ":8090"))).Status);
+        Assert.Equal(grant.Id, await MadeBy(route));
+        Assert.Equal("todo", await _t.Db.ScalarAsync<string>("select upstream_host from routes where id = $1", default, route));
+        // a public address, a host name and loopback on the same port are not the machine
+        foreach (var other in new[] { "192.0.2.10", "docker-host", "127.0.0.1" })
+        {
+            var label = "x" + other.Replace(".", "");
+            var r = await HandRoute(label: label, upstream: other, port: 8090);
+            var answer = (RouteAnswer)(await Put(who, Body(sameAs: ":8090"), label + ".example.com")).Body!;
+            Assert.Equal(("name_unavailable", "held_by_hand"), (answer.Reason, answer.Why));
+            Assert.Null(await MadeBy(r));
+        }
+        foreach (var bad in new[] { ":0", ":70000", ":08090", ":" })
+            Assert.Equal(400, (await Put(who, Body(sameAs: bad))).Status);
+    }
 }

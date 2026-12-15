@@ -56,12 +56,33 @@ public static class InstallerRules
         if (body.SameAs is not null)
         {
             var c = body.SameAs.LastIndexOf(':');
-            if (body.SameAs.Length > 80 || c <= 0 || c == body.SameAs.Length - 1) return null;
+            if (body.SameAs.Length > 80 || c < 0 || c == body.SameAs.Length - 1) return null;
             var (h, pt) = (body.SameAs[..c], body.SameAs[(c + 1)..]);
-            if (pt.Length > 5 || pt[0] == '0' || !pt.All(char.IsAsciiDigit) || !int.TryParse(pt, out samePort) || samePort > 65535 || !ProxyValidator.IsUpstreamHost(h)) return null;
+            // ":8090" (no host) is the port-only form: the Docker app knows the published port, not the machine's address (SameAsHost "" says so)
+            if (pt.Length > 5 || pt[0] == '0' || !pt.All(char.IsAsciiDigit) || !int.TryParse(pt, out samePort) || samePort > 65535 || h.Length > 0 && !ProxyValidator.IsUpstreamHost(h)) return null;
             sameHost = h.ToLowerInvariant();
         }
         return new InstallerAsk(name, number, body.Reach == Home, prot, body.Adopt == true, sameHost, samePort);
+    }
+
+    /// <summary>The Docker host's gateway name: the owner's route may name it for a published port.</summary>
+    public const string DockerHostName = "host.docker.internal";
+
+    /// <summary>
+    /// Does the owner's upstream host look like "this machine on the LAN" for a port-only <c>same_as</c>: an IP literal of a private range (IPv4 10/8, 172.16/12, 192.168/16; IPv6 fc00::/7) or <see cref="DockerHostName"/>. A host name, a public address and loopback never do.
+    /// </summary>
+    public static bool IsLanHost(string? host)
+    {
+        if (host is null) return false;
+        if (string.Equals(host, DockerHostName, StringComparison.OrdinalIgnoreCase)) return true;
+        if (!IPAddress.TryParse(host, out var ip)) return false;
+        var b = ip.GetAddressBytes();
+        return ip.AddressFamily switch
+        {
+            System.Net.Sockets.AddressFamily.InterNetwork => b[0] == 10 || b[0] == 172 && (b[1] & 0xF0) == 16 || b[0] == 192 && b[1] == 168,
+            System.Net.Sockets.AddressFamily.InterNetworkV6 => (b[0] & 0xFE) == 0xFC,
+            _ => false,
+        };
     }
 
     private static readonly Regex Suffixed = new("-[2-9]$", RegexOptions.CultureInvariant);

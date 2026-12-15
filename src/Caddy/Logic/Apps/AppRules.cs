@@ -107,7 +107,8 @@ public static class AppRules
         if (hand.UpstreamPort == ask.UpstreamPort && string.Equals(hand.UpstreamHost, ask.UpstreamHost, StringComparison.OrdinalIgnoreCase)) return new("same_upstream", null);
         // (a') the installer says that the owner's address (the Docker host and a published port) reaches the same container: only for the app's plain name, and not for a route that speaks tls to its target (the PUT cannot say that)
         var label = host[..^(domain.Name.Length + 1)];
-        if (ask.SameAsHost is not null && InstallerRules.IsPlainName(label) && !hand.UpstreamTls && hand.UpstreamPort == ask.SameAsPort && string.Equals(hand.UpstreamHost, ask.SameAsHost, StringComparison.OrdinalIgnoreCase)) return new("same_as", null);
+        if (ask.SameAsHost is not null && InstallerRules.IsPlainName(label) && !hand.UpstreamTls && hand.UpstreamPort == ask.SameAsPort
+            && (ask.SameAsHost.Length == 0 ? InstallerRules.IsLanHost(hand.UpstreamHost) : string.Equals(hand.UpstreamHost, ask.SameAsHost, StringComparison.OrdinalIgnoreCase))) return new("same_as", null);
         if (hand.DownSince is { } since && now - since >= StaleAfter) return new("stale", null);
         return No(AppReasons.HeldByHand);
     }
