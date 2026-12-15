@@ -6,7 +6,7 @@ namespace Caddy.Apps;
 public sealed record GrantRule(Guid Id, bool Enabled, string Mode, IReadOnlyList<Guid> DomainIds, IReadOnlyList<string> Patterns, bool AnyName, int MaxRoutes, int NewNamesPerDay, string Kind = GrantKinds.App);
 
 /// <summary>A host of a route that exists (live, asked or switched off) and who made it: null = the owner, by hand. A wildcard route is written "*.example.com".</summary>
-public sealed record WorldRoute(string Host, Guid? MadeBy);
+public sealed record WorldRoute(string Host, Guid? MadeBy, string? Upstream = null);
 
 /// <summary>
 /// Everything besides the grant that an ask depends on: the domains, every route host, the owner's reserved labels, how many routes the grant holds already
@@ -47,7 +47,7 @@ public static class AppRules
     public const int SingleCertsPerDay = 5;
 
     /// <summary>The reason an ask is refused, or null when it is fine. Order: invalid_host, grant_disabled, not_in_grant, domain_disabled, mode_not_allowed, name_not_allowed, limit_reached, name_unavailable.</summary>
-    public static string? Check(GrantRule grant, string host, bool wantProtected, AppWorld world)
+    public static string? Check(GrantRule grant, string host, bool wantProtected, AppWorld world, string? upstream = null)
     {
         // 1 the shape of the name: lower case, no port, no wildcard, not the apex, exactly one label before the domain
         if (host != host.ToLowerInvariant() || !ProxyValidator.IsDomainName(host)) return AppReasons.InvalidHost;
@@ -70,7 +70,9 @@ public static class AppRules
         var held = world.Routes.Any(r => r.Host == host && r.MadeBy == grant.Id);
         if (!held)
         {
-            if (world.InUse >= grant.MaxRoutes || world.NewNamesToday >= grant.NewNamesPerDay) return AppReasons.LimitReached;
+            // a move (an installer's new host for an upstream it holds a route for already) is free: one route more for the moment, no new-name slot (ARCHITECTURE.md, section 13)
+            var move = IsMove(grant, upstream, world.Routes);
+            if (world.InUse >= grant.MaxRoutes + (move ? 1 : 0) || !move && world.NewNamesToday >= grant.NewNamesPerDay) return AppReasons.LimitReached;
             if (domain.CertPlan == "single" && world.NewSingleCertNamesToday >= SingleCertsPerDay) return AppReasons.LimitReached;
         }
         // 8 taken (by the owner, by another app, covered by a wildcard route of the owner, the name of any domain of the installation) or reserved: one answer for all of it,
@@ -80,6 +82,13 @@ public static class AppRules
             if (r.MadeBy != grant.Id && (r.Host == host || WildcardCovers(r.Host, host))) return AppReasons.NameUnavailable;
         return null;
     }
+
+    /// <summary>
+    /// Is a PUT for a new host a move of an address (ARCHITECTURE.md, section 13)? Only for an installer's ask: the same grant holds <b>exactly one</b> route with that upstream (host without case, and port). With two it holds the old and the new one already:
+    /// no further exception, one move at a time. Pure: the same rule is applied again under the grant's lock in <see cref="AppStore.PutRouteAsync"/>.
+    /// </summary>
+    public static bool IsMove(GrantRule grant, string? upstream, IEnumerable<WorldRoute> routes) =>
+        grant.Kind == GrantKinds.Installer && upstream is not null && routes.Count(r => r.MadeBy == grant.Id && string.Equals(r.Upstream, upstream, StringComparison.OrdinalIgnoreCase)) == 1;
 
     /// <summary>A hand route whose target Caddy's probe has not seen answer for this long may be taken over (decision, DECISIONS.md: a day is a deliberate outage, not a restart or a short fault).</summary>
     public static readonly TimeSpan StaleAfter = TimeSpan.FromHours(24);

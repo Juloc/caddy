@@ -48,11 +48,17 @@ internal static class AppFormView
         if (!existing)
             fields.Add(new El(Tag.Div, new ChoiceTiles("mode", "ap.mode", state, [new Tile("public", "ap.mode.public", "ap.mode.public.line"), new Tile("protected", "ap.mode.protected", "ap.mode.protected.line")], "public")).Class("ap-for-app"));
         // the three limits are rarely changed: one closed fold whose line says them (routes at once / new names a day / changes a day)
-        var (max, fresh, changes) = (state.Value("maxRoutes", (g?.MaxRoutes ?? 20).ToString()), state.Value("newNamesPerDay", (g?.NewNamesPerDay ?? 20).ToString()), state.Value("changesPerDay", (g?.ChangesPerDay ?? 100).ToString()));
-        fields.Add(new FoldCard("ap.limits",
+        // a new grant leaves them empty: the service fills in the defaults of the kind chosen above (an app 20 / 20 / 100, an installer 100 / 30 / 100); an existing one shows what it has
+        var (max, fresh, changes) = (state.Value("maxRoutes", g?.MaxRoutes.ToString() ?? ""), state.Value("newNamesPerDay", g?.NewNamesPerDay.ToString() ?? ""), state.Value("changesPerDay", g?.ChangesPerDay.ToString() ?? ""));
+        var (app, inst) = (GrantDefaults.App, GrantDefaults.Installer);
+        List<IComponent> limits =
+        [
             new FormControl("maxRoutes", "ap.max_routes", state, ControlKind.Number, start: max).Range("1", "1000").Hints(inputmode: "numeric"),
             new FormControl("newNamesPerDay", "ap.new_per_day", state, ControlKind.Number, start: fresh).Range("1", "1000").Hints(inputmode: "numeric"),
-            new FormControl("changesPerDay", "ap.changes_per_day", state, ControlKind.Number, start: changes).Range("1", "5000").Hints(inputmode: "numeric")) { SubText = $"{max} / {fresh} / {changes}" });
+            new FormControl("changesPerDay", "ap.changes_per_day", state, ControlKind.Number, start: changes).Range("1", "5000").Hints(inputmode: "numeric"),
+        ];
+        if (!existing) limits.Add(new El(Tag.P, new Say("ap.limits.hint_new", ("app", $"{app.MaxRoutes} / {app.NewNamesPerDay} / {app.ChangesPerDay}"), ("installer", $"{inst.MaxRoutes} / {inst.NewNamesPerDay} / {inst.ChangesPerDay}"))).Class("field-hint"));
+        fields.Add(new FoldCard("ap.limits", [.. limits]) { SubText = existing ? $"{max} / {fresh} / {changes}" : $"{app.MaxRoutes} / {app.NewNamesPerDay} / {app.ChangesPerDay} · {inst.MaxRoutes} / {inst.NewNamesPerDay} / {inst.ChangesPerDay}" });
         return new DialogCard(titleKey, closeHref, deleteHref is null ? [new Form(action, [.. fields]) { Id = FormId }] : [new Form(action, [.. fields]) { Id = FormId }, new Form(deleteHref) { Id = "delete-form", Layout = "" }],
             deleteHref is null ? [] : [new Button("common.delete", ButtonKind.QuietDanger) { FormId = "delete-form", IconName = Ic.Trash }],
             [new LinkButton(closeHref, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button(existing ? "common.save" : "ap.connect", ButtonKind.Primary) { IconName = Ic.Check, FormId = FormId }], 'l');

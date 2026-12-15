@@ -46,9 +46,9 @@ public sealed class InstallerFlowTests : IClassFixture<TestDb>
         await _t.Db.ExecAsync("insert into domains (id, name, cert_plan, challenge) values ($1, 'example.com', 'single', 'http')", default, _example);
     }
 
-    private async Task<(GrantView Grant, string Key)> MakeInstaller(string[]? patterns = null, int max = 20)
+    private async Task<(GrantView Grant, string Key)> MakeInstaller(string[]? patterns = null, int max = 20, int perDay = 20, int changes = 100, string name = "installer")
     {
-        var made = await _store.CreateAsync(new GrantInput("installer", "Installation", null, null, false, "any", [_example], patterns ?? [], patterns is null, max, 20, 100, GrantKinds.Installer));
+        var made = await _store.CreateAsync(new GrantInput(name, "Installation", null, null, false, "any", [_example], patterns ?? [], patterns is null, max, perDay, changes, GrantKinds.Installer));
         Assert.True(made.Ok, made.Error?.Code);
         return made.Value;
     }
@@ -139,6 +139,87 @@ public sealed class InstallerFlowTests : IClassFixture<TestDb>
         Assert.Equal(1, await _t.Db.ScalarAsync<long>("select count(*) from routes", default));
         Assert.Equal(1, await _t.Db.ScalarAsync<long>("select count(*) from app_audit where result = 'created'", default));
         Assert.Equal(2, await _t.Db.ScalarAsync<long>("select count(*) from app_audit where result = 'changed'", default));
+    }
+
+    // ---------- a move of an address (ARCHITECTURE.md, section 13)
+
+    private Task<DoorResult> Put(AppPrincipal who, string host, string upstream) => _service.PutInstallerAsync(who, host, new InstallerBody(upstream, "internet", null), default);
+
+    private static string? Reason(DoorResult r) => ((RouteAnswer)r.Body!).Reason;
+
+    [Fact]
+    public async Task A_move_at_the_maximum_succeeds_with_one_route_more_and_a_second_new_host_is_refused()
+    {
+        await Setup();
+        var (_, key) = await MakeInstaller(max: 2);
+        var who = await Who(key);
+        Assert.Equal(201, (await Put(who, "ai-2.example.com", "ai:8080")).Status);
+        Assert.Equal(201, (await Put(who, "todo.example.com", "todo:8080")).Status);
+        // the grant is full: another upstream is refused
+        Assert.Equal("limit_reached", Reason(await Put(who, "notes.example.com", "notes:8080")));
+        // the same upstream on a new host is a move: the new route first, the count is the maximum plus one for the moment
+        var moved = await Put(who, "ai.example.com", "ai:8080");
+        Assert.Equal((201, null), (moved.Status, Reason(moved)));
+        Assert.Equal(3, await _t.Db.ScalarAsync<long>("select count(*) from routes where made_by = $1", default, who.Grant.Id));
+        Assert.Equal(1, await _t.Db.ScalarAsync<long>("select count(*) from app_audit where result = 'moved'", default));
+        // still full for anything else, a second new host of another upstream is refused while the move stands
+        Assert.Equal("limit_reached", Reason(await Put(who, "notes.example.com", "notes:8080")));
+        // the old route goes: back to normal (the apply deletes the row; here the row is deleted as the apply does)
+        Assert.Equal(202, (await _service.DeleteAsync(who, "ai-2.example.com", default)).Status);
+        await _t.Db.ExecAsync("delete from routes where removal_asked", default);
+        Assert.Equal("limit_reached", Reason(await Put(who, "notes.example.com", "notes:8080")));   // 2 of 2 again, the maximum holds
+        Assert.Equal(2, await _t.Db.ScalarAsync<long>("select count(*) from routes where made_by = $1", default, who.Grant.Id));
+    }
+
+    [Fact]
+    public async Task A_move_uses_no_new_name_slot_but_one_change_of_the_day()
+    {
+        await Setup();
+        var (_, key) = await MakeInstaller(max: 50, perDay: 2, changes: 3);
+        var who = await Who(key);
+        Assert.Equal(201, (await Put(who, "a.example.com", "a:80")).Status);
+        Assert.Equal(201, (await Put(who, "b.example.com", "b:80")).Status);
+        // two new names of two are used; a third new name is refused, a move is not
+        Assert.Equal("limit_reached", Reason(await Put(who, "c.example.com", "c:80")));
+        Assert.Equal(201, (await Put(who, "a2.example.com", "a:80")).Status);
+        Assert.Equal(2, await _t.Db.ScalarAsync<long>("select count(*) from app_audit where result = 'created'", default));
+        // it was the third change of three: the next move is refused (a move counts as a change)
+        Assert.Equal("limit_reached", Reason(await Put(who, "b2.example.com", "b:80")));
+        Assert.Equal(3, (await _store.ChangesTodayAsync(who.Grant.Id)).Changes);
+    }
+
+    [Fact]
+    public async Task A_third_route_with_the_same_upstream_is_not_free()
+    {
+        await Setup();
+        var (_, key) = await MakeInstaller(max: 2);
+        var who = await Who(key);
+        await Put(who, "a.example.com", "a:80");
+        await Put(who, "b.example.com", "b:80");
+        Assert.Equal(201, (await Put(who, "a2.example.com", "a:80")).Status);                    // the move
+        Assert.Equal("limit_reached", Reason(await Put(who, "a3.example.com", "a:80")));        // a second one is no move: it holds two routes of that upstream
+        Assert.Equal(3, await _t.Db.ScalarAsync<long>("select count(*) from routes where made_by = $1", default, who.Grant.Id));
+    }
+
+    [Fact]
+    public async Task The_migration_raises_the_old_installer_pair_and_leaves_what_the_owner_set_and_the_apps_alone()
+    {
+        await Setup();
+        var (low, _) = await MakeInstaller(max: 5, perDay: 5, changes: 20, name: "docker");
+        var (own, _) = await MakeInstaller(max: 7, perDay: 9, changes: 20, name: "other");
+        var (half, _) = await MakeInstaller(max: 5, perDay: 9, changes: 20, name: "half");
+        var (high, _) = await MakeInstaller(max: 5, perDay: 5, changes: 250, name: "busy");
+        var app = (await _store.CreateAsync(new GrantInput("pages", "Pages", "up", 9000, false, "public", [_example], [], true, 5, 5, 20))).Value.Grant;
+        var sql = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "../../../../../src/Caddy/Migrations/031_installer_limits.sql"));
+        await _t.Db.ExecAsync(sql, default);
+        async Task<(int, int, int)> Of(Guid id) => (await _t.Db.ScalarAsync<int>("select max_routes from app_grants where id = $1", default, id), await _t.Db.ScalarAsync<int>("select new_names_per_day from app_grants where id = $1", default, id), await _t.Db.ScalarAsync<int>("select changes_per_day from app_grants where id = $1", default, id));
+        Assert.Equal((100, 30, 60), await Of(low.Id));
+        Assert.Equal((7, 9, 20), await Of(own.Id));
+        Assert.Equal((5, 9, 20), await Of(half.Id));
+        Assert.Equal((100, 30, 250), await Of(high.Id));          // the changes of a day are only raised when below 60
+        Assert.Equal((5, 5, 20), await Of(app.Id));
+        await _t.Db.ExecAsync(sql, default);                       // twice is the same
+        Assert.Equal((100, 30, 60), await Of(low.Id));
     }
 
     [Fact]

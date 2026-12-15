@@ -74,7 +74,7 @@ public sealed class AppService(AppStore store, AppLimiter limiter, AppApplier ap
         var grant = await store.FindRowAsync(who.Grant.Id, ct) ?? who.Grant;
         // the owner's route on that host is only looked at when the installer said "adopt" (its label is the first one of the name)
         var world = await store.WorldAsync(grant, await settings.ReadAsync(ct), await revisions.LiveDataAsync(ct), ct, ask is { Adopt: true } ? host.Split('.')[0] : null, DownSince);
-        var reason = AppRules.Check(grant.Rule, host, wantProtected, world);
+        var reason = AppRules.Check(grant.Rule, host, wantProtected, world, ask?.Upstream);
         if (reason == AppReasons.InvalidHost) return Invalid(host, wantProtected);
         var held = world.Routes.Any(r => r.Host == host && r.MadeBy == grant.Id);
         string? why = null;
@@ -116,7 +116,7 @@ public sealed class AppService(AppStore store, AppLimiter limiter, AppApplier ap
             case AppStore.PutResult.Unchanged: return new(200, await StateOfAsync(grant, host, ct), "unchanged", host);
             default:
                 applier.Poke();
-                return new(result == AppStore.PutResult.Created ? 201 : 200, await StateOfAsync(grant, host, ct), null, host);   // the audit row was written with the change
+                return new(result is AppStore.PutResult.Created or AppStore.PutResult.Moved ? 201 : 200, await StateOfAsync(grant, host, ct), null, host);   // the audit row was written with the change
         }
     }
 

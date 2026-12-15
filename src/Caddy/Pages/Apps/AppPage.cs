@@ -82,7 +82,7 @@ public sealed class AppPage(ReadApp read) : Page
         page.Action(new LinkButton($"/apps/{g.Id}/edit", "common.edit", ButtonKind.Quiet) { IconName = Ic.Edit });
         if (!g.Enabled) page.Add(new Notice("warn", new T("ap.is_off")));
         if (_app.Blocked && g.Waiting > 0) page.Add(new Notice("warn", new T("ap.blocked")));
-        page.Add(new Card("ap.may", new AppMay(g, true, false), new FoldCard("ap.technical", new AppMay(g, false, true))));
+        page.Add(new Card("ap.may", new AppMay(g, true, false, (_app.NewNamesToday, _app.ChangesToday)), new FoldCard("ap.technical", new AppMay(g, false, true))));
         page.Add(new El(Tag.H2, new T("ap.routes")).Class("section-title"));
         page.Add(new Table<AppRoute>(_app.Routes, RouteColumns, "ap.no_routes") { LabelKey = "ap.routes", Empty = new EmptyState(Ic.Globe, "ap.no_routes") });
         if (_app.MoreRoutes) page.Add(new Notice("", new Say("ap.more_routes", ("n", ReadApp.MaxRoutes.ToString()))));
@@ -94,8 +94,8 @@ public sealed class AppPage(ReadApp read) : Page
     }
 
     /// <summary>The facts of the grant, in the card of the page.</summary>
-    private sealed class AppMay(GrantView g, bool basics, bool technical) : IComponent
+    private sealed class AppMay(GrantView g, bool basics, bool technical, (int NewNames, int Changes)? today = null) : IComponent
     {
-        public void Write(ref Html h) => AppsPage.May(ref h, g, basics, technical);
+        public void Write(ref Html h) => AppsPage.May(ref h, g, basics, technical, today);
     }
 }

@@ -3,6 +3,12 @@ using Caddy.Proxy;
 
 namespace Caddy.Apps;
 
+/// <summary>The limits a new grant gets when the owner leaves them empty. Migration 031 raised the installer grants that still had the old low values to these.</summary>
+public sealed record GrantDefaults(int MaxRoutes, int NewNamesPerDay, int ChangesPerDay)
+{
+    public static readonly GrantDefaults App = new(20, 20, 100), Installer = new(100, 30, 100);
+}
+
 /// <summary>What the services of the grants check before the store is asked (moved as it was from the 0.x endpoints).</summary>
 internal static class GrantChecks
 {
@@ -28,9 +34,11 @@ internal static class GrantChecks
         else if (patterns.Any(p => !AppRules.IsValidPattern(p))) v.Fail("patterns", Validator.NotValid);   // a bare '*' is the separate tick
         var anyName = b.AnyName ?? false;
         if (patterns.Count == 0 && !anyName) v.Fail("patterns", Validator.Required);
-        var max = v.Int("maxRoutes", b.MaxRoutes ?? 20, 1, 1000);
-        var perDay = v.Int("newNamesPerDay", b.NewNamesPerDay ?? 20, 1, 1000);
-        var changes = v.Int("changesPerDay", b.ChangesPerDay ?? 100, 1, 5000);
+        // an installer holds one route per store app (and more later): its defaults are wider than an app's (ARCHITECTURE.md, section 13)
+        var d = installer ? GrantDefaults.Installer : GrantDefaults.App;
+        var max = v.Int("maxRoutes", b.MaxRoutes ?? d.MaxRoutes, 1, 1000);
+        var perDay = v.Int("newNamesPerDay", b.NewNamesPerDay ?? d.NewNamesPerDay, 1, 1000);
+        var changes = v.Int("changesPerDay", b.ChangesPerDay ?? d.ChangesPerDay, 1, 5000);
         return v.Error is { } e ? (null, e) : (new GrantInput(name, label, installer ? null : host, installer ? null : port, app && (b.UpstreamTls ?? false), mode, ids, patterns, anyName, max, perDay, changes, kind), null);
     }
 }

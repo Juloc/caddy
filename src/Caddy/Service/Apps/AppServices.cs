@@ -17,7 +17,7 @@ public sealed record AppList(Page<GrantView> Apps, bool Blocked);
 /// <summary>One route of an app (or a host it asked for and was refused) in the words of its state.</summary>
 public sealed record AppRoute(string Host, bool Protected, string State, string? Reason, DateTimeOffset Since, bool Home = false, string? Upstream = null);
 
-public sealed record AppDetail(GrantView Grant, IReadOnlyList<AppRoute> Routes, bool MoreRoutes, IReadOnlyList<AuditRow> Audit, bool Blocked, int WrongKeyCalls = 0);
+public sealed record AppDetail(GrantView Grant, IReadOnlyList<AppRoute> Routes, bool MoreRoutes, IReadOnlyList<AuditRow> Audit, bool Blocked, int WrongKeyCalls = 0, int NewNamesToday = 0, int ChangesToday = 0);
 
 public sealed record AppDomainChoice(Guid Id, string Name, string Plan);
 
@@ -98,6 +98,9 @@ public sealed class ReadApp(AppApplier applier, TimeProvider clock) : Service<By
             r => new AuditRow(r.GetInt64(0), r.GetFieldValue<DateTimeOffset>(1), r.GetString(2), r.GetString(3), r.GetString(4), r.TextOrNull(5), r.GetString(6)), c.In.Id);
         // a wrong key is written to the grant whose key id it names, so a stranger could fill the list: those calls are counted, never listed
         var wrong = batch.Add("select count(*) from app_audit where grant_id = $1 and result like 'unauthorized%'", r => r.GetInt64(0), c.In.Id);
+        // the day's use of the limits, counted as the door counts it (a rolling 24 hours of audit rows; a move takes no new-name slot)
+        var today = batch.Add("select count(*) filter (where result in ('created', 'adopted')), count(*) filter (where result in ('created', 'adopted', 'moved', 'changed', 'removing', 'deleted')) from app_audit where grant_id = $1 and at > $2",
+            r => (New: r.GetInt64(0), Changes: r.GetInt64(1)), c.In.Id, clock.GetUtcNow() - TimeSpan.FromDays(1));
         var settings = batch.Add(DomainQueries.SettingsSql, DomainQueries.Setting);
         await batch.RunAsync(c.Ct);
         if (grant.Items.Count == 0) return Error.NotFound();
@@ -116,7 +119,7 @@ public sealed class ReadApp(AppApplier applier, TimeProvider clock) : Service<By
         }
         var hosts = routes.Items.Select(x => x.Row.Host).ToHashSet();
         foreach (var x in refused.Items) if (!hosts.Contains(x.Host)) list.Add(new AppRoute(x.Host, false, AppStates.Refused, x.Reason, x.At));
-        return new AppDetail(g, list, routes.Items.Count > MaxRoutes, audit.Items, blocked, (int)Math.Min(wrong.Items.Single(), int.MaxValue));
+        return new AppDetail(g, list, routes.Items.Count > MaxRoutes, audit.Items, blocked, (int)Math.Min(wrong.Items.Single(), int.MaxValue), (int)Math.Min(today.Items.Single().New, int.MaxValue), (int)Math.Min(today.Items.Single().Changes, int.MaxValue));
     }
 }
 

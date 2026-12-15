@@ -199,6 +199,32 @@ public sealed partial class AppPageTests
     }
 
     [Fact]
+    public async Task The_page_of_an_app_says_each_limit_with_its_use_today_and_the_form_still_edits_them()
+    {
+        var (kit, admin, domain) = await StartAsync();
+        await using var _ = kit;
+        var made = await kit.App.Services.GetRequiredService<AppStore>().CreateAsync(new GrantInput("docker", "Docker", null, null, false, "any", [domain], [], true, 100, 30, 60, GrantKinds.Installer));
+        var grant = made.Value.Grant;
+        await kit.RouteAsync(domain, "ai", host: "ai", madeBy: grant.Id);
+        await kit.RouteAsync(domain, "todo", host: "todo", madeBy: grant.Id);
+        // one new name, one move, one change and an old row (more than a day ago, not counted): 1 new name and 3 changes today
+        await kit.Data.ExecAsync("insert into app_audit (at, grant_id, key_id, address, call, host, result) values (now(), $1, 'k', '192.0.2.5', 'PUT /routes/{host}', 'ai.example.com', 'created'), (now(), $1, 'k', '192.0.2.5', 'PUT /routes/{host}', 'todo.example.com', 'moved'), (now(), $1, 'k', '192.0.2.5', 'PUT /routes/{host}', 'todo.example.com', 'changed'), (now() - interval '30 hours', $1, 'k', '192.0.2.5', 'PUT /routes/{host}', 'old.example.com', 'created')", default, grant.Id);
+        var (response, html) = await kit.VisitAsync($"/apps/{grant.Id}", admin);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var text = Regex.Replace(html, "<[^>]+>", " ");
+        text = Regex.Replace(text, @"\s+", " ");
+        Assert.Contains("Routes 2 of 100", text);
+        Assert.Contains("New names today 1 of 30", text);
+        Assert.Contains("Changes today 3 of 60", text);
+        // they stay editable where they were: the form of the app, in the fold of the limits, with what the grant has
+        var (_, form) = await kit.VisitAsync($"/apps/{grant.Id}/edit", admin);
+        Assert.Contains("name=\"maxRoutes\"", form); Assert.Contains("value=\"100\"", form); Assert.Contains("value=\"30\"", form); Assert.Contains("value=\"60\"", form);
+        // a new grant says what an empty field gets, for both kinds
+        var (_, blank) = await kit.VisitAsync("/apps/new", admin);
+        Assert.Contains("20 / 20 / 100", blank); Assert.Contains("100 / 30 / 100", blank);
+    }
+
+    [Fact]
     public async Task The_page_of_an_app_shows_its_routes_in_the_words_of_their_states_the_hosts_it_was_refused_and_its_last_calls()
     {
         var (kit, admin, domain) = await StartAsync();

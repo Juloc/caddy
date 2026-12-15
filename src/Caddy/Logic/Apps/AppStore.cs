@@ -193,9 +193,9 @@ public sealed class AppStore(NpgsqlDataSource db, SettingsStore settings, TimePr
     {
         var domains = await db.QueryAsync("select id, name, cert_plan, cover_apex, challenge, dns_provider_id, enabled, extra_wildcards from domains order by name",
             r => new DomainData(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetBoolean(3), r.GetString(4), r.IsDBNull(5) ? null : r.GetGuid(5), r.GetBoolean(6), r.GetFieldValue<string[]>(7)), ct);
-        var routes = await db.QueryAsync("select r.id, case when r.label = '' then d.name else r.label || '.' || d.name end, r.made_by from routes r join domains d on d.id = r.domain_id",
-            r => (Id: r.GetGuid(0), Host: r.GetString(1), MadeBy: r.IsDBNull(2) ? (Guid?)null : r.GetGuid(2)), ct);
-        var world = routes.Select(r => new WorldRoute(r.Host, r.MadeBy)).ToList();
+        var routes = await db.QueryAsync("select r.id, case when r.label = '' then d.name else r.label || '.' || d.name end, r.made_by, r.upstream_host, r.upstream_port from routes r join domains d on d.id = r.domain_id",
+            r => (Id: r.GetGuid(0), Host: r.GetString(1), MadeBy: r.IsDBNull(2) ? (Guid?)null : r.GetGuid(2), Upstream: r.IsDBNull(3) || r.IsDBNull(4) ? null : $"{r.GetString(3)}:{r.GetInt32(4)}"), ct);
+        var world = routes.Select(r => new WorldRoute(r.Host, r.MadeBy, r.Upstream)).ToList();
         if (live is not null)
         {
             var known = routes.Select(r => r.Id).ToHashSet();
@@ -204,9 +204,10 @@ public sealed class AppStore(NpgsqlDataSource db, SettingsStore settings, TimePr
             foreach (var r in live.Routes.Where(r => r.Enabled && !known.Contains(r.Id) && liveDomains.ContainsKey(r.DomainId))) world.Add(new WorldRoute(ProxyValidator.HostOf(liveDomains[r.DomainId], r), null));
         }
         var since = clock.GetUtcNow() - TimeSpan.FromDays(1);
-        var created = await db.QueryAsync("select host from app_audit where grant_id = $1 and result in ('created', 'adopted') and at > $2 and host is not null", r => r.GetString(0), ct, grant.Id, since);
+        // a "moved" (the new host of an upstream the grant held already) takes no new-name slot, but its certificate order counts against the authority's limit
+        var created = await db.QueryAsync("select host, result from app_audit where grant_id = $1 and result in ('created', 'adopted', 'moved') and at > $2 and host is not null", r => (Host: r.GetString(0), Moved: r.GetString(1) == "moved"), ct, grant.Id, since);
         var single = domains.Where(d => grant.View.Domains.Any(x => x.Id == d.Id) && d.CertPlan == "single").ToList();
-        return new AppWorld(domains, world, await ReservedAsync(proxy, ct), grant.View.RoutesUsed, created.Count, created.Count(h => AppRules.DomainOf(single, h) is not null), handLabel is null ? null : await HandRoutesAsync(handLabel, live, downSince, ct));
+        return new AppWorld(domains, world, await ReservedAsync(proxy, ct), grant.View.RoutesUsed, created.Count(h => !h.Moved), created.Count(h => AppRules.DomainOf(single, h.Host) is not null), handLabel is null ? null : await HandRoutesAsync(handLabel, live, downSince, ct));
     }
 
     /// <summary>
@@ -261,7 +262,7 @@ public sealed class AppStore(NpgsqlDataSource db, SettingsStore settings, TimePr
 
     // ---------- writing a route for an app
 
-    public enum PutResult { Created, Changed, Unchanged, Taken, RateLimited, LimitReached, GrantDisabled, Adopted }
+    public enum PutResult { Created, Changed, Unchanged, Taken, RateLimited, LimitReached, GrantDisabled, Adopted, Moved }
 
     /// <summary>What the rules judged about a hand route (<see cref="AppRules.Adopt"/>): the basis and the route as it was seen. It is looked at again under the lock; if the route is not exactly that any more, nothing is taken.</summary>
     public sealed record AdoptPlan(string Basis, HandRoute Seen);
@@ -291,7 +292,7 @@ public sealed class AppStore(NpgsqlDataSource db, SettingsStore settings, TimePr
                 await using (var cmd = conn.Cmd(tx, "select id, protected, enabled, removal_asked, upstream_host, upstream_port, home_only from routes where made_by = $1 and domain_id = $2 and label = $3 and path_prefix = '/' for update", grant.Id, domain.Id, label))
                 await using (var r = await cmd.ExecuteReaderAsync(ct))
                     if (await r.ReadAsync(ct)) held = (r.GetGuid(0), r.GetBoolean(1), r.GetBoolean(2), r.GetBoolean(3), r.IsDBNull(4) ? null : r.GetString(4), r.IsDBNull(5) ? (int?)null : r.GetInt32(5), r.GetBoolean(6));
-                var changesToday = (long)(await conn.Cmd(tx, "select count(*) from app_audit where grant_id = $1 and at > $2 and result in ('created', 'adopted', 'changed', 'removing', 'deleted')", grant.Id, since).ExecuteScalarAsync(ct))!;
+                var changesToday = (long)(await conn.Cmd(tx, "select count(*) from app_audit where grant_id = $1 and at > $2 and result in ('created', 'adopted', 'moved', 'changed', 'removing', 'deleted')", grant.Id, since).ExecuteScalarAsync(ct))!;
                 if (held is { } h)
                 {
                     if (h.Protected == wantProtected && h.Enabled && !h.Removing && (ask is null || (h.Host, h.Port, h.Home) == (upHost, upPort, home))) return PutResult.Unchanged;
@@ -307,7 +308,10 @@ public sealed class AppStore(NpgsqlDataSource db, SettingsStore settings, TimePr
                 // a new name: the maximum, the new names of the day and the changes of the day, counted now
                 var inUse = (long)(await conn.Cmd(tx, "select count(*) from routes where made_by = $1", grant.Id).ExecuteScalarAsync(ct))!;
                 var createdToday = (long)(await conn.Cmd(tx, "select count(*) from app_audit where grant_id = $1 and at > $2 and result in ('created', 'adopted')", grant.Id, since).ExecuteScalarAsync(ct))!;
-                if (inUse >= lim.Max || createdToday >= lim.PerDay || changesToday >= lim.ChangesPerDay) return PutResult.LimitReached;
+                // a move: the installer's new host for an upstream it holds exactly one route for already (the old one is deleted next). One route more for the moment, no new-name slot, but a change of the day
+                var move = adopt is null && ask is not null && grant.Kind == GrantKinds.Installer
+                    && (long)(await conn.Cmd(tx, "select count(*) from routes where made_by = $1 and lower(upstream_host) = lower($2) and upstream_port = $3", grant.Id, upHost, upPort).ExecuteScalarAsync(ct))! == 1;
+                if (inUse >= lim.Max + (move ? 1 : 0) || !move && createdToday >= lim.PerDay || changesToday >= lim.ChangesPerDay) return PutResult.LimitReached;
                 if (adopt is not null && ask is not null)
                 {
                     // the owner's route on this host, looked at again under its lock: it must still be exactly what the rules judged (nobody switched it off, changed its target or took it, meanwhile)
@@ -332,9 +336,9 @@ public sealed class AppStore(NpgsqlDataSource db, SettingsStore settings, TimePr
                     values ($1, $2, $3, '/', 'proxy', 0, true, 'inherit', $4, $5, $6, false, true, '', $7, $8, $9)
                     """, ct, Ids.New(), domain.Id, label, upHost, upPort, grant.UpstreamTls, wantProtected, grant.Id, home);
                 await conn.ExecAsync(tx, "delete from app_removed where grant_id = $1 and host = $2", ct, grant.Id, host);
-                await conn.ExecAsync(tx, "insert into app_audit (at, grant_id, key_id, address, call, host, result) values ($1, $2, $3, $4, 'PUT /routes/{host}', $5, 'created')", ct, now, grant.Id, keyId, address, host);
+                await conn.ExecAsync(tx, "insert into app_audit (at, grant_id, key_id, address, call, host, result) values ($1, $2, $3, $4, 'PUT /routes/{host}', $5, $6)", ct, now, grant.Id, keyId, address, host, move ? "moved" : "created");
                 await conn.ExecAsync(tx, "update app_grants set last_call_at = $2 where id = $1", ct, grant.Id, now);
-                return PutResult.Created;
+                return move ? PutResult.Moved : PutResult.Created;
             }, ct);
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation)
@@ -371,7 +375,7 @@ public sealed class AppStore(NpgsqlDataSource db, SettingsStore settings, TimePr
 
     /// <summary>How many changes (new names, changes of protected, deletes) the app made in the last day: the cap of changes per day counts them.</summary>
     public async Task<(long Changes, int Cap)> ChangesTodayAsync(Guid grantId, CancellationToken ct = default) =>
-        (await db.ScalarAsync<long>("select count(*) from app_audit where grant_id = $1 and at > $2 and result in ('created', 'adopted', 'changed', 'removing', 'deleted')", ct, grantId, clock.GetUtcNow() - TimeSpan.FromDays(1)),
+        (await db.ScalarAsync<long>("select count(*) from app_audit where grant_id = $1 and at > $2 and result in ('created', 'adopted', 'moved', 'changed', 'removing', 'deleted')", ct, grantId, clock.GetUtcNow() - TimeSpan.FromDays(1)),
          await db.ScalarAsync<int>("select changes_per_day from app_grants where id = $1", ct, grantId));
 
     /// <summary>

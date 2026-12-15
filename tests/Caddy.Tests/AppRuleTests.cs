@@ -50,6 +50,51 @@ public class AppRuleTests
     public void The_ask_is_checked_in_the_order_of_the_contract(string host, bool wantProtected, string? expected) =>
         Assert.Equal(expected, AppRules.Check(Grant(), host, wantProtected, World()));
 
+    // ---------- a move of an address (ARCHITECTURE.md, section 13)
+
+    private static GrantRule Installer(int max = 2, int perDay = 2) => new(G, true, "any", [Example.Id], [], true, max, perDay, GrantKinds.Installer);
+
+    private static WorldRoute Held(string host, string upstream) => new(host, G, upstream);
+
+    [Fact]
+    public void A_move_is_one_route_more_for_the_moment_and_takes_no_new_name_slot()
+    {
+        var world = World(2, 2, 0, null, Held("a.example.com", "x:80"), Held("b.example.com", "y:80"));
+        Assert.Null(AppRules.Check(Installer(), "c.example.com", false, world, "x:80"));                 // the new host of an upstream it holds: max and new names are full, a move passes
+        Assert.Null(AppRules.Check(Installer(), "c.example.com", false, world, "X:80"));                 // the host of an upstream is compared without case
+        Assert.Equal("limit_reached", AppRules.Check(Installer(), "c.example.com", false, world, "z:80"));   // another upstream at the maximum: refused
+        Assert.Equal("limit_reached", AppRules.Check(Installer(), "c.example.com", false, world));       // no upstream named: as before
+        Assert.Equal("limit_reached", AppRules.Check(Installer(), "c.example.com", false, world, "x:81"));   // the port is part of the upstream
+        // an app grant has no such thing, whatever it is asked
+        Assert.Equal("limit_reached", AppRules.Check(Installer() with { Kind = GrantKinds.App, Mode = "public" }, "c.example.com", false, world, "x:80"));
+    }
+
+    [Fact]
+    public void A_third_route_with_the_same_upstream_is_not_free_one_move_at_a_time()
+    {
+        var world = World(3, 2, 0, null, Held("a.example.com", "x:80"), Held("b.example.com", "x:80"), Held("c.example.com", "y:80"));
+        Assert.Equal("limit_reached", AppRules.Check(Installer(), "d.example.com", false, world, "x:80"));
+        Assert.False(AppRules.IsMove(Installer(), "x:80", world.Routes));
+        // a route of another grant with that upstream does not make a move
+        Assert.False(AppRules.IsMove(Installer(), "x:80", [new WorldRoute("a.example.com", Other, "x:80")]));
+        Assert.True(AppRules.IsMove(Installer(), "x:80", [Held("a.example.com", "x:80")]));
+    }
+
+    [Fact]
+    public void A_new_installer_has_wide_limits_and_an_app_keeps_its_old_ones()
+    {
+        var domains = new[] { Example };
+        var (installer, e1) = GrantChecks.Check(new GrantRequest("docker", "Docker", null, null, null, null, [Example.Id], [], true, null, null, Kind: GrantKinds.Installer), domains, true);
+        Assert.Null(e1);
+        Assert.Equal((100, 30, 100), (installer!.MaxRoutes, installer.NewNamesPerDay, installer.ChangesPerDay));
+        var (app, e2) = GrantChecks.Check(new GrantRequest("pages", "Pages", "up", 9000, false, "public", [Example.Id], [], true, null, null), domains, true);
+        Assert.Null(e2);
+        Assert.Equal((20, 20, 100), (app!.MaxRoutes, app.NewNamesPerDay, app.ChangesPerDay));
+        // what the owner types is kept
+        var (typed, _) = GrantChecks.Check(new GrantRequest("docker", "Docker", null, null, null, null, [Example.Id], [], true, 7, 9, 20, Kind: GrantKinds.Installer), domains, true);
+        Assert.Equal((7, 9, 20), (typed!.MaxRoutes, typed.NewNamesPerDay, typed.ChangesPerDay));
+    }
+
     [Fact]
     public void A_switched_off_grant_refuses_everything_that_is_a_name()
     {

@@ -84,14 +84,21 @@ public sealed class AppsPage(ReadAppList read) : Page
     }
 
     /// <summary>What the app may do, as the fold of its row and the head of its page: the facts of the grant.</summary>
-    internal static void May(ref Html h, GrantView g, bool basics = true, bool technical = true)
+    internal static void May(ref Html h, GrantView g, bool basics = true, bool technical = true, (int NewNames, int Changes)? today = null)
     {
         h.Use("p/AppsPage.css");
         h.Open(Tag.Dl); h.Class("facts"u8);
         if (basics) Fact(ref h, "ap.domains", static (ref Html w, GrantView x) => { if (x.Domains.Count == 0) w.T("ap.no_domains"); for (var i = 0; i < x.Domains.Count; i++) { if (i > 0) w.Text(", "); w.Text(x.Domains[i].Name); } }, g);
         if (basics) Fact(ref h, "ap.names", static (ref Html w, GrantView x) => { if (x.AnyName) w.T("ap.names.any"); else if (x.Patterns.Count > 0) w.Text(string.Join(", ", x.Patterns)); else w.T("ap.no_domains"); }, g);
         if (basics) Fact(ref h, "ap.mode", static (ref Html w, GrantView x) => w.T(ModeKey(x)), g);
-        if (basics) Fact(ref h, "ap.limits", static (ref Html w, GrantView x) => w.T("ap.limits_line", ("max", x.MaxRoutes), ("new", x.NewNamesPerDay), ("changes", x.ChangesPerDay)), g);
+        // the page of one app says each limit with its use today; the list's fold has no counts and keeps the one line
+        if (basics && today is { } use)
+        {
+            Fact(ref h, "ap.use.routes", static (ref Html w, GrantView x) => w.T("ap.use.of", ("n", x.RoutesUsed), ("max", x.MaxRoutes)), g);
+            Fact(ref h, "ap.use.new", (ref Html w, GrantView x) => w.T("ap.use.of", ("n", use.NewNames), ("max", x.NewNamesPerDay)), g);
+            Fact(ref h, "ap.use.changes", (ref Html w, GrantView x) => w.T("ap.use.of", ("n", use.Changes), ("max", x.ChangesPerDay)), g);
+        }
+        else if (basics) Fact(ref h, "ap.limits", static (ref Html w, GrantView x) => w.T("ap.limits_line", ("max", x.MaxRoutes), ("new", x.NewNamesPerDay), ("changes", x.ChangesPerDay)), g);
         if (technical) Fact(ref h, "ap.kind", static (ref Html w, GrantView x) => w.T(x.IsInstaller ? "ap.kind.installer" : "ap.kind.app"), g);
         if (technical && !g.IsInstaller) Fact(ref h, "ap.target_full", static (ref Html w, GrantView x) => { w.Open(Tag.Code); w.Text(x.UpstreamHost!); w.Text(":"); w.Text(Port(x)); w.Close(Tag.Code); if (x.UpstreamTls) { w.Text(" · "); w.T("rt.tls"); } }, g);
         if (technical) Fact(ref h, "ap.key_id", static (ref Html w, GrantView x) => { w.Open(Tag.Code); w.Text(x.KeyId); w.Close(Tag.Code); }, g);
