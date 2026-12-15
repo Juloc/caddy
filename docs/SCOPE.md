@@ -12,7 +12,7 @@ Status: **scope agreed, nothing built.** The repository holds only the start pro
 
 **From the phone or the desktop, opened through the hub with one sign-in, I add a route, get its certificate, protect it and see what hits it, in an app that looks and works like the rest of the family, shows only what I use, and never breaks the running proxy.**
 
-The four things the old app does badly, in the owner's words, are the aims of version 1.0:
+The four things the old app does badly are the aims of version 1.0:
 
 1. **Look and phone:** it looks unlike everything else and is tedious on a phone. Here: the look of the base, phone first.
 2. **Its own sign-in:** an extra account and an extra login. Here: the base's accounts and "Sign in with the hub".
