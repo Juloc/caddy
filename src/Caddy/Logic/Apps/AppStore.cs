@@ -223,7 +223,7 @@ public sealed class AppStore(NpgsqlDataSource db, SettingsStore settings, TimePr
         {
             var liveRoute = live?.Routes.FirstOrDefault(x => x.Id == route.Id);
             var same = liveRoute is not null && liveRoute == route;
-            list.Add(new(host, route.Kind, route.Enabled, route.Protected, route.HomeOnly, route.AccessGroupId is not null, route.AbroadPath is not null, route.UpstreamHost, route.UpstreamPort, same, same ? downSince?.Invoke(route, host) : null));
+            list.Add(new(host, route.Kind, route.Enabled, route.Protected, route.HomeOnly, route.AccessGroupId is not null, route.AbroadPath is not null, route.UpstreamHost, route.UpstreamPort, same, same ? downSince?.Invoke(route, host) : null, route.UpstreamTls));
         }
         return list;
     }
@@ -314,8 +314,8 @@ public sealed class AppStore(NpgsqlDataSource db, SettingsStore settings, TimePr
                     var row = await ReadHandAsync(conn, tx, domain.Id, label, ct);
                     if (row is not { } seen || seen.MadeBy is not null || !Same(seen, adopt.Seen)) return PutResult.Taken;
                     if (!mayChange()) return PutResult.RateLimited;
-                    // (a) the same upstream: the route stays as it is and gets the grant, the PUT's protection and reach; (b) a target that did not answer for a day: the PUT replaces what leads where (the owner's other settings of it go with it)
-                    if (adopt.Basis == "stale")
+                    // (a) the same upstream: the route stays as it is and gets the grant, the PUT's protection and reach; (a') the same container by the installer's word, or (b) a target that did not answer for a day: the PUT replaces what leads where (the owner's other settings of it go with it)
+                    if (adopt.Basis is "stale" or "same_as")
                         await conn.ExecAsync(tx, "update routes set made_by = $2, protected = $3, home_only = $4, upstream_host = $5, upstream_port = $6, upstream_tls = $7, upstream_tls_skip_verify = false, preserve_host = true, cert_source = 'inherit', note = '', enabled = true, removal_asked = false, updated_at = now() where id = $1", ct,
                             seen.Id, grant.Id, wantProtected, home, upHost, upPort, grant.UpstreamTls);
                     else

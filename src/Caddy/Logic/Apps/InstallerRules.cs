@@ -5,10 +5,10 @@ using Caddy.Proxy;
 namespace Caddy.Apps;
 
 /// <summary>The body of a PUT of an installer grant (ARCHITECTURE.md, section 13): where the app listens, who may reach it, and whether the gate stands in front.</summary>
-public sealed record InstallerBody(string? Upstream, string? Reach, bool? Protected, bool? Adopt = null);
+public sealed record InstallerBody(string? Upstream, string? Reach, bool? Protected, bool? Adopt = null, string? SameAs = null);
 
 /// <summary>What an installer's ask means once it passed the shape checks.</summary>
-public sealed record InstallerAsk(string UpstreamHost, int UpstreamPort, bool HomeOnly, bool Protected, bool Adopt = false)
+public sealed record InstallerAsk(string UpstreamHost, int UpstreamPort, bool HomeOnly, bool Protected, bool Adopt = false, string? SameAsHost = null, int SameAsPort = 0)
 {
     public string Reach => HomeOnly ? InstallerRules.Home : InstallerRules.Internet;
     public string Upstream => $"{UpstreamHost}:{UpstreamPort}";
@@ -51,8 +51,26 @@ public static class InstallerRules
         if (!IsServiceName(name, ownNames)) return null;
         var prot = body.Protected ?? false;
         if (prot && body.Reach == Home) return null;
-        return new InstallerAsk(name, number, body.Reach == Home, prot, body.Adopt == true);
+        // "same_as": the installer's statement that this address (the Docker host and a published port) reaches the same container; it must be valid like an upstream, but may be an address
+        string? sameHost = null; var samePort = 0;
+        if (body.SameAs is not null)
+        {
+            var c = body.SameAs.LastIndexOf(':');
+            if (body.SameAs.Length > 80 || c <= 0 || c == body.SameAs.Length - 1) return null;
+            var (h, pt) = (body.SameAs[..c], body.SameAs[(c + 1)..]);
+            if (pt.Length > 5 || pt[0] == '0' || !pt.All(char.IsAsciiDigit) || !int.TryParse(pt, out samePort) || samePort > 65535 || !ProxyValidator.IsUpstreamHost(h)) return null;
+            sameHost = h.ToLowerInvariant();
+        }
+        return new InstallerAsk(name, number, body.Reach == Home, prot, body.Adopt == true, sameHost, samePort);
     }
+
+    private static readonly Regex Suffixed = new("-[2-9]$", RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// Is this label the plain name of an app (the label the proposal offers first: the app's id), and not one of the alternatives (<c>todo-2</c> to <c>todo-9</c>)? The PUT does not carry the app's id, so this is as close as it can get:
+    /// a label that is a valid app id without a <c>-2</c>..<c>-9</c> end. <c>same_as</c> counts only on such a label.
+    /// </summary>
+    public static bool IsPlainName(string label) => IsAppId(label) && !Suffixed.IsMatch(label);
 
     /// <summary>The names to try for an app: its id, then <c>-2</c> to <c>-9</c>.</summary>
     public static IEnumerable<string> Labels(string app)

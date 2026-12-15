@@ -18,9 +18,9 @@ public sealed record AppWorld(IReadOnlyList<DomainData> Domains, IReadOnlyList<W
 /// A route the owner made by hand on a host, with what the adoption rules need (ARCHITECTURE.md, section 13): only a proxy route on the path "/" is ever listed. <paramref name="AppliedAsSaved"/>: the live revision has exactly this route
 /// (nothing of the owner's draft waits), so adopting it puts nothing live that the owner did not apply. <paramref name="DownSince"/>: since when Caddy's own probe has seen its target not answering, from the probe's memory; null = no such state.
 /// </summary>
-public sealed record HandRoute(string Host, string Kind, bool Enabled, bool Protected, bool HomeOnly, bool HasAccessGroup, bool HasAbroadPath, string? UpstreamHost, int? UpstreamPort, bool AppliedAsSaved, DateTimeOffset? DownSince);
+public sealed record HandRoute(string Host, string Kind, bool Enabled, bool Protected, bool HomeOnly, bool HasAccessGroup, bool HasAbroadPath, string? UpstreamHost, int? UpstreamPort, bool AppliedAsSaved, DateTimeOffset? DownSince, bool UpstreamTls = false);
 
-/// <summary>The decision about taking over a hand route: <see cref="Basis"/> (<c>same_upstream</c> or <c>stale</c>) when it may be taken, else <see cref="Why"/> (<c>held_by_hand</c> or <c>held_by_app</c>).</summary>
+/// <summary>The decision about taking over a hand route: <see cref="Basis"/> (<c>same_upstream</c>, <c>same_as</c> or <c>stale</c>) when it may be taken, else <see cref="Why"/> (<c>held_by_hand</c> or <c>held_by_app</c>).</summary>
 public sealed record Adoption(string? Basis, string? Why)
 {
     public bool Ok => Basis is not null;
@@ -91,7 +91,7 @@ public static class AppRules
     /// <summary>
     /// May the installer take the hand route on this host over (<c>adopt: true</c>)? Only when <b>exactly one</b> route is on the host and it is the owner's, a proxy route on "/" that is switched on, that the proxy runs exactly as saved,
     /// with no home-only rule, no sign-in group, no path from abroad (a route with more than the PUT can say is the owner's), and the PUT would not drop its sign-in; and then only
-    /// (a) when it leads where the PUT says (same host, compared without case, and port): it is adopted as it is, plus the PUT's own fields; or (b) when the probe has seen its target not answer for <see cref="StaleAfter"/>: it is replaced by the PUT.
+    /// (a) when it leads where the PUT says (same host, compared without case, and port): it is adopted as it is, plus the PUT's own fields; or (a') when it leads exactly where the PUT's <c>same_as</c> says (the installer's word that this address reaches the same container; only for the app's plain name): it is replaced by the PUT, so it goes on working when the published port goes away; or (b) when the probe has seen its target not answer for <see cref="StaleAfter"/>: it is replaced by the PUT.
     /// A reserved label and the name of a domain are never taken. Pure: the clock comes in as <paramref name="now"/>.
     /// </summary>
     public static Adoption Adopt(GrantRule grant, string host, InstallerAsk ask, AppWorld world, DateTimeOffset now)
@@ -105,6 +105,9 @@ public static class AppRules
         if (hand.Kind != RouteKinds.Proxy || !hand.Enabled || hand.HomeOnly || hand.HasAccessGroup || hand.HasAbroadPath || !hand.AppliedAsSaved || hand.UpstreamHost is null || hand.UpstreamPort is null) return No(AppReasons.HeldByHand);
         if (hand.Protected && !ask.Protected) return No(AppReasons.HeldByHand);
         if (hand.UpstreamPort == ask.UpstreamPort && string.Equals(hand.UpstreamHost, ask.UpstreamHost, StringComparison.OrdinalIgnoreCase)) return new("same_upstream", null);
+        // (a') the installer says that the owner's address (the Docker host and a published port) reaches the same container: only for the app's plain name, and not for a route that speaks tls to its target (the PUT cannot say that)
+        var label = host[..^(domain.Name.Length + 1)];
+        if (ask.SameAsHost is not null && InstallerRules.IsPlainName(label) && !hand.UpstreamTls && hand.UpstreamPort == ask.SameAsPort && string.Equals(hand.UpstreamHost, ask.SameAsHost, StringComparison.OrdinalIgnoreCase)) return new("same_as", null);
         if (hand.DownSince is { } since && now - since >= StaleAfter) return new("stale", null);
         return No(AppReasons.HeldByHand);
     }

@@ -23,7 +23,7 @@ public class AdoptRuleTests
     private static AppWorld World(HandRoute? hand, params WorldRoute[] routes) =>
         new([Example], routes.Length > 0 ? routes : [new WorldRoute(Host, null)], ["www", "caddy"], 0, 0, 0, hand is null ? [] : [hand]);
 
-    private static InstallerAsk Ask(string host = "todo", int port = 8080, bool prot = false, bool home = false) => new(host, port, home, prot, true);
+    private static InstallerAsk Ask(string host = "todo", int port = 8080, bool prot = false, bool home = false, string? sameAsHost = null, int sameAsPort = 0) => new(host, port, home, prot, true, sameAsHost, sameAsPort);
 
     private static Adoption Adopt(HandRoute? hand, InstallerAsk? ask = null, params WorldRoute[] routes) => AppRules.Adopt(Grant(), Host, ask ?? Ask(), World(hand, routes), Now);
 
@@ -44,6 +44,53 @@ public class AdoptRuleTests
         var port = Adopt(Hand(port: 9090));
         Assert.False(port.Ok); Assert.Equal("held_by_hand", port.Why);                                      // another port is another service
         Assert.Equal("held_by_hand", Adopt(Hand(upstream: "todo-web")).Why);                                // another host too
+    }
+
+    // ---------- (a') the installer says: this address reaches the same container
+
+    [Fact]
+    public void The_address_the_installer_names_as_the_same_container_is_taken_and_replaced_for_the_plain_name_only()
+    {
+        var hand = Hand(upstream: "192.0.2.10", port: 8090);
+        var a = Adopt(hand, Ask(sameAsHost: "192.0.2.10", sameAsPort: 8090));
+        Assert.True(a.Ok); Assert.Equal("same_as", a.Basis);
+        Assert.Equal("same_as", Adopt(Hand(upstream: "Docker-Host", port: 8090), Ask(sameAsHost: "docker-host", sameAsPort: 8090)).Basis);   // the host without case
+        Assert.Equal("held_by_hand", Adopt(hand, Ask(sameAsHost: "192.0.2.10", sameAsPort: 8091)).Why);                                      // the port exactly
+        Assert.Equal("held_by_hand", Adopt(hand, Ask(sameAsHost: "192.0.2.11", sameAsPort: 8090)).Why);
+        Assert.Equal("held_by_hand", Adopt(hand, Ask()).Why);                                                                                // no same_as: as before
+        Assert.Equal("held_by_hand", Adopt(hand with { UpstreamTls = true }, Ask(sameAsHost: "192.0.2.10", sameAsPort: 8090)).Why);          // the PUT cannot say tls
+        // never another label than the app's plain name: todo-2 is an alternative the proposal offers
+        var two = AppRules.Adopt(Grant(), "todo-2.example.com", Ask(sameAsHost: "192.0.2.10", sameAsPort: 8090), World(hand with { Host = "todo-2.example.com" }, new WorldRoute("todo-2.example.com", null)), Now);
+        Assert.False(two.Ok); Assert.Equal("held_by_hand", two.Why);
+        // and the old limits stay: protected would be dropped, home-only, other grant, switched off
+        Assert.False(Adopt(hand with { Protected = true }, Ask(sameAsHost: "192.0.2.10", sameAsPort: 8090)).Ok);
+        Assert.False(Adopt(hand with { HomeOnly = true }, Ask(sameAsHost: "192.0.2.10", sameAsPort: 8090)).Ok);
+        Assert.False(Adopt(hand with { Enabled = false }, Ask(sameAsHost: "192.0.2.10", sameAsPort: 8090)).Ok);
+        Assert.Equal("held_by_app", Adopt(hand, Ask(sameAsHost: "192.0.2.10", sameAsPort: 8090), new WorldRoute(Host, Other)).Why);
+    }
+
+    [Theory]
+    [InlineData("192.0.2.10:8090", true)]
+    [InlineData("docker-host:8090", true)]
+    [InlineData("192.0.2.10", false)]
+    [InlineData("192.0.2.10:0", false)]
+    [InlineData("192.0.2.10:70000", false)]
+    [InlineData("192.0.2.10:08090", false)]
+    [InlineData(":8090", false)]
+    [InlineData("a b:80", false)]
+    [InlineData("/run/admin.sock:80", false)]
+    [InlineData("", false)]
+    public void The_same_as_address_is_checked_like_an_upstream_and_may_be_an_address(string sameAs, bool valid) =>
+        Assert.Equal(valid, InstallerRules.Parse(new InstallerBody("todo:8080", "internet", null, true, sameAs), []) is not null);
+
+    [Fact]
+    public void The_proposal_knows_same_as_and_the_plain_name_check_leaves_the_alternatives_out()
+    {
+        var world = World(Hand(upstream: "192.0.2.10", port: 8090));
+        var yes = Propose(world, Ask(sameAsHost: "192.0.2.10", sameAsPort: 8090));
+        Assert.Equal((Host, true), (yes.Host, yes.Adopt));
+        Assert.Equal(("todo-2.example.com", null), (Propose(world, Ask()).Host, Propose(world, Ask()).Adopt));
+        Assert.True(InstallerRules.IsPlainName("todo")); Assert.True(InstallerRules.IsPlainName("my-app")); Assert.False(InstallerRules.IsPlainName("todo-2")); Assert.False(InstallerRules.IsPlainName("todo-9")); Assert.False(InstallerRules.IsPlainName("To_Do"));
     }
 
     // ---------- (b) a target that did not answer for a day

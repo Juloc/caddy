@@ -92,7 +92,7 @@ public sealed class AdoptFlowTests : IClassFixture<TestDb>
         return id;
     }
 
-    private static InstallerBody Body(string upstream = "todo:8080", bool adopt = true, bool? prot = null) => new(upstream, "internet", prot, adopt);
+    private static InstallerBody Body(string upstream = "todo:8080", bool adopt = true, bool? prot = null, string? sameAs = null) => new(upstream, "internet", prot, adopt, sameAs);
 
     private Task<DoorResult> Put(AppPrincipal who, InstallerBody body, string host = "todo.example.com") => _service.PutInstallerAsync(who, host, body, default);
 
@@ -286,5 +286,87 @@ public sealed class AdoptFlowTests : IClassFixture<TestDb>
         // once it is the grant's own, the plain name is simply free for it (no adopt needed)
         var again = (ProposalAnswer)(await _service.ProposalAsync(who, "todo", default, new("todo:8080", "internet", null, true))).Body!;
         Assert.Equal(("todo.example.com", null), (again.Host, again.Adopt));
+    }
+
+    [Fact]
+    public async Task An_address_named_as_the_same_container_is_taken_and_replaced_by_the_container_and_only_for_the_plain_name()
+    {
+        await Setup();
+        var route = await HandRoute(upstream: "192.0.2.10", port: 8090);
+        var two = await HandRoute(label: "todo-2", upstream: "192.0.2.10", port: 8091);
+        var (grant, key) = await MakeInstaller();
+        var who = await Who(key);
+        // without same_as the owner's address is not the PUT's: his
+        Assert.Equal("held_by_hand", ((RouteAnswer)(await Put(who, Body())).Body!).Why);
+        // another label than the app's plain name: refused even with a matching same_as
+        var other = (RouteAnswer)(await Put(who, Body(sameAs: "192.0.2.10:8091"), "todo-2.example.com")).Body!;
+        Assert.Equal(("name_unavailable", "held_by_hand"), (other.Reason, other.Why));
+        Assert.Null(await MadeBy(two));
+        // a wrong port in same_as: refused
+        Assert.Equal("held_by_hand", ((RouteAnswer)(await Put(who, Body(sameAs: "192.0.2.10:9999"))).Body!).Why);
+        // the right address: taken, and the route now leads to the container, so it works when the published port goes away
+        var taken = await Put(who, Body(sameAs: "192.0.2.10:8090"));
+        Assert.Equal(201, taken.Status); Assert.True(((RouteAnswer)taken.Body!).Adopted);
+        Assert.Equal(grant.Id, await MadeBy(route));
+        Assert.Equal(("todo", 8080), (await _t.Db.ScalarAsync<string>("select upstream_host from routes where id = $1", default, route), await _t.Db.ScalarAsync<int>("select upstream_port from routes where id = $1", default, route)));
+        Assert.Equal(AppRound.Applied, await _applier.RunRoundAsync(default));
+        var live = (await _revisions.LiveAsync(default)).RevisionId!.Value;
+        Assert.Equal("todo", (await _revisions.DataAsync(live, default))!.Routes.Single(r => r.Id == route).UpstreamHost);
+        var item = Assert.Single(RevisionReason.Parse(await _t.Db.ScalarAsync<string>("select reason from revisions where id = $1", default, live))!.Items!);
+        Assert.Equal(("adopted", "docker", "todo.example.com"), (item.Kind, item.App, item.Host));
+    }
+
+    [Fact]
+    public async Task An_invalid_same_as_is_an_invalid_request_and_writes_nothing()
+    {
+        await Setup();
+        var route = await HandRoute(upstream: "192.0.2.10", port: 8090);
+        var (_, key) = await MakeInstaller();
+        var who = await Who(key);
+        foreach (var bad in new[] { "192.0.2.10", "192.0.2.10:0", "192.0.2.10:70000", "a b:80", "" })
+        {
+            var r = await Put(who, Body(sameAs: bad));
+            Assert.Equal(400, r.Status);
+            Assert.Contains("invalid_request", Json(r.Body));
+        }
+        Assert.Null(await MadeBy(route));
+        Assert.Equal(0, await _t.Db.ScalarAsync<long>("select count(*) from app_audit where result = 'adopted'", default));
+    }
+
+    [Fact]
+    public async Task The_proposal_takes_same_as_and_answers_the_plain_name_with_adopt()
+    {
+        await Setup();
+        await HandRoute(upstream: "192.0.2.10", port: 8090);
+        var (_, key) = await MakeInstaller();
+        var who = await Who(key);
+        var yes = (ProposalAnswer)(await _service.ProposalAsync(who, "todo", default, new("todo:8080", "internet", null, true, "192.0.2.10:8090"))).Body!;
+        Assert.Equal(("todo.example.com", true), (yes.Host, yes.Adopt));
+        var no = (ProposalAnswer)(await _service.ProposalAsync(who, "todo", default, new("todo:8080", "internet", null, true, "192.0.2.10:8091"))).Body!;
+        Assert.Equal(("todo-2.example.com", null), (no.Host, no.Adopt));
+        var bad = (ProposalAnswer)(await _service.ProposalAsync(who, "todo", default, new("todo:8080", "internet", null, true, "nonsense"))).Body!;
+        Assert.Equal("todo-2.example.com", bad.Host);                                                       // an invalid ask is no ask: today's proposal
+    }
+
+    [Fact]
+    public async Task An_app_grant_that_sends_adopt_and_same_as_gets_them_ignored()
+    {
+        await Setup();
+        await HandRoute(upstream: "192.0.2.10", port: 8090);
+        var made = await _store.CreateAsync(new GrantInput("pages", "Pages", "up", 9000, false, "public", [_example], [], true, 5, 5));
+        var ctx = new DefaultHttpContext();
+        ctx.Connection.RemoteIpAddress = IPAddress.Parse(Address);
+        ctx.Request.Method = "PUT"; ctx.Request.Path = "/api/apps/v1/routes/todo.example.com";
+        ctx.Request.Headers.Authorization = "Bearer " + made.Value.Key;
+        ctx.Request.ContentType = "application/json";
+        ctx.Request.Body = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("{\"protected\":false,\"adopt\":true,\"same_as\":\"192.0.2.10:8090\",\"upstream\":\"up:9000\"}"));
+        Assert.True(await _door.CheckAsync(ctx));
+        // the endpoint reads an app grant's body as {protected} only: the other fields are never handed on
+        var body = await JsonSerializer.DeserializeAsync<AskBody>(ctx.Request.Body, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        Assert.True(body!.Adopt); Assert.Equal("192.0.2.10:8090", body.SameAs);                              // it is in the body ...
+        var who = (AppPrincipal)ctx.Items[AppDoor.PrincipalKey]!;
+        Assert.False(who.Grant.View.IsInstaller);
+        var answer = (RouteAnswer)(await _service.PutAsync(who, "todo.example.com", body.Protected!.Value, default)).Body!;   // ... and the app path is only handed the protected flag
+        Assert.Equal(("name_unavailable", "held_by_hand"), (answer.Reason, answer.Why));
     }
 }

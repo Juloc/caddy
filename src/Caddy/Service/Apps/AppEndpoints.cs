@@ -6,8 +6,8 @@ using Caddy.Proxy;
 
 namespace Caddy.Apps;
 
-/// <summary>What a PUT carries: an app only says <c>protected</c>; an installer also says where the route leads (<c>upstream</c>), who may reach it (<c>reach</c>) and whether it may take over a route of the owner on that name (<c>adopt</c>, default false; ARCHITECTURE.md, section 13).</summary>
-public sealed record AskBody(bool? Protected, string? Upstream = null, string? Reach = null, bool? Adopt = null);
+/// <summary>What a PUT carries: an app only says <c>protected</c>; an installer also says where the route leads (<c>upstream</c>), who may reach it (<c>reach</c>) and whether it may take over a route of the owner on that name (<c>adopt</c>, default false) and, for adopt, which address of the owner's reaches the same container (<c>same_as</c>; ARCHITECTURE.md, section 13).</summary>
+public sealed record AskBody(bool? Protected, string? Upstream = null, string? Reach = null, bool? Adopt = null, [property: JsonPropertyName("same_as")] string? SameAs = null);
 
 /// <summary>The check of the door: a key, nothing else. Never the session cookie, never X-Base (SEC-07). It writes the audit row of a call it refuses.</summary>
 public sealed class AppDoor(AppStore store, AppLimiter limiter, TimeProvider clock)
@@ -96,7 +96,7 @@ internal static class AppEndpoints
             AskBody? body;
             try { body = await JsonSerializer.DeserializeAsync<AskBody>(ctx.Request.Body, DoorJson, ctx.RequestAborted); }
             catch (JsonException) { body = null; }
-            if (Who(ctx).Grant.View.IsInstaller) return await Run(ctx, who => apps.PutInstallerAsync(who, host, body is null ? null : new InstallerBody(body.Upstream, body.Reach, body.Protected, body.Adopt), ctx.RequestAborted));
+            if (Who(ctx).Grant.View.IsInstaller) return await Run(ctx, who => apps.PutInstallerAsync(who, host, body is null ? null : new InstallerBody(body.Upstream, body.Reach, body.Protected, body.Adopt, body.SameAs), ctx.RequestAborted));
             if (body?.Protected is not { } wanted)
             {
                 var who = Who(ctx);
@@ -110,7 +110,7 @@ internal static class AppEndpoints
         {
             // optional, for an installer that knows where the app will listen: ?upstream=name:port[&reach=home|internet][&protected=true]
             var q = ctx.Request.Query;
-            InstallerBody? asker = q["upstream"].FirstOrDefault() is { Length: > 0 } up ? new(up, q["reach"].FirstOrDefault() ?? InstallerRules.Internet, q["protected"].FirstOrDefault() is "true" ? true : null, true) : null;
+            InstallerBody? asker = q["upstream"].FirstOrDefault() is { Length: > 0 } up ? new(up, q["reach"].FirstOrDefault() ?? InstallerRules.Internet, q["protected"].FirstOrDefault() is "true" ? true : null, true, q["same_as"].FirstOrDefault()) : null;
             return Run(ctx, who => apps.ProposalAsync(who, app, ctx.RequestAborted, asker));
         }).WithDisplayName("GET /proposal/{app}");
         door.MapGet("/routes/{host}", (string host, HttpContext ctx, AppService apps) => Run(ctx, who => apps.GetAsync(who, host, ctx.RequestAborted))).WithDisplayName("GET /routes/{host}");
