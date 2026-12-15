@@ -5,17 +5,17 @@ using Caddy.Proxy;
 namespace Caddy.Apps;
 
 /// <summary>The body of a PUT of an installer grant (ARCHITECTURE.md, section 13): where the app listens, who may reach it, and whether the gate stands in front.</summary>
-public sealed record InstallerBody(string? Upstream, string? Reach, bool? Protected);
+public sealed record InstallerBody(string? Upstream, string? Reach, bool? Protected, bool? Adopt = null);
 
 /// <summary>What an installer's ask means once it passed the shape checks.</summary>
-public sealed record InstallerAsk(string UpstreamHost, int UpstreamPort, bool HomeOnly, bool Protected)
+public sealed record InstallerAsk(string UpstreamHost, int UpstreamPort, bool HomeOnly, bool Protected, bool Adopt = false)
 {
     public string Reach => HomeOnly ? InstallerRules.Home : InstallerRules.Internet;
     public string Upstream => $"{UpstreamHost}:{UpstreamPort}";
 }
 
-/// <summary>The answer to a proposal: a host, or none with the reason (a stable English code).</summary>
-public sealed record ProposalAnswer([property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.Never)] string? Host, string? Label, string? Domain, string? Reason);
+/// <summary>The answer to a proposal: a host, or none with the reason (a stable English code). <c>Adopt</c> is true only when the host is the plain name of a hand route that the PUT with <c>adopt: true</c> may take over.</summary>
+public sealed record ProposalAnswer([property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.Never)] string? Host, string? Label, string? Domain, string? Reason, bool? Adopt = null);
 
 /// <summary>
 /// The pure rules of the installer's calls: the shape of an ask and the search for a free name (TEST-01). The rules of the name itself are <see cref="AppRules.Check"/>, the same as for a route that is made,
@@ -51,7 +51,7 @@ public static class InstallerRules
         if (!IsServiceName(name, ownNames)) return null;
         var prot = body.Protected ?? false;
         if (prot && body.Reach == Home) return null;
-        return new InstallerAsk(name, number, body.Reach == Home, prot);
+        return new InstallerAsk(name, number, body.Reach == Home, prot, body.Adopt == true);
     }
 
     /// <summary>The names to try for an app: its id, then <c>-2</c> to <c>-9</c>.</summary>
@@ -64,8 +64,9 @@ public static class InstallerRules
     /// <summary>
     /// The name proposed for an app. The domain is <paramref name="preferred"/> (the setting) when the grant lists it and it is on, else the first of the grant's domains that is on, by name. A name that passes the
     /// rules of an ask is free; one that is taken or does not fit the grant's patterns is skipped, any other reason (the grant is off, the limits are used up) ends the search with that reason.
+    /// With <paramref name="ask"/> (the upstream the asker names; null = today's behaviour) the plain name is preferred when it is the hand route that <see cref="AppRules.Adopt"/> would let the PUT take over: the answer says <c>adopt: true</c>.
     /// </summary>
-    public static ProposalAnswer Propose(GrantRule grant, string app, string? preferred, AppWorld world)
+    public static ProposalAnswer Propose(GrantRule grant, string app, string? preferred, AppWorld world, InstallerAsk? ask = null, DateTimeOffset now = default)
     {
         if (!IsAppId(app)) return new(null, null, null, AppReasons.InvalidApp);
         var usable = world.Domains.Where(d => grant.DomainIds.Contains(d.Id) && d.Enabled).OrderBy(d => d.Name, StringComparer.Ordinal).ToList();
@@ -77,6 +78,7 @@ public static class InstallerRules
             var host = $"{label}.{domain.Name}";
             var reason = AppRules.Check(grant, host, false, world);
             if (reason is null) return new(host, label, domain.Name, null);
+            if (reason == AppReasons.NameUnavailable && ask is not null && label == app && AppRules.Adopt(grant, host, ask, world, now).Ok) return new(host, label, domain.Name, null, true);
             if (reason is not (AppReasons.NameUnavailable or AppReasons.NameNotAllowed)) return new(null, null, null, reason);
             last = reason;
         }

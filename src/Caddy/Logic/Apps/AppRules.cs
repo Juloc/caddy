@@ -12,7 +12,19 @@ public sealed record WorldRoute(string Host, Guid? MadeBy);
 /// Everything besides the grant that an ask depends on: the domains, every route host, the owner's reserved labels, how many routes the grant holds already
 /// (live, asked and removing all count) and the new names of the last day.
 /// </summary>
-public sealed record AppWorld(IReadOnlyList<DomainData> Domains, IReadOnlyList<WorldRoute> Routes, IReadOnlyList<string> Reserved, int InUse, int NewNamesToday, int NewSingleCertNamesToday);
+public sealed record AppWorld(IReadOnlyList<DomainData> Domains, IReadOnlyList<WorldRoute> Routes, IReadOnlyList<string> Reserved, int InUse, int NewNamesToday, int NewSingleCertNamesToday, IReadOnlyList<HandRoute>? Hand = null);
+
+/// <summary>
+/// A route the owner made by hand on a host, with what the adoption rules need (ARCHITECTURE.md, section 13): only a proxy route on the path "/" is ever listed. <paramref name="AppliedAsSaved"/>: the live revision has exactly this route
+/// (nothing of the owner's draft waits), so adopting it puts nothing live that the owner did not apply. <paramref name="DownSince"/>: since when Caddy's own probe has seen its target not answering, from the probe's memory; null = no such state.
+/// </summary>
+public sealed record HandRoute(string Host, string Kind, bool Enabled, bool Protected, bool HomeOnly, bool HasAccessGroup, bool HasAbroadPath, string? UpstreamHost, int? UpstreamPort, bool AppliedAsSaved, DateTimeOffset? DownSince);
+
+/// <summary>The decision about taking over a hand route: <see cref="Basis"/> (<c>same_upstream</c> or <c>stale</c>) when it may be taken, else <see cref="Why"/> (<c>held_by_hand</c> or <c>held_by_app</c>).</summary>
+public sealed record Adoption(string? Basis, string? Why)
+{
+    public bool Ok => Basis is not null;
+}
 
 /// <summary>The reason codes of a refused ask: stable, English, never free text (ARCHITECTURE.md, section 11).</summary>
 public static class AppReasons
@@ -20,6 +32,9 @@ public static class AppReasons
     public const string InvalidHost = "invalid_host", GrantDisabled = "grant_disabled", NotInGrant = "not_in_grant", DomainDisabled = "domain_disabled", ModeNotAllowed = "mode_not_allowed",
         NameNotAllowed = "name_not_allowed", NameUnavailable = "name_unavailable", LimitReached = "limit_reached", RemovedByOwner = "removed_by_owner", ApplyFailed = "apply_failed", BlockedByDrift = "blocked_by_drift",
         InvalidRequest = "invalid_request", NoDomain = "no_domain", InvalidApp = "invalid_app";
+
+    /// <summary>Why a name is not free, as the field <c>why</c> of a <c>name_unavailable</c> answer: a route of the owner's own (or a name he keeps), or a route of another app's grant.</summary>
+    public const string HeldByHand = "held_by_hand", HeldByApp = "held_by_app";
 }
 
 /// <summary>
@@ -64,6 +79,34 @@ public static class AppRules
         foreach (var r in world.Routes)
             if (r.MadeBy != grant.Id && (r.Host == host || WildcardCovers(r.Host, host))) return AppReasons.NameUnavailable;
         return null;
+    }
+
+    /// <summary>A hand route whose target Caddy's probe has not seen answer for this long may be taken over (decision, DECISIONS.md: a day is a deliberate outage, not a restart or a short fault).</summary>
+    public static readonly TimeSpan StaleAfter = TimeSpan.FromHours(24);
+
+    /// <summary>The <c>why</c> of a <c>name_unavailable</c>: <c>held_by_app</c> when a route on exactly this host belongs to another grant, else <c>held_by_hand</c> (the owner's route, his wildcard, a reserved label, a domain's own name).</summary>
+    public static string WhyHeld(GrantRule grant, string host, AppWorld world) =>
+        world.Routes.Any(r => r.Host == host && r.MadeBy is { } g && g != grant.Id) ? AppReasons.HeldByApp : AppReasons.HeldByHand;
+
+    /// <summary>
+    /// May the installer take the hand route on this host over (<c>adopt: true</c>)? Only when <b>exactly one</b> route is on the host and it is the owner's, a proxy route on "/" that is switched on, that the proxy runs exactly as saved,
+    /// with no home-only rule, no sign-in group, no path from abroad (a route with more than the PUT can say is the owner's), and the PUT would not drop its sign-in; and then only
+    /// (a) when it leads where the PUT says (same host, compared without case, and port): it is adopted as it is, plus the PUT's own fields; or (b) when the probe has seen its target not answer for <see cref="StaleAfter"/>: it is replaced by the PUT.
+    /// A reserved label and the name of a domain are never taken. Pure: the clock comes in as <paramref name="now"/>.
+    /// </summary>
+    public static Adoption Adopt(GrantRule grant, string host, InstallerAsk ask, AppWorld world, DateTimeOffset now)
+    {
+        static Adoption No(string why) => new(null, why);
+        var on = world.Routes.Where(r => r.Host == host).ToList();
+        if (on.Any(r => r.MadeBy is not null)) return No(AppReasons.HeldByApp);
+        var domain = DomainOf(world.Domains.Where(d => grant.DomainIds.Contains(d.Id)), host);
+        if (domain is null || world.Domains.Any(d => d.Name == host) || world.Reserved.Contains(host[..^(domain.Name.Length + 1)], StringComparer.Ordinal)) return No(AppReasons.HeldByHand);
+        if (on.Count != 1 || world.Hand?.FirstOrDefault(h => h.Host == host) is not { } hand) return No(AppReasons.HeldByHand);
+        if (hand.Kind != RouteKinds.Proxy || !hand.Enabled || hand.HomeOnly || hand.HasAccessGroup || hand.HasAbroadPath || !hand.AppliedAsSaved || hand.UpstreamHost is null || hand.UpstreamPort is null) return No(AppReasons.HeldByHand);
+        if (hand.Protected && !ask.Protected) return No(AppReasons.HeldByHand);
+        if (hand.UpstreamPort == ask.UpstreamPort && string.Equals(hand.UpstreamHost, ask.UpstreamHost, StringComparison.OrdinalIgnoreCase)) return new("same_upstream", null);
+        if (hand.DownSince is { } since && now - since >= StaleAfter) return new("stale", null);
+        return No(AppReasons.HeldByHand);
     }
 
     /// <summary>The longest of the grant's domains that the host ends with (<c>a.pages.example.com</c> belongs to <c>pages.example.com</c> before <c>example.com</c>).</summary>
