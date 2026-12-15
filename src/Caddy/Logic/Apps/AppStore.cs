@@ -4,6 +4,7 @@ using Base.Data;
 using Base.Web.Settings;
 using Caddy.Proxy;
 using Npgsql;
+using RouteData = Caddy.Proxy.RouteData;
 
 namespace Caddy.Apps;
 
@@ -188,7 +189,7 @@ public sealed class AppStore(NpgsqlDataSource db, SettingsStore settings, TimePr
     /// Everything an ask depends on besides the grant (the input of <see cref="AppRules.Check"/>). The routes that are taken are the union of the tables and of what the proxy runs
     /// (<paramref name="live"/>): a name the owner deleted in the draft is still served until the owner applies.
     /// </summary>
-    public async Task<AppWorld> WorldAsync(GrantRow grant, ProxySettings proxy, Snapshot? live, CancellationToken ct = default)
+    public async Task<AppWorld> WorldAsync(GrantRow grant, ProxySettings proxy, Snapshot? live, CancellationToken ct = default, string? handLabel = null, Func<RouteData, string, DateTimeOffset?>? downSince = null)
     {
         var domains = await db.QueryAsync("select id, name, cert_plan, cover_apex, challenge, dns_provider_id, enabled, extra_wildcards from domains order by name",
             r => new DomainData(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetBoolean(3), r.GetString(4), r.IsDBNull(5) ? null : r.GetGuid(5), r.GetBoolean(6), r.GetFieldValue<string[]>(7)), ct);
@@ -203,9 +204,28 @@ public sealed class AppStore(NpgsqlDataSource db, SettingsStore settings, TimePr
             foreach (var r in live.Routes.Where(r => r.Enabled && !known.Contains(r.Id) && liveDomains.ContainsKey(r.DomainId))) world.Add(new WorldRoute(ProxyValidator.HostOf(liveDomains[r.DomainId], r), null));
         }
         var since = clock.GetUtcNow() - TimeSpan.FromDays(1);
-        var created = await db.QueryAsync("select host from app_audit where grant_id = $1 and result = 'created' and at > $2 and host is not null", r => r.GetString(0), ct, grant.Id, since);
+        var created = await db.QueryAsync("select host from app_audit where grant_id = $1 and result in ('created', 'adopted') and at > $2 and host is not null", r => r.GetString(0), ct, grant.Id, since);
         var single = domains.Where(d => grant.View.Domains.Any(x => x.Id == d.Id) && d.CertPlan == "single").ToList();
-        return new AppWorld(domains, world, await ReservedAsync(proxy, ct), grant.View.RoutesUsed, created.Count, created.Count(h => AppRules.DomainOf(single, h) is not null));
+        return new AppWorld(domains, world, await ReservedAsync(proxy, ct), grant.View.RoutesUsed, created.Count, created.Count(h => AppRules.DomainOf(single, h) is not null), handLabel is null ? null : await HandRoutesAsync(handLabel, live, downSince, ct));
+    }
+
+    /// <summary>
+    /// The routes the owner made by hand with this label, as far as the adoption rules need them (ARCHITECTURE.md, section 13): proxy routes on "/" that are not asked to be removed. <paramref name="live"/> says whether the proxy runs a route exactly as saved;
+    /// <paramref name="downSince"/> asks the probe's memory (a route that is not live has none).
+    /// </summary>
+    private async Task<List<HandRoute>> HandRoutesAsync(string label, Snapshot? live, Func<RouteData, string, DateTimeOffset?>? downSince, CancellationToken ct)
+    {
+        var rows = await db.QueryAsync(
+            $"select {ProxyStore.RouteColumns}, (select case when routes.label = '' then d.name else routes.label || '.' || d.name end from domains d where d.id = routes.domain_id) from routes where made_by is null and not removal_asked and kind = 'proxy' and path_prefix = '/' and label = $1",
+            r => (Route: ProxyStore.ReadRoute(r), Host: r.GetString(ProxyStore.RouteColumnCount)), ct, label);
+        var list = new List<HandRoute>();
+        foreach (var (route, host) in rows)
+        {
+            var liveRoute = live?.Routes.FirstOrDefault(x => x.Id == route.Id);
+            var same = liveRoute is not null && liveRoute == route;
+            list.Add(new(host, route.Kind, route.Enabled, route.Protected, route.HomeOnly, route.AccessGroupId is not null, route.AbroadPath is not null, route.UpstreamHost, route.UpstreamPort, same, same ? downSince?.Invoke(route, host) : null));
+        }
+        return list;
     }
 
     // ---------- the reserved labels (a setting; the default is www and mail, and the labels of this app's own host and of the hub's are always in)
@@ -241,7 +261,10 @@ public sealed class AppStore(NpgsqlDataSource db, SettingsStore settings, TimePr
 
     // ---------- writing a route for an app
 
-    public enum PutResult { Created, Changed, Unchanged, Taken, RateLimited, LimitReached, GrantDisabled }
+    public enum PutResult { Created, Changed, Unchanged, Taken, RateLimited, LimitReached, GrantDisabled, Adopted }
+
+    /// <summary>What the rules judged about a hand route (<see cref="AppRules.Adopt"/>): the basis and the route as it was seen. It is looked at again under the lock; if the route is not exactly that any more, nothing is taken.</summary>
+    public sealed record AdoptPlan(string Basis, HandRoute Seen);
 
     /// <summary>
     /// One ask that passed the rules: the route is made (or changed, or asked for again after the app removed it or the owner switched it off) in one transaction. The grant's row is
@@ -249,7 +272,7 @@ public sealed class AppStore(NpgsqlDataSource db, SettingsStore settings, TimePr
     /// (the rules before it read them without it). The audit row of a change is written in the same transaction. Routes made for an app always pass the visitor's own Host to the
     /// upstream (preserve_host) and use the grant's upstream. <paramref name="mayChange"/> is asked only when something would change (the limit of changes per minute).
     /// </summary>
-    public async Task<PutResult> PutRouteAsync(GrantView grant, DomainData domain, string label, bool wantProtected, Func<bool> mayChange, string keyId, string address, CancellationToken ct = default, InstallerAsk? ask = null)
+    public async Task<PutResult> PutRouteAsync(GrantView grant, DomainData domain, string label, bool wantProtected, Func<bool> mayChange, string keyId, string address, CancellationToken ct = default, InstallerAsk? ask = null, AdoptPlan? adopt = null)
     {
         var host = $"{label}.{domain.Name}";
         // an installer says where each route leads and who may reach it; an app's routes lead where its grant says and are open to everybody who can reach the proxy
@@ -268,7 +291,7 @@ public sealed class AppStore(NpgsqlDataSource db, SettingsStore settings, TimePr
                 await using (var cmd = conn.Cmd(tx, "select id, protected, enabled, removal_asked, upstream_host, upstream_port, home_only from routes where made_by = $1 and domain_id = $2 and label = $3 and path_prefix = '/' for update", grant.Id, domain.Id, label))
                 await using (var r = await cmd.ExecuteReaderAsync(ct))
                     if (await r.ReadAsync(ct)) held = (r.GetGuid(0), r.GetBoolean(1), r.GetBoolean(2), r.GetBoolean(3), r.IsDBNull(4) ? null : r.GetString(4), r.IsDBNull(5) ? (int?)null : r.GetInt32(5), r.GetBoolean(6));
-                var changesToday = (long)(await conn.Cmd(tx, "select count(*) from app_audit where grant_id = $1 and at > $2 and result in ('created', 'changed', 'removing', 'deleted')", grant.Id, since).ExecuteScalarAsync(ct))!;
+                var changesToday = (long)(await conn.Cmd(tx, "select count(*) from app_audit where grant_id = $1 and at > $2 and result in ('created', 'adopted', 'changed', 'removing', 'deleted')", grant.Id, since).ExecuteScalarAsync(ct))!;
                 if (held is { } h)
                 {
                     if (h.Protected == wantProtected && h.Enabled && !h.Removing && (ask is null || (h.Host, h.Port, h.Home) == (upHost, upPort, home))) return PutResult.Unchanged;
@@ -283,8 +306,25 @@ public sealed class AppStore(NpgsqlDataSource db, SettingsStore settings, TimePr
                 }
                 // a new name: the maximum, the new names of the day and the changes of the day, counted now
                 var inUse = (long)(await conn.Cmd(tx, "select count(*) from routes where made_by = $1", grant.Id).ExecuteScalarAsync(ct))!;
-                var createdToday = (long)(await conn.Cmd(tx, "select count(*) from app_audit where grant_id = $1 and at > $2 and result = 'created'", grant.Id, since).ExecuteScalarAsync(ct))!;
+                var createdToday = (long)(await conn.Cmd(tx, "select count(*) from app_audit where grant_id = $1 and at > $2 and result in ('created', 'adopted')", grant.Id, since).ExecuteScalarAsync(ct))!;
                 if (inUse >= lim.Max || createdToday >= lim.PerDay || changesToday >= lim.ChangesPerDay) return PutResult.LimitReached;
+                if (adopt is not null && ask is not null)
+                {
+                    // the owner's route on this host, looked at again under its lock: it must still be exactly what the rules judged (nobody switched it off, changed its target or took it, meanwhile)
+                    var row = await ReadHandAsync(conn, tx, domain.Id, label, ct);
+                    if (row is not { } seen || seen.MadeBy is not null || !Same(seen, adopt.Seen)) return PutResult.Taken;
+                    if (!mayChange()) return PutResult.RateLimited;
+                    // (a) the same upstream: the route stays as it is and gets the grant, the PUT's protection and reach; (b) a target that did not answer for a day: the PUT replaces what leads where (the owner's other settings of it go with it)
+                    if (adopt.Basis == "stale")
+                        await conn.ExecAsync(tx, "update routes set made_by = $2, protected = $3, home_only = $4, upstream_host = $5, upstream_port = $6, upstream_tls = $7, upstream_tls_skip_verify = false, preserve_host = true, cert_source = 'inherit', note = '', enabled = true, removal_asked = false, updated_at = now() where id = $1", ct,
+                            seen.Id, grant.Id, wantProtected, home, upHost, upPort, grant.UpstreamTls);
+                    else
+                        await conn.ExecAsync(tx, "update routes set made_by = $2, protected = $3, home_only = $4, removal_asked = false, updated_at = now() where id = $1", ct, seen.Id, grant.Id, wantProtected, home);
+                    await conn.ExecAsync(tx, "delete from app_removed where grant_id = $1 and host = $2", ct, grant.Id, host);
+                    await conn.ExecAsync(tx, "insert into app_audit (at, grant_id, key_id, address, call, host, result) values ($1, $2, $3, $4, 'PUT /routes/{host}', $5, 'adopted')", ct, now, grant.Id, keyId, address, host);
+                    await conn.ExecAsync(tx, "update app_grants set last_call_at = $2 where id = $1", ct, grant.Id, now);
+                    return PutResult.Adopted;
+                }
                 if (!mayChange()) return PutResult.RateLimited;
                 await conn.ExecAsync(tx,
                     """
@@ -304,9 +344,34 @@ public sealed class AppStore(NpgsqlDataSource db, SettingsStore settings, TimePr
         }
     }
 
+    private static async Task<(Guid Id, Guid? MadeBy, string Kind, bool Enabled, bool Protected, bool Home, bool Group, bool Abroad, string? Host, int? Port)?> ReadHandAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid domainId, string label, CancellationToken ct)
+    {
+        await using var cmd = conn.Cmd(tx, "select id, made_by, kind, enabled, protected, home_only, access_group_id is not null, abroad_path is not null, upstream_host, upstream_port from routes where domain_id = $1 and label = $2 and path_prefix = '/' for update", domainId, label);
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        if (!await r.ReadAsync(ct)) return null;
+        return (r.GetGuid(0), r.IsDBNull(1) ? null : r.GetGuid(1), r.GetString(2), r.GetBoolean(3), r.GetBoolean(4), r.GetBoolean(5), r.GetBoolean(6), r.GetBoolean(7), r.IsDBNull(8) ? null : r.GetString(8), r.IsDBNull(9) ? null : r.GetInt32(9));
+    }
+
+    private static bool Same((Guid Id, Guid? MadeBy, string Kind, bool Enabled, bool Protected, bool Home, bool Group, bool Abroad, string? Host, int? Port) row, HandRoute seen) =>
+        (row.Kind, row.Enabled, row.Protected, row.Home, row.Group, row.Abroad, row.Host, row.Port) == (seen.Kind, seen.Enabled, seen.Protected, seen.HomeOnly, seen.HasAccessGroup, seen.HasAbroadPath, seen.UpstreamHost, seen.UpstreamPort);
+
+    /// <summary>
+    /// An apply that took routes over was not accepted by the proxy: the routes go back to the owner exactly as the live revision had them (the rules had seen them equal to it), and the app's next GET says apply_failed.
+    /// </summary>
+    public async Task FailAdoptedAsync(IEnumerable<(Guid GrantId, string Host, RouteData Before)> adopted, CancellationToken ct = default)
+    {
+        foreach (var (grant, host, b) in adopted)
+        {
+            await db.ExecAsync(
+                "update routes set made_by = null, protected = $2, home_only = $3, upstream_host = $4, upstream_port = $5, upstream_tls = $6, upstream_tls_skip_verify = $7, preserve_host = $8, cert_source = $9, note = $10, enabled = $11, updated_at = now() where id = $1 and made_by = $12",
+                ct, b.Id, b.Protected, b.HomeOnly, b.UpstreamHost, b.UpstreamPort, b.UpstreamTls, b.UpstreamTlsSkipVerify, b.PreserveHost, b.CertSource, b.Note, b.Enabled, grant);
+            await RecordRefusedAsync(grant, host, AppReasons.ApplyFailed, ct);
+        }
+    }
+
     /// <summary>How many changes (new names, changes of protected, deletes) the app made in the last day: the cap of changes per day counts them.</summary>
     public async Task<(long Changes, int Cap)> ChangesTodayAsync(Guid grantId, CancellationToken ct = default) =>
-        (await db.ScalarAsync<long>("select count(*) from app_audit where grant_id = $1 and at > $2 and result in ('created', 'changed', 'removing', 'deleted')", ct, grantId, clock.GetUtcNow() - TimeSpan.FromDays(1)),
+        (await db.ScalarAsync<long>("select count(*) from app_audit where grant_id = $1 and at > $2 and result in ('created', 'adopted', 'changed', 'removing', 'deleted')", ct, grantId, clock.GetUtcNow() - TimeSpan.FromDays(1)),
          await db.ScalarAsync<int>("select changes_per_day from app_grants where id = $1", ct, grantId));
 
     /// <summary>

@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 
 namespace Caddy.Proxy;
 
-/// <summary>One thing an app asked for, as stored in a revision's reason: what happened (<c>added</c>, <c>changed</c>, <c>removed</c>, <c>switched_off</c>), for which app, which host, and whether the route is protected.</summary>
+/// <summary>One thing an app asked for, as stored in a revision's reason: what happened (<c>added</c>, <c>changed</c>, <c>removed</c>, <c>switched_off</c>, <c>adopted</c>), for which app, which host, and whether the route is protected.</summary>
 public sealed record ReasonItem([property: JsonPropertyName("k")] string Kind, [property: JsonPropertyName("a")] string App, [property: JsonPropertyName("h")] string Host, [property: JsonPropertyName("p")] bool Protected);
 
 /// <summary>What a stored reason says, without a language: a code (a reason the app makes itself, e.g. <c>shield</c>), or the things apps asked for with a count of those not named.</summary>

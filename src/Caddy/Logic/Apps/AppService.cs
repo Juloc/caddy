@@ -6,8 +6,8 @@ using RouteData = Caddy.Proxy.RouteData;
 namespace Caddy.Apps;
 
 public sealed record CertificateAnswer(string State, DateTimeOffset? NotAfter);
-/// <summary>The answer of the door for one host (ARCHITECTURE.md, section 11): <c>reason</c> only with a refusal (or with "asked" while the apply is blocked), <c>certificate</c> once the route is live.</summary>
-public sealed record RouteAnswer(string Host, bool Protected, string State, string? Reason, DateTimeOffset? Since, CertificateAnswer? Certificate, string? Reach = null, string? Upstream = null);
+/// <summary>The answer of the door for one host (ARCHITECTURE.md, section 11): <c>reason</c> only with a refusal (or with "asked" while the apply is blocked), <c>why</c> only with <c>name_unavailable</c> (<c>held_by_hand</c> or <c>held_by_app</c>), <c>adopted</c> only in the answer to the PUT that took a route of the owner over, <c>certificate</c> once the route is live.</summary>
+public sealed record RouteAnswer(string Host, bool Protected, string State, string? Reason, DateTimeOffset? Since, CertificateAnswer? Certificate, string? Reach = null, string? Upstream = null, string? Why = null, bool? Adopted = null);
 public sealed record GrantAnswer(string Name, string Label, string Mode, IReadOnlyList<string> Domains, IReadOnlyList<string> Patterns, bool AnyName, int Max, int Used, int NewNamesPerDay, bool Enabled, string Kind = GrantKinds.App);
 
 /// <summary>What the door answers: the status, a body (none for 204 and for errors of the shape of the base) and what is written in the audit.</summary>
@@ -17,7 +17,7 @@ public sealed record DoorResult(int Status, object? Body, string? Audit, string?
 /// What the calls of the door do (ARCHITECTURE.md, section 11): ask, read, list, delete. The rules are <see cref="AppRules"/>; this class is the database around them
 /// and the state machine of a host. It never trusts what an app sends beyond the host and the one flag.
 /// </summary>
-public sealed class AppService(AppStore store, AppLimiter limiter, AppApplier applier, RevisionStore revisions, IProxySettingsSource settings, TimeProvider clock)
+public sealed class AppService(AppStore store, AppLimiter limiter, AppApplier applier, RevisionStore revisions, IProxySettingsSource settings, TimeProvider clock, TargetView? targets = null)
 {
     public static bool IsHost(string host) => host == host.ToLowerInvariant() && ProxyValidator.IsDomainName(host);
 
@@ -61,30 +61,44 @@ public sealed class AppService(AppStore store, AppLimiter limiter, AppApplier ap
     /// <summary>An installer's ask (ARCHITECTURE.md, section 13): the shape of the body is checked first, then the same rules as for any ask.</summary>
     public async Task<DoorResult> PutInstallerAsync(AppPrincipal who, string host, InstallerBody? body, CancellationToken ct)
     {
-        // the app's own names: its alias on the proxy's network and its host name (the container's own name)
-        string[] own = [(await settings.ReadAsync(ct)).AppUpstream.Split(':')[0].ToLowerInvariant(), System.Net.Dns.GetHostName().ToLowerInvariant()];
-        if (InstallerRules.Parse(body, own) is not { } ask) return new(400, new { state = AppStates.Refused, reason = AppReasons.InvalidRequest }, "invalid");
+        if (InstallerRules.Parse(body, await OwnNamesAsync(ct)) is not { } ask) return new(400, new { state = AppStates.Refused, reason = AppReasons.InvalidRequest }, "invalid");
         return await PutAsync(who, host, ask.Protected, ask, ct);
     }
+
+    /// <summary>The app's own names: its alias on the proxy's network and its host name (the container's own name).</summary>
+    private async Task<string[]> OwnNamesAsync(CancellationToken ct) => [(await settings.ReadAsync(ct)).AppUpstream.Split(':')[0].ToLowerInvariant(), System.Net.Dns.GetHostName().ToLowerInvariant()];
 
     private async Task<DoorResult> PutAsync(AppPrincipal who, string host, bool wantProtected, InstallerAsk? ask, CancellationToken ct)
     {
         if (!IsHost(host)) return Invalid(host, wantProtected);
         var grant = await store.FindRowAsync(who.Grant.Id, ct) ?? who.Grant;
-        var world = await store.WorldAsync(grant, await settings.ReadAsync(ct), await revisions.LiveDataAsync(ct), ct);
+        // the owner's route on that host is only looked at when the installer said "adopt" (its label is the first one of the name)
+        var world = await store.WorldAsync(grant, await settings.ReadAsync(ct), await revisions.LiveDataAsync(ct), ct, ask is { Adopt: true } ? host.Split('.')[0] : null, DownSince);
         var reason = AppRules.Check(grant.Rule, host, wantProtected, world);
         if (reason == AppReasons.InvalidHost) return Invalid(host, wantProtected);
         var held = world.Routes.Any(r => r.Host == host && r.MadeBy == grant.Id);
+        string? why = null;
+        AppStore.AdoptPlan? adopt = null;
+        if (reason == AppReasons.NameUnavailable)
+        {
+            why = AppRules.WhyHeld(grant.Rule, host, world);
+            if (ask is { Adopt: true })
+            {
+                var decision = AppRules.Adopt(grant.Rule, host, ask, world, clock.GetUtcNow());
+                if (decision.Ok) { adopt = new(decision.Basis!, world.Hand!.First(h => h.Host == host)); reason = null; why = null; }
+                else why = decision.Why;
+            }
+        }
         if (reason is not null)
         {
             // the refusal is the answer to this ask; a route the app holds already stays as it is (a GET still shows its state), and a host it holds nothing for is remembered as refused
             if (!held) await store.RecordRefusedAsync(grant.Id, host, reason, ct);
-            return new(200, new RouteAnswer(host, wantProtected, AppStates.Refused, reason, clock.GetUtcNow(), null), "refused:" + reason, host);
+            return new(200, new RouteAnswer(host, wantProtected, AppStates.Refused, reason, clock.GetUtcNow(), null, Why: why), "refused:" + reason, host);
         }
         var domain = AppRules.DomainOf(world.Domains.Where(d => grant.Rule.DomainIds.Contains(d.Id)), host)!;
         var label = host[..^(domain.Name.Length + 1)];
         var retry = 0;
-        var result = await store.PutRouteAsync(grant.View, domain, label, wantProtected, () => limiter.Change(who.KeyId, out retry), who.KeyId, who.Address, ct, ask);
+        var result = await store.PutRouteAsync(grant.View, domain, label, wantProtected, () => limiter.Change(who.KeyId, out retry), who.KeyId, who.Address, ct, ask, adopt);
         switch (result)
         {
             case AppStore.PutResult.GrantDisabled:   // switched off between the rules and the lock
@@ -95,7 +109,10 @@ public sealed class AppService(AppStore store, AppLimiter limiter, AppApplier ap
             case AppStore.PutResult.RateLimited: return new(429, null, "rate_limited", host, retry);
             case AppStore.PutResult.Taken:
                 await store.RecordRefusedAsync(grant.Id, host, AppReasons.NameUnavailable, ct);
-                return new(200, new RouteAnswer(host, wantProtected, AppStates.Refused, AppReasons.NameUnavailable, clock.GetUtcNow(), null), "refused:" + AppReasons.NameUnavailable, host);
+                return new(200, new RouteAnswer(host, wantProtected, AppStates.Refused, AppReasons.NameUnavailable, clock.GetUtcNow(), null, Why: AppReasons.HeldByHand), "refused:" + AppReasons.NameUnavailable, host);
+            case AppStore.PutResult.Adopted:
+                applier.Poke();
+                return new(201, (await StateOfAsync(grant, host, ct)) is { } taken ? taken with { Adopted = true } : null, null, host);   // the audit row ("adopted") was written with the change
             case AppStore.PutResult.Unchanged: return new(200, await StateOfAsync(grant, host, ct), "unchanged", host);
             default:
                 applier.Poke();
@@ -103,15 +120,20 @@ public sealed class AppService(AppStore store, AppLimiter limiter, AppApplier ap
         }
     }
 
+    /// <summary>Since when the probe has seen the route's target not answer (null: it answers, is not probed, or nothing is known: a restart forgets, and no state is no proof).</summary>
+    private DateTimeOffset? DownSince(RouteData route, string host) => targets?.Of(route, host) is { State: TargetState.Down, Since: { } since } ? since : null;
+
     // ---------- the proposal (installer grants only)
 
     /// <summary>A free name for a new app (ARCHITECTURE.md, section 13): nothing is reserved, so the name can be gone when the installer comes back; the PUT says so then (name_unavailable).</summary>
-    public async Task<DoorResult> ProposalAsync(AppPrincipal who, string app, CancellationToken ct)
+    public async Task<DoorResult> ProposalAsync(AppPrincipal who, string app, CancellationToken ct, InstallerBody? asker = null)
     {
         var grant = await store.FindRowAsync(who.Grant.Id, ct) ?? who.Grant;
         if (!grant.View.IsInstaller) return new(404, null, "not_found");
-        var world = await store.WorldAsync(grant, await settings.ReadAsync(ct), await revisions.LiveDataAsync(ct), ct);
-        var answer = InstallerRules.Propose(grant.Rule, app, await store.ProposalDomainAsync(ct), world);
+        // an installer that names the upstream it will ask for gets the plain name back when the PUT with adopt could take it; without a (valid) upstream the proposal is as it was
+        var ask = asker is null || !InstallerRules.IsAppId(app) ? null : InstallerRules.Parse(asker, await OwnNamesAsync(ct));
+        var world = await store.WorldAsync(grant, await settings.ReadAsync(ct), await revisions.LiveDataAsync(ct), ct, ask is null ? null : app, DownSince);
+        var answer = InstallerRules.Propose(grant.Rule, app, await store.ProposalDomainAsync(ct), world, ask, clock.GetUtcNow());
         return new(200, answer, answer.Host is null ? "proposal:" + answer.Reason : "proposal", answer.Host);
     }
 

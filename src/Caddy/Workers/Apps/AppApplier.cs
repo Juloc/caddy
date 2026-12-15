@@ -98,7 +98,7 @@ public sealed class AppApplier(AppStore store, ApplyEngine engine, IRevisionStor
         var actor = string.Join(", ", plan.Items.Select(i => grants[i.GrantId].Label).Distinct()) + " (App)";
         var reason = AppApplyPlan.Reason(plan.Items, grants.ToDictionary(g => g.Key, g => g.Value.Name));
         var result = await engine.ApplyAsync(new ApplyRequest(null, actor, reason, Snapshot: plan.Data, Kind: "app", Settings: settings, AfterSealed: _ => { certificates?.Trigger(); return Task.CompletedTask; },
-            ExpectLiveRevision: live.RevisionId, KeepSecretFiles: true), ct);
+            ExpectLiveRevision: live.RevisionId, KeepSecretFiles: true, Force: plan.Adopted is { Count: > 0 }), ct);   // a take-over is a history entry even when the proxy runs the same document
         if (!result.Ok)
         {
             switch (result.Error!.Code)
@@ -108,7 +108,7 @@ public sealed class AppApplier(AppStore store, ApplyEngine engine, IRevisionStor
                 // the proxy was changed by hand, or the secret files are not what the live revision used (the owner has credentials that are not applied): nothing goes along
                 case "apply.drift" or "apply.secrets_changed": return Block(live.RevisionId, true);
                 case "proxy.unreachable": return AppRound.Unreachable;
-                default: await store.FailAddedAsync(plan.Added, AppReasons.ApplyFailed, ct); return AppRound.Failed;   // the proxy would not take it (the build refused it)
+                default: await FailAsync(plan, ct); return AppRound.Failed;   // the proxy would not take it (the build refused it)
             }
         }
         switch (result.Value.State)
@@ -118,8 +118,14 @@ public sealed class AppApplier(AppStore store, ApplyEngine engine, IRevisionStor
                 _blocked = false;
                 return AppRound.Applied;
             case ApplyState.Unknown: return AppRound.Unknown;
-            default: await store.FailAddedAsync(plan.Added, AppReasons.ApplyFailed, ct); return AppRound.Failed;   // rejected, rolled back or failed: the proxy runs what it ran before
+            default: await FailAsync(plan, ct); return AppRound.Failed;   // rejected, rolled back or failed: the proxy runs what it ran before
         }
+    }
+
+    private async Task FailAsync(AppPlan plan, CancellationToken ct)
+    {
+        await store.FailAddedAsync(plan.Added, AppReasons.ApplyFailed, ct);
+        if (plan.Adopted is { Count: > 0 } taken) await store.FailAdoptedAsync(taken, ct);   // a route that was taken over goes back to the owner as it was
     }
 
     private static bool Pending(AppRouteRow r) => r.RemovalAsked || r.Route.Enabled;

@@ -48,6 +48,7 @@ internal static class RevisionWords
     private static string One(TextSet texts, ReasonItem i) => i.Kind switch
     {
         "added" or "changed" => Say(texts, "rev.reason.app_asked", ("app", i.App), ("host", i.Host), ("mode", Say(texts, i.Protected ? "rev.reason.protected" : "rev.reason.public"))),
+        "adopted" => Say(texts, "rev.reason.app_adopted", ("app", i.App), ("host", i.Host)),
         "removed" => Say(texts, "rev.reason.app_removed", ("app", i.App), ("host", i.Host)),
         _ => Say(texts, "rev.reason.app_off", ("app", i.App), ("host", i.Host)),
     };

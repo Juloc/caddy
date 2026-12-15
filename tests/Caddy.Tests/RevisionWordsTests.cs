@@ -24,6 +24,14 @@ public class RevisionWordsTests
     }
 
     [Fact]
+    public void A_route_an_app_took_over_is_said_as_taken_over_by_the_app()
+    {
+        var stored = AppApplyPlan.Reason([new("adopted", G, "todo.example.com", false)], Names);
+        Assert.Equal("Taken over by pages: todo.example.com", Say("en", stored));
+        Assert.Equal("Übernommen von pages: todo.example.com", Say("de", stored));
+    }
+
+    [Fact]
     public void More_than_five_things_are_a_count_with_its_plural()
     {
         string Stored(int n) => AppApplyPlan.Reason([.. Enumerable.Range(0, n).Select(i => new PlanItem("added", G, $"s{i}.example.com", false))], Names);

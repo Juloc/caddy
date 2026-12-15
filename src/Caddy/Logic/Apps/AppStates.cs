@@ -38,7 +38,7 @@ public static class AppStates
 public sealed record PlanItem(string Kind, Guid GrantId, string Host, bool Protected);
 
 /// <summary>What an apply of apps changes: the new data, what is in it, and which rows are to be deleted after it succeeded or dropped after it failed.</summary>
-public sealed record AppPlan(Snapshot Data, IReadOnlyList<PlanItem> Items, IReadOnlyList<Guid> RemovedRouteIds, IReadOnlyList<(Guid Id, Guid GrantId, string Host)> Added, IReadOnlyList<(Guid Id, Guid GrantId, string Host)> Collided)
+public sealed record AppPlan(Snapshot Data, IReadOnlyList<PlanItem> Items, IReadOnlyList<Guid> RemovedRouteIds, IReadOnlyList<(Guid Id, Guid GrantId, string Host)> Added, IReadOnlyList<(Guid Id, Guid GrantId, string Host)> Collided, IReadOnlyList<(Guid GrantId, string Host, RouteData Before)>? Adopted = null)
 {
     public bool IsEmpty => Items.Count == 0 && RemovedRouteIds.Count == 0 && Collided.Count == 0;
 }
@@ -49,7 +49,7 @@ public sealed record AppPlan(Snapshot Data, IReadOnlyList<PlanItem> Items, IRead
 /// </summary>
 public static class AppApplyPlan
 {
-    public const string Added = "added", Changed = "changed", Removed = "removed", SwitchedOff = "switched_off";
+    public const string Added = "added", Changed = "changed", Removed = "removed", SwitchedOff = "switched_off", Adopted = "adopted";
 
     /// <param name="live">The data of the live revision.</param>
     /// <param name="rows">Every route of an app in the tables.</param>
@@ -62,6 +62,7 @@ public static class AppApplyPlan
         var gone = new List<Guid>();
         var added = new List<(Guid, Guid, string)>();
         var collided = new List<(Guid, Guid, string)>();
+        var adopted = new List<(Guid, string, RouteData)>();
         foreach (var row in rows)
         {
             var t = row.Route;
@@ -80,6 +81,15 @@ public static class AppApplyPlan
                 continue;
             }
             if (!t.Enabled) continue;   // switched off by the owner: that is the owner's change and goes with the owner's apply
+            if (at >= 0 && routes[at].MadeBy != grant)
+            {
+                // the app took over a route of the owner (PUT with adopt, section 13): the live route becomes the saved one and carries the grant. It is a change of its own even when the configuration stays the same,
+                // so that the history says who took what and the owner can go back to the revision before it.
+                adopted.Add((grant, row.Host, routes[at]));
+                routes[at] = t;
+                items.Add(new(Adopted, grant, row.Host, t.Protected));
+                continue;
+            }
             if (at >= 0)
             {
                 if (!AppStates.SameAsLive(t, routes[at]) || !routes[at].Enabled) { routes[at] = routes[at] with { Protected = t.Protected, Enabled = true, HomeOnly = t.HomeOnly, UpstreamHost = t.UpstreamHost, UpstreamPort = t.UpstreamPort }; items.Add(new(Changed, grant, row.Host, t.Protected)); }
@@ -94,7 +104,7 @@ public static class AppApplyPlan
             items.Add(new(Added, grant, row.Host, t.Protected));
             added.Add((t.Id, grant, row.Host));
         }
-        return new AppPlan(new Snapshot(live.Providers, live.Domains, routes), items, gone, added, collided);
+        return new AppPlan(new Snapshot(live.Providers, live.Domains, routes), items, gone, added, collided, adopted);
     }
 
     /// <summary>The reason of the revision an apply of apps makes: the things asked for as data (<see cref="RevisionReason"/>), said in the reader's language when a page shows it (I18N-01); at most five are named, the rest is a count.</summary>
