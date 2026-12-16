@@ -71,10 +71,10 @@ services:
       context: .
       dockerfile: caddy/Dockerfile
     restart: unless-stopped
-    ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
+    ports:     # IPv4 only: an IPv6 client would arrive through Docker's userland proxy without its own address
+      - "0.0.0.0:80:80"
+      - "0.0.0.0:443:443"
+      - "0.0.0.0:443:443/udp"
     volumes:
       - caddy:/data
       - shared:/run/caddy
