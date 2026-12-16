@@ -59,6 +59,32 @@ public sealed class RouteToolApprovalTests : IDisposable
     }
 
     [Fact]
+    public void Changing_where_a_protected_route_leads_is_near_its_gate()
+    {
+        // the sign-in stays, but the protected host now leads to another upstream (host, port or the switch to TLS): the owner decides
+        var door = Route("app", signIn: true);
+        Assert.Equal(["app.example.com"], Hosts(Snap(door), Snap(door with { UpstreamHost = "elsewhere" })));
+        Assert.Equal(["app.example.com"], Hosts(Snap(door), Snap(door with { UpstreamPort = 1 })));
+        Assert.Equal(["app.example.com"], Hosts(Snap(door), Snap(door with { UpstreamTls = true })));
+        var grouped = Route("team", group: Group);
+        Assert.Equal(["team.example.com"], Hosts(Snap(grouped), Snap(grouped with { UpstreamHost = "elsewhere" })));
+        // a protected route made a redirect or an answer leads nowhere protected any more: the same
+        Assert.Equal(["app.example.com"], Hosts(Snap(door), Snap(door with { Kind = "redirect", UpstreamHost = null, UpstreamPort = null, RedirectTarget = "https://example.org" })));
+    }
+
+    [Fact]
+    public void Moving_a_protected_route_to_another_host_or_path_is_near_its_gate()
+    {
+        // the protected host loses its gated route, and the new host gets one: both are named
+        var door = Route("app", signIn: true);
+        Assert.Equal(["app.example.com", "other.example.com"], Hosts(Snap(door), Snap(door with { Label = "other" })));
+        Assert.Equal(["app.example.com"], Hosts(Snap(door), Snap(door with { PathPrefix = "/inner" })));
+        // an unprotected route on the protected host that is pointed elsewhere is near the gate as well
+        var beside = Route("app", "/open");
+        Assert.Equal(["app.example.com"], Hosts(Snap(door, beside), Snap(door, beside with { UpstreamHost = "elsewhere" })));
+    }
+
+    [Fact]
     public void A_wildcard_route_that_covers_a_protected_host_is_near_a_gate()
     {
         var door = Route("admin", signIn: true);
@@ -176,6 +202,13 @@ public sealed class RouteToolApprovalTests : IDisposable
         _data.Data = Snap(julos, door with { Protected = false });
         Assert.Equal("route.needs_owner", (await RouteToolApply.RunAsync(new ToolApplyIn(Digest()), "key", false, Ports(engine), default)).Error!.Code);
         Assert.Empty(_starts);
+        // and so is a protected route that keeps its sign-in but leads elsewhere, or moves to another host
+        _data.Data = Snap(julos, door with { UpstreamHost = "elsewhere" });
+        Assert.Equal("route.needs_owner", (await RouteToolApply.RunAsync(new ToolApplyIn(Digest()), "key", false, Ports(engine), default)).Error!.Code);
+        _data.Data = Snap(julos, door with { Label = "moved" });
+        Assert.Equal("route.needs_owner", (await RouteToolApply.RunAsync(new ToolApplyIn(Digest()), "key", false, Ports(engine), default)).Error!.Code);
+        Assert.Empty(_starts);
+        Assert.Equal(loads, _gw.Loads.Count);
     }
 
     [Fact]
