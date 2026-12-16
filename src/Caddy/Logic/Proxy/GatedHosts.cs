@@ -8,7 +8,8 @@ public sealed record GateHit(string Host, string Why);
 /// <summary>
 /// A gated host is one with a route that is protected (sign-in) or has an access group. A staged change is near a gate when, for the host of any changed route (added, changed, switched on or off, removed), the live data or the saved
 /// data has a gated route on the same host at any path, on a wildcard that covers it or on a host a wildcard route of the change covers; so are a change that switches the sign-in off or takes the access group away, a deletion of a gated
-/// route and a change of a domain that holds one. Such a change is applied only with the owner's approval (docs/ROUTE-TOOLS.md). Pure logic, no I/O.
+/// route and a change of a domain that holds one. A route without its own sign-in or group that is added or changed so that it leads to the same target (upstream host and port) as a gated route is near that gate as well:
+/// it would open the protected app through another name. Such a change is applied only with the owner's approval (docs/ROUTE-TOOLS.md). Pure logic, no I/O.
 /// </summary>
 public static class GatedHosts
 {
@@ -39,12 +40,25 @@ public static class GatedHosts
             }
         }
 
+        // where the gated routes lead (live or saved): another route to the same target is a second door to the protected app (the route itself, losing its own sign-in, is told by the rules below)
+        var gatedTargets = new List<(string Target, string? Host, Guid Id)>();
+        foreach (var (routes, domains) in new[] { (live.Routes, liveDomains), (next.Routes, nextDomains) })
+            foreach (var r in routes.Where(IsGated))
+                if (TargetOf(r) is { } t) gatedTargets.Add((t, HostOf(domains, r), r.Id));
+        void SameTarget(RouteData r)
+        {
+            if (IsGated(r) || !r.Enabled || TargetOf(r) is not { } t) return;
+            foreach (var (target, host, id) in gatedTargets)
+                if (target == t && id != r.Id) hits.Add(new GateHit(host ?? "(unknown host)", "a route leads to the same target as a protected route"));
+        }
+
         var before = live.Routes.ToDictionary(r => r.Id);
         var after = next.Routes.ToDictionary(r => r.Id);
         foreach (var id in before.Keys.Union(after.Keys))
         {
             before.TryGetValue(id, out var a);
             after.TryGetValue(id, out var b);
+            if (b is not null && (a is null || Differs(a, b))) SameTarget(b);
             if (a is null) Touch(HostOf(nextDomains, b!), "a route is added beside a protected route");
             else if (b is null) Touch(HostOf(liveDomains, a), IsGated(a) ? "a protected route is deleted" : "a route is deleted beside a protected route");
             else if (Differs(a, b))
@@ -69,6 +83,9 @@ public static class GatedHosts
 
         return [.. hits.OrderBy(h => h.Host, StringComparer.Ordinal).ThenBy(h => h.Why, StringComparer.Ordinal)];
     }
+
+    /// <summary>Where a route leads, as "host:port" without case; null for a route that leads to no upstream (a redirect, an answer).</summary>
+    private static string? TargetOf(RouteData r) => r.UpstreamHost is { Length: > 0 } h && r.UpstreamPort is { } p ? $"{h.ToLowerInvariant()}:{p}" : null;
 
     private static string? HostOf(Dictionary<Guid, DomainData> domains, RouteData r) => domains.TryGetValue(r.DomainId, out var d) ? ProxyValidator.HostOf(d, r) : null;
 

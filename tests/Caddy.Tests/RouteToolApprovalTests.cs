@@ -17,8 +17,10 @@ public sealed class RouteToolApprovalTests : IDisposable
     public void Dispose() { try { Directory.Delete(_dir, true); } catch (IOException) { } }
 
     private static DomainData Domain() => new(DomainId, "example.com", "single", true, "http", null, true);
-    private static RouteData Route(string label, string path = "/", int port = 9000, bool signIn = false, Guid? group = null) =>
-        new(Guid.CreateVersion7(), DomainId, label, path, "proxy", 0, true, "inherit", "up", port, false, false, false, null, false, null, null, null, null, "", signIn, group);
+    // every route leads to a target of its own unless a test names the port (two routes to one target are near a gate when one is gated)
+    private static int _nextPort = 20000;
+    private static RouteData Route(string label, string path = "/", int? port = null, bool signIn = false, Guid? group = null) =>
+        new(Guid.CreateVersion7(), DomainId, label, path, "proxy", 0, true, "inherit", "up", port ?? Interlocked.Increment(ref _nextPort), false, false, false, null, false, null, null, null, null, "", signIn, group);
     private static Snapshot Snap(params RouteData[] r) => new([], [Domain()], r);
     private static string[] Hosts(Snapshot? live, Snapshot next) => [.. GatedHosts.Touched(live, next).Select(h => h.Host).Distinct()];
 
@@ -93,12 +95,34 @@ public sealed class RouteToolApprovalTests : IDisposable
     public void A_new_route_on_a_fresh_host_or_on_a_host_with_only_unprotected_routes_is_not_near_a_gate()
     {
         var door = Route("admin", signIn: true);
-        var plain = Route("app");
-        Assert.Empty(GatedHosts.Touched(Snap(door), Snap(door, Route("fresh"))));                       // a fresh host, a gate elsewhere
-        Assert.Empty(GatedHosts.Touched(Snap(door, plain), Snap(door, plain, Route("app", "/api"))));   // a host of unprotected routes
+        var plain = Route("app", port: 9002);
+        Assert.Empty(GatedHosts.Touched(Snap(door), Snap(door, Route("fresh", port: 9001))));                       // a fresh host, a gate elsewhere
+        Assert.Empty(GatedHosts.Touched(Snap(door, plain), Snap(door, plain, Route("app", "/api", port: 9002))));   // a host of unprotected routes
         Assert.Empty(GatedHosts.Touched(Snap(door, plain), Snap(door, plain with { UpstreamPort = 1 })));
         Assert.Empty(GatedHosts.Touched(null, Snap(plain)));                                              // nothing live, no gate at all
         Assert.Empty(GatedHosts.Touched(Snap(door, plain), Snap(door, plain with { Note = "x" })));       // nothing the proxy sees
+    }
+
+    [Fact]
+    public void A_route_to_the_same_target_as_a_protected_route_is_near_that_gate()
+    {
+        var door = Route("admin", port: 9000, signIn: true);
+        var hits = GatedHosts.Touched(Snap(door), Snap(door, Route("dock2", port: 9000)));                       // a new name for the protected app
+        Assert.Contains(hits, h => h.Host == "admin.example.com" && h.Why == "a route leads to the same target as a protected route");
+        var other = Route("other", port: 9001);
+        Assert.Equal(["admin.example.com"], Hosts(Snap(door, other), Snap(door, other with { UpstreamPort = 9000 })));   // an existing route turned to it
+        var grouped = Route("team", port: 9003, group: Guid.CreateVersion7());
+        Assert.Equal(["team.example.com"], Hosts(Snap(grouped), Snap(grouped, Route("side", port: 9003) with { UpstreamHost = "UP" })));   // an access group counts, the host without case
+    }
+
+    [Fact]
+    public void A_protected_or_switched_off_route_to_the_same_target_and_a_route_already_there_are_no_second_door()
+    {
+        var door = Route("admin", port: 9000, signIn: true);
+        Assert.DoesNotContain(GatedHosts.Touched(Snap(door), Snap(door, Route("admin2", port: 9000, signIn: true))), h => h.Why.Contains("same target"));   // asks for the sign-in itself
+        Assert.Empty(GatedHosts.Touched(Snap(door), Snap(door, Route("off", port: 9000) with { Enabled = false })));
+        var twin = Route("twin", port: 9000);
+        Assert.Empty(GatedHosts.Touched(Snap(door, twin), Snap(door, twin with { Note = "x" })));          // unchanged for the proxy: nothing new
     }
 
     // ---------- the two apply tools, with the real engine and fakes
@@ -170,12 +194,12 @@ public sealed class RouteToolApprovalTests : IDisposable
     public async Task The_approved_apply_applies_exactly_the_set_the_preview_described()
     {
         var (engine, door, julos) = await Live();
-        _data.Data = Snap(julos, door, Route("app", "/open"));
+        _data.Data = Snap(julos, door, Route("app", "/open", port: 9100));
         var digest = Digest();
         var preview = ApprovalPreviewBuilder.Build(LiveData(), _data.Data, digest, digest, Changes.Compute(LiveData(), _data.Data));
         Assert.True(preview.DigestMatches);
         Assert.Equal(["app.example.com: a route is added beside a protected route"], preview.ProtectedHosts);
-        Assert.Equal(["Add the route app.example.com/open -> up:9000"], preview.Changes);
+        Assert.Equal(["Add the route app.example.com/open -> up:9100"], preview.Changes);
 
         // a change staged after the preview is refused, nothing is loaded
         var loads = _gw.Loads.Count;
