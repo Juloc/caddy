@@ -7,7 +7,7 @@ using Caddy.Services;
 namespace Caddy.Pages;
 
 /// <summary>One line of the exceptions: an address of the list in the settings, one of the never-block list (with its note), or a kind of address that is exempt by itself (this server, the DDNS addresses, the signed-in devices).</summary>
-internal sealed record ExRow(string Kind, string Address, string Note)
+internal sealed record ExRow(string Kind, string Address, string Note, bool Ignored = false)
 {
     public const string List = "list", Trusted = "trusted", Fixed = "fixed", Auto = "auto";
 }
@@ -30,9 +30,12 @@ public sealed class ProtectionExceptionsPage(ReadExceptions read, ReadSignIns si
         var result = await c.Run(read, new ExceptionsQuery(c.Query("after")));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _data = result.Value;
-        _rows = [.. _data.Allowlist.Select(a => new ExRow(ExRow.List, a, "")), .. _data.Trusted.Select(t => new ExRow(ExRow.Trusted, t.Address, t.Note))];
+        // an entry that is a gateway address of a Docker network is left out of the configuration (section 13): the line says so
+        var gateways = _data.Gateways is { } g ? g.Found.Concat(g.Own).ToArray() : [];
+        bool Ignored(string address) => Caddy.Proxy.GatewayEntries.IsGateway(address, gateways);
+        _rows = [.. _data.Allowlist.Select(a => new ExRow(ExRow.List, a, "", Ignored(a))), .. _data.Trusted.Select(t => new ExRow(ExRow.Trusted, t.Address, t.Note, Ignored(t.Address)))];
         if (!_data.Continued && await c.Run(signIns, default(None)) is { Ok: true } found) _signIns = found.Value;      // the section under the list
-        _rows.AddRange(_signIns.Fixed.Select(f => new ExRow(ExRow.Fixed, f.Key, f.Note)));       // the fixed list of own addresses is part of this list (it stood under the sign-ins)
+        _rows.AddRange(_signIns.Fixed.Select(f => new ExRow(ExRow.Fixed, f.Key, f.Note, Ignored(f.Key))));       // the fixed list of own addresses is part of this list (it stood under the sign-ins)
     }
 
     private static void Address(ref Html h, ExRow r)
@@ -42,6 +45,7 @@ public sealed class ProtectionExceptionsPage(ReadExceptions read, ReadSignIns si
 
     private static void Note(ref Html h, ExRow r)
     {
+        if (r.Ignored) { h.Open(Tag.Span); h.Class("muted"u8); h.T("pr.ex.ignored"); h.Close(Tag.Span); return; }
         if (r.Kind == ExRow.List) h.T("pr.ex.list");
         else h.Text(r.Note);
     }
@@ -80,7 +84,7 @@ public sealed class ProtectionExceptionsPage(ReadExceptions read, ReadSignIns si
         ], "pr.tab.exceptions") { LabelKey = "pr.tab.exceptions", Actions = Buttons });
         page.Add(new Pager(_data.Next is { } next ? "/protection/exceptions?after=" + next : null));
         if (!_data.Continued) page.Add(new AutoLine());
-        if (_data.Gateways is { } gateways) page.Add(GatewayCard(gateways));
+        if (!_data.Continued && _data.Gateways is { } gateways) page.Add(GatewayCard(gateways));
         if (!_data.Continued) page.Add(new SignInsSection(_signIns, _canWrite).Section());
     }
 }

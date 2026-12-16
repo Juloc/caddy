@@ -207,7 +207,7 @@ public static class ConfigBuilder
 
     public const string HomeOnlyText = "Only reachable from the home network.";
 
-    internal static string[] HomeRanges(ProxySettings s) => [.. PrivateRanges.Concat(s.HomeAddresses ?? []).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+    internal static string[] HomeRanges(ProxySettings s) => [.. PrivateRanges.Concat(GatewayEntries.Without(s.HomeAddresses ?? [], s.Gateways)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
 
     /// <summary>
     /// A route that only the home network may use: the same host (and path) as the route, for a client that is in none of the home ranges, or that is one of the <paramref name="gateways"/> (a second matcher set of the same host and path; the sets of a match are ORed), 403 and nothing else.
@@ -262,7 +262,7 @@ public static class ConfigBuilder
     internal static IEnumerable<JsonObject> ShieldRoutes(Caddy.Shield.Shield? s, IReadOnlyList<(string Host, string Path)>? abroad = null, IReadOnlyList<string>? gateways = null)
     {
         if (s is null) yield break;
-        var never = Caddy.Shield.Nets.NeverAlways.Concat(s.Never).Distinct(StringComparer.Ordinal).ToArray();
+        var never = Caddy.Shield.Nets.NeverAlways.Concat(GatewayEntries.Without(s.Never, gateways)).Distinct(StringComparer.Ordinal).ToArray();
         JsonObject Ranges(IEnumerable<string> r) => new() { ["client_ip"] = new JsonObject { ["ranges"] = new JsonArray(r.Select(x => (JsonNode)x).ToArray()) } };
         JsonObject Refuse(JsonObject match, string text, string marker) => new() { ["match"] = new JsonArray(match), ["handle"] = new JsonArray(Static(403, text, marker: marker)), ["terminal"] = true };
         JsonObject RefuseAny(JsonArray match, string text, string marker) => new() { ["match"] = match, ["handle"] = new JsonArray(Static(403, text, marker: marker)), ["terminal"] = true };

@@ -14,7 +14,7 @@ public sealed record SignInView(string Host, string Key, string Address, DateTim
 /// The sign-ins from addresses that are not on the fixed list of the owner's own addresses (ARCHITECTURE.md, "Own addresses and unknown sign-ins"), and the fixed list itself.
 /// A sign-in is noted from the base's hook after a request of an administrator (host <see cref="OwnHost"/>) and from the gate's accept (the protected host), at most every ten minutes per host and address from memory.
 /// </summary>
-public sealed class SignIns(NpgsqlDataSource db, TimeProvider clock)
+public sealed class SignIns(NpgsqlDataSource db, TimeProvider clock, Caddy.Proxy.GatewaySource? gateways = null)
 {
     public const string OwnHost = "caddy";
     public const int MaxFixed = 100, MaxRows = 500, Days = 90;
@@ -75,6 +75,7 @@ public sealed class SignIns(NpgsqlDataSource db, TimeProvider clock)
         var v = new Validator();
         var ip = AddressRules.Normalize(address);
         if (ip is null || !AddressRules.IsBlockable(ip)) v.Fail("address", Validator.NotValid);
+        else if (gateways is not null && Caddy.Proxy.GatewayEntries.IsGateway(ip.ToString(), await gateways.CurrentAsync(ct))) v.Fail("address", Caddy.Proxy.GatewayEntries.RefusedCode);   // a gateway address is never home
         var n = v.OptionalText("note", note, 100);
         if (v.Error is { } e) return e;
         var key = AddressRules.PrefixKey(ip!);

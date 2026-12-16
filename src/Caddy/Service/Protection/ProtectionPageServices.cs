@@ -269,7 +269,7 @@ public sealed class ReadExceptions(Caddy.Proxy.DockerGateways gateways) : Servic
         var more = trusted.Items.Count > PerPage;
         var kept = more ? trusted.Items.Take(PerPage).ToList() : trusted.Items;
         return new ExceptionsData(list, kept, more ? Cursor.Encode(kept[^1].CreatedAt.ToString("O", CultureInfo.InvariantCulture), kept[^1].Address) : null, at is not null,
-            at is null ? new GatewayLists(gateways.Found, own.Items.Count == 1 ? ReadList(own.Items[0]) : []) : null);
+            new GatewayLists(gateways.Found, own.Items.Count == 1 ? ReadList(own.Items[0]) : []));
     }
 
     private static List<string> ReadList(string json)
@@ -338,7 +338,7 @@ internal static class AreaSettings
 
 /// <summary>Saves the rules of protection, the limiter's numbers and the list of addresses that are exempt (the keys <c>protection.*</c> and <c>guard.*</c> only).</summary>
 [NoTool("changes the proxy's setup or its data; a person decides")]
-public sealed class SaveProtectionSettings(SettingRules rules, SettingsStore store, BlockService blocks) : Service<SaveSettingsInput, None>
+public sealed class SaveProtectionSettings(SettingRules rules, SettingsStore store, BlockService blocks, Caddy.Proxy.GatewaySource gateways) : Service<SaveSettingsInput, None>
 {
     private static bool InArea(string key) => key.StartsWith("protection.", StringComparison.Ordinal) || key.StartsWith("guard.", StringComparison.Ordinal) || key == Caddy.Proxy.ProxySettingRules.Gateways;
 
@@ -349,6 +349,13 @@ public sealed class SaveProtectionSettings(SettingRules rules, SettingsStore sto
     protected override async ValueTask<Result<None>> Run(Call<SaveSettingsInput> c)
     {
         var (keys, values, _) = AreaSettings.Clean(rules, c.In, InArea);
+        // the list of own addresses never holds a gateway address (a gateway says nothing about who the client is)
+        var at = Array.IndexOf(keys, ProtectionSettings.Allow);
+        if (at >= 0 && values[at] is { } listJson && JsonSerializer.Deserialize<string[]>(listJson) is { } entries && await gateways.CurrentAsync(c.Ct) is { } known && entries.Any(x => Caddy.Proxy.GatewayEntries.IsGateway(x, known)))
+        {
+            var refused = new Validator(); refused.Fail(ProtectionSettings.Allow, Caddy.Proxy.GatewayEntries.RefusedCode);
+            return refused.Error!;
+        }
         await AreaSettings.WriteAsync(store, keys, values, c.Ct);
         if (keys.Contains(ProtectionSettings.GuardTrusted)) await blocks.SyncFileAsync(c.Ct);   // a front proxy is never written as a block: the guard's file is written again
         return new None();
@@ -416,7 +423,7 @@ public sealed class RemoveAllowed(SettingsStore store, BlockService blocks) : Se
 /// network no wider than the rule allows) before it is written; the answer names the field <c>address</c>. An address that is on the list already is not added twice. Execute, like <see cref="RemoveAllowed"/>: the guard's file is written from the settings afterwards.
 /// </summary>
 [NoTool("changes the proxy's setup or its data; a person decides")]
-public sealed class AddAllowed(SettingRules rules, SettingsStore store, BlockService blocks) : Service<AddressIn, None>
+public sealed class AddAllowed(SettingRules rules, SettingsStore store, BlockService blocks, Caddy.Proxy.GatewaySource gateways) : Service<AddressIn, None>
 {
     public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin) { Danger = Danger.Dangerous };
 
@@ -425,6 +432,7 @@ public sealed class AddAllowed(SettingRules rules, SettingsStore store, BlockSer
         var v = new Validator();
         var wanted = AddressRules.Canonical(c.In.Address?.Trim());
         if (wanted is null) { v.Fail("address", Validator.NotValid); return v.Error!; }
+        if (Caddy.Proxy.GatewayEntries.IsGateway(wanted, await gateways.CurrentAsync(c.Ct))) { v.Fail("address", Caddy.Proxy.GatewayEntries.RefusedCode); return v.Error!; }   // a gateway address is never home
         var stored = await store.GetInstanceAsync(c.Ct);
         string[] list;
         try { list = stored.TryGetValue(ProtectionSettings.Allow, out var json) ? JsonSerializer.Deserialize<string[]>(json) ?? [] : []; } catch (JsonException) { list = []; }

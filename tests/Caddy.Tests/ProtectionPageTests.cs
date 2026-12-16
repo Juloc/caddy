@@ -538,6 +538,46 @@ public class ProtectionPageTests
     }
 
     [Fact]
+    public async Task A_gateway_address_is_refused_as_an_own_address_a_never_block_entry_or_a_fixed_address_and_an_old_entry_is_marked_as_ignored()
+    {
+        await using var kit = await AppKit.StartAsync(background: false);
+        var admin = await kit.AdminAsync();
+        await kit.PostAsync("/protection/gateways", admin, ("proxy.gateways", "172.20.0.1\nfd00::1"));
+        const string Text = "This is a Docker network gateway; it can never count as home.";
+        foreach (var gateway in new[] { "172.20.0.1", "172.20.0.1/32", "fd00::1", "fd00::1/128" })
+        {
+            var (own, ownHtml) = await kit.PostAsync("/protection/exceptions/own", admin, ("address", gateway));
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, own.StatusCode); Assert.Contains(Text, Flat(ownHtml));
+            if (gateway.Contains('/')) continue;                           // the never-block list takes single addresses
+            var (never, neverHtml) = await kit.PostAsync("/protection/exceptions/new", admin, ("address", gateway), ("note", "x"));
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, never.StatusCode); Assert.Contains(Text, Flat(neverHtml));
+        }
+        foreach (var gateway in new[] { "172.20.0.1", "fd00::1" })
+        {
+            var (fixedOne, fixedHtml) = await kit.PostAsync("/protection/signins/add", admin, ("address", gateway));
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, fixedOne.StatusCode); Assert.Contains(Text, Flat(fixedHtml));
+        }
+        Assert.Null(await StoredAsync(kit, "protection.allowlist"));
+        Assert.Equal(0, await kit.Data.ScalarAsync<long>("select count(*) from block_trusted", default));
+        Assert.Equal(0, await kit.Data.ScalarAsync<long>("select count(*) from fixed_addresses", default));
+        // a range around a gateway and an ordinary address are fine
+        Assert.Equal(HttpStatusCode.SeeOther, (await kit.PostAsync("/protection/exceptions/own", admin, ("address", "172.20.0.0/16"))).Response.StatusCode);
+        Assert.Equal(HttpStatusCode.SeeOther, (await kit.PostAsync("/protection/exceptions/own", admin, ("address", "203.0.113.9"))).Response.StatusCode);
+        Assert.Equal(HttpStatusCode.SeeOther, (await kit.PostAsync("/protection/exceptions/new", admin, ("address", "172.20.0.7"), ("note", "a container"))).Response.StatusCode);
+        // an entry that was there before the gateway was known stays stored, is shown as ignored and is not in what the proxy is given
+        await kit.Data.ExecAsync("update instance_settings set value = '[\"172.20.0.0/16\", \"203.0.113.9\", \"172.20.0.1\"]'::jsonb where key = 'protection.allowlist'", default);
+        await kit.Data.ExecAsync("insert into block_trusted (address, note) values ('172.20.0.1', 'old')", default);
+        var page = Flat((await kit.VisitAsync("/protection/exceptions", admin)).Html);
+        Assert.Contains("Ignored: this is a Docker network gateway", page);
+        Assert.Contains("172.20.0.1", page); Assert.Contains("203.0.113.9", page);
+        var settings = await kit.App.Services.GetRequiredService<Caddy.Proxy.IProxySettingsSource>().ReadAsync(default);
+        var built = Caddy.Proxy.ConfigBuilder.Build(new Caddy.Proxy.Snapshot([], [], []), settings with { Shield = null });
+        Assert.True(built.Ok);
+        Assert.DoesNotContain("172.20.0.1", string.Join(",", Caddy.Proxy.ConfigBuilder.HomeRanges(settings)));
+        Assert.Contains("172.20.0.0/16", Caddy.Proxy.ConfigBuilder.HomeRanges(settings));
+    }
+
+    [Fact]
     public async Task The_exceptions_list_what_is_never_blocked_add_and_remove_each_with_its_own_rules()
     {
         await using var kit = await AppKit.StartAsync(background: false);

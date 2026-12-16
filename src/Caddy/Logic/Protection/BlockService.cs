@@ -13,7 +13,7 @@ public sealed record TrustedView(string Address, string Note, DateTimeOffset Cre
 /// The blocks (ARCHITECTURE.md, section 10): by hand, automatic, imported; release; "never block this address again". The table is the truth; the file of the guard module
 /// is written from it after every change. A block always has an end. The owner's own addresses can never be blocked, nor the one the current session comes from.
 /// </summary>
-public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, TimeProvider clock, ILogger<BlockService> log, OwnerAddresses? owners = null, SignIns? signIns = null)
+public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, TimeProvider clock, ILogger<BlockService> log, OwnerAddresses? owners = null, SignIns? signIns = null, Caddy.Proxy.GatewaySource? gateways = null)
 {
     public const string DefaultFile = "/run/caddy/guard/blocklist.txt";
     public const int MaxMinutes = 365 * 24 * 60;
@@ -195,6 +195,7 @@ public sealed class BlockService(NpgsqlDataSource db, SettingsStore settings, Ti
         var v = new Validator();
         var ip = AddressRules.Normalize(address);
         if (ip is null) v.Fail("address", Validator.NotValid);
+        else if (gateways is not null && Caddy.Proxy.GatewayEntries.IsGateway(ip.ToString(), await gateways.CurrentAsync(ct))) v.Fail("address", Caddy.Proxy.GatewayEntries.RefusedCode);   // a gateway address is never exempt
         var n = v.OptionalText("note", note, 100);
         if (v.Error is { } e) return e;
         await db.ExecAsync("insert into block_trusted (address, note) values ($1::inet, $2) on conflict (address) do update set note = excluded.note", ct, ip!.ToString(), n);

@@ -207,4 +207,60 @@ public class GatewayTests
         var home = Route_("todo", home: true);
         Assert.Equal(Doc(new ProxySettings(Shield: Sh("block"), Gateways: Gw), home), Doc(new ProxySettings(Shield: Sh("block"), Gateways: Gw), home));
     }
+
+    // ---- a gateway address is never a home exception ----
+
+    [Fact]
+    public void An_entry_that_is_a_gateway_address_is_found_as_a_single_address_or_as_its_host_network_and_a_range_is_not()
+    {
+        Assert.True(GatewayEntries.IsGateway("172.16.5.1", Gw));
+        Assert.True(GatewayEntries.IsGateway("172.16.5.1/32", Gw));
+        Assert.True(GatewayEntries.IsGateway("fd00::1", Gw));
+        Assert.True(GatewayEntries.IsGateway("fd00::1/128", Gw));
+        Assert.True(GatewayEntries.IsGateway(" 172.16.5.1 ", Gw));
+        Assert.False(GatewayEntries.IsGateway("172.16.5.0/24", Gw));       // a range that contains it stays
+        Assert.False(GatewayEntries.IsGateway("172.16.0.0/12", Gw));
+        Assert.False(GatewayEntries.IsGateway("fd00::/64", Gw));
+        Assert.False(GatewayEntries.IsGateway("172.16.5.7", Gw));
+        Assert.False(GatewayEntries.IsGateway("172.16.5.1/31", Gw));
+        Assert.False(GatewayEntries.IsGateway("172.16.5.1", null));
+        Assert.False(GatewayEntries.IsGateway("172.16.5.1", []));
+        Assert.False(GatewayEntries.IsGateway("nope", Gw));
+        Assert.Equal(["192.0.2.0/24", "172.16.5.0/24"], GatewayEntries.Without(["172.16.5.1", "192.0.2.0/24", "172.16.5.1/32", "fd00::1/128", "172.16.5.0/24"], Gw));
+    }
+
+    [Fact]
+    public void Home_addresses_and_never_block_entries_that_are_gateways_are_left_out_of_the_document_and_a_range_around_one_stays()
+    {
+        var route = Route_("todo", home: true);
+        Assert.Equal(Doc(new ProxySettings(HomeAddresses: ["192.0.2.0/24"], Gateways: Gw), route),
+            Doc(new ProxySettings(HomeAddresses: ["172.16.5.1", "172.16.5.1/32", "192.0.2.0/24", "fd00::1/128"], Gateways: Gw), route));
+        Assert.NotEqual(Doc(new ProxySettings(HomeAddresses: ["192.0.2.0/24"], Gateways: Gw), route), Doc(new ProxySettings(HomeAddresses: ["192.0.2.0/24", "172.16.5.0/24"], Gateways: Gw), route));   // a range stays
+        // without the gateway known the entry is an ordinary one
+        Assert.NotEqual(Doc(new ProxySettings(HomeAddresses: ["192.0.2.0/24"]), route), Doc(new ProxySettings(HomeAddresses: ["172.16.5.1", "192.0.2.0/24"]), route));
+        var shield = Sh("block"); var plain = shield with { Never = ["192.0.2.9"] };
+        var withGateways = shield with { Never = ["172.16.5.1", "192.0.2.9", "fd00::1/128"] };
+        var hook = Route_("ci");
+        Assert.Equal(Doc(new ProxySettings(Shield: plain, Gateways: Gw), hook), Doc(new ProxySettings(Shield: withGateways, Gateways: Gw), hook));
+        Assert.NotEqual(Doc(new ProxySettings(Shield: plain), hook), Doc(new ProxySettings(Shield: withGateways), hook));
+    }
+
+    [Fact]
+    public void A_range_that_contains_a_gateway_never_lets_it_in_as_home_only_or_past_the_country_rule()
+    {
+        // home only: the owner's range around the gateway is a home exception, the gateway is refused all the same (the second matcher set)
+        var home = Routes(new ProxySettings(HomeAddresses: ["172.16.5.0/24"], Gateways: Gw), Route_("todo", home: true));
+        Assert.Equal("home", Refusal(home, "172.16.5.1"));
+        Assert.Null(Refusal(home, "172.16.5.7"));
+        Assert.Equal("home", Refusal(home, "fd00::1"));
+        // the country rule: a never-block range around the gateway does not exempt it, in both modes
+        foreach (var mode in new[] { "block", "allow" })
+        {
+            var shield = Sh(mode) with { Never = ["172.16.5.0/24", "172.16.0.0/12", "fd00::/48"] };
+            var routes = Routes(new ProxySettings(Shield: shield, Gateways: Gw), Route_("todo"));
+            Assert.Equal("country", Refusal(routes, "172.16.5.1"));
+            Assert.Equal("country", Refusal(routes, "fd00::1"));
+            Assert.Null(Refusal(routes, "172.16.5.7"));
+        }
+    }
 }
