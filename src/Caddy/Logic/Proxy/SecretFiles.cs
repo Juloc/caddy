@@ -24,7 +24,8 @@ public sealed class SecretFiles(ProxyStore store, Caddy.Gate.GateService gate) :
             if (!readOnly) Directory.CreateDirectory(dir);
             pendingBefore = File.Exists(marker);
             var wanted = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var provider in data.Providers.Where(p => data.Domains.Any(d => d.Enabled && d.DnsProviderId == p.Id)))
+            // only Netcup: the proxy's own module needs its keys; every other kind is done by the app, so its keys never reach the folder the proxy reads
+            foreach (var provider in data.Providers.Where(p => p.Kind == ConfigBuilder.NetcupKind && data.Domains.Any(d => d.Enabled && d.DnsProviderId == p.Id)))
             {
                 if (await store.SecretAsync(provider.Id, ct) is not { } secret) return Fail(dir, previous, pendingBefore, new Error(ErrorKind.Failed, "secrets.unreadable", $"The secret of provider '{provider.Label}' cannot be read."));
                 if (readOnly)
@@ -90,7 +91,7 @@ public sealed class SecretFiles(ProxyStore store, Caddy.Gate.GateService gate) :
     }
 
     /// <summary>Temp file, written and flushed to disk, then renamed over the old one. A temp file left by an earlier failure (read-only, 0440) is removed first, or it would block the write.</summary>
-    private static void Replace(string dir, string name, string value)
+    internal static void Replace(string dir, string name, string value)
     {
         var path = Path.Combine(dir, name);
         var temp = path + ".tmp";
@@ -107,7 +108,7 @@ public sealed class SecretFiles(ProxyStore store, Caddy.Gate.GateService gate) :
     [System.Runtime.InteropServices.DllImport("libc", SetLastError = true)] private static extern int close(int fd);
 
     /// <summary>Flushes the directory entry (the rename) to disk. Best effort on other systems.</summary>
-    private static void SyncDirectory(string dir)
+    internal static void SyncDirectory(string dir)
     {
         if (!OperatingSystem.IsLinux()) return;
         var fd = open(dir, 0 /* O_RDONLY */);
