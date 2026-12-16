@@ -846,6 +846,7 @@ A grant has a **kind** (`app_grants.kind`, migration 027): `app` (as before) or 
 |---|---|---|
 | `GET /api/apps/v1/proposal/{app}` | | `200 { "host": "todo.example.com", "label": "todo", "domain": "example.com" }`, or `200 { "host": null, "reason": "<code>" }` when none is possible. `app` is the app's id, `^[a-z0-9][a-z0-9-]{0,39}$` (else reason `invalid_app`). An **app grant** gets `404` (as for any path that is not its own). |
 | `PUT /api/apps/v1/routes/{host}` | `{ "upstream": "todo:8080", "reach": "home" \| "internet", "protected": false, "adopt": false, "same_as": "192.0.2.10:8090" or ":8090" }` (`adopt` optional, a bool, default false; `same_as` optional, only with `adopt`: see "Taking over a route") | The same answers as for an app (`201` first time, `200` otherwise, a refusal is an answer), plus `reach` and `upstream` in the route's answer. A body that is not valid is `400 { "state": "refused", "reason": "invalid_request" }` and nothing is written. A refusal with `reason: "name_unavailable"` also carries `"why": "held_by_hand"` or `"why": "held_by_app"`. |
+| `PUT /api/apps/v1/routes/{host}/maintenance` | `{ "on": true, "label": ..., "until": ..., "details": ... }` or `{ "on": false }` | The wait page while an app updates: section 15. |
 | `GET /routes/{host}`, `GET /routes`, `DELETE /routes/{host}`, `GET /grant` | | As in section 11; a route's answer carries `reach` (`home` or `internet`, also for an app's routes: `internet`) and, for an installer's routes, `upstream`; `GET /grant` carries `kind`. |
 
 For an **app grant** the `PUT` body and its behaviour are exactly as before (`{ "protected": … }`, the upstream is the grant's, `mode_not_allowed` when it does not fit the grant). An installer takes both kinds of route, so it never gets `mode_not_allowed`.
@@ -905,6 +906,44 @@ The confirmation by the owner in the Docker app or JulOS, the catalog entry that
 ## 14. Route tools and a host with a sign-in
 
 The route tools of the AI (`docs/ROUTE-TOOLS.md`) stage changes in the draft and apply them with `apply_staged`. A **gated host** is a host with a route that is protected (sign-in) or has an access group. A staged set is **near a gate** (`GatedHosts.Touched`, pure) when a changed route sits on a gated host at any path (in the live data or in the saved data), when the change switches the sign-in off or takes the access group away, when a wildcard route covers a gated host, when a gated route is deleted, or when a domain that holds one changes. `apply_staged` then refuses with `route.needs_owner` and applies nothing; `apply_staged_with_approval` is the same apply, dangerous (never freed, each call goes to the owner's approval through the hub), with a preview that lists the changes in words and the gated hosts they touch. `rollback_to_last_good` applies the same rule to the difference between the live data and the revision it would load, with `rollback_to_last_good_with_approval` (dangerous, naming that revision) beside it. A set that is not near a gate applies as before.
+
+## 15. The wait page while an app updates (the owner's decision of 2026-12-16)
+
+While the Docker app (or any app of the family) updates another app, a visitor whose request the app cannot answer sees a small page, not an error. The page replaces only an upstream that fails, so an app that still answers is never hidden.
+
+### The call
+
+`PUT /api/apps/v1/routes/{host}/maintenance`, the same door, key and limits as the other calls (the key's request rate applies; it is no route change: no change cap, no day's limit, no new-name slot, nothing counted in "Changes today").
+
+| Body | Answer |
+|---|---|
+| `{ "on": true, "label": "Todo", "until": "2026-12-16T10:15:00Z", "details": "https://progress.example.com/job/7" }` | `200 { "host", "maintenance": true, "until" }` |
+| `{ "on": false }` | `200 { "host", "maintenance": false }`, also when nothing was on |
+
+- `until` is optional: missing is 15 minutes ahead, later than 30 minutes is cut to 30, a time that is not ahead (or not a time) is `400` with `reason: invalid_request`. A time without a zone is read as UTC.
+- `label` is accepted and **never shown**: the page is generic. It is cut at 60 characters (control characters become spaces) and written to the audit line only (the call text reads `PUT /routes/{host}/maintenance · <label>`).
+- `details` is optional: an `https` address without a user name and with the usual port, whose host is one Caddy serves (a route exists for it, a wildcard route covers one label). Anything else is `400 invalid_request`. With it the page shows a small link "Details" (`rel="noopener noreferrer"`, no referrer, HTML-escaped); without it there is no link. The progress page guards its own access; Caddy only links it.
+- **Who may:** a grant on a host it holds (`made_by` = the grant, an adopted route too); an **installer** grant also on any host that has a route in one of its domains, hand routes included. Everything else, an unknown host and a grant that is switched off, is `404` with the same body and the same audit line (`not_found`) as an unknown host. This is safe because the page only ever replaces an upstream failure.
+- Audit: `maintenance.on` and `maintenance.off` (the existing `app_audit`). `GET /routes/{host}` adds `"maintenance": { "until": ... }` while the mark is on (and not over).
+
+### Storage and expiry
+
+Migration 032: `routes.maintenance_until timestamptz` (null = off) and `routes.maintenance_details text`. The call sets or clears the columns on every route of the host (paths too) and asks the applier for an **urgent** apply. `RouteData.Maintenance` (and `MaintenanceDetails`) carries it into the data a revision stores and the builder reads. It is not a route change for the owner: `Changes` ignores it, `ExpectDigest` leaves it out (so a preview and an apply never disagree over it), "back to this revision" keeps the marks of now and never brings an old mark back, and an owner's apply carries the marks the tables have.
+
+The applier (`AppApplier`) compares the marks in the tables with the live revision's data for every live route (the owner's too) and makes one revision of kind `app` when they differ; the history says "Wait page on: host" / "Wait page off: host" (actor "Wait page" when nothing else changed). An urgent poke skips the 3 s coalescing and the one-minute gap, ends a wait already in progress, and when an apply is running (`apply.busy`) asks again after 2 s instead of 30. `MaintenanceExpiry` (`Workers/Apps`) runs a round every minute: it takes off every mark whose time is over (an app that crashed while it updated never switches it off) and pokes the applier. A mark is over at most 30 minutes plus a minute after it was set.
+
+**Measured** (real worker loop and real PostgreSQL, a fake proxy that answers at once, `MaintenanceTimingTests`): the mark is live 0.1 to 0.3 s after the call in the normal case, also right after another apply of apps (a plain ask in the same moment takes about 2.3 s: 3 s coalescing less what had passed); with an apply already running the mark is live when that apply ends plus at most 2 s (4.1 s with an apply that ended after 4 s). The real apply's own duration (load, verify, seal against the real proxy) comes on top; it was not measured here (earlier smoke runs of apps saw asks live within about 5 s).
+
+### The configuration
+
+No route has a mark: the document is byte-identical to before (a test compares its digest with the one the code before this section made). With a mark, for each marked host (sorted):
+
+- the server's `errors.routes` gets one route: `match` host and `vars` `{http.error.status_code}` in `502`, `503`, `504` (a dial error is 502, no upstream left is 503, a timeout is 504), `static_response` 503, terminal;
+- the host's own `reverse_proxy` (a proxy route) gets `handle_response`: `match.status_code` `[502, 503, 504]`, routes with the same `static_response`, for an upstream that answers one of these itself.
+
+The answer: status 503, `Retry-After: 10`, `Cache-Control: no-store`, `Content-Type: text/html; charset=utf-8`, and a page of under 1 kB with inline CSS only (light and dark by `prefers-color-scheme`, readable at 375 px), the text "Update läuft, gleich wieder da.", `<meta http-equiv="refresh" content="10">` and no outside resource. Redirect, answer and custom routes have no `handle_response`; a dial error of a custom route's own `reverse_proxy` is still caught by the `errors` route of the host. Every `{` of the body is escaped for Caddy's placeholders.
+
+**Proof by running:** on the test Caddy image (v2.11.9, the version of `caddy/Dockerfile`) with the document the builder made: a marked host whose upstream does not exist answers 503 with the page and both headers; a marked host whose upstream answers 503 itself answers the same page; a marked host whose upstream answers 200 passes as usual; an unmarked host with the same missing upstream answers the plain 502. Looked at in a browser at 375 px, light and dark.
 
 ## Open points: decided by the orchestrator (2026-11-24)
 
