@@ -92,7 +92,7 @@ docker compose logs caddy-app     # the setup code is in here
 ```
 
 1. Open `http://localhost:8080`. The setup assistant asks for the **setup code** from the log and creates the first account (password, authenticator app, recovery codes).
-2. **Connect a DNS provider** (page Providers): the customer number and the API key and password of your provider. Today that is [netcup](https://www.netcup.com); the app tests the login before it trusts it. Certificates for a whole domain and the DNS pages need it.
+2. **Connect a DNS provider** (page Providers), or go without one (see below): choose the provider and give it what it needs (the list below). The app reads and writes records with it, and proves names for a wildcard certificate. "Test" on the Providers page checks the login and every domain that uses the account before you trust it.
 3. **Add a domain** (page Domains), choose "wildcard" or "single", and set an e-mail for the certificate authority in Settings.
 4. **Add a route** (the button on the Routes page), then **review and apply**. The first apply also starts the certificate order.
 
@@ -106,7 +106,21 @@ docker compose logs caddy-app     # the setup code is in here
 | `CADDY_DNS_CHECK` | `off` makes the status of a first setup say every name points to the server, without asking DNS (tests). |
 | `BASE_DB`, `BASE_DATA` | The database and the data folder; the compose file above sets the first. |
 
-**Set up from JulOS:** on a new server, JulOS can hand Caddy your domain and the first names once, and Caddy does the rest: it connects your DNS provider (today netcup) for a wildcard certificate, or orders one certificate per name, makes the first three routes and tells JulOS how far each name is (its address in DNS, its certificate, its route). The key JulOS uses for this does nothing else and works once; afterwards it is the key of an installation on that domain, like any other.
+**Set up from JulOS:** on a new server, JulOS can hand Caddy your domain and the first names once, and Caddy does the rest: it connects your DNS provider (today netcup only) for a wildcard certificate, or orders one certificate per name, makes the first three routes and tells JulOS how far each name is (its address in DNS, its certificate, its route). The key JulOS uses for this does nothing else and works once; afterwards it is the key of an installation on that domain, like any other.
+
+**DNS providers.** One account per provider; you choose the kind when you make it and it stays. Make a token of its own for Caddy with the least rights from the list, so a leaked one can do little.
+
+| Provider | What you give Caddy | Least rights |
+|---|---|---|
+| [netcup](https://www.netcup.com) | customer number, API key and API password | the account's own (netcup shows no narrower key) |
+| [Cloudflare](https://www.cloudflare.com) | an API token (My Profile, API Tokens, "Create Token") | "Zone: Read" and "DNS: Edit", for the one zone |
+| [deSEC](https://desec.io) | a token (your account, token management) | a token of its own for Caddy, with the default rights |
+| [Hetzner](https://www.hetzner.com) | an API token of the Cloud project that holds the DNS zone (the DNS part of the Cloud API; the old DNS Console API is shut down) | "Read & Write" for that project |
+| [IONOS](https://www.ionos.com) | the API key of the hosting DNS API, written `prefix.secret`, for domains registered at IONOS | a key made only for Caddy |
+
+**Strato** has no DNS API, so Caddy cannot use it as a provider. Use the way below, or make a CNAME of `_acme-challenge.your-name` to a name in a zone you hold at one of the providers above.
+
+**Without a DNS provider.** At your registrar, set one `*` record (and the domain itself) to your server's address, once. Every new name you add as a route then already points to you and works with no provider: choose "single name" with the HTTP proof for the domain, and each name gets its own certificate (port 80 must reach the proxy). What needs a provider: a wildcard certificate (the DNS proof), editing records in the app, and DDNS, which changes the address when your home address changes. Without a provider DDNS has nothing to write to: give the records a fixed address.
 
 **Update:** get the new version of the repository and run `docker compose up -d --build` again; the database is brought up to date at the start.
 
