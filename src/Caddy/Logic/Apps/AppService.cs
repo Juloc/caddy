@@ -70,6 +70,9 @@ public sealed class AppService(AppStore store, AppLimiter limiter, AppApplier ap
     /// <summary>The app's own names: its alias on the proxy's network and its host name (the container's own name).</summary>
     private async Task<string[]> OwnNamesAsync(CancellationToken ct) => [(await settings.ReadAsync(ct)).AppUpstream.Split(':')[0].ToLowerInvariant(), System.Net.Dns.GetHostName().ToLowerInvariant()];
 
+    /// <summary>An installer's ask that was checked elsewhere (the first setup makes its names this way, section 16): the same rules, limits and audit as the PUT.</summary>
+    public Task<DoorResult> PutAskAsync(AppPrincipal who, string host, InstallerAsk ask, CancellationToken ct) => PutAsync(who, host, ask.Protected, ask, ct);
+
     private async Task<DoorResult> PutAsync(AppPrincipal who, string host, bool wantProtected, InstallerAsk? ask, CancellationToken ct)
     {
         if (!IsHost(host)) return Invalid(host, wantProtected);

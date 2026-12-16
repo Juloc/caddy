@@ -7,7 +7,7 @@ namespace Caddy.Proxy;
 /// that was never read is adopted), under the apply lock, and again until the proxy answers. Later applies reconcile at their own start. Only a cut-off watch
 /// makes it load (it goes back to the earlier revision); otherwise it never changes the proxy.
 /// </summary>
-public sealed class ProxyBackground(ApplyEngine engine, ILogger<ProxyBackground> log, IRevisionStore? revisions = null, ConfigFreshness? freshness = null, IProxySettingsSource? settings = null, CertificateService? certificates = null) : BackgroundService
+public sealed class ProxyBackground(ApplyEngine engine, ILogger<ProxyBackground> log, IRevisionStore? revisions = null, ConfigFreshness? freshness = null, IProxySettingsSource? settings = null, CertificateService? certificates = null, ISnapshotSource? snapshots = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
@@ -16,7 +16,7 @@ public sealed class ProxyBackground(ApplyEngine engine, ILogger<ProxyBackground>
         {
             try
             {
-                if (await engine.ReconcileAtStartAsync(stop)) { await CheckFreshnessAsync(stop); await CatchUpGatewaysAsync(stop); return; }
+                if (await engine.ReconcileAtStartAsync(stop)) { await ApplyBootAsync(stop); await CheckFreshnessAsync(stop); await CatchUpGatewaysAsync(stop); return; }
                 log.LogWarning("The proxy does not answer yet (try {Attempt})", attempt);
             }
             catch (Exception e) when (e is not OperationCanceledException)
@@ -24,6 +24,33 @@ public sealed class ProxyBackground(ApplyEngine engine, ILogger<ProxyBackground>
                 log.LogWarning(e, "The first read of the proxy failed (try {Attempt})", attempt);
             }
             await Task.Delay(TimeSpan.FromSeconds(5), stop);
+        }
+    }
+
+    /// <summary>
+    /// The first start from JulOS (ARCHITECTURE.md, section 16): with a boot upstream set (or the boot routes made), nothing applied or adopted yet and no domain of the owner's, the tables as they are (empty) are applied once, so that a visit by IP address leads to the upstream. Never changes a proxy that
+    /// has been configured. True when it applied. Public so a test can run it.
+    /// </summary>
+    public async Task<bool> ApplyBootAsync(CancellationToken stop)
+    {
+        if (revisions is null || settings is null || snapshots is null) return false;
+        try
+        {
+            var boot = (await settings.ReadAsync(stop)).BootUpstream;
+            if ((await revisions.LiveAsync(stop)).RevisionId is not null) return false;
+            // no domain of the owner's, and something to serve: the catch-all upstream, or the .local names of CADDY_BOOT_ROUTES
+            var domains = (await snapshots.ReadAsync(stop)).Domains;
+            if (domains.Any(d => !ProxyValidator.IsLocalName(d.Name)) || boot is null && domains.Count == 0) return false;
+            var code = RevisionReason.Code(RevisionReason.Boot);
+            var result = await engine.ApplyAsync(new ApplyRequest(null, code, code, AfterSealed: _ => { certificates?.Trigger(); return Task.CompletedTask; }), stop);
+            if (result.Ok && result.Value.State is ApplyState.Applied or ApplyState.NoChanges) return true;
+            log.LogWarning("The first apply for the boot upstream did not succeed: {Code}", result.Ok ? result.Value.ErrorCode : result.Error!.Code);
+            return false;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            log.LogWarning(e, "The first apply for the boot upstream failed");
+            return false;
         }
     }
 

@@ -22,7 +22,7 @@ internal static class AppFormView
         var names = state.Value("names", g is { AnyName: true } ? "any" : "list");
         List<IComponent> fields = [];
         if (existing)
-            fields.Add(new Notice("", g!.IsInstaller ? new Say("ap.fixed_installer", ("name", g.Name)) : new Say("ap.fixed", ("name", g.Name), ("target", g.UpstreamHost + ":" + g.UpstreamPort), ("mode", Text(g.Mode)))));
+            fields.Add(new Notice("", g!.IsInstaller ? new Say("ap.fixed_installer", ("name", g.Name)) : g.IsSetup ? new Say("ap.fixed_setup", ("name", g.Name)) : new Say("ap.fixed", ("name", g.Name), ("target", g.UpstreamHost + ":" + g.UpstreamPort), ("mode", Text(g.Mode)))));
         else
         {
             fields.Add(new ChoiceTiles("kind", "ap.kind", state, [new Tile("app", "ap.kind.app", "ap.kind.app.line"), new Tile("installer", "ap.kind.installer", "ap.kind.installer.line")], "app"));

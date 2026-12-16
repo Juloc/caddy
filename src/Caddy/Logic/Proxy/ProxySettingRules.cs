@@ -9,7 +9,7 @@ public static class ProxySettingRules
     public const string AdminSocket = "proxy.adminSocket", ProbeAddress = "proxy.probeAddress", CanaryHost = "proxy.canaryHost", CanaryPort = "proxy.canaryPort",
         CustomHandlers = "proxy.customHandlers", LockedHosts = "proxy.lockedHosts", AcmeIssuer = "acme.issuer", AcmeEmail = "acme.email", AcmeStaging = "acme.staging", AcmeDirectory = "acme.directory",
         SecretDirectory = "proxy.secretDirectory", GateAppUrl = "gate.appUrl", GateAppUpstream = "gate.appUpstream", GatePublicPort = "gate.publicPort", DdnsServicesV4 = "ddns.servicesV4", DdnsServicesV6 = "ddns.servicesV6", CertWarnDays = "cert.warnDays", CertCriticalDays = "cert.criticalDays",
-        Gateways = "proxy.gateways";
+        Gateways = "proxy.gateways", BootUpstream = "proxy.bootUpstream", BootRoutes = "proxy.bootRoutes";
 
     public const string DefaultAdminSocket = "/run/caddy/admin/admin.sock", DefaultProbeAddress = "caddy:443", DefaultSecretDirectory = "/run/caddy/secrets", DefaultAppUpstream = "caddy-app:8080";
     public const int DefaultCanaryPort = 18999, DefaultWarnDays = 21, DefaultCriticalDays = 7;
@@ -24,6 +24,10 @@ public static class ProxySettingRules
         SettingRule.TextList(CustomHandlers, SettingScope.Instance, 50, 60, s => s.All(c => char.IsAsciiLetterOrDigit(c) || c == '_')),
         SettingRule.TextList(Gateways, SettingScope.Instance, 20, 45, s => Caddy.Protection.AddressRules.Normalize(s) is not null),   // single addresses (the gateway of a Docker network the app does not see), shown on the exceptions page
         SettingRule.TextList(LockedHosts, SettingScope.Instance, 20, 253, ProxyValidator.IsDomainName),   // only the page changes it: the tool door has no instance settings
+        // where a request by IP address goes while the instance has no domain (the first start from JulOS, section 16); written at the first start from CADDY_BOOT_UPSTREAM, never shown
+        Checked(BootUpstream, v => v.Length == 0 || SetupRulesPlain(v)),
+        // the routes of the first start (CADDY_BOOT_ROUTES, "host=host:port"): kept as the sign that they were made once, so a restart never makes again what the owner deleted
+        SettingRule.TextList(BootRoutes, SettingScope.Instance, Caddy.Apps.SetupRules.MaxBootRoutes, 400, s => Caddy.Apps.SetupRules.ParseBootRoute(s) is not null),
         SettingRule.OneOf(AcmeIssuer, SettingScope.Instance, "acme", "internal"),
         Checked(AcmeEmail, v => v.Length == 0 || ProxyValidator.IsEmail(v)),
         SettingRule.Bool(AcmeStaging, SettingScope.Instance),
@@ -39,6 +43,8 @@ public static class ProxySettingRules
         SettingRule.Int(CertWarnDays, SettingScope.Instance, 2, 90),
         SettingRule.Int(CertCriticalDays, SettingScope.Instance, 1, 60),
     ];
+
+    private static bool SetupRulesPlain(string v) => Caddy.Apps.SetupRules.ParseUpstream(v) is not null && CustomRoutes.PlainDial(v);
 
     private static SettingRule AddressServices(string key)
     {
@@ -86,6 +92,7 @@ public static class ProxySettingRules
             CriticalDays: stored.TryGetValue(CertCriticalDays, out var c) && int.TryParse(c, out var cd) ? cd : DefaultCriticalDays,
             AppUrl: Str(GateAppUrl) is { Length: > 0 } au ? au : null,
             AppUpstream: Str(GateAppUpstream) is { Length: > 0 } up ? up : DefaultAppUpstream,   // the alias of the app: unique also on a network shared with other stacks, whose services are often called "app" too
-            PublicPort: stored.TryGetValue(GatePublicPort, out var gp) && int.TryParse(gp, out var gpp) ? gpp : 443);
+            PublicPort: stored.TryGetValue(GatePublicPort, out var gp) && int.TryParse(gp, out var gpp) ? gpp : 443,
+            BootUpstream: Str(BootUpstream) is { Length: > 0 } bu && SetupRulesPlain(bu) ? bu : null);
     }
 }

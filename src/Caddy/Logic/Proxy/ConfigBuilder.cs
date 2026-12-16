@@ -84,14 +84,16 @@ public static class ConfigBuilder
         var routes = data.Routes.Where(r => r.Enabled && domains.ContainsKey(r.DomainId)).Select(r => (Route: r, Domain: domains[r.DomainId])).ToList();
 
         var managed = Managed(domains, routes);
+        // the first start (section 16): no domain at all and a boot upstream; then a visit by IP address leads there, over https with the internal issuer for the address
+        var boot = settings.BootUpstream is not null && data.Domains.All(d => ProxyValidator.IsLocalName(d.Name));
 
         var root = new JsonObject
         {
             ["admin"] = new JsonObject { ["listen"] = settings.AdminListen },
             ["apps"] = new JsonObject
             {
-                ["http"] = Http(routes, settings),
-                ["tls"] = Tls(domains.Values.ToList(), managed, data.Providers, settings),
+                ["http"] = Http(routes, settings, boot ? settings.BootUpstream : null),
+                ["tls"] = Tls(domains.Values.ToList(), managed, data.Providers, settings, boot),
             },
             ["logging"] = Logging(settings),
         };
@@ -127,7 +129,7 @@ public static class ConfigBuilder
 
     // ---------- http
 
-    private static JsonObject Http(List<(RouteData Route, DomainData Domain)> routes, ProxySettings settings)
+    private static JsonObject Http(List<(RouteData Route, DomainData Domain)> routes, ProxySettings settings, string? bootUpstream = null)
     {
         var ordered = routes
             .Select(x => (x.Route, x.Domain, Host: ProxyValidator.HostOf(x.Domain, x.Route)))
@@ -159,7 +161,8 @@ public static class ConfigBuilder
             if (r.HomeOnly) list.Add(HomeRefusal(r, host, home, settings.Gateways));   // before the route (and so before its gate): a client from outside never gets as far as a sign-in
             list.Add(RouteJson(r, host, settings, protectedHosts));
         }
-        list.Add(new JsonObject { ["handle"] = new JsonArray(Static(404, "Not found")) });   // a host nobody owns
+        // a host nobody owns; while the instance has no domain and a boot upstream is set, every visit (by IP address, the only way in) leads to JulOS's setup page instead
+        list.Add(new JsonObject { ["handle"] = new JsonArray(bootUpstream is null ? Static(404, "Not found") : BootProxy(bootUpstream)) });
         StripMarker(list);
 
         return new JsonObject
@@ -450,6 +453,13 @@ public static class ConfigBuilder
         return list;
     }
 
+    private static JsonObject BootProxy(string upstream) => new()
+    {
+        ["handler"] = "reverse_proxy",
+        ["upstreams"] = new JsonArray(new JsonObject { ["dial"] = upstream }),
+        ["stream_close_delay"] = StreamCloseDelay,
+    };
+
     private static JsonObject ReverseProxy(RouteData r)
     {
         var host = r.UpstreamHost!.Contains(':') ? $"[{r.UpstreamHost}]" : r.UpstreamHost;
@@ -526,7 +536,7 @@ public static class ConfigBuilder
 
     // ---------- tls
 
-    private static JsonObject Tls(List<DomainData> domains, Dictionary<Guid, SortedSet<string>> managed, IReadOnlyList<ProviderData> providers, ProxySettings settings)
+    private static JsonObject Tls(List<DomainData> domains, Dictionary<Guid, SortedSet<string>> managed, IReadOnlyList<ProviderData> providers, ProxySettings settings, bool boot = false)
     {
         var tls = new JsonObject();
         var automate = managed.Values.SelectMany(x => x).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
@@ -535,6 +545,12 @@ public static class ConfigBuilder
         var policies = new JsonArray();
         foreach (var d in domains.OrderBy(d => d.Name, StringComparer.Ordinal))
         {
+            // a .local name (mDNS) is served by the internal issuer: no public authority would issue it (section 16)
+            if (ProxyValidator.IsLocalName(d.Name) && managed[d.Id].Count > 0)
+            {
+                policies.Add(new JsonObject { ["subjects"] = new JsonArray(managed[d.Id].Select(n => (JsonNode)n).ToArray()), ["issuers"] = new JsonArray(new JsonObject { ["module"] = "internal" }) });
+                continue;
+            }
             // names of a domain that is proven by DNS get the issuer with the provider's challenge; the others use the default policy
             if (d.Challenge != "dns" || managed[d.Id].Count == 0) continue;
             var provider = providers.First(p => p.Id == d.DnsProviderId);
@@ -544,7 +560,8 @@ public static class ConfigBuilder
                 ["issuers"] = new JsonArray(Issuer(settings, provider)),
             });
         }
-        policies.Add(new JsonObject { ["issuers"] = new JsonArray(Issuer(settings, null)) });   // everything else
+        // everything else; at the first start the address the visit came to gets a certificate of the internal issuer when it is asked for (no name can be known before: it is the machine's own address)
+        policies.Add(boot ? new JsonObject { ["issuers"] = new JsonArray(new JsonObject { ["module"] = "internal" }), ["on_demand"] = true } : new JsonObject { ["issuers"] = new JsonArray(Issuer(settings, null)) });
         tls["automation"] = new JsonObject { ["policies"] = policies };
         return tls;
     }

@@ -96,9 +96,21 @@ docker compose logs caddy-app     # the setup code is in here
 3. **Add a domain** (page Domains), choose "wildcard" or "single", and set an e-mail for the certificate authority in Settings.
 4. **Add a route** (the button on the Routes page), then **review and apply**. The first apply also starts the certificate order.
 
+**Variables** (all optional, in the `environment` of `caddy-app`; nothing here is needed for the steps above):
+
+| Variable | What it does |
+|---|---|
+| `CADDY_BOOT_UPSTREAM` | `host:port`. At the first start, while you have no domain, a visit to the server by its IP address is passed to this address (over https with a certificate of the proxy's own authority for the address, and port 80 leads to https). With the first domain it is over. |
+| `CADDY_BOOT_ROUTES` | A comma list of `name=host:port`, for example `julos.local=julos:8080,caddy.julos.local=caddy-app:8080`. Read by `caddy-app` (the service with the database), at the first start. Each entry becomes a route of yours, served with the proxy's own authority, which you see on the routes pages and can change or delete. Entries that are not valid are left out and named in the log. |
+| `CADDY_ACME_ISSUER` | `internal` or `acme`. At the first start, chooses the certificate authority (`internal` is the proxy's own, for tests); you can change it in Settings afterwards. |
+| `CADDY_DNS_CHECK` | `off` makes the status of a first setup say every name points to the server, without asking DNS (tests). |
+| `BASE_DB`, `BASE_DATA` | The database and the data folder; the compose file above sets the first. |
+
+**Set up from JulOS:** on a new server, JulOS can hand Caddy your domain and the first names once, and Caddy does the rest: it connects your DNS provider (today netcup) for a wildcard certificate, or orders one certificate per name, makes the first three routes and tells JulOS how far each name is (its address in DNS, its certificate, its route). The key JulOS uses for this does nothing else and works once; afterwards it is the key of an installation on that domain, like any other.
+
 **Update:** get the new version of the repository and run `docker compose up -d --build` again; the database is brought up to date at the start.
 
-**Backup:** everything that must be kept lives in four volumes: `data` (the app's key file and the statistics), `db` (the database), `caddy` (certificates, ACME account) and `shared` (the small folder both containers use). Back up `data`, `db` and `caddy`. Settings live in the app, there are no variables to set.
+**Backup:** everything that must be kept lives in four volumes: `data` (the app's key file and the statistics), `db` (the database), `caddy` (certificates, ACME account) and `shared` (the small folder both containers use). Back up `data`, `db` and `caddy`. Settings live in the app; the few variables below only matter at the first start.
 
 The interface should not be open on the internet as plain HTTP. Make a route to the app itself (for example `caddy.example.com`, with a sign-in) and tell the app in Settings (Installation, trusted proxies) which front proxy addresses to believe. [deploy/stack/docker-compose.yml](deploy/stack/docker-compose.yml) is an example of a hardened setup with the release images and two networks; adapt it, do not copy it as it is. A lockout (you blocked yourself) is released from the machine: `docker compose exec caddy-app dotnet Caddy.dll blocks release-all`.
 

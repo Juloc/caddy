@@ -49,7 +49,9 @@ public sealed record ProxySettings(string AcmeIssuer = "acme", string? AcmeEmail
     // so an apply of an app and "back to this revision" build the same configuration.
     IReadOnlyList<string>? HomeAddresses = null,
     // section 13: the gateway addresses of the Docker networks (found by the app plus the setting proxy.gateways), canonical and sorted; a client with one of these addresses is never the home network and never exempt from the country rule. null = none known.
-    IReadOnlyList<string>? Gateways = null);
+    IReadOnlyList<string>? Gateways = null,
+    // section 16: where a request by IP address goes while the instance has no domain (host:port); null = nowhere (the 404 of a host nobody owns)
+    string? BootUpstream = null);
 
 /// <summary>The document sent to Caddy, in canonical form (keys sorted, no spaces), and its SHA-256.</summary>
 public sealed record ProxyConfig(string Json, string Digest);

@@ -7,7 +7,7 @@ namespace Caddy.Proxy;
 /// included), so here it runs on its own too: a page that waited for the end, or lost its connection, would otherwise end the wait and not the apply. When the apply is done within <see cref="Wait"/> the answer carries its end; when it is not the
 /// answer carries the revision that is being applied, and the page of that revision says how far it is (a plain "refresh" link: it needs no script and no live channel).
 /// </summary>
-public sealed class ApplyRunner(ApplyEngine engine, RevisionStore revisions, ProxyStore store, CertificateService certificates, ProxyLive live, ILogger<ApplyRunner> log)
+public sealed class ApplyRunner(ApplyEngine engine, RevisionStore revisions, ProxyStore store, CertificateService certificates, ProxyLive live, ILogger<ApplyRunner> log) : Caddy.Apps.ISetupApply
 {
     /// <summary>How long a request waits for the end of an apply. Replaced in tests.</summary>
     public TimeSpan Wait { get; init; } = TimeSpan.FromSeconds(15);
@@ -50,10 +50,18 @@ public sealed class ApplyRunner(ApplyEngine engine, RevisionStore revisions, Pro
         return await RunAsync(request, ToolWait, ct);
     }
 
-    private async Task<Result<ApplyStarted>> RunAsync(ApplyRequest request, TimeSpan wait, CancellationToken ct)
+    /// <summary>
+    /// The apply of the first setup (ARCHITECTURE.md, section 16): today's tables as they are, started on its own like every apply; the caller awaits the end for as long as it likes (the setup door answers at once and a background task waits).
+    /// </summary>
+    public Task<Result<ApplyOutcome>> ApplyForSetupAsync()
     {
+        var code = RevisionReason.Code(RevisionReason.Setup);
+        return Launch(new ApplyRequest(null, code, code, AfterSealed: AfterApply.Certificates(certificates)));
+    }
+
+    private Task<Result<ApplyOutcome>> Launch(ApplyRequest request) =>
         // on its own: not tied to the request that asked (a closed tab must not leave a load without its check and its rollback)
-        var run = Task.Run<Result<ApplyOutcome>>(async () =>
+        Task.Run<Result<ApplyOutcome>>(async () =>
         {
             try { return await engine.ApplyAsync(request, CancellationToken.None); }
             catch (Exception e)
@@ -63,6 +71,10 @@ public sealed class ApplyRunner(ApplyEngine engine, RevisionStore revisions, Pro
             }
             finally { live.Touch(); }
         }, CancellationToken.None);
+
+    private async Task<Result<ApplyStarted>> RunAsync(ApplyRequest request, TimeSpan wait, CancellationToken ct)
+    {
+        var run = Launch(request);
 
         if (await Task.WhenAny(run, Task.Delay(wait, ct)) == run) return Answer(await run);
         // it still runs: the revision it made (the engine records it before it loads anything), which is what the page of the apply shows

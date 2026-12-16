@@ -95,16 +95,16 @@ public sealed class ServiceTests : IDisposable
     }
 
     [Fact]
-    public void The_door_of_the_apps_is_one_prefix_with_a_one_kilobyte_body_and_a_check_of_its_own()
+    public void The_door_of_the_apps_is_one_prefix_with_an_eight_kilobyte_body_and_a_check_of_its_own()
     {
         var door = Caddy.Apps.AppEndpoints.Door;
-        Assert.Equal("/api/apps/v1", door.Prefix); Assert.Equal(1024, door.MaxBodyBytes);
+        Assert.Equal("/api/apps/v1", door.Prefix); Assert.Equal(8192, door.MaxBodyBytes);
         Assert.True(door.Covers("/api/apps/v1/routes/x.example.com")); Assert.True(door.Covers("/API/APPS/V1/grant")); Assert.False(door.Covers("/api/apps/v10/grant")); Assert.False(door.Covers("/api/app-grants"));
         var found = new List<RouteEndpoint>();
-        var builder = WebApplication.CreateSlimBuilder(); builder.Services.AddSingleton<AppService>(_ => null!); var app = builder.Build(); app.MapAppDoor();
+        var builder = WebApplication.CreateSlimBuilder(); builder.Services.AddSingleton<AppService>(_ => null!); builder.Services.AddSingleton<SetupService>(_ => null!); var app = builder.Build(); app.MapAppDoor();
         found.AddRange(((IEndpointRouteBuilder)app).DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>());
         Assert.All(found, e => Assert.StartsWith("/api/apps/v1", e.RoutePattern.RawText));                                                // the whole door lives under its prefix
-        Assert.Equal(["DELETE /api/apps/v1/routes/{host}", "GET /api/apps/v1/grant", "GET /api/apps/v1/proposal/{app}", "GET /api/apps/v1/routes", "GET /api/apps/v1/routes/{host}", "PUT /api/apps/v1/routes/{host}", "PUT /api/apps/v1/routes/{host}/maintenance"],
+        Assert.Equal(["DELETE /api/apps/v1/routes/{host}", "GET /api/apps/v1/grant", "GET /api/apps/v1/proposal/{app}", "GET /api/apps/v1/routes", "GET /api/apps/v1/routes/{host}", "GET /api/apps/v1/setup/domain", "POST /api/apps/v1/setup/domain", "PUT /api/apps/v1/routes/{host}", "PUT /api/apps/v1/routes/{host}/maintenance"],
             found.Where(e => e.Metadata.GetMetadata<HttpMethodMetadata>() is { } m && m.HttpMethods.Count == 1).Select(e => $"{e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods[0]} {e.RoutePattern.RawText}").Order().ToArray());
     }
 }

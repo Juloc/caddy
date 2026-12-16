@@ -12,11 +12,14 @@ public sealed record GrantView(
 {
     /// <summary>The installer (the Docker app) makes routes to any service and takes both kinds of route; it has no upstream of its own (ARCHITECTURE.md, section 13).</summary>
     public bool IsInstaller => Kind == GrantKinds.Installer;
+
+    /// <summary>The grant of the first setup (section 16): it may call the setup door and nothing else, until it has done it.</summary>
+    public bool IsSetup => Kind == GrantKinds.Setup;
 }
 
 public static class GrantKinds
 {
-    public const string App = "app", Installer = "installer";
+    public const string App = "app", Installer = "installer", Setup = "setup";
 }
 
 /// <summary>A grant as the door needs it: with the hashes of the key and of the one before it.</summary>

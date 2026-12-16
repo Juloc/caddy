@@ -24,6 +24,11 @@ public static partial class ProxyValidator
         return labels.Length >= 2 && labels.All(l => DnsLabelRx().IsMatch(l));
     }
 
+    /// <summary>
+    /// A name under <c>.local</c> (mDNS: a home network's own names such as <c>julos.local</c>). No public authority issues a certificate for it, so the internal issuer serves it, and it is not "a domain" for the first setup (ARCHITECTURE.md, section 16).
+    /// </summary>
+    public static bool IsLocalName(string? name) => name is not null && name.EndsWith(".local", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>'' (the domain itself), 'app', '*', '*.os': a wildcard is a whole leading label only.</summary>
     public static bool IsRouteLabel(string? s)
     {

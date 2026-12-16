@@ -46,7 +46,7 @@ internal sealed class AppKit : IAsyncDisposable
     /// <summary>The test database (the schema of this kit), for tests that put rows in or read what a page did.</summary>
     public NpgsqlDataSource Data => _data;
 
-    public static async Task<AppKit> StartAsync(Action<IServiceCollection>? replace = null, bool background = true)
+    public static async Task<AppKit> StartAsync(Action<IServiceCollection>? replace = null, bool background = true, Action<AppKit>? before = null, Action<WebApplicationBuilder>? configure = null)
     {
         var admin = Database();
         var kit = new AppKit();
@@ -59,11 +59,13 @@ internal sealed class AppKit : IAsyncDisposable
             b.Configuration["BASE_SECRET_KEY"] = Key;
             b.Configuration["BASE_SETUP_CODE"] = "TEST-CODE-0000";
             b.Configuration["BASE_DATA"] = kit.DataDir;
+            configure?.Invoke(b);
             b.WebHost.UseTestServer();
             // the test server knows no client address: every request comes from the same made-up one, as it would from one browser
             b.Services.AddTransient<IStartupFilter, ClientFilter>();
             if (!background) b.Host.UseServiceProviderFactory(new WithoutBackgroundWork(BackgroundWork));
         }, replace: replace);
+        before?.Invoke(kit);   // a test that needs a file in the data folder before the start (install.json)
         await CaddyHost.StartAsync(kit.App);
         kit.Client = kit.App.GetTestClient();
         return kit;

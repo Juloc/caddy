@@ -44,6 +44,44 @@ public sealed class AppStore(NpgsqlDataSource db, SettingsStore settings, TimePr
     public async Task<GrantView?> FindAsync(Guid id, CancellationToken ct = default) => (await FindRowAsync(id, ct))?.View;
     public async Task<GrantRow?> FindByKeyIdAsync(string keyId, CancellationToken ct = default) => (await ReadGrantsAsync("where g.key_id = $1", ct, keyId)).FirstOrDefault();
 
+    /// <summary>
+    /// The grant of the first setup whose key hashes to this value (section 16): JulOS's own key has no <c>cdy_</c> shape, so the door finds it by its hash. Only a grant of kind setup, or one that did the setup (it is an installer now and the key stays).
+    /// </summary>
+    public async Task<GrantRow?> FindSetupByHashAsync(byte[] hash, CancellationToken ct = default) =>
+        (await ReadGrantsAsync("where g.key_hash = $1 and (g.kind = 'setup' or exists (select 1 from app_setup s where s.grant_id = g.id))", ct, hash)).FirstOrDefault();
+
+    /// <summary>
+    /// Makes the grant of the first setup from the entry of the install file: no domain, no routes, no upstream, the installer's limits already (it becomes an installer with them). Its key is JulOS's: only the hash is here.
+    /// False: a grant with this name or key exists.
+    /// </summary>
+    public async Task<bool> CreateSetupAsync(string name, byte[] keyHash, CancellationToken ct = default)
+    {
+        var d = GrantDefaults.Installer;
+        try
+        {
+            await db.ExecAsync(
+                """
+                insert into app_grants (id, name, label, mode, patterns, any_name, max_routes, new_names_per_day, key_id, key_hash, created_at, updated_at, changes_per_day, kind)
+                values ($1, $2, $3, 'any', '{}', false, $4, $5, $6, $7, $8, $8, $9, 'setup')
+                """, ct, Ids.New(), name, "Setup (" + name + ")", d.MaxRoutes, d.NewNamesPerDay, SetupRules.KeyIdOf(keyHash), keyHash, clock.GetUtcNow(), d.ChangesPerDay);
+            return true;
+        }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return false; }
+    }
+
+    /// <summary>The setup grant becomes an installer on the domain, with the installer defaults (<see cref="GrantDefaults.Installer"/>). False when it is no setup grant (any more).</summary>
+    public async Task<bool> BecomeInstallerAsync(Guid grantId, Guid domainId, CancellationToken ct = default)
+    {
+        var d = GrantDefaults.Installer;
+        return await db.InTransactionAsync(async (conn, tx) =>
+        {
+            if (await conn.ExecAsync(tx, "update app_grants set kind = 'installer', mode = 'any', any_name = true, max_routes = $2, new_names_per_day = $3, changes_per_day = $4, updated_at = $5 where id = $1 and kind = 'setup'", ct,
+                grantId, d.MaxRoutes, d.NewNamesPerDay, d.ChangesPerDay, clock.GetUtcNow()) == 0) return false;
+            await conn.ExecAsync(tx, "insert into app_grant_domains (grant_id, domain_id) values ($1, $2)", ct, grantId, domainId);
+            return true;
+        }, ct);
+    }
+
     /// <summary>Makes a grant and its key. The full key is in the answer once; afterwards only its hash exists.</summary>
     public async Task<Result<(GrantView Grant, string Key)>> CreateAsync(GrantInput g, CancellationToken ct = default)
     {

@@ -41,6 +41,7 @@ public sealed class AppsPage(ReadAppList read) : Page
         h.Open(Tag.Strong); h.Text(g.Label); h.Close(Tag.Strong);
         h.Open(Tag.Span); h.Class("muted"u8); h.Text(g.Name); h.Text(" · ");
         if (g.IsInstaller) h.T("ap.kind.installer.short");
+        else if (g.IsSetup) h.T("ap.kind.setup.short");
         else { h.T("ap.target"); h.Text(" "); h.Open(Tag.Span); h.Class("ap-target"u8); h.Text(g.UpstreamHost!); h.Text(":"); h.Text(Port(g)); h.Close(Tag.Span); }
         h.Close(Tag.Span);
         h.Close(Tag.Span);
@@ -99,8 +100,8 @@ public sealed class AppsPage(ReadAppList read) : Page
             Fact(ref h, "ap.use.changes", (ref Html w, GrantView x) => w.T("ap.use.of", ("n", use.Changes), ("max", x.ChangesPerDay)), g);
         }
         else if (basics) Fact(ref h, "ap.limits", static (ref Html w, GrantView x) => w.T("ap.limits_line", ("max", x.MaxRoutes), ("new", x.NewNamesPerDay), ("changes", x.ChangesPerDay)), g);
-        if (technical) Fact(ref h, "ap.kind", static (ref Html w, GrantView x) => w.T(x.IsInstaller ? "ap.kind.installer" : "ap.kind.app"), g);
-        if (technical && !g.IsInstaller) Fact(ref h, "ap.target_full", static (ref Html w, GrantView x) => { w.Open(Tag.Code); w.Text(x.UpstreamHost!); w.Text(":"); w.Text(Port(x)); w.Close(Tag.Code); if (x.UpstreamTls) { w.Text(" · "); w.T("rt.tls"); } }, g);
+        if (technical) Fact(ref h, "ap.kind", static (ref Html w, GrantView x) => w.T(x.IsInstaller ? "ap.kind.installer" : x.IsSetup ? "ap.kind.setup" : "ap.kind.app"), g);
+        if (technical && !g.IsInstaller && !g.IsSetup) Fact(ref h, "ap.target_full", static (ref Html w, GrantView x) => { w.Open(Tag.Code); w.Text(x.UpstreamHost!); w.Text(":"); w.Text(Port(x)); w.Close(Tag.Code); if (x.UpstreamTls) { w.Text(" · "); w.T("rt.tls"); } }, g);
         if (technical) Fact(ref h, "ap.key_id", static (ref Html w, GrantView x) => { w.Open(Tag.Code); w.Text(x.KeyId); w.Close(Tag.Code); }, g);
         h.Close(Tag.Dl);
     }

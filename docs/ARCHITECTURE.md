@@ -847,6 +847,7 @@ A grant has a **kind** (`app_grants.kind`, migration 027): `app` (as before) or 
 | `GET /api/apps/v1/proposal/{app}` | | `200 { "host": "todo.example.com", "label": "todo", "domain": "example.com" }`, or `200 { "host": null, "reason": "<code>" }` when none is possible. `app` is the app's id, `^[a-z0-9][a-z0-9-]{0,39}$` (else reason `invalid_app`). An **app grant** gets `404` (as for any path that is not its own). |
 | `PUT /api/apps/v1/routes/{host}` | `{ "upstream": "todo:8080", "reach": "home" \| "internet", "protected": false, "adopt": false, "same_as": "192.0.2.10:8090" or ":8090" }` (`adopt` optional, a bool, default false; `same_as` optional, only with `adopt`: see "Taking over a route") | The same answers as for an app (`201` first time, `200` otherwise, a refusal is an answer), plus `reach` and `upstream` in the route's answer. A body that is not valid is `400 { "state": "refused", "reason": "invalid_request" }` and nothing is written. A refusal with `reason: "name_unavailable"` also carries `"why": "held_by_hand"` or `"why": "held_by_app"`. A refusal with `reason: "gated_target"` (checked after `name_unavailable`) means the upstream is where a route with a sign-in or an access group leads (in the saved or the running data): `"why": "same_target_as_protected"` when another holder's route leads there, `"why": "protected_required"` when the grant holds that route itself and the new route does not ask `protected: true` (a move of a protected route has to stay protected). A route the grant holds on the same host that already leads there with the same protection is no change. The proposal answers the same (`{ "host": null, "reason": "gated_target" }`) when it is asked with that upstream; adopting a hand route is not affected. |
 | `PUT /api/apps/v1/routes/{host}/maintenance` | `{ "on": true, "label": ..., "until": ..., "details": ... }` or `{ "on": false }` | The wait page while an app updates: section 15. |
+| `POST /api/apps/v1/setup/domain`, `GET /api/apps/v1/setup/domain` | see section 16 | The first setup from JulOS: only the grant of kind `setup` (and the installer it becomes) may call it. |
 | `GET /routes/{host}`, `GET /routes`, `DELETE /routes/{host}`, `GET /grant` | | As in section 11; a route's answer carries `reach` (`home` or `internet`, also for an app's routes: `internet`) and, for an installer's routes, `upstream`; `GET /grant` carries `kind`. |
 
 For an **app grant** the `PUT` body and its behaviour are exactly as before (`{ "protected": … }`, the upstream is the grant's, `mode_not_allowed` when it does not fit the grant). An installer takes both kinds of route, so it never gets `mode_not_allowed`.
@@ -946,6 +947,69 @@ No route has a mark: the document is byte-identical to before (a test compares i
 The answer: status 503, `Retry-After: 10`, `Cache-Control: no-store`, `Content-Type: text/html; charset=utf-8`, and a page of under 1 kB with inline CSS only (light and dark by `prefers-color-scheme`, readable at 375 px), the text "Update läuft, gleich wieder da.", `<meta http-equiv="refresh" content="10">` and no outside resource. Redirect, answer and custom routes have no `handle_response`; a dial error of a custom route's own `reverse_proxy` is still caught by the `errors` route of the host. Every `{` of the body is escaped for Caddy's placeholders.
 
 **Proof by running:** on the test Caddy image (v2.11.9, the version of `caddy/Dockerfile`) with the document the builder made: a marked host whose upstream does not exist answers 503 with the page and both headers; a marked host whose upstream answers 503 itself answers the same page; a marked host whose upstream answers 200 passes as usual; an unmarked host with the same missing upstream answers the plain 502. Looked at in a browser at 375 px, light and dark.
+
+## 16. First setup from JulOS (2026-12-16)
+
+A fresh server is set up from JulOS: JulOS hands Caddy a domain once, Caddy makes the first three routes, gets their certificates and reports how far each one is. The contract with JulOS is fixed; the names and fields below are not changed here.
+
+### The grant of kind `setup`
+
+`app_grants.kind` has a third value, `setup` (migration 034; the checks of 027 allow it like an installer: no upstream, mode `any`). It is made **once, at the first start**, from an extra entry of `install.json` in the data folder (`BASE_DATA`), next to the base's own `{hub, origin, code}`:
+
+```json
+{ "...": "the base's own members", "setup": { "name": "julos-setup", "key_hash": "<SHA-256 of the whole key, 64 hex digits or base64>" } }
+```
+
+The base refuses a file that has a member it does not know and deletes it at once, so Caddy takes its entry out **before** the base starts (`SetupSeed.Take`): the entry goes into a small file of its own (`setup-grant.json`, mode 0600), the rest of `install.json` is written back for the base (the file goes when nothing else is in it), and a file without the entry is not touched. After the migrations `SetupSeed.CreateAsync` makes the grant (name `^[a-z0-9][a-z0-9-]{0,39}$`, label "Setup (name)", the hash as its key, key id = the first ten hex digits of the hash) and deletes the small file; a start that was cut off between the two finds it again. No grant is made when the instance has a domain, or a grant of that name or key exists. Without the entry nothing changes. JulOS's key has no `cdy_` shape, so the door finds a setup grant by the hash of the presented key (`AppStore.FindSetupByHashAsync`; a grant that did the setup stays findable the same way).
+
+A setup grant may call **the setup door and nothing else** (every other path of the door answers 403 and is audited), **once**, and **only while the instance has no domain**.
+
+### `POST /api/apps/v1/setup/domain`
+
+```json
+{ "domain": "example.com", "mode": "wildcard" | "names",
+  "provider": { "kind": "netcup" | "cloudflare" | "desec" | "hetzner" | "ionos", "token": { ... } },
+  "names": [ { "label": "os", "upstream": "julos:8080", "protected": false } ] }
+```
+
+| Answer | When |
+|---|---|
+| `202 {"setup":"running"}` | made and the apply started |
+| `400` with `error` (code) and `fields` | `invalid_request`, `invalid_domain` (not a valid name), `invalid_mode` (`mode` is required), `provider_required` (wildcard needs a provider), `invalid_provider` (a kind that is not one of the five), `provider_unsupported` (one of the five that Caddy has no code for yet: only `netcup` exists today), `invalid_token`, `invalid_names` (1 to 10 names, a plain lower-case label each, `host:port` with the rules of an upstream of a route, no label twice), `gate_not_configured` (a name asks for the sign-in and the app's own address, which the sign-in lives at, is not set), `name_refused` (the rules of the apps refused a name; `fields` says which and why) |
+| `403 forbidden` | a grant that is no setup grant and did not do the setup |
+| `409 setup_done` | the grant has done it, or the instance has a domain already |
+
+The `netcup` token is `{"customer_number", "api_key", "api_password"}` and an optional `endpoint` (plain http only in the development setup). The body may be up to 8 KiB (the door's limit; it was 1 KiB). Order: who may ask first (403 or 409), then the body (400).
+
+What it makes, with the services that own each part (no second copy): the **provider** (`ProxyStore.CreateProviderAsync`: the secret sealed under the provider's id like the owner's providers, label "Setup <domain>"), the **domain** (checked with `DomainInput.Check`, made with `ProxyStore.CreateDomainAsync`: `wildcard` is plan wildcard proven by DNS-01 with that provider, `names` is plan single with an HTTP-01 certificate per name), then the grant **becomes an installer on that domain** with the installer defaults (`GrantDefaults.Installer`: 100 routes, 30 new names, 100 changes a day), and the **routes** are put by that grant (`AppService.PutAskAsync`: the same rules, limits and audit as an installer's PUT, reach `internet`, `protected` as asked; so they are the grant's, and a second name to an upstream the grant holds already counts as a move). Then the ordinary apply (`ApplyRunner.ApplyForSetupAsync`: today's tables, all its checks, certificate watch after the seal) runs on its own and the door has answered already. What `app_setup` (migration 034) holds: the claim (its primary key is the "once"), the domain, the mode, the names in the order they were sent, and `running`/`done`/`failed` with the apply's code and text. A body that is valid but cannot be made whole (a provider label taken, a name refused) takes everything back (routes, domain, provider, claim, the grant is a setup grant again), so JulOS may ask again. A setup that was running when the app stopped is applied again at the next start (`SetupService.ResumeAsync`).
+
+Once the apply failed the grant is an installer on a domain with routes: the owner fixes it in the pages (the door answers `setup_done`); the failure is told by the status below.
+
+### `GET /api/apps/v1/setup/domain`
+
+`200 {"domain", "mode", "steps": [{"name", "dns", "cert", "route"}], "error": {"code", "text"}?}`, steps in the order the names were sent; `error` only while the apply failed. `404` for a setup grant that has not asked yet; `403` for a grant that never did the setup. How each state is found:
+
+- **dns** `waiting | seen | wrong_address`: the name is resolved (A and AAAA, `SetupNetwork`, 4 s) and compared with the address the server is seen at as Caddy already finds it (`IAddressFinder`, two services that agree, the rule of a DDNS job, kept for a minute per family). `seen` when one resolved address is the server's of the same family; `wrong_address` when the name resolves and every family it resolves in has a known server address that is not among them; `waiting` when it does not resolve yet, or the server's address is not known (no claim then). `CADDY_DNS_CHECK=off` answers `seen` without asking (test mode).
+- **cert** `waiting | issued | failed`: from the stored certificate checks (`certificate_checks` by the name or the domain's wildcard, `CertificateRules.State`): `issued` when it is valid now; `failed` when the proxy's last attempt for the name or the wildcard (`ICertificateEvents`, the proxy's own log) failed after the setup began; else `waiting`.
+- **route** `waiting | live`: `live` when the live revision has the route, enabled.
+
+### The first start without a domain
+
+Three variables, read at the first start only (the third is `CADDY_BOOT_ROUTES`, below) and written into their settings when those are not set yet (`FirstStartSettings`; a later value never replaces what is there, and the owner's change stays): `CADDY_ACME_ISSUER=internal` sets `acme.issuer` (the internal issuer, for tests and for a machine that no authority can reach) and `CADDY_BOOT_UPSTREAM=host:port` sets `proxy.bootUpstream` (no page shows it). While the instance has **no domain of the owner's** (no domain but `.local` ones) and the setting is set, the configuration builder replaces the last route (the 404 of a host nobody owns) with a `reverse_proxy` to that upstream, and the TLS policy for everything else is the **internal issuer on demand**: a visit by IP address gets a certificate for that address when the first one comes (no name is known beforehand: it is the machine's own address), and Caddy's own redirect from port 80 to https stays. The moment a real domain exists the document is byte-for-byte the one without the setting (a test compares the digests). With nothing applied or adopted yet at the start, `ProxyBackground.ApplyBootAsync` applies the empty tables once so that the configuration is there; a proxy that was configured is never touched. The on-demand policy is open to any name asked for in the TLS handshake while it lasts: the cost is a certificate of the internal issuer (never trusted by a browser) and a little disk, and it ends with the first domain.
+
+### Names at home before there is a domain: `CADDY_BOOT_ROUTES`
+
+Before a domain exists, home is reached by names under `julos.local` (mDNS). `CADDY_BOOT_ROUTES` is a comma list of `host=upstream`, for example `julos.local=julos:8080,caddy.julos.local=caddy-app:8080,docker.julos.local=docker-app:8080`. It is read by `caddy-app` (the service with the database), not by the proxy, at the first start, and with the same set-if-absent rule: the setting `proxy.bootRoutes` (the entries that were good, as a list) is written once, and only when that insert is the one that wrote it, the routes are made. So a restart never makes again what the owner deleted or changed.
+
+Each entry becomes a **route made by hand** (no grant: `made_by` is empty), so the owner sees it on the routes pages and changes it like any other. Its domain is the last two labels (`julos.local`; plan single, HTTP challenge), the route's label is what stands in front of them (none for the domain's own name), upstream as `host:port` with the rules of a route's. A host must be lower case with at least two labels, at most 20 entries, a host once (the first wins); an entry that is not valid, or that the checks of the domain or route refuse, is logged (the host, never the upstream) and skipped, and the others are made.
+
+A `.local` name cannot get a certificate from a public authority, so the configuration builder gives the names of every `.local` domain a TLS policy with the **internal issuer** (subjects listed, whatever the setting `acme.issuer` says). Such a domain does not count as "a domain" for the rest of this section: the setup door (`SetupStore.DomainCountAsync`) and the boot configuration look at the other domains only, so JulOS can still hand over its real domain, and the catch-all upstream for the bare address stays until then. With the routes made and nothing applied yet, `ProxyBackground.ApplyBootAsync` applies once (also without a boot upstream).
+
+`CADDY_DNS_CHECK=off` is the last variable (not a setting): it only changes what the status answers.
+
+### Tests and proof
+
+`SetupRuleTests` (the body, the entry, the three states, the variables, the boot document), `SetupFlowTests` (install.json with and without the entry, the grant and its hash, the door's refusals, names and wildcard mode, the grant as an installer afterwards, the undo, the apply's end and its failure, the steps with the DNS check off, seen, wrong and unknown, the certificate states and a live route), `SetupDoorTests` (the whole call sequence over HTTP, the status codes and the shapes, the variables). Not tested here: JulOS's own side, a real provider and a real authority.
 
 ## Open points: decided by the orchestrator (2026-11-24)
 

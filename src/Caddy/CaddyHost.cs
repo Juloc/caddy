@@ -178,6 +178,12 @@ public static class CaddyHost
         services.AddSingleton<AppService>();
         services.AddSingleton<AppApplier>();
         services.AddHostedService(sp => sp.GetRequiredService<AppApplier>());
+        // the first setup from JulOS (section 16): the entry of install.json, the setup door, and what it asks of the network and the apply
+        services.AddSingleton<SetupStore>();
+        services.AddSingleton(sp => new SetupSeed(builder.Configuration["BASE_DATA"] ?? "data", sp.GetRequiredService<AppStore>(), sp.GetRequiredService<SetupStore>(), sp.GetRequiredService<ILogger<SetupSeed>>()));
+        services.TryAddSingleton<ISetupNetwork, SetupNetwork>();
+        services.TryAddSingleton<ISetupApply>(sp => sp.GetRequiredService<ApplyRunner>());
+        services.AddSingleton<SetupService>();
         services.AddSingleton<MaintenanceExpiry>();   // the wait page's mark ends after at most 30 minutes (section 15)
         services.AddHostedService(sp => sp.GetRequiredService<MaintenanceExpiry>());
     }
@@ -188,7 +194,14 @@ public static class CaddyHost
     public static async Task StartAsync(WebApplication app)
     {
         await Caddy.Statistics.StatsMover.MoveWithRetryAsync(app.Services, app.Logger);
+        // the base reads install.json at its start and refuses a file with a member it does not know: the entry for the first setup is taken out before (section 16)
+        var seed = app.Services.GetRequiredService<SetupSeed>();
+        seed.Take();
         await app.StartBaseAsync();
+        await seed.CreateAsync();
+        // the variables of the first start go into their settings once (README, Install)
+        await FirstStartSettings.ApplyAsync(name => app.Configuration[name], app.Services.GetRequiredService<Npgsql.NpgsqlDataSource>(), app.Logger, proxy: app.Services.GetRequiredService<ProxyStore>());
+        await app.Services.GetRequiredService<SetupService>().ResumeAsync();
         try { await app.Services.GetRequiredService<Caddy.Live.OverviewFeed>().LookAsync(); }   // the feed of the overview remembers the history it starts with
         catch (Exception e) { app.Logger.LogWarning(e, "The overview's feed could not read the history at the start"); }
         await app.StartAsync();

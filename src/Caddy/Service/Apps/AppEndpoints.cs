@@ -22,6 +22,12 @@ public sealed class AppDoor(AppStore store, AppLimiter limiter, TimeProvider clo
         var key = AppKeys.FromHeader(ctx.Request.Headers.Authorization.FirstOrDefault());
         var keyId = AppKeys.KeyIdOf(key);
         var grant = keyId is null ? null : await store.FindByKeyIdAsync(keyId, ctx.RequestAborted);
+        // the key of the first setup is JulOS's own and has no id in it: the grant is found by the hash of the key (section 16)
+        if (grant is null && key is not null)
+        {
+            grant = await store.FindSetupByHashAsync(AppKeys.Hash(key), ctx.RequestAborted);
+            if (grant is not null) keyId = grant.View.KeyId;
+        }
         // the key or, for ten minutes after a rotation, the one before it (both compared in constant time)
         var ok = grant is not null && key is not null && (AppKeys.Matches(key, grant.KeyHash) || grant.PrevKeyUntil > clock.GetUtcNow() && AppKeys.Matches(key, grant.PrevKeyHash));
         if (ok) { ctx.Items[PrincipalKey] = new AppPrincipal(grant!, keyId!, address); return true; }
@@ -49,7 +55,7 @@ public sealed class AppDoor(AppStore store, AppLimiter limiter, TimeProvider clo
 internal static class AppEndpoints
 {
     public const string Prefix = "/api/apps/v1";
-    public const int BodyLimit = 1024;
+    public const int BodyLimit = 8192;   // the setup door takes a provider's keys and up to ten names; every other call stays far below
 
     public static ApiDoor Door { get; } = new(Prefix, ctx => ctx.RequestServices.GetRequiredService<AppDoor>().CheckAsync(ctx), BodyLimit);
 
@@ -83,6 +89,12 @@ internal static class AppEndpoints
             var ctx = inv.HttpContext;
             if (ctx.Items[AppDoor.LimitedKey] is int wait) return Error.TooMany(wait).ToHttp();
             if (ctx.Items[AppDoor.PrincipalKey] is not AppPrincipal who) return Error.Unauthorized().ToHttp();
+            // a grant of the first setup may call the setup door and nothing else (section 16)
+            if (who.Grant.View.IsSetup && !ctx.Request.Path.StartsWithSegments(Prefix + "/setup/domain", StringComparison.OrdinalIgnoreCase))
+            {
+                await ctx.RequestServices.GetRequiredService<AppStore>().AuditAsync(who.Grant.Id, who.KeyId, who.Address, Trim(ctx.Request.Method + " " + ctx.Request.Path.Value), null, "forbidden", CancellationToken.None);
+                return Error.Forbidden().ToHttp();
+            }
             var limiter = ctx.RequestServices.GetRequiredService<AppLimiter>();
             if (!limiter.Request(who.KeyId, out var retry, out var first))
             {
@@ -106,6 +118,16 @@ internal static class AppEndpoints
             }
             return await Run(ctx, who => apps.PutAsync(who, host, wanted, ctx.RequestAborted));
         }).WithDisplayName("PUT /routes/{host}");
+
+        // the first setup from JulOS (section 16): the domain, the provider and the names in one call, then how far each name is
+        door.MapPost("/setup/domain", async (HttpContext ctx, SetupService setup) =>
+        {
+            SetupBody? body;
+            try { body = await JsonSerializer.DeserializeAsync<SetupBody>(ctx.Request.Body, DoorJson, ctx.RequestAborted); }
+            catch (JsonException) { body = null; }
+            return await Run(ctx, who => setup.PostAsync(who, body, ctx.RequestAborted));
+        }).WithDisplayName("POST /setup/domain");
+        door.MapGet("/setup/domain", (HttpContext ctx, SetupService setup) => Run(ctx, who => setup.GetAsync(who, ctx.RequestAborted))).WithDisplayName("GET /setup/domain");
 
         door.MapPut("/routes/{host}/maintenance", async (string host, HttpContext ctx, AppService apps) =>
         {
