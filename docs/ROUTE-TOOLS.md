@@ -6,9 +6,9 @@ the server (JulOS sits behind it), so **a bad apply must never cut him off**.
 
 ## What was built, and where it differs from the first design
 
-- Tools (`src/Caddy/Service/Routes/RouteToolServices.cs`): `StageRouteCreate`, `StageRouteUpdate`, `StageRouteEnabled`, `StageRouteDelete`, `DiscardStaged`, `PreviewStaged`, `ApplyStaged`, `RollbackToLastGood`; descriptions in `Texts/tools.en.txt`.
+- Tools (`src/Caddy/Service/Routes/RouteToolServices.cs`): `StageRouteCreate`, `StageRouteUpdate`, `StageRouteEnabled`, `StageRouteDelete`, `DiscardStaged`, `PreviewStaged`, `ApplyStaged`, `ApplyStagedWithApproval` (with its read `PreviewApplyStagedWithApproval`), `RollbackToLastGood`, `RollbackToLastGoodWithApproval` (with its read `PreviewRollbackToLastGoodWithApproval`); descriptions in `Texts/tools.en.txt`.
 - **No `routes.locked` column.** The locked set is the setting `proxy.lockedHosts` alone, read at every check, so there is no second copy to get out of step. The setting is an instance setting; the tool door has none.
-- **All tools are `Danger.Routine`**, also the apply: the base never frees a dangerous tool, and the owner's decision is that the chief's key is freed (no question per call). What protects is the refusal, the guard and the rollback below, not a question.
+- **All tools are `Danger.Routine`**, also `ApplyStaged` (except the two `...WithApproval` tools, below): the base never frees a dangerous tool, and the owner's decision is that the chief's key is freed (no question per call). What protects is the refusal, the guard and the rollback below, not a question.
 - **The history line** is the door's own (TOOL-05: person, way in, client, tool, result, the id of what it made) plus the apply's revision, whose reason is `tool: apply, N changes: host -> target; ...` (up to 500 characters). Host and target are allowed there by the owner's decision of 2026-12-03, a scoped exception to TOOL-05 for these tools only; secrets never. One flag, `RouteToolHistory.IncludeNames`, switches back to the strict form.
 - **After the review (2026-12-03):** a locked host also locks every wildcard route that covers it, and no tool touches a custom route; names are compared lower-case without a trailing dot (labels cannot be written otherwise). The watch comes **before** the seal: the revision stays `applying` with the mark `watching` (and the revision to go back to) until the window has passed, a probe that throws is red, and a start that finds such a revision rolls it back (`watch.interrupted`). `RollbackToLastGood` goes to the plain applied revision before the one the live one was built on or restored from (never a `back_to`, never B after a first rollback). `DiscardStaged` takes the apply lock and refuses when the draft holds a change no tool staged (table `tool_staged`, cleared at every seal). The history reason writes scheme, host and port of a redirect and nothing of an answer body. The 30 s gap is kept per token in the database (`tool_apply_stamp`) and stamped only when an apply really starts (not tested: it needs a database).
 - A tool apply never rewrites secret files, and is refused when no locked host is set (`apply.no_locked_hosts`) or the live revision is unknown.
@@ -35,9 +35,11 @@ Names follow the read tools (`proxy.*`). "Stage" tools change the draft only: th
 | `StageRouteEnabled` | route id, on/off | stage | normal | Refused on a protected route. |
 | `StageRouteDelete` | route id | stage | normal | Refused on a protected route. Marks for removal; nothing is removed from the live proxy until an apply. |
 | `DiscardStaged` | none | stage | normal | Resets the draft to the live revision's data (the same as "back to this one" for the live revision, without an apply). |
-| `PreviewStaged` | none | read | normal | Plain-words changes, warnings, config diff, and the list of protected routes the apply would touch (must be empty). |
+| `PreviewStaged` | none | read | normal | Plain-words changes, warnings, config diff, the locked hosts the apply would touch (must be empty) and the hosts with a sign-in it touches (`protectedHosts`: then use `ApplyStagedWithApproval`). |
 | `ApplyStaged` | `expect` (digest from the preview), reason (max 200 chars) | **apply** | normal (freed) | The only tool that reaches the live proxy. Needs the digest of the preview, so a change staged after the preview is not applied unseen. Returns the revision with its steps. |
-| `RollbackToLastGood` | none | **apply** | normal (freed) | Loads the last good config again (same safety net). Meant for the chief who sees a problem after a green apply. |
+| `ApplyStagedWithApproval` | the same as `ApplyStaged` | **apply** | **dangerous** (never freed) | For a staged set near a gate (below). Each call goes to the owner's approval; the preview lists the changes in words and the hosts with a sign-in they touch. Same digest, gap, limit, guard and watch as `ApplyStaged`. |
+| `RollbackToLastGood` | none | **apply** | normal (freed) | Loads the last good config again (same safety net). Refused near a gate (below). Meant for the chief who sees a problem after a green apply. |
+| `RollbackToLastGoodWithApproval` | `revision` (id the refusal names) | **apply** | **dangerous** (never freed) | The same rollback for a way back that touches a gate; each call is the owner's approval, with the revision, the changes and the hosts shown first. |
 
 Existing read tools are kept: `ReadRoutes`, `ReadRoute`, `ReadProxyStatus`, `ReadRevisions`, `ReadRevision`, `ReadCertificates`.
 
@@ -64,6 +66,14 @@ a staged create for a locked host and path is refused; moving a **domain** that 
 and `ApplyStaged` compare the built config's entries for the protected hosts with the live ones and **refuse** if they differ in anything
 but a no-op. The refusal comes before the load (nothing changed). Changing a protected route stays a job for the owner in the page, where
 the existing apply with rollback still guards him.
+
+## A host with a sign-in (2026-12-16)
+
+A **gated host** has a route that is protected (sign-in) or has an access group. A staged set is **near a gate** (`GatedHosts.Touched`, pure, tested) when, for the host of any changed route (added, changed, switched on or off, removed), the live data or the saved data has a gated route on that host at any path (also one on a wildcard that covers it, or on a host a wildcard route of the change covers); also when the change switches the sign-in off or takes the access group away, deletes a gated route, or changes a domain that holds one. A route that is switched off still counts as a gate. A change for a host with no gated route is not near a gate.
+
+- `ApplyStaged` refuses a set near a gate with `route.needs_owner` ("This change touches a host with a sign-in. Use apply_staged_with_approval; the owner approves it.") before anything else, and applies nothing.
+- `ApplyStagedWithApproval` runs the same apply (digest of the preview, 30 s gap, 20 changes, locked-host guard, watch). It is `Danger.Dangerous`, so the door never runs it on a freed key: each call is the owner's approval, which binds the arguments, the digest among them. Its `Preview` (`PreviewApplyStagedWithApproval`, a read with the same input) lists the changes in words, the gated hosts and why they are touched, and says whether the digest named still matches the staged set; when it does not, the apply is refused (`apply.changed_since_preview`), so the approved set is exactly the one that runs.
+- `RollbackToLastGood` applies the same rule to the difference between the live data and the revision it would go back to (both counted as sources of gated routes): near a gate it refuses with `route.needs_owner` and names the revision. `RollbackToLastGoodWithApproval` (dangerous, input: the revision id) goes back only to that revision: its `Preview` (`PreviewRollbackToLastGoodWithApproval`, a read) names the revision, lists the changes in words and the gated hosts, and the call is refused (`rollback.changed_since_preview`) when the last good revision is another one by then.
 
 ## Apply with a safety net
 
