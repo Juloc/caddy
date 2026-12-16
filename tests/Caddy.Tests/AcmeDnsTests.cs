@@ -46,7 +46,7 @@ public sealed class AcmeDnsTests
         public readonly List<Guid> Asked = [];
         public string? PurposeSeen;
         public readonly AcmeDnsService Service;
-        public Kit(Snapshot? data = null)
+        public Kit(Snapshot? data = null, IDnsClient? client = null)
         {
             var snapshot = new Snap(data ?? Data());
             Service = new AcmeDnsService(snapshot, (id, ct) =>
@@ -54,7 +54,7 @@ public sealed class AcmeDnsTests
                 Asked.Add(id);
                 var d = snapshot.Data.Domains.First(x => x.Id == id);
                 return Task.FromResult<Result<(DnsAccount, DomainData)>>((new DnsAccount(d.DnsProviderId ?? Guid.Empty, "12345", "", "key", "pass", false), d));
-            }, Dns, Time);
+            }, client ?? Dns, Time, TimeSpan.Zero);
             Dns.OnList = () => { PurposeSeen = ProviderCallLog.Purpose.Value; return Task.CompletedTask; };
         }
         public Task<Result> Set(string? name, string? value = ValueA, string? type = "TXT") => Service.SetAsync(new AcmeDnsCall(name, type, value), default);
@@ -287,32 +287,39 @@ public sealed class AcmeDnsTests
     }
 
     [Fact]
-    public async Task A_value_this_door_did_not_set_is_not_removed_even_when_it_is_in_the_zone()
+    public async Task A_removal_works_after_a_restart_for_a_record_of_the_acme_shape_at_a_managed_name()
     {
-        var k = new Kit();
-        k.Dns.Zone.Add(new("9", "_acme-challenge", "TXT", null, ValueA));            // a record that came from elsewhere, with a value of the right shape
-        var r = await k.Remove("_acme-challenge.example.com", ValueA);
-        Assert.Equal("acme.not_set", r.Error?.Code);
-        Assert.Equal(0, k.Dns.Updates);
-        Assert.Contains(k.Dns.Zone, z => z.Id == "9");
+        var k = new Kit();   // a new service: it set nothing, as after a restart of the app
+        k.Dns.Zone.Add(new("9", "_acme-challenge", "TXT", null, ValueA));
+        var r = await k.Remove(Apex, ValueA);
+        Assert.True(r.Ok, r.Error?.Code);
+        Assert.DoesNotContain(k.Dns.Zone, z => z.Id == "9");
+        Assert.Contains(k.Dns.Zone, z => z.Destination == "someone-elses-value");   // only the value asked for
     }
 
     [Fact]
-    public async Task A_removal_of_a_value_set_at_another_name_is_refused()
+    public async Task A_removal_still_takes_only_a_record_of_the_acme_shape_at_a_managed_name_of_the_right_type()
     {
         var k = new Kit();
-        await k.Set(SubName, ValueA);
-        Assert.Equal("acme.not_set", (await k.Remove(Apex, ValueA)).Error?.Code);
-        Assert.Equal("acme.not_set", (await k.Remove(Apex, ValueB)).Error?.Code);
+        k.Dns.Zone.Add(new("9", "_acme-challenge", "TXT", null, ValueA));
+        k.Dns.Zone.Add(new("8", "app", "TXT", null, ValueA));                                      // the same value at another name
+        Assert.Equal("acme.invalid", (await k.Remove(Apex, "someone-elses-value")).Error?.Code);   // not the shape of an ACME value
+        Assert.Equal("acme.invalid", (await k.Remove(Apex, ValueA, "A")).Error?.Code);
+        Assert.Equal("acme.not_managed", (await k.Remove("_acme-challenge.app.example.org", ValueA)).Error?.Code);
+        Assert.True((await k.Remove(Apex, ValueA)).Ok);
+        Assert.Contains(k.Dns.Zone, z => z.Id == "8");
+        Assert.Contains(k.Dns.Zone, z => z.Id == "2");
     }
 
     [Fact]
-    public async Task A_removal_is_only_for_a_name_the_proxy_still_asks_for_and_is_done_once()
+    public async Task A_removal_is_done_once_and_a_second_one_finds_nothing_to_do()
     {
         var k = new Kit();
         await k.Set(Apex);
         Assert.True((await k.Remove(Apex)).Ok);
-        Assert.Equal("acme.not_set", (await k.Remove(Apex)).Error?.Code);   // forgotten after the removal
+        var updates = k.Dns.Updates;
+        Assert.True((await k.Remove(Apex)).Ok);
+        Assert.Equal(updates, k.Dns.Updates);
         Assert.Equal("acme.invalid", (await k.Remove(Apex, "short")).Error?.Code);
     }
 
@@ -347,7 +354,115 @@ public sealed class AcmeDnsTests
         Assert.Equal("dns.provider_error", (await keeps.Remove(Apex)).Error?.Code);
         Assert.Contains(keeps.Dns.Zone, z => z.Destination == ValueA);
         keeps.Dns.RefuseDeletes = false;
-        Assert.True((await keeps.Remove(Apex)).Ok);   // it is still known as set here: the next try removes it
+        Assert.True((await keeps.Remove(Apex)).Ok);   // the next try removes it
+    }
+
+    // ---------- the zone and the read-back
+
+    private static readonly Guid Other = Guid.Parse("00000000-0000-7000-8000-0000000000a3");
+
+    [Theory]
+    [InlineData("netcup", true, "dns")]           // the zone above is on a Netcup account: never written through this door
+    [InlineData("other", true, "dns")]            // the zone above is another provider's account
+    [InlineData("same", false, "dns")]            // the zone above is switched off
+    [InlineData("same", true, "http")]            // the zone above is not proven by DNS
+    public async Task A_name_whose_zone_above_is_another_account_or_off_or_not_dns_is_refused_and_nothing_is_written(string zoneProvider, bool enabled, string challenge)
+    {
+        var id = zoneProvider switch { "netcup" => NetcupProvider, "other" => Other, _ => Provider };
+        var above = new DomainData(Wild, "example.com", "single", true, challenge, id, enabled);
+        var os = new DomainData(Sub, "os.example.com", "single", true, "dns", Provider, true);
+        var data = new Snapshot([new(Provider, "desec", "main", "", "", true), new(NetcupProvider, "netcup", "old", "12345", "", true), new(Other, "cloudflare", "other", "", "", true)], [above, os], [Route(os, "www")]);
+        var k = new Kit(data);
+        Assert.Equal("acme.not_managed", (await k.Set(SubName)).Error?.Code);
+        Assert.Equal("acme.not_managed", (await k.Remove(SubName)).Error?.Code);
+        Assert.Empty(k.Asked);
+        Assert.Equal(0, k.Dns.Lists + k.Dns.Updates);
+    }
+
+    [Fact]
+    public async Task A_name_below_a_domain_of_the_same_provider_is_set_in_that_zone_and_a_domain_that_is_its_own_zone_uses_its_own_row()
+    {
+        var above = new DomainData(Wild, "example.com", "single", true, "dns", Provider, true);
+        var os = new DomainData(Sub, "os.example.com", "single", true, "dns", Provider, true);
+        var k = new Kit(new Snapshot([new(Provider, "desec", "main", "", "", true)], [above, os], [Route(os, "www")]));
+        Assert.True((await k.Set(SubName)).Ok);
+        Assert.Equal([Wild], k.Asked);
+        var own = new Kit(new Snapshot([new(Provider, "desec", "main", "", "", true)], [os], [Route(os, "www")]));
+        Assert.True((await own.Set(SubName)).Ok);
+        Assert.Equal([Sub], own.Asked);
+        Assert.Equal("_acme-challenge.www", own.Dns.Sent.Single().After!.Name);
+    }
+
+    /// <summary>A provider that shows a new record only at a later read after a write (Hetzner takes a moment).</summary>
+    private sealed class LateDns(FakeDns inner, int showAtRead) : IDnsClient
+    {
+        private readonly List<DnsRecord> _hidden = [];
+        private int _reads;
+        public Task<Result<ZoneInfo>> ZoneAsync(DnsAccount a, string d, CancellationToken ct) => inner.ZoneAsync(a, d, ct);
+        public Task<Result<DnsRecord[]>> RecordsAsync(DnsAccount a, string d, CancellationToken ct)
+        {
+            if (++_reads >= showAtRead) { inner.Zone.AddRange(_hidden); _hidden.Clear(); }
+            return inner.RecordsAsync(a, d, ct);
+        }
+        public async Task<Result<DnsRecord[]>> UpdateAsync(DnsAccount a, string d, IReadOnlyList<RecordOp> ops, CancellationToken ct)
+        {
+            _reads = 0;
+            await inner.UpdateAsync(a, d, ops, ct);
+            foreach (var created in ops.Where(o => o.Kind == RecordOpKind.Create).Select(o => o.After!)) { var at = inner.Zone.FindLastIndex(z => z.Destination == created.Destination); if (at >= 0) { _hidden.Add(inner.Zone[at]); inner.Zone.RemoveAt(at); } }
+            return inner.Zone.ToArray();
+        }
+        public Task<Result<T>> ExclusiveAsync<T>(DnsAccount a, Func<IDnsClient, Task<Result<T>>> work, CancellationToken ct) => work(this);
+    }
+
+    [Fact]
+    public async Task A_record_the_provider_shows_only_at_a_later_look_is_accepted()
+    {
+        var dns = new FakeDns();
+        var k = new Kit(client: new LateDns(dns, showAtRead: 3));   // the answer of the write and the first read lack it
+        var r = await k.Set(Apex);
+        Assert.True(r.Ok, r.Error?.Code);
+        Assert.Contains(dns.Zone, z => z.Destination == ValueA);
+    }
+
+    [Fact]
+    public async Task A_record_that_never_shows_is_an_error_after_a_few_looks()
+    {
+        var dns = new FakeDns();
+        var k = new Kit(client: new LateDns(dns, showAtRead: 100));
+        Assert.Equal("dns.provider_error", (await k.Set(Apex)).Error?.Code);
+    }
+
+    // ---------- the token writer
+
+    private sealed class Throwing(Exception e) : IProxySettingsSource { public int Asked; public Task<ProxySettings> ReadAsync(CancellationToken ct) { Asked++; throw e; } }
+
+    private sealed class Collect : Microsoft.Extensions.Logging.ILogger<AcmeDnsTokenWriter>
+    {
+        public readonly List<string> Lines = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel level) => true;
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel level, Microsoft.Extensions.Logging.EventId id, TState state, Exception? exception, Func<TState, Exception?, string> formatter) { if (level >= Microsoft.Extensions.Logging.LogLevel.Error) Lines.Add(formatter(state, exception)); }
+    }
+
+    [Fact]
+    public async Task The_token_writer_never_stops_the_host_whatever_goes_wrong_and_does_not_name_the_token()
+    {
+        var before = AcmeDnsTokenWriter.RetryEvery;
+        AcmeDnsTokenWriter.RetryEvery = TimeSpan.Zero;
+        try
+        {
+            foreach (Exception e in new Exception[] { new InvalidCastException("odd"), new IOException("disk"), new Npgsql.NpgsqlException("db"), new TimeoutException("slow") })
+            {
+                var token = new AcmeDnsToken(); var source = new Throwing(e); var log = new Collect();
+                var writer = new AcmeDnsTokenWriter(token, source, log);
+                await writer.StartAsync(default);
+                await writer.ExecuteTask!;                       // ends without a fault
+                Assert.Equal(10, source.Asked);
+                var line = Assert.Single(log.Lines);
+                Assert.DoesNotContain(token.Value, line);
+            }
+        }
+        finally { AcmeDnsTokenWriter.RetryEvery = before; }
     }
 
     // ---------- the cap
@@ -397,10 +512,10 @@ public sealed class AcmeDnsTests
     }
 
     [Fact]
-    public void A_netcup_only_document_has_no_door_to_close_and_stays_as_it_was()
+    public void A_netcup_only_document_closes_the_door_too_like_the_door_of_the_gate()
     {
-        var json = ConfigBuilder.Build(One("netcup"), new ProxySettings()).Value.Json;
-        Assert.DoesNotContain("/api/acme", json);
+        var routes = (JsonArray)JsonNode.Parse(ConfigBuilder.Build(One("netcup"), new ProxySettings()).Value.Json)!["apps"]!["http"]!["servers"]!["main"]!["routes"]!;
+        Assert.Single(routes, r => r!["match"]?[0]?["path"]?.AsArray().Any(p => (string?)p == "/api/acme/*") == true);
     }
 
     [Theory]
@@ -426,7 +541,7 @@ public sealed class AcmeDnsTests
     }
 
     [Fact]
-    public void The_proxy_answers_404_for_the_door_on_every_host_only_when_a_provider_needs_it()
+    public void The_proxy_answers_404_for_the_door_on_every_host()
     {
         var routes = (JsonArray)JsonNode.Parse(ConfigBuilder.Build(One("hetzner"), new ProxySettings()).Value.Json)!["apps"]!["http"]!["servers"]!["main"]!["routes"]!;
         var closed = routes.Single(r => r!["match"]?[0]?["path"]?.AsArray().Any(p => (string?)p == "/api/acme/*") == true)!;

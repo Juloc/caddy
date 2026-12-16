@@ -262,7 +262,6 @@ err.dns.no_changes = Es gibt nichts zu ändern
 err.dns.not_undoable = Diese Änderung lässt sich nicht rückgängig machen
 err.acme.invalid = Hier darf nur der TXT-Eintrag einer ACME-Prüfung gesetzt werden
 err.acme.not_managed = Der Proxy bekommt für diesen Namen kein Zertifikat über die DNS-Prüfung
-err.acme.not_set = Dieser Eintrag wurde nicht über diese Tür gesetzt
 err.dns.readback_differs = Der Anbieter hat etwas anderes als angefragt
 err.dns.readback_failed = Das Ergebnis ließ sich nicht zurücklesen
 field.dns.type_readonly = Diese Art Eintrag wird hier nicht bearbeitet.

@@ -98,7 +98,7 @@ public static class ConfigBuilder
             ["admin"] = new JsonObject { ["listen"] = settings.AdminListen },
             ["apps"] = new JsonObject
             {
-                ["http"] = Http(routes, settings, boot ? settings.BootUpstream : null, AppDnsInUse(data)),
+                ["http"] = Http(routes, settings, boot ? settings.BootUpstream : null),
                 ["tls"] = Tls(domains.Values.ToList(), managed, data.Providers, settings, boot),
             },
             ["logging"] = Logging(settings),
@@ -153,11 +153,7 @@ public static class ConfigBuilder
 
     // ---------- http
 
-    /// <summary>Whether some enabled domain is proven by DNS through a provider that the app speaks to (every kind but Netcup): then the challenge goes through the app's internal door.</summary>
-    private static bool AppDnsInUse(Snapshot data) =>
-        data.Domains.Any(d => d.Enabled && d.Challenge == "dns" && data.Providers.Any(p => p.Id == d.DnsProviderId && p.Kind != NetcupKind));
-
-    private static JsonObject Http(List<(RouteData Route, DomainData Domain)> routes, ProxySettings settings, string? bootUpstream = null, bool appDns = false)
+    private static JsonObject Http(List<(RouteData Route, DomainData Domain)> routes, ProxySettings settings, string? bootUpstream = null)
     {
         var ordered = routes
             .Select(x => (x.Route, x.Domain, Host: ProxyValidator.HostOf(x.Domain, x.Route)))
@@ -176,8 +172,8 @@ public static class ConfigBuilder
         // and the door of the gate is not reachable from outside at all (the secret is the second line, not the only one)
         list.Add(new JsonObject { ["handle"] = new JsonArray(new JsonObject { ["handler"] = "headers", ["request"] = new JsonObject { ["delete"] = new JsonArray(GateHeaders.Select(h => (JsonNode)h).ToArray()) } }) });
         list.Add(new JsonObject { ["match"] = new JsonArray(new JsonObject { ["path"] = new JsonArray("/api/gate", "/api/gate/*") }), ["handle"] = new JsonArray(Static(404, "Not found")), ["terminal"] = true });
-        // the door the proxy's own module asks to set a challenge record (/api/acme) is for the internal network only: no host passes it from outside (the token is the second line); only when a provider needs it, so the document of the others stays as it was
-        if (appDns) list.Add(new JsonObject { ["match"] = new JsonArray(new JsonObject { ["path"] = new JsonArray(Caddy.Dns.AcmeDnsRules.Prefix, Caddy.Dns.AcmeDnsRules.Prefix + "/*") }), ["handle"] = new JsonArray(Static(404, "Not found")), ["terminal"] = true });
+        // the door the proxy's own module asks to set a challenge record (/api/acme) is for the internal network only: no host passes it from outside (the token is the second line). Always there, like the door of the gate: the door and its token exist in every setup
+        list.Add(new JsonObject { ["match"] = new JsonArray(new JsonObject { ["path"] = new JsonArray(Caddy.Dns.AcmeDnsRules.Prefix, Caddy.Dns.AcmeDnsRules.Prefix + "/*") }), ["handle"] = new JsonArray(Static(404, "Not found")), ["terminal"] = true });
         // the door of the apps (/api/apps/v1) is this app's own: on a host whose route leads to this app it is not reachable from outside (the apps call the app on the internal network).
         // Other hosts pass /api/apps through to their upstream: another service (the hub) serves that path itself.
         foreach (var host in ordered.Where(x => IsThisApp(x.Route, settings)).Select(x => x.Host).Distinct(StringComparer.Ordinal))

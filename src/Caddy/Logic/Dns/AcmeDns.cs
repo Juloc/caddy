@@ -75,22 +75,24 @@ public sealed class AcmeDnsToken
 
 /// <summary>
 /// Sets and removes the TXT record of an ACME DNS-01 challenge for the proxy, through the account of the domain and the same client as every other call to the provider (so each call lands in the provider's call log).
-/// It accepts a TXT record named exactly <c>_acme-challenge.&lt;name&gt;</c> of a name the proxy gets a certificate for by DNS through a provider of the app, with a value of the ACME shape. A removal takes only a value this service set.
+/// It accepts a TXT record named exactly <c>_acme-challenge.&lt;name&gt;</c> of a name the proxy gets a certificate for by DNS through a provider of the app, with a value of the ACME shape; a removal takes only such a record (so it still works after a restart of the app).
+/// The account is the one of the name's own provider and never another: a zone above the name that belongs to another provider, or is off or not proven by DNS, is refused.
 /// At most <see cref="PerHour"/> calls an hour. It reads and changes nothing else.
 /// </summary>
-public sealed class AcmeDnsService(ISnapshotSource snapshots, AcmeDnsService.AccountOf accounts, IDnsClient client, TimeProvider clock)
+public sealed class AcmeDnsService(ISnapshotSource snapshots, AcmeDnsService.AccountOf accounts, IDnsClient client, TimeProvider clock, TimeSpan? pollEvery = null)
 {
     /// <summary>How the account and domain of a zone are found (<see cref="DnsService.AccountAsync"/>; a fake in the tests).</summary>
     public delegate Task<Result<(DnsAccount Account, DomainData Domain)>> AccountOf(Guid domainId, CancellationToken ct);
 
     /// <summary>Two orders a day for a few names make a dozen calls; this leaves room for a renewal of everything and stops a stolen token from being a hammer.</summary>
     public const int PerHour = 120;
-    private const int MaxKept = 500;
-    private static readonly TimeSpan Window = TimeSpan.FromHours(1), Kept = TimeSpan.FromHours(48);
+    /// <summary>A provider may show a new record a moment after it took it: the read-back looks up to this many times, this far apart (about 8 seconds).</summary>
+    private const int Looks = 5;
+    private static readonly TimeSpan Window = TimeSpan.FromHours(1);
+    private readonly TimeSpan _pollEvery = pollEvery ?? TimeSpan.FromSeconds(2);
 
     private readonly object _lock = new();
     private readonly Queue<DateTimeOffset> _calls = new();
-    private readonly Dictionary<(string Name, string Value), DateTimeOffset> _set = [];   // what this service put there, until it removes it (memory: a restart forgets)
 
     public Task<Result> SetAsync(AcmeDnsCall call, CancellationToken ct) => RunAsync(call, set: true, ct);
     public Task<Result> RemoveAsync(AcmeDnsCall call, CancellationToken ct) => RunAsync(call, set: false, ct);
@@ -103,18 +105,16 @@ public sealed class AcmeDnsService(ISnapshotSource snapshots, AcmeDnsService.Acc
         var value = call.Value!;
         var snapshot = await snapshots.ReadAsync(ct);
         if (ConfigBuilder.AppDnsNames(snapshot).FirstOrDefault(x => x.Name == target).Domain is not { } owner) return Error.Forbidden("acme.not_managed", "The proxy gets no certificate for this name through the DNS challenge.");
-        // a name below another domain of this app is a record of the zone above it (as the DNS pages see it)
+        // a name below another domain of this app is a record of the zone above it (as the DNS pages see it); that zone has to be the same provider's, on and proven by DNS: this door never writes into another account
         var zoneRow = snapshot.Domains.Where(d => owner.Name.Equals(d.Name, StringComparison.OrdinalIgnoreCase) || owner.Name.EndsWith("." + d.Name, StringComparison.OrdinalIgnoreCase)).OrderBy(d => d.Name.Length).First();
+        if (zoneRow.Id != owner.Id && (!zoneRow.Enabled || zoneRow.Challenge != "dns" || zoneRow.DnsProviderId != owner.DnsProviderId)) return Error.Forbidden("acme.not_managed", "The proxy gets no certificate for this name through the DNS challenge.");
         var got = await accounts(zoneRow.Id, ct);
         if (!got.Ok) return got.Error!;
         var (account, zone) = got.Value;
+        if (account.ProviderId != owner.DnsProviderId) return Error.Forbidden("acme.not_managed", "The proxy gets no certificate for this name through the DNS challenge.");
         if (!target.Equals(zone.Name, StringComparison.OrdinalIgnoreCase) && !target.EndsWith("." + zone.Name, StringComparison.OrdinalIgnoreCase)) return Error.Forbidden("acme.not_managed", "The proxy gets no certificate for this name through the DNS challenge.");
         var full = AcmeDnsRules.ChallengeLabel + "." + target;
         var name = target.Equals(zone.Name, StringComparison.OrdinalIgnoreCase) ? AcmeDnsRules.ChallengeLabel : full[..^(zone.Name.Length + 1)];
-        var key = (full, value);
-
-        if (!set) { lock (_lock) if (!_set.ContainsKey(key)) return Error.Forbidden("acme.not_set", "This record was not set through this door."); }
-        else lock (_lock) { Remember(key); }   // before the write: a write that half worked can still be removed
 
         var before = ProviderCallLog.Purpose.Value;
         ProviderCallLog.Purpose.Value = "acme";
@@ -130,18 +130,33 @@ public sealed class AcmeDnsService(ISnapshotSource snapshots, AcmeDnsService.Acc
                     if (matching.Count > 0) return true;   // a repeat of the call
                     var written = await c.UpdateAsync(account, zone.Name, [new RecordOp(RecordOpKind.Create, null, new DnsRecord(null, name, "TXT", null, value))], ct);
                     if (!written.Ok) return written.Error!;
-                    return written.Value.Any(r => Same(r, name, value)) ? true : new Error(ErrorKind.Failed, "dns.provider_error", "The provider did not keep the record.");
+                    return await Settled(c, account, zone.Name, written.Value, name, value, present: true, ct);
                 }
                 if (matching.Count == 0) return true;      // already gone
                 var removed = await c.UpdateAsync(account, zone.Name, [.. matching.Select(r => new RecordOp(RecordOpKind.Delete, r, null))], ct);
                 if (!removed.Ok) return removed.Error!;
-                return removed.Value.Any(r => Same(r, name, value)) ? new Error(ErrorKind.Failed, "dns.provider_error", "The provider kept the record.") : true;
+                return await Settled(c, account, zone.Name, removed.Value, name, value, present: false, ct);
             }, ct);
             if (!done.Ok) return done.Error!;
-            if (!set) lock (_lock) _set.Remove(key);
             return Result.Success;
         }
         finally { ProviderCallLog.Purpose.Value = before; }
+    }
+
+    /// <summary>
+    /// Whether the provider shows the change: the answer of the write is looked at first, then the zone is read again a few times (a provider may take a moment to show a new record or to drop a deleted one).
+    /// </summary>
+    private async Task<Result<bool>> Settled(IDnsClient c, DnsAccount account, string zone, DnsRecord[] seen, string name, string value, bool present, CancellationToken ct)
+    {
+        for (var look = 1; ; look++)
+        {
+            if (seen.Any(r => Same(r, name, value)) == present) return true;
+            if (look >= Looks) return new Error(ErrorKind.Failed, "dns.provider_error", present ? "The provider did not keep the record." : "The provider kept the record.");
+            await Task.Delay(_pollEvery, ct);
+            var again = await c.RecordsAsync(account, zone, ct);
+            if (!again.Ok) return again.Error!;
+            seen = again.Value;
+        }
     }
 
     /// <summary>A TXT record of this name and value (the provider may hand the value back in quotes).</summary>
@@ -158,13 +173,5 @@ public sealed class AcmeDnsService(ISnapshotSource snapshots, AcmeDnsService.Acc
             _calls.Enqueue(now);
             return null;
         }
-    }
-
-    private void Remember((string, string) key)
-    {
-        var now = clock.GetUtcNow();
-        foreach (var old in _set.Where(x => now - x.Value >= Kept).Select(x => x.Key).ToList()) _set.Remove(old);
-        if (_set.Count >= MaxKept) _set.Remove(_set.MinBy(x => x.Value).Key);
-        _set[key] = now;
     }
 }

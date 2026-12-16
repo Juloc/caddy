@@ -26,15 +26,15 @@ public sealed class MaintenanceConfigTests
     private static JsonObject Config(Snapshot data) => (JsonObject)JsonNode.Parse(ConfigBuilder.Build(data, Settings).Value.Json)!;
     private static JsonObject MainServer(JsonObject config) => (JsonObject)config["apps"]!["http"]!["servers"]!["main"]!;
 
-    /// <summary>The digest of this fixture's document made by the code before the wait page existed (measured on the parent commit of this slice).</summary>
-    private const string DigestBefore = "1c09c33347f71e49ed619fa4b92eaba841bc4932268a09bebf3b25f783d71e80";
+    /// <summary>The digest of this fixture's document made by the code before the wait page existed (measured on the parent commit of this slice; since then the closed door of the ACME challenge is the one route more at the start).</summary>
+    private const string DigestBefore = "53a56c5cf8f9ca939482838ce6fbc9478d95631d0ab267d2d8ad864673456fbb";
 
     [Fact]
     public void Without_a_mark_the_document_is_byte_identical_to_the_one_before_the_wait_page()
     {
         var built = ConfigBuilder.Build(Snap(Usual()), Settings);
         Assert.True(built.Ok);
-        Assert.Equal(DigestBefore, built.Value.Digest);
+        Assert.True(DigestBefore == built.Value.Digest, built.Value.Digest);
         Assert.DoesNotContain("\"errors\"", built.Value.Json);
     }
 

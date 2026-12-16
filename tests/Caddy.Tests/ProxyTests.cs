@@ -31,8 +31,8 @@ public class ProxyTests
     }
     private static JsonNode Doc(ProxyConfig c) => JsonNode.Parse(c.Json)!;
     private static JsonArray AllRoutes(ProxyConfig c) => Doc(c)["apps"]!["http"]!["servers"]!["main"]!["routes"]!.AsArray();
-    // without the three routes that are always first: the guard, the removal of the gate's headers and the closed door of the gate
-    private static JsonArray MainRoutes(ProxyConfig c) => new(AllRoutes(c).Skip(3).Select(x => x!.DeepClone()).ToArray());
+    // without the four routes that are always first: the guard, the removal of the gate's headers, the closed door of the gate and the closed door of the ACME challenge
+    private static JsonArray MainRoutes(ProxyConfig c) => new(AllRoutes(c).Skip(4).Select(x => x!.DeepClone()).ToArray());
     private static IReadOnlyDictionary<string, string> Fields(Result<ProxyConfig> r) => r.Error!.Fields!;
 
     [Fact]

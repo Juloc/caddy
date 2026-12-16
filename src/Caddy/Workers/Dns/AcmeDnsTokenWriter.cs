@@ -10,16 +10,19 @@ namespace Caddy.Dns;
 public sealed class AcmeDnsTokenWriter(AcmeDnsToken token, IProxySettingsSource settings, ILogger<AcmeDnsTokenWriter> log) : BackgroundService
 {
     private const int Tries = 10;
+    /// <summary>How long to wait before the next try (settable for the tests).</summary>
+    internal static TimeSpan RetryEvery = TimeSpan.FromSeconds(5);
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
         for (var attempt = 1; attempt <= Tries && !stop.IsCancellationRequested; attempt++)
         {
             try { token.Write((await settings.ReadAsync(stop)).SecretDirectory); return; }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or Npgsql.NpgsqlException or InvalidOperationException)
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { return; }
+            catch (Exception e)   // whatever it is, the host keeps running: the door then refuses every call for lack of a token file on the proxy's side
             {
                 if (attempt == Tries) { log.LogError("The token file of the ACME door could not be written: {Reason}", e.Message); return; }
-                try { await Task.Delay(TimeSpan.FromSeconds(5), stop); } catch (OperationCanceledException) { return; }
+                try { await Task.Delay(RetryEvery, stop); } catch (OperationCanceledException) { return; }
             }
         }
     }
