@@ -7,11 +7,13 @@ namespace Caddy.Apps;
 
 public sealed record CertificateAnswer(string State, DateTimeOffset? NotAfter);
 /// <summary>The answer of the door for one host (ARCHITECTURE.md, section 11): <c>reason</c> only with a refusal (or with "asked" while the apply is blocked), <c>why</c> only with <c>name_unavailable</c> (<c>held_by_hand</c> or <c>held_by_app</c>), <c>adopted</c> only in the answer to the PUT that took a route of the owner over, <c>certificate</c> once the route is live.</summary>
-public sealed record RouteAnswer(string Host, bool Protected, string State, string? Reason, DateTimeOffset? Since, CertificateAnswer? Certificate, string? Reach = null, string? Upstream = null, string? Why = null, bool? Adopted = null);
+public sealed record RouteAnswer(string Host, bool Protected, string State, string? Reason, DateTimeOffset? Since, CertificateAnswer? Certificate, string? Reach = null, string? Upstream = null, string? Why = null, bool? Adopted = null, MaintenanceAnswer? Maintenance = null);
+/// <summary>The wait page of a host while it is on: when the mark ends (section 15).</summary>
+public sealed record MaintenanceAnswer(DateTimeOffset Until);
 public sealed record GrantAnswer(string Name, string Label, string Mode, IReadOnlyList<string> Domains, IReadOnlyList<string> Patterns, bool AnyName, int Max, int Used, int NewNamesPerDay, bool Enabled, string Kind = GrantKinds.App);
 
 /// <summary>What the door answers: the status, a body (none for 204 and for errors of the shape of the base) and what is written in the audit.</summary>
-public sealed record DoorResult(int Status, object? Body, string? Audit, string? Host = null, int RetryAfter = 0);
+public sealed record DoorResult(int Status, object? Body, string? Audit, string? Host = null, int RetryAfter = 0, string? Label = null);
 
 /// <summary>
 /// What the calls of the door do (ARCHITECTURE.md, section 11): ask, read, list, delete. The rules are <see cref="AppRules"/>; this class is the database around them
@@ -143,7 +145,11 @@ public sealed class AppService(AppStore store, AppLimiter limiter, AppApplier ap
     {
         if (!IsHost(host)) return Invalid(host);
         var grant = await store.FindRowAsync(who.Grant.Id, ct) ?? who.Grant;
-        return await StateOfAsync(grant, host, ct) is { } state ? new(200, state, "ok", host) : new(404, null, "not_found", host);
+        if (await StateOfAsync(grant, host, ct) is not { } state) return new(404, null, "not_found", host);
+        // the wait page while it is on (section 15): only where the host is the grant's own route
+        var held = (await store.RoutesOfAsync(grant.Id, ct)).Where(r => r.Host == host).Select(r => r.Route.Id).ToList();
+        if (held.Count > 0 && await store.MaintenanceUntilAsync(held, ct) is { } until && until > clock.GetUtcNow()) state = state with { Maintenance = new(until) };
+        return new(200, state, "ok", host);
     }
 
     public async Task<DoorResult> ListAsync(AppPrincipal who, CancellationToken ct)
@@ -163,6 +169,34 @@ public sealed class AppService(AppStore store, AppLimiter limiter, AppApplier ap
         var grant = await store.FindRowAsync(who.Grant.Id, ct) ?? who.Grant;
         var v = grant.View;
         return new(200, new GrantAnswer(v.Name, v.Label, v.Mode, [.. v.Domains.Select(d => d.Name)], v.Patterns, v.AnyName, v.MaxRoutes, v.RoutesUsed, v.NewNamesPerDay, v.Enabled, v.Kind), "ok");
+    }
+
+    // ---------- the wait page (section 15)
+
+    /// <summary>
+    /// <c>PUT /routes/{host}/maintenance</c>: the wait page on or off for a host. A host the grant does not hold is 404, the same as an unknown host (an installer holds every host with a route in its domains). It is no route change:
+    /// no cap, no day's limit, no new-name slot; the apply is asked for urgently, because the page is wanted before the app stops.
+    /// </summary>
+    public async Task<DoorResult> MaintenanceAsync(AppPrincipal who, string host, MaintenanceBody? body, CancellationToken ct)
+    {
+        if (!IsHost(host)) return new(404, null, "not_found", host.Length > 253 ? null : host);
+        var grant = await store.FindRowAsync(who.Grant.Id, ct) ?? who.Grant;
+        var ids = await store.MaintenanceTargetsAsync(grant.View, host, ct);
+        if (ids.Count == 0) return new(404, null, "not_found", host);
+        if (body?.On is not { } on) return new(400, new { state = AppStates.Refused, reason = AppReasons.InvalidRequest }, "invalid", host);
+        var label = MaintenanceRules.Label(body.Label);
+        if (!on)
+        {
+            if (await store.SetMaintenanceAsync(ids, null, null, ct) > 0) applier.Poke(urgent: true);
+            return new(200, new { host, maintenance = false }, "maintenance.off", host, Label: label);
+        }
+        var now = clock.GetUtcNow();
+        if (MaintenanceRules.Until(body.Until, now) is not { } until) return new(400, new { state = AppStates.Refused, reason = AppReasons.InvalidRequest }, "invalid", host);
+        var details = MaintenanceRules.Details(body.Details, await store.ServedHostsAsync(ct), out var given);
+        if (given && details is null) return new(400, new { state = AppStates.Refused, reason = AppReasons.InvalidRequest }, "invalid", host);
+        await store.SetMaintenanceAsync(ids, until, details, ct);
+        applier.Poke(urgent: true);
+        return new(200, new { host, maintenance = true, until }, "maintenance.on", host, Label: label);
     }
 
     // ---------- DELETE

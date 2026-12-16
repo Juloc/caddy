@@ -37,7 +37,7 @@ public static class Changes
         var newRoutes = after.Routes.ToDictionary(r => r.Id);
         foreach (var r in after.Routes)
             if (!oldRoutes.TryGetValue(r.Id, out var o)) { if (r.Enabled) list.Add(new("route.added", Label(r, newDomains), [], r.Id, After: Target(r))); }
-            else if (!o.Equals(r) && Differing(o, r) is { Count: > 0 } f)   // equal records (the usual route) need no serialising to be told equal
+            else if (!o.Equals(r) && NoMarks(Differing(o, r)) is { Count: > 0 } f)   // equal records (the usual route) need no serialising to be told equal; the wait page mark is no change of the route (section 15)
             {
                 if (o.Enabled && !r.Enabled) list.Add(new("route.disabled", Label(o, oldDomains), [], r.Id, Target(o)));
                 else if (!o.Enabled && r.Enabled) list.Add(new("route.enabled", Label(r, newDomains), [], r.Id, After: Target(r)));
@@ -79,6 +79,8 @@ public static class Changes
         RouteKinds.Answer => $"{r.AnswerStatus}",
         _ => "custom",
     };
+
+    private static List<string> NoMarks(List<string> fields) => [.. fields.Where(x => x is not ("maintenance" or "maintenanceDetails"))];
 
     private static List<string> Differing<T>(T a, T b)
     {

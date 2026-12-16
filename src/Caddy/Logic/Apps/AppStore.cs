@@ -420,6 +420,43 @@ public sealed class AppStore(NpgsqlDataSource db, SettingsStore settings, TimePr
             update app_grants set last_call_at = $1 where id = $2 and $8
             """, ct, clock.GetUtcNow(), grantId, keyId, address, call, host, result, touch);
 
+    // ---------- the wait page (ARCHITECTURE.md, section 15)
+
+    private const string HostSql = "case when r.label = '' then d.name else r.label || '.' || d.name end";
+
+    /// <summary>
+    /// The routes of one host the grant may put the wait page on: the routes it made (an adopted one too), and for an installer every route of the host in one of its domains, hand routes included. A grant that is switched off holds nothing.
+    /// Empty = not held (the door answers 404, the same as for an unknown host).
+    /// </summary>
+    public Task<List<Guid>> MaintenanceTargetsAsync(GrantView grant, string host, CancellationToken ct = default) =>
+        !grant.Enabled ? Task.FromResult(new List<Guid>()) :
+        db.QueryAsync(
+            $"""
+             select r.id from routes r join domains d on d.id = r.domain_id
+             where {HostSql} = $1 and not r.removal_asked
+               and (r.made_by = $2 or ($3 and exists (select 1 from app_grant_domains gd where gd.grant_id = $2 and gd.domain_id = d.id)))
+             """, r => r.GetGuid(0), ct, host, grant.Id, grant.IsInstaller);
+
+    /// <summary>Puts the mark on (<paramref name="until"/>, <paramref name="details"/>) or takes it off (until null). Returns how many routes changed. This is no route change: it counts for no cap and no name slot.</summary>
+    public Task<int> SetMaintenanceAsync(IReadOnlyList<Guid> ids, DateTimeOffset? until, string? details, CancellationToken ct = default) =>
+        db.ExecAsync("update routes set maintenance_until = $2::timestamptz, maintenance_details = $3::text where id = any($1) and (maintenance_until is distinct from $2::timestamptz or maintenance_details is distinct from $3::text)", ct, ids.ToArray(), until, until is null ? null : details);
+
+    /// <summary>When the mark of a host ends, or null while it is off.</summary>
+    public async Task<DateTimeOffset?> MaintenanceUntilAsync(IReadOnlyList<Guid> ids, CancellationToken ct = default) =>
+        (await db.QueryAsync("select max(maintenance_until) from routes where id = any($1)", r => r.IsDBNull(0) ? (DateTimeOffset?)null : r.Time(0), ct, ids.ToArray())).FirstOrDefault();
+
+    /// <summary>Takes off every mark that has ended. Returns how many routes were cleared.</summary>
+    public Task<int> ExpireMaintenanceAsync(DateTimeOffset now, CancellationToken ct = default) =>
+        db.ExecAsync("update routes set maintenance_until = null, maintenance_details = null where maintenance_until <= $1", ct, now);
+
+    /// <summary>The routes that carry a mark now, with the address of the link: what the proxy has to run (the plan of the applier compares it with the live data).</summary>
+    public async Task<Dictionary<Guid, string?>> MarkedRoutesAsync(CancellationToken ct = default) =>
+        (await db.QueryAsync("select id, maintenance_details from routes where maintenance_until is not null and not removal_asked", r => (r.GetGuid(0), r.TextOrNull(1)), ct)).ToDictionary(x => x.Item1, x => x.Item2);
+
+    /// <summary>Every host a route stands for (the wildcard names as they are: <c>*.example.com</c>), of the domains that are on: what an address in "details" may name.</summary>
+    public async Task<List<string>> ServedHostsAsync(CancellationToken ct = default) =>
+        await db.QueryAsync($"select distinct {HostSql} from routes r join domains d on d.id = r.domain_id where d.enabled and not r.removal_asked", r => r.GetString(0), ct);
+
     /// <summary>The audit is kept 90 days.</summary>
     public Task<int> TrimAuditAsync(CancellationToken ct = default) => db.ExecAsync("delete from app_audit where at < $1", ct, clock.GetUtcNow() - AuditKeep);
 

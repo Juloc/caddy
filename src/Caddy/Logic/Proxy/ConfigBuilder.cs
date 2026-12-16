@@ -35,8 +35,11 @@ public static class ConfigBuilder
     {
         // the ranges of the block lists and countries are refreshed by the app by itself: they are not part of what a preview and an apply must agree on (section 12)
         var noApps = data.Routes.All(r => r.MadeBy is null);
+        // a wait page mark (section 15) is set and cleared by the door of the apps and by the expiry, on any route: it is no part of what an owner's preview and apply agree on
+        var marked = data.Routes.Any(r => r.Maintenance || r.MaintenanceDetails is not null);
+        if (marked) data = data with { Routes = [.. data.Routes.Select(r => r with { Maintenance = false, MaintenanceDetails = null })] };
         var shielded = settings.Shield is { } sh && (sh.ListRanges.Count > 0 || sh.CountryRanges.Count > 0 || sh.Never.Count > 0);
-        if (noApps && !shielded) return fallback;
+        if (noApps && !shielded && !marked) return fallback;
         var d = noApps ? data : data with { Routes = [.. data.Routes.Where(r => r.MadeBy is null)] };
         var s = shielded ? settings with { Shield = settings.Shield!.Placeholder() } : settings;
         return BuildCache.Build(d, s) is { Ok: true } built ? built.Value.Digest : fallback;
@@ -163,7 +166,7 @@ public static class ConfigBuilder
         {
             ["servers"] = new JsonObject
             {
-                [MainServer] = MainServerJson(settings, list),
+                [MainServer] = MainServerJson(settings, list, WaitRoutes(ordered.Select(x => (x.Route, x.Host)))),
                 // the canary of the verify step: its own port, never published, one fixed answer, nothing else
                 [CanaryServer] = new JsonObject
                 {
@@ -180,7 +183,7 @@ public static class ConfigBuilder
     /// The main server. With front proxies named in <c>guard.trustedProxy</c> the server believes <c>X-Forwarded-For</c> only from them (strict, right-most untrusted address), the same rule the guard applies
     /// itself, so the access log's client address, the guard's and the rating's agree (review of milestone 4, point 6).
     /// </summary>
-    private static JsonObject MainServerJson(ProxySettings settings, JsonArray routes)
+    private static JsonObject MainServerJson(ProxySettings settings, JsonArray routes, JsonArray waitRoutes)
     {
         var server = new JsonObject
         {
@@ -188,6 +191,8 @@ public static class ConfigBuilder
             ["logs"] = new JsonObject { ["default_logger_name"] = AccessLogger },
             ["routes"] = routes,
         };
+        // the wait page for a dial error (section 15); the key is not there while no route has the mark, so the document is the same as before
+        if (waitRoutes.Count > 0) server["errors"] = new JsonObject { ["routes"] = waitRoutes };
         if (settings.GuardTrustedProxy is { Count: > 0 } t)
         {
             server["trusted_proxies"] = new JsonObject { ["source"] = "static", ["ranges"] = new JsonArray(t.Select(x => (JsonNode)x).ToArray()) };
@@ -406,6 +411,45 @@ public static class ConfigBuilder
         _ => throw new InvalidOperationException("Unknown route kind " + r.Kind),
     };
 
+    // ---------- the wait page (section 15)
+
+    /// <summary>The statuses that mean "the upstream cannot answer": a dial error is 502, no upstream left is 503, a timeout is 504; an upstream that says one of them itself counts the same.</summary>
+    public static readonly int[] WaitStatuses = [502, 503, 504];
+    public const string WaitText = "Update läuft, gleich wieder da.", WaitLinkText = "Details", WaitRetryAfter = "10";
+
+    /// <summary>The page itself: generic, no name of an app, no outside resource; a refresh every ten seconds; light or dark by the visitor's setting. <paramref name="details"/> (an https address checked by the door) is one small link.</summary>
+    public static string WaitPage(string? details)
+    {
+        var link = details is null ? "" : "<p><a href=\"" + System.Net.WebUtility.HtmlEncode(details) + "\" rel=\"noopener noreferrer\" referrerpolicy=\"no-referrer\">" + WaitLinkText + "</a></p>";
+        return "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta http-equiv=\"refresh\" content=\"10\"><meta name=\"referrer\" content=\"no-referrer\"><title>" + WaitText + "</title>"
+            + "<style>:root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:1rem;box-sizing:border-box;font:1.125rem/1.5 system-ui,sans-serif;text-align:center;background:#fff;color:#1f1f1f}"
+            + "@media(prefers-color-scheme:dark){body{background:#1b1b1b;color:#e8e8e8}}p{margin:.5rem 0}a{color:inherit}</style></head><body><main><p>" + WaitText + "</p>" + link + "</main></body></html>";
+    }
+
+    /// <summary>The answer of the wait page: 503 with Retry-After and no-store, so nothing keeps it.</summary>
+    private static JsonObject WaitResponse(string? details) => new()
+    {
+        ["handler"] = "static_response", ["status_code"] = 503, ["body"] = Escape(WaitPage(details)),
+        ["headers"] = new JsonObject
+        {
+            ["Cache-Control"] = new JsonArray("no-store"), ["Content-Type"] = new JsonArray("text/html; charset=utf-8"), ["Retry-After"] = new JsonArray(WaitRetryAfter),
+        },
+    };
+
+    /// <summary>The routes of the server's <c>errors</c>: per host with the mark (sorted), the wait page when the error is a 502, 503 or 504 (a dial error or no upstream). None when no route has the mark.</summary>
+    internal static JsonArray WaitRoutes(IEnumerable<(RouteData Route, string Host)> routes)
+    {
+        var list = new JsonArray();
+        foreach (var g in routes.Where(x => x.Route.Maintenance).GroupBy(x => x.Host, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal))
+            list.Add(new JsonObject
+            {
+                ["match"] = new JsonArray(new JsonObject { ["host"] = new JsonArray(g.Key), ["vars"] = new JsonObject { ["{http.error.status_code}"] = new JsonArray(WaitStatuses.Select(c => (JsonNode)c.ToString()).ToArray()) } }),
+                ["handle"] = new JsonArray(WaitResponse(g.Select(x => x.Route.MaintenanceDetails).FirstOrDefault(d => d is not null))),
+                ["terminal"] = true,
+            });
+        return list;
+    }
+
     private static JsonObject ReverseProxy(RouteData r)
     {
         var host = r.UpstreamHost!.Contains(':') ? $"[{r.UpstreamHost}]" : r.UpstreamHost;
@@ -425,6 +469,13 @@ public static class ConfigBuilder
         }
         if (r.PreserveHost)
             h["headers"] = new JsonObject { ["request"] = new JsonObject { ["set"] = new JsonObject { ["Host"] = new JsonArray("{http.request.host}") } } };
+        // an upstream that answers 502, 503 or 504 itself (section 15); a working answer is never replaced
+        if (r.Maintenance)
+            h["handle_response"] = new JsonArray(new JsonObject
+            {
+                ["match"] = new JsonObject { ["status_code"] = new JsonArray(WaitStatuses.Select(c => (JsonNode)c).ToArray()) },
+                ["routes"] = new JsonArray(new JsonObject { ["handle"] = new JsonArray(WaitResponse(r.MaintenanceDetails)) }),
+            });
         return h;
     }
 

@@ -125,16 +125,16 @@ public sealed class ProxyStore(NpgsqlDataSource db, SecretBox box)
 
     internal const string RouteColumns =
         "id, domain_id, label, path_prefix, kind, position, enabled, cert_source, upstream_host, upstream_port, upstream_tls, upstream_tls_skip_verify, preserve_host, " +
-        "redirect_target, redirect_permanent, custom_text, custom_adapted::text, answer_status, answer_body, note, protected, access_group_id, made_by, home_only, abroad_path";
+        "redirect_target, redirect_permanent, custom_text, custom_adapted::text, answer_status, answer_body, note, protected, access_group_id, made_by, home_only, abroad_path, maintenance_until is not null, maintenance_details";
 
     /// <summary>How many columns <see cref="RouteColumns"/> has: whatever a statement selects after them starts at this ordinal.</summary>
-    internal const int RouteColumnCount = 25;
+    internal const int RouteColumnCount = 27;
 
     internal static RouteData ReadRoute(NpgsqlDataReader r) => new(
         r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetInt32(5), r.GetBoolean(6), r.GetString(7),
         r.TextOrNull(8), r.IsDBNull(9) ? null : r.GetInt32(9), r.GetBoolean(10), r.GetBoolean(11), r.GetBoolean(12),
         r.TextOrNull(13), r.GetBoolean(14), r.TextOrNull(15), r.TextOrNull(16) is { } adapted ? JsonNode.Parse(adapted) : null,
-        r.IsDBNull(17) ? null : r.GetInt32(17), r.TextOrNull(18), r.GetString(19), r.GetBoolean(20), r.IsDBNull(21) ? null : r.GetGuid(21), r.IsDBNull(22) ? null : r.GetGuid(22), r.GetBoolean(23), r.TextOrNull(24));
+        r.IsDBNull(17) ? null : r.GetInt32(17), r.TextOrNull(18), r.GetString(19), r.GetBoolean(20), r.IsDBNull(21) ? null : r.GetGuid(21), r.IsDBNull(22) ? null : r.GetGuid(22), r.GetBoolean(23), r.TextOrNull(24), r.GetBoolean(25), r.TextOrNull(26));
 
     public Task<List<RouteData>> RoutesAsync(CancellationToken ct = default) =>
         db.QueryAsync($"select {RouteColumns} from routes order by domain_id, label, path_prefix, position, id", ReadRoute, ct);
@@ -232,7 +232,9 @@ public sealed class ProxyStore(NpgsqlDataSource db, SecretBox box)
     public static Result<Snapshot> BackTo(Snapshot now, Snapshot old, IReadOnlySet<Guid> disabledGrants)
     {
         if (old.Domains.Any(d => d.DnsProviderId is { } p && now.Providers.All(x => x.Id != p))) return Error.Conflict("back_to.provider_missing", "A DNS provider of that revision no longer exists.");
-        return new Snapshot(now.Providers, old.Domains, RestorableRoutes(old.Routes, disabledGrants));
+        // a wait page mark (section 15) belongs to the moment, not to a revision: a route that is still there keeps the mark it has now, and an old revision's mark never comes back
+        var marks = now.Routes.Where(r => r.Maintenance).ToDictionary(r => r.Id);
+        return new Snapshot(now.Providers, old.Domains, [.. RestorableRoutes(old.Routes, disabledGrants).Select(r => marks.TryGetValue(r.Id, out var m) ? r with { Maintenance = true, MaintenanceDetails = m.MaintenanceDetails } : r with { Maintenance = false, MaintenanceDetails = null })]);
     }
 
     public async Task<HashSet<Guid>> DisabledGrantsAsync(CancellationToken ct = default) => (await db.QueryAsync("select id from app_grants where not enabled", r => r.GetGuid(0), ct)).ToHashSet();

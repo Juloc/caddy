@@ -50,6 +50,8 @@ internal static class RevisionWords
         "added" or "changed" => Say(texts, "rev.reason.app_asked", ("app", i.App), ("host", i.Host), ("mode", Say(texts, i.Protected ? "rev.reason.protected" : "rev.reason.public"))),
         "adopted" => Say(texts, "rev.reason.app_adopted", ("app", i.App), ("host", i.Host)),
         "removed" => Say(texts, "rev.reason.app_removed", ("app", i.App), ("host", i.Host)),
+        "wait_on" => Say(texts, "rev.reason.wait_on", ("host", i.Host)),
+        "wait_off" => Say(texts, "rev.reason.wait_off", ("host", i.Host)),
         _ => Say(texts, "rev.reason.app_off", ("app", i.App), ("host", i.Host)),
     };
 
