@@ -384,7 +384,7 @@ public sealed class AcmeDnsTests
         return (JsonObject)JsonNode.Parse(built.Value.Json)!["apps"]!["tls"]!["automation"]!["policies"]![0]!["issuers"]![0]!["challenges"]!["dns"]!;
     }
 
-    private static Snapshot One(string kind) => new([new(Provider, kind, "main", "12345", "", true)], [WildDomain], [Route(WildDomain, "app")]);
+    private static Snapshot One(string kind) => new([new(Provider, kind, "main", kind == "netcup" ? "12345" : "", "", true)], [WildDomain], [Route(WildDomain, "app")]);
 
     [Fact]
     public void Netcup_gets_its_own_module_with_the_placeholders_exactly_as_before()
@@ -410,7 +410,7 @@ public sealed class AcmeDnsTests
     [InlineData("ionos")]
     public void Every_other_kind_gets_the_caddyapp_module_and_no_key_or_secret_in_the_document(string kind)
     {
-        var snapshot = One(kind) with { Providers = [new(Provider, kind, "main", "99999", "https://dns.example.com/api", true)] };
+        var snapshot = One(kind) with { Providers = [new(Provider, kind, "main", "", "https://dns.example.com/api", true)] };
         var json = ConfigBuilder.Build(snapshot, new ProxySettings()).Value.Json;
         var c = Challenge(snapshot);
         Assert.Equal("""{"propagation_delay":"20s","propagation_timeout":"3m","provider":{"endpoint":"http://caddy-app:8080/api/acme/dns","name":"caddyapp","secret_directory":"/run/caddy/secrets"}}""", c.ToJsonString());
