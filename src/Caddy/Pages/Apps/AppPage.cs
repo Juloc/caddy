@@ -90,10 +90,9 @@ public sealed class AppPage(ReadApp read) : Page
         page.Add(new El(Tag.H2, new T("ap.routes")).Class("section-title"));
         page.Add(new Table<AppRoute>(_app.Routes, RouteColumns, "ap.no_routes") { LabelKey = "ap.routes", Empty = new EmptyState(Ic.Globe, "ap.no_routes") });
         if (_app.MoreRoutes) page.Add(new Notice("", new Say("ap.more_routes", ("n", ReadApp.MaxRoutes.ToString()))));
-        page.Add(new El(Tag.H2, new T("ap.calls")).Class("section-title"));
+        // the card carries the heading "Last calls of the app" once; with no calls it holds the empty state
         var shown = _allCalls ? _app.Audit : [.. _app.Audit.Take(FewCalls)];
-        if (shown.Count == 0) page.Add(new EmptyState(Ic.Inbox, "ap.no_calls"));
-        else page.Add(new Card("ap.calls", new RowList([.. shown.Select(a => new CallRow(a))])));
+        page.Add(new Card("ap.calls", shown.Count == 0 ? (IComponent)new EmptyState(Ic.Inbox, "ap.no_calls") : new RowList([.. shown.Select(a => new CallRow(a))])));
         if (!_allCalls && _app.Audit.Count > FewCalls) page.Add(new El(Tag.Div, new LinkButton($"/apps/{g.Id}?calls=all", "ap.calls_all", ButtonKind.Quiet) { IconName = Ic.List }).Class("form-actions"));
     }
 

@@ -66,7 +66,6 @@ Per milestone the lists and the review findings (milestones 1 and 2, 3, 4, 5 and
 
 ## Open questions for the owner
 
-- The order of the profile menu's items (desktop only).
 - Sent to the JulOS chief on 2026-12-04: own addresses as a fixed list (built), ideas after 1.0, the JulOS sign-in test, public at 1.0, AI writes.
 - A release (1.0) only with his yes.
 
