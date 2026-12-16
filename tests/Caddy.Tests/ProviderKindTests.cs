@@ -164,6 +164,20 @@ public sealed class ProviderKindPageTests
     }
 
     [Fact]
+    public async Task The_question_Really_over_a_token_form_keeps_the_token_fields_because_the_form_posts_to_the_address_with_its_kind()
+    {
+        await using var kit = await PagesKit.StartAsync();
+        var admin = await kit.AddPersonAsync("Test Admin", "admin");
+        var form = await kit.PageAsync("/providers/new?kind=cloudflare", admin);
+        var action = System.Text.RegularExpressions.Regex.Match(form, "<form[^>]*action=\"([^\"]*providers/new[^\"]*)\"").Groups[1].Value.Replace("&amp;", "&");
+        Assert.Equal("/providers/new?kind=cloudflare", action);
+        var asked = await PagesKit.Text(await kit.SendAsync(action, admin, ("kind", "cloudflare"), ("label", "CF"), ("endpoint", ""), ("apiKey", "tok-made-up-1234567890")));   // no press: the page asks "Really?" over the form
+        Assert.Contains("id=\"really-form\"", asked);
+        Assert.DoesNotContain("name=\"customerNumber\"", asked); Assert.Contains("API token", asked);
+        Assert.Equal(0, await kit.ScalarAsync<long>("select count(*) from dns_providers"));
+    }
+
+    [Fact]
     public async Task The_kind_of_an_account_cannot_be_changed_by_a_post_of_the_edit_page()
     {
         await using var kit = await PagesKit.StartAsync();

@@ -13,16 +13,16 @@ public sealed class ProviderNewPage(CreateProvider create) : Page
 {
     private string _kind = DnsKinds.Netcup;
 
-    /// <summary>The kind comes from the address (the chips of the form are links), and from the form itself when it comes back with a fault.</summary>
+    /// <summary>The kind comes from the address (the chips of the form are links, and the form posts to the same address, so a fault or the base's "Really?" shows the same fields again).</summary>
     public override ValueTask Load(PageContext c) { _kind = ProviderForm.KindOf(c.Query("kind")); return ValueTask.CompletedTask; }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        _kind = ProviderForm.KindOf(form.Get("kind"));
+        _kind = ProviderForm.KindOf(form.Get("kind"));      // the hidden field: what the person chose, whatever the address says
         var result = await c.Run(create, new NewProvider(form.Get("label"), form.Get("customerNumber"), form.Get("endpoint"), form.Get("apiKey"), form.Get("apiPassword"), _kind));
         return result.Ok ? PageResult.Redirect("/providers", "hint.saved") : ProviderForm.Refusal(result.Error!);
     }
 
     public override void Define(PageBody page) =>
-        page.Title("provider.new").AddDialog(ProviderForm.Dialog("provider.new", "/providers/new", "/providers", Form, _kind, "common.save", "", "", "", false, [], null));
+        page.Title("provider.new").AddDialog(ProviderForm.Dialog("provider.new", "/providers/new?kind=" + _kind, "/providers", Form, _kind, "common.save", "", "", "", false, [], null));
 }
