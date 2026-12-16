@@ -1,4 +1,4 @@
-# The proxy image: Caddy (pinned) with the standard modules and the two modules of this project (ARCHITECTURE.md, section 5).
+# The proxy image: Caddy (pinned) with the standard modules and the three modules of this project (ARCHITECTURE.md, section 5).
 # Build from the root of the repository: docker build -f caddy/Dockerfile .
 FROM golang:1.27-alpine AS build
 WORKDIR /src

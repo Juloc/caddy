@@ -1,4 +1,4 @@
-// The proxy: Caddy with the standard modules plus the two modules of this project.
+// The proxy: Caddy with the standard modules plus the three modules of this project.
 package main
 
 import (
@@ -6,6 +6,7 @@ import (
 
 	_ "github.com/caddyserver/caddy/v2/modules/standard"
 
+	_ "caddyproxy/appdns"
 	_ "caddyproxy/guard"
 	_ "caddyproxy/netcp"
 )
