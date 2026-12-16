@@ -6,7 +6,7 @@ namespace Caddy.Pages;
 
 /// <summary>
 /// The widget "Proxy status" (SHELL-04), a part at <c>/widgets/status</c> that the desk frames at the tile's size. 1x1: the number of targets that do not answer, or the calm "all answer". 2x1: that, a meter of the targets that answer and one line
-/// about the certificates. 2x2: that and a dense list of the hosts that do not answer and the certificates that run out, as many as fit (no scroll). Host names only, never an address. Kit parts and classes only, no colour value.
+/// about the certificates (the one that runs out first, with its days). 2x2: that and a dense list of the hosts that do not answer and the certificates that run out, as many as fit (no scroll). Host names only, never an address. Kit parts and classes only, no colour value.
 /// </summary>
 [Part(Address, "proxy.read")]
 public sealed class StatusWidget(ReadStatusWidget read) : Widget
@@ -56,10 +56,19 @@ public sealed class StatusWidget(ReadStatusWidget read) : Widget
             new Meter(up, data.Targets) { TextKey = "widget.answer_of", Tone = data.Down.Count > 0 ? "danger" : "ok" }.Write(ref h);
         }
 
+        /// <summary>The line about the certificates: the one that runs out first with its days (the list is ordered by the end), and how many more; or "Certificates are fine".</summary>
         private void Certs(ref Html h)
         {
             h.Open(Tag.P); h.Class("muted small"u8);
-            if (data.Certs.Count > 0) h.Plural("widget.certs", data.Certs.Count); else h.T("widget.certs_ok");
+            if (data.Certs.Count == 0) h.T("widget.certs_ok");
+            else
+            {
+                var first = data.Certs[0];
+                h.Open(Tag.B); h.Text(first.Subject); h.Close(Tag.B);
+                h.Text(" · ");
+                if (first.Expired) h.T("cert.state.expired"); else h.Plural("cert.days_left", first.DaysLeft);
+                if (data.Certs.Count > 1) { h.Text(" · "); h.Plural("widget.more", data.Certs.Count - 1); }
+            }
             h.Close(Tag.P);
         }
 
