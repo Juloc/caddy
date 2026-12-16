@@ -132,6 +132,47 @@ public class ApplyPageTests
     }
 
     [Fact]
+    public async Task The_preview_and_the_apply_read_the_same_settings_with_own_addresses_and_gateways_also_for_back_to_a_revision()
+    {
+        var (kit, proxy) = await ProxyKit.StartAsync();
+        await using var _ = kit;
+        var admin = await kit.AdminAsync();
+        var d = await kit.DomainAsync("example.com");
+        var r = await kit.RouteAsync(d, "wiki");
+        await kit.Data.ExecAsync("update routes set home_only = true where id = $1", default, r);
+        await kit.Data.ExecAsync("insert into fixed_addresses (key, note) values ('192.0.2.50', 'mine')", default);
+        await kit.Data.ExecAsync("insert into instance_settings (key, value) values ('proxy.gateways', '[\"172.20.0.1\"]'::jsonb)", default);
+        var source = kit.App.Services.GetRequiredService<IProxySettingsSource>();
+        var revisions = kit.App.Services.GetRequiredService<RevisionStore>();
+        var store = kit.App.Services.GetRequiredService<ProxyStore>();
+
+        // the digest of the page is the one the engine computes from the settings it reads, so the apply is not refused as changed
+        var html = await Preview(kit, admin);
+        var plan = await ApplyLogic.PlanAsync(await store.SnapshotAsync(default), revisions, source, default);
+        Assert.Equal(plan.Value.Digest, ProxyKit.Digest(html));
+        var (post, postHtml) = await kit.PostAsync("/apply", admin, ("expect", ProxyKit.Digest(html)));
+        Assert.True(post.StatusCode == HttpStatusCode.SeeOther, PageKit.Plain(postHtml));
+        Assert.Contains("192.0.2.50", proxy.Fake.Running!); Assert.Contains("172.20.0.1", proxy.Fake.Running!);
+        // what runs was built with the same settings: nothing is to change and the technical diff is empty (the own addresses are not shown as removed)
+        Assert.Contains("The proxy runs what is in the list.", await Preview(kit, admin));
+        var live = await ApplyLogic.LiveAsync(await store.SnapshotAsync(default), await source.ReadAsync(default), await revisions.LiveAsync(default), kit.App.Services.GetRequiredService<IProxyGateway>(), default);
+        Assert.DoesNotContain(live.Value.Diff, l => l.Op != DiffOp.Same);
+        var part = (await kit.PartAsync("/apply/live", admin)).Html;
+        Assert.DoesNotContain("192.0.2.50", part);
+
+        // back to the first revision after a second one: the page and the engine agree again
+        var first = await kit.Data.ScalarAsync<Guid>("select id from revisions order by id limit 1", default);
+        await kit.Data.ExecAsync("update routes set upstream_port = 9100 where id = $1", default, r);
+        Assert.Equal(HttpStatusCode.SeeOther, (await kit.PostAsync("/apply", admin, ("expect", ProxyKit.Digest(await Preview(kit, admin))))).Response.StatusCode);
+        var back = await Preview(kit, admin, "/apply/back/" + first);
+        var wanted = await ApplyLogic.BackToData(first, revisions, store, default);
+        Assert.Equal((await ApplyLogic.PlanAsync(wanted.Value, revisions, source, default)).Value.Digest, ProxyKit.Digest(back));
+        Assert.DoesNotContain("192.0.2.50", (await kit.PartAsync("/apply/live?back=" + first, admin)).Html);
+        var (goBack, goBackHtml) = await kit.PostAsync("/apply/back/" + first, admin, ("expect", ProxyKit.Digest(back)));
+        Assert.True(goBack.StatusCode == HttpStatusCode.SeeOther, PageKit.Plain(goBackHtml));
+    }
+
+    [Fact]
     public async Task A_redirect_whose_certificate_is_not_there_yet_is_applied_with_a_note_that_it_is_still_being_ordered()
     {
         var (kit, _) = await ProxyKit.StartAsync();

@@ -15,13 +15,13 @@ namespace Caddy.Services;
 /// but it asks the proxy nothing: a page that shows it needs no call outside.
 /// </summary>
 [NoTool("part of the apply flow that reaches the live proxy")]
-public sealed class PlanApply(ShieldService shield, SettingRules rules) : Service<PlanIn, ApplyPlan>
+public sealed class PlanApply(ShieldService shield, SettingRules rules, DockerGateways gateways) : Service<PlanIn, ApplyPlan>
 {
     public override ServiceInfo Info => new(Op.Read, "proxy.apply", Area.Admin);
 
     protected override async ValueTask<Result<ApplyPlan>> Run(Call<PlanIn> c)
     {
-        var read = await ApplyReads.RunAsync(c.Sql, shield, rules, c.In.Back, c.Ct);
+        var read = await ApplyReads.RunAsync(c.Sql, shield, rules, gateways, c.In.Back, c.Ct);
         return read.Ok ? ApplyLogic.Plan(read.Value.Wanted, read.Value.Settings, read.Value.Before) : read.Error!;
     }
 }
@@ -31,7 +31,7 @@ internal sealed record ApplyRead(Snapshot Wanted, ProxySettings Settings, Snapsh
 
 internal static class ApplyReads
 {
-    public static async Task<Result<ApplyRead>> RunAsync(SqlScope sql, ShieldService shield, SettingRules rules, Guid? back, CancellationToken ct)
+    public static async Task<Result<ApplyRead>> RunAsync(SqlScope sql, ShieldService shield, SettingRules rules, DockerGateways gateways, Guid? back, CancellationToken ct)
     {
         var batch = sql.Batch();
         var providers = batch.Add(ProxyStore.ProvidersSql, ProxyStore.ReadProviderData);
@@ -41,13 +41,14 @@ internal static class ApplyReads
             r => (Id: r.IsDBNull(0) ? (Guid?)null : r.GetGuid(0), Digest: r.TextOrNull(1), Adopt: r.GetBoolean(2), Data: r.TextOrNull(3)));
         var old = back is { } b ? batch.Add("select data::text from revisions where id = $1", r => r.GetString(0), b) : null;
         var off = back is not null ? batch.Add("select id from app_grants where not enabled", r => r.GetGuid(0)) : null;
+        var fixedKeys = batch.Add("select key from fixed_addresses", r => r.GetString(0));   // the owner's own addresses: the same settings the apply builds from (ProxySettingsSource.Complete)
         var reads = shield.AddReads(batch);
         await batch.RunAsync(ct);
 
         var state = live.Items.Count > 0 ? new LiveState(live.Items[0].Id, live.Items[0].Digest, live.Items[0].Adopt) : new LiveState(null, null);
         var before = live.Items.Count > 0 && live.Items[0].Data is { } json && live.Items[0].Id is not null ? System.Text.Json.JsonSerializer.Deserialize<Snapshot>(json, Changes.Json) : null;
         var stored = reads.Stored(rules);
-        var settings = ProxySettingRules.Read(stored) with { Shield = await shield.BuildAsync(ShieldService.ChoiceFrom(stored), reads, ct) };
+        var settings = ProxySettingsSource.Complete(ProxySettingRules.Read(stored), fixedKeys.Items, gateways) with { Shield = await shield.BuildAsync(ShieldService.ChoiceFrom(stored), reads, ct) };
         var now = new Snapshot(providers.Items, domains.Items, routes.Items);
         if (old is null) return new ApplyRead(now, settings, before, state);
 
@@ -61,13 +62,13 @@ internal static class ApplyReads
 
 /// <summary>What only the proxy says about an apply (one read of its live configuration): the part of the apply page that arrives after the page, because the proxy answers as slowly as it does.</summary>
 [NoTool("the progress of an apply for the page that started it")]
-public sealed class ReadApplyLive(IProxyGateway gateway, ShieldService shield, SettingRules rules) : Service<PlanIn, ApplyLive>
+public sealed class ReadApplyLive(IProxyGateway gateway, ShieldService shield, SettingRules rules, DockerGateways gateways) : Service<PlanIn, ApplyLive>
 {
     public override ServiceInfo Info => new(Op.Read, "proxy.apply", Area.Admin);
 
     protected override async ValueTask<Result<ApplyLive>> Run(Call<PlanIn> c)
     {
-        var read = await ApplyReads.RunAsync(c.Sql, shield, rules, c.In.Back, c.Ct);
+        var read = await ApplyReads.RunAsync(c.Sql, shield, rules, gateways, c.In.Back, c.Ct);
         if (!read.Ok) return read.Error!;
         await c.Sql.ReleaseAsync();                    // the proxy answers as slowly as it does: the connection goes back to the pool first
         return await ApplyLogic.LiveAsync(read.Value.Wanted, read.Value.Settings, read.Value.Live, gateway, c.Ct);
