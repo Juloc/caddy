@@ -51,7 +51,8 @@ public sealed record ProxySettings(string AcmeIssuer = "acme", string? AcmeEmail
     // section 13: the gateway addresses of the Docker networks (found by the app plus the setting proxy.gateways), canonical and sorted; a client with one of these addresses is never the home network and never exempt from the country rule. null = none known.
     IReadOnlyList<string>? Gateways = null,
     // section 16: where a request by IP address goes while the instance has no domain (host:port); null = nowhere (the 404 of a host nobody owns)
-    string? BootUpstream = null);
+    string? BootUpstream = null,
+    IReadOnlyList<string>? BootRoutes = null);   // the entries "host=host:port" of CADDY_BOOT_ROUTES (section 16): the endpoint the proxy asks before it makes a certificate on demand knows their hosts
 
 /// <summary>The document sent to Caddy, in canonical form (keys sorted, no spaces), and its SHA-256.</summary>
 public sealed record ProxyConfig(string Json, string Digest);

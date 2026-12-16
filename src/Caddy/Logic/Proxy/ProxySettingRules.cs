@@ -93,6 +93,7 @@ public static class ProxySettingRules
             AppUrl: Str(GateAppUrl) is { Length: > 0 } au ? au : null,
             AppUpstream: Str(GateAppUpstream) is { Length: > 0 } up ? up : DefaultAppUpstream,   // the alias of the app: unique also on a network shared with other stacks, whose services are often called "app" too
             PublicPort: stored.TryGetValue(GatePublicPort, out var gp) && int.TryParse(gp, out var gpp) ? gpp : 443,
-            BootUpstream: Str(BootUpstream) is { Length: > 0 } bu && SetupRulesPlain(bu) ? bu : null);
+            BootUpstream: Str(BootUpstream) is { Length: > 0 } bu && SetupRulesPlain(bu) ? bu : null,
+            BootRoutes: stored.TryGetValue(BootRoutes, out var brJson) ? JsonSerializer.Deserialize<string[]>(brJson) : null);
     }
 }

@@ -54,7 +54,7 @@ public static class CaddyHost
             new("/settings", "settings.title", "sliders", Permissions.Session, Foot: true),
         ],
         // the gate and the door of the apps are own doors: the proxy proves itself with the gate secret, an app with its key; the session cookie never counts there (SEC-07)
-        Doors = [GateEndpoints.Door, AppEndpoints.Door],
+        Doors = [GateEndpoints.Door, AppEndpoints.Door, Caddy.Tls.TlsAskEndpoints.Door],
         // warnings (a target that does not answer, a certificate in trouble) go through the base's outbox to the hub (CONTRACT-04) and the base's bell and push (SHELL-05): Logic/Notify/NotifyRound.cs
         SendsHubMessages = true,
         // the widget "Proxy status" for the desk and a phone's home (SHELL-04): a part of the app at /widgets/status (Pages/Widgets/StatusWidget.cs)
@@ -80,6 +80,7 @@ public static class CaddyHost
         app.MapBase();
         app.MapGate();
         app.MapAppDoor();
+        Caddy.Tls.TlsAskEndpoints.MapTlsAsk(app);
         Caddy.Live.CaddyLive.MapCaddyLive(app);   // the live streams of the overview and the live log, on the base's live channel (Live/CaddyLive.cs)
         // a committed write says "look again" to the live view of the proxy (it is rebuilt then, not per tick); an Execute service that writes through its own store says it with c.Wrote() (ProxyTouch)
         var live = app.Services.GetRequiredService<ProxyLive>();

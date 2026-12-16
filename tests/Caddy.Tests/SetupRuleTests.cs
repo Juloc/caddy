@@ -168,6 +168,9 @@ public sealed class SetupRuleTests
         var policy = doc.GetProperty("tls").GetProperty("automation").GetProperty("policies")[0];
         Assert.Equal("internal", policy.GetProperty("issuers")[0].GetProperty("module").GetString());
         Assert.True(policy.GetProperty("on_demand").GetBoolean());
+        // a certificate on demand only after the app said yes: Caddy's permission of type http, at the app's alias on the internal network
+        var permission = doc.GetProperty("tls").GetProperty("automation").GetProperty("on_demand").GetProperty("permission");
+        Assert.Equal(("http", "http://caddy-app:8080/api/tls/ask"), (permission.GetProperty("module").GetString(), permission.GetProperty("endpoint").GetString()));
         // the main server listens on 443; Caddy's own redirect from port 80 to https stays (the document does not switch it off)
         Assert.DoesNotContain("\"automatic_https\":{\"disable\":true,\"", json[..json.IndexOf("\"canary\"", StringComparison.Ordinal)]);
     }
@@ -236,6 +239,7 @@ public sealed class SetupRuleTests
         var real = ConfigBuilder.Build(new Snapshot([], [Julos, Example], data.Routes), new ProxySettings(BootUpstream: "julos:9000")).Value.Json;
         Assert.DoesNotContain("julos:9000", real);
         Assert.DoesNotContain("on_demand", real);
+        Assert.DoesNotContain("permission", real);
         Assert.Contains("\"internal\"", real);
     }
 
@@ -282,5 +286,45 @@ public sealed class BootApplyTests
     {
         _data.Data = new Snapshot([], [new DomainData(Guid.NewGuid(), "julos.local", "single", true, "http", null, true)], []);
         Assert.True(await Make().ApplyBootAsync(default));
+    }
+}
+
+public sealed class TlsAskTests
+{
+    private static readonly string[] Boot = ["julos.local=julos:8080", "caddy.julos.local=caddy-app:8080"];
+
+    [Theory]
+    [InlineData("192.0.2.10", true)]
+    [InlineData("203.0.113.7", true)]
+    [InlineData("2001:db8::10", true)]
+    [InlineData("[2001:db8::10]", true)]
+    [InlineData("::1", true)]
+    [InlineData("julos.local", true)]
+    [InlineData("Caddy.Julos.Local", true)]
+    [InlineData("example.com", false)]
+    [InlineData("evil.julos.local", false)]
+    [InlineData("local", false)]
+    [InlineData("1", false)]               // a number is no address here (the parser would read it as 0.0.0.1)
+    [InlineData("192.0.2", false)]
+    [InlineData("fe80::1%eth0", false)]
+    [InlineData("192.0.2.0/24", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void Only_an_address_or_a_boot_host_may_have_a_certificate_made_on_demand(string? name, bool allowed) => Assert.Equal(allowed, TlsAsk.Allowed(name, Boot));
+
+    [Fact]
+    public void Without_boot_routes_only_addresses_pass()
+    {
+        Assert.True(TlsAsk.Allowed("192.0.2.10", null));
+        Assert.False(TlsAsk.Allowed("julos.local", null));
+        Assert.False(TlsAsk.Allowed("julos.local", []));
+    }
+
+    [Fact]
+    public void The_boot_routes_read_back_from_their_setting()
+    {
+        var s = ProxySettingRules.Read(new Dictionary<string, string> { ["proxy.bootRoutes"] = "[\"julos.local=julos:8080\"]" });
+        Assert.Equal(["julos.local=julos:8080"], s.BootRoutes);
+        Assert.Null(ProxySettingRules.Read(new Dictionary<string, string>()).BootRoutes);
     }
 }

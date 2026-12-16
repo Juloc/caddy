@@ -111,4 +111,18 @@ public sealed class SetupDoorTests
         await FirstStartSettings.ApplyAsync(k => k == "CADDY_ACME_ISSUER" ? "internal" : null, kit.Data, NullLogger.Instance);
         Assert.Equal("\"acme\"", (await store.GetInstanceAsync())["acme.issuer"]);
     }
+
+    [Fact]
+    public async Task The_proxys_question_is_answered_without_a_key_yes_for_an_address_and_a_boot_host_no_for_any_other_name()
+    {
+        await using var kit = await AppKit.StartAsync(background: false, configure: b => b.Configuration["CADDY_BOOT_ROUTES"] = "julos.local=julos:8080,caddy.julos.local=caddy-app:8080");
+        async Task<HttpStatusCode> Ask(string domain) => (await kit.Client.GetAsync("/api/tls/ask?domain=" + Uri.EscapeDataString(domain))).StatusCode;
+        Assert.Equal(HttpStatusCode.OK, await Ask("192.0.2.10"));
+        Assert.Equal(HttpStatusCode.OK, await Ask("2001:db8::10"));
+        Assert.Equal(HttpStatusCode.OK, await Ask("julos.local"));
+        Assert.Equal(HttpStatusCode.Forbidden, await Ask("example.com"));
+        Assert.Equal(HttpStatusCode.Forbidden, await Ask("evil.julos.local"));
+        Assert.Equal(HttpStatusCode.Forbidden, (await kit.Client.GetAsync("/api/tls/ask")).StatusCode);
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, (await kit.Client.PostAsync("/api/tls/ask?domain=192.0.2.10", null)).StatusCode);
+    }
 }

@@ -562,7 +562,10 @@ public static class ConfigBuilder
         }
         // everything else; at the first start the address the visit came to gets a certificate of the internal issuer when it is asked for (no name can be known before: it is the machine's own address)
         policies.Add(boot ? new JsonObject { ["issuers"] = new JsonArray(new JsonObject { ["module"] = "internal" }), ["on_demand"] = true } : new JsonObject { ["issuers"] = new JsonArray(Issuer(settings, null)) });
-        tls["automation"] = new JsonObject { ["policies"] = policies };
+        var automation = new JsonObject { ["policies"] = policies };
+        // on demand only after the app said yes (section 16): Caddy asks GET <endpoint>?domain=<name>; a 2xx lets it make the certificate, anything else refuses it
+        if (boot) automation["on_demand"] = new JsonObject { ["permission"] = new JsonObject { ["module"] = "http", ["endpoint"] = "http://" + settings.AppUpstream + TlsAsk.Path } };
+        tls["automation"] = automation;
         return tls;
     }
 
