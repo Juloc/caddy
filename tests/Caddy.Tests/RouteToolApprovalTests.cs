@@ -107,7 +107,7 @@ public sealed class RouteToolApprovalTests : IDisposable
     public void A_route_to_the_same_target_as_a_protected_route_is_near_that_gate()
     {
         var door = Route("admin", port: 9000, signIn: true);
-        var hits = GatedHosts.Touched(Snap(door), Snap(door, Route("dock2", port: 9000)));                       // a new name for the protected app
+        var hits = GatedHosts.Touched(Snap(door), Snap(door, Route("second", port: 9000)));                       // a new name for the protected app
         Assert.Contains(hits, h => h.Host == "admin.example.com" && h.Why == "a route leads to the same target as a protected route");
         var other = Route("other", port: 9001);
         Assert.Equal(["admin.example.com"], Hosts(Snap(door, other), Snap(door, other with { UpstreamPort = 9000 })));   // an existing route turned to it
