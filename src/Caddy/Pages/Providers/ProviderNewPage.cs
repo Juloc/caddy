@@ -1,4 +1,5 @@
 using Base.Ui;
+using Caddy.Dns;
 using Caddy.Services;
 
 namespace Caddy.Pages;
@@ -10,14 +11,18 @@ namespace Caddy.Pages;
 [Page("/providers/new", "dns.write")]
 public sealed class ProviderNewPage(CreateProvider create) : Page
 {
-    public override ValueTask Load(PageContext c) => ValueTask.CompletedTask;
+    private string _kind = DnsKinds.Netcup;
+
+    /// <summary>The kind comes from the address (the chips of the form are links), and from the form itself when it comes back with a fault.</summary>
+    public override ValueTask Load(PageContext c) { _kind = ProviderForm.KindOf(c.Query("kind")); return ValueTask.CompletedTask; }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        var result = await c.Run(create, new NewProvider(form.Get("label"), form.Get("customerNumber"), form.Get("endpoint"), form.Get("apiKey"), form.Get("apiPassword")));
+        _kind = ProviderForm.KindOf(form.Get("kind"));
+        var result = await c.Run(create, new NewProvider(form.Get("label"), form.Get("customerNumber"), form.Get("endpoint"), form.Get("apiKey"), form.Get("apiPassword"), _kind));
         return result.Ok ? PageResult.Redirect("/providers", "hint.saved") : ProviderForm.Refusal(result.Error!);
     }
 
     public override void Define(PageBody page) =>
-        page.Title("provider.new").AddDialog(ProviderForm.Dialog("provider.new", "/providers/new", "/providers", Form, "common.save", "", "", "", false, [], null));
+        page.Title("provider.new").AddDialog(ProviderForm.Dialog("provider.new", "/providers/new", "/providers", Form, _kind, "common.save", "", "", "", false, [], null));
 }

@@ -17,18 +17,18 @@ public sealed record PageIn(int? Limit = null, string? Cursor = null)
 }
 
 /// <summary>The keys of a DNS provider account never print, even in a log line or a test message.</summary>
-public sealed record NewProvider(string? Label, string? CustomerNumber, string? Endpoint, string? ApiKey, string? ApiPassword)
+public sealed record NewProvider(string? Label, string? CustomerNumber, string? Endpoint, string? ApiKey, string? ApiPassword, string? Kind = null)
 {
-    public override string ToString() => $"NewProvider {{ Label = {Label}, CustomerNumber = {CustomerNumber}, Endpoint = {Endpoint}, ApiKey = ***, ApiPassword = *** }}";
+    public override string ToString() => $"NewProvider {{ Kind = {Kind}, Label = {Label}, CustomerNumber = {CustomerNumber}, Endpoint = {Endpoint}, ApiKey = ***, ApiPassword = *** }}";
 }
 
 /// <summary>A provider's visible fields; no keys (a changed address or customer number then needs new keys, see <see cref="ProviderKeysChange"/>).</summary>
-public sealed record ProviderChange(Guid Id, string? Label, string? CustomerNumber, string? Endpoint);
+public sealed record ProviderChange(Guid Id, string? Label, string? CustomerNumber, string? Endpoint, string? Kind = null);
 
 /// <summary>A provider's fields together with new keys: the step that reaches the DNS of the domains (AUTH-15).</summary>
-public sealed record ProviderKeysChange(Guid Id, string? Label, string? CustomerNumber, string? Endpoint, string? ApiKey, string? ApiPassword)
+public sealed record ProviderKeysChange(Guid Id, string? Label, string? CustomerNumber, string? Endpoint, string? ApiKey, string? ApiPassword, string? Kind = null)
 {
-    public override string ToString() => $"ProviderKeysChange {{ Id = {Id}, Label = {Label}, CustomerNumber = {CustomerNumber}, Endpoint = {Endpoint}, ApiKey = ***, ApiPassword = *** }}";
+    public override string ToString() => $"ProviderKeysChange {{ Id = {Id}, Kind = {Kind}, Label = {Label}, CustomerNumber = {CustomerNumber}, Endpoint = {Endpoint}, ApiKey = ***, ApiPassword = *** }}";
 }
 
 public sealed record WriteTestBody(Guid ProviderId, Guid? DomainId, bool? Confirm);

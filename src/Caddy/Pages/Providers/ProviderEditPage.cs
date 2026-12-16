@@ -24,10 +24,10 @@ public sealed class ProviderEditPage(ReadProvider read, UpdateProvider update, R
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var id = c.RouteGuid("id") ?? Guid.Empty;
-        string label = form.Get("label"), customer = form.Get("customerNumber"), endpoint = form.Get("endpoint"), key = form.Get("apiKey"), password = form.Get("apiPassword");
+        string label = form.Get("label"), customer = form.Get("customerNumber"), endpoint = form.Get("endpoint"), key = form.Get("apiKey"), password = form.Get("apiPassword"), kind = form.Get("kind");
         var result = key.Length == 0 && password.Length == 0
-            ? await c.Run(update, new ProviderChange(id, label, customer, endpoint))
-            : await c.Run(replace, new ProviderKeysChange(id, label, customer, endpoint, key, password));
+            ? await c.Run(update, new ProviderChange(id, label, customer, endpoint, kind))
+            : await c.Run(replace, new ProviderKeysChange(id, label, customer, endpoint, key, password, kind));
         return result.Ok ? PageResult.Redirect("/providers", "hint.saved") : ProviderForm.Refusal(result.Error!);
     }
 
@@ -36,7 +36,7 @@ public sealed class ProviderEditPage(ReadProvider read, UpdateProvider update, R
         var p = _row.Provider;
         page.Title("provider.edit").Back("/providers").Layout("narrow stack");
         page.Add(new PageScript());
-        List<IComponent> body = ProviderForm.Fields(Form, p.Label, p.CustomerNumber, p.Endpoint, true, [.. _row.Domains.Select(d => d.Name)]);
+        List<IComponent> body = ProviderForm.Fields(Form, p.Kind, p.Label, p.CustomerNumber, p.Endpoint, true, [.. _row.Domains.Select(d => d.Name)]);
         body.Add(new El(Tag.Div,
             new LinkButton($"/providers/{p.Id}/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash },
             new LinkButton("/providers", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X },

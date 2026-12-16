@@ -38,7 +38,8 @@ public sealed class ProvidersPage(ReadProviderList read) : Page
     {
         h.Open(Tag.Strong); h.Text(r.Provider.Label); h.Close(Tag.Strong);
         h.Open(Tag.Span); h.Class("muted"u8); h.Class("pv-line"u8);
-        h.Text("netcup · "); h.T("provider.customer", "number", r.Provider.CustomerNumber);
+        h.Text(ProviderForm.KindName(r.Provider.Kind));
+        if (r.Provider.Kind == DnsKinds.Netcup) { h.Text(" · "); h.T("provider.customer", "number", r.Provider.CustomerNumber); }
         h.Close(Tag.Span);
     }
 
@@ -79,9 +80,9 @@ public sealed class ProvidersPage(ReadProviderList read) : Page
         h.Open(Tag.Div); h.Class("pv-card"u8);
         h.Open(Tag.Strong); h.T("pv.account"); h.Close(Tag.Strong);
         h.Open(Tag.Dl); h.Class("facts"u8);
-        Fact(ref h, "pv.provider", static (ref Html w, ProviderRow _) => w.Text("netcup"), r);
-        Fact(ref h, "provider.customer_number", static (ref Html w, ProviderRow x) => { w.Open(Tag.Code); w.Text(x.Provider.CustomerNumber); w.Close(Tag.Code); }, r);
-        Fact(ref h, "pv.key", static (ref Html w, ProviderRow x) => w.T(x.Provider.HasSecret ? "pv.key_stored" : "provider.no_secret"), r);
+        Fact(ref h, "pv.provider", static (ref Html w, ProviderRow x) => w.Text(ProviderForm.KindName(x.Provider.Kind)), r);
+        if (r.Provider.Kind == DnsKinds.Netcup) Fact(ref h, "provider.customer_number", static (ref Html w, ProviderRow x) => { w.Open(Tag.Code); w.Text(x.Provider.CustomerNumber); w.Close(Tag.Code); }, r);
+        Fact(ref h, r.Provider.Kind == DnsKinds.Netcup ? "pv.key" : "provider.api_token", static (ref Html w, ProviderRow x) => w.T(x.Provider.HasSecret ? "pv.key_stored" : "provider.no_secret"), r);
         Fact(ref h, "pv.col.domains", static (ref Html w, ProviderRow x) => Domains(ref w, x), r);
         h.Close(Tag.Dl);
         h.Close(Tag.Div);

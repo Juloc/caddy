@@ -20,6 +20,12 @@ public sealed record ProviderRow(ProviderView Provider, IReadOnlyList<ProviderCa
 
 public sealed record ProviderList(Page<ProviderRow> Providers);
 
+internal static class ProviderErrors
+{
+    /// <summary>The kind of an account is what its secret and its calls are made for: another kind is another account (delete it and make a new one).</summary>
+    public static readonly Error KindFixed = Error.Invalid("provider.kind_fixed", "The kind of a provider cannot be changed.");
+}
+
 /// <summary>The four statements behind the rows of the providers page: they travel in ONE trip, and none of them is per row.</summary>
 internal static class ProviderRows
 {
@@ -140,20 +146,20 @@ public sealed class CreateProvider(SecretBox box) : Service<NewProvider, Provide
 
     protected override Error? Validate(NewProvider input)
     {
-        var (_, _, _, v) = ProviderInput.Fields(input.Label, input.CustomerNumber, input.Endpoint);
-        v.Text("apiKey", input.ApiKey, 200); v.Text("apiPassword", input.ApiPassword, 200);
+        var (kind, _, _, _, v) = ProviderInput.Fields(input.Kind, input.Label, input.CustomerNumber, input.Endpoint);
+        ProviderInput.Secret(v, kind, input.ApiKey, input.ApiPassword, required: true);
         return v.Error;
     }
 
     protected override async ValueTask<Result<ProviderView>> Run(Call<NewProvider> c)
     {
-        var (label, customer, endpoint, _) = ProviderInput.Fields(c.In.Label, c.In.CustomerNumber, c.In.Endpoint);
+        var (kind, label, customer, endpoint, _) = ProviderInput.Fields(c.In.Kind, c.In.Label, c.In.CustomerNumber, c.In.Endpoint);
         var id = Ids.New();
         try
         {
-            var rows = await c.Tx.QueryAsync("insert into dns_providers (id, kind, label, customer_number, endpoint, secret_box) values ($1, 'netcup', $2, $3, $4, $5) returning id, kind, label, customer_number, endpoint, created_at, length(secret_box) > 0",
+            var rows = await c.Tx.QueryAsync("insert into dns_providers (id, kind, label, customer_number, endpoint, secret_box) values ($1, $6, $2, $3, $4, $5) returning id, kind, label, customer_number, endpoint, created_at, length(secret_box) > 0",
                 r => new ProviderView(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.Time(5), r.GetBoolean(6)), c.Ct,
-                id, label, customer, endpoint, box.Encrypt(ProviderInput.SecretJson(c.In.ApiKey!.Trim(), c.In.ApiPassword!.Trim()), id));
+                id, label, customer, endpoint, box.Encrypt(ProviderInput.SecretJson(c.In.ApiKey!.Trim(), (c.In.ApiPassword ?? "").Trim()), id), kind);
             return rows[0];
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("provider.label_taken", "A provider with this label exists."); }
@@ -169,13 +175,14 @@ public sealed class UpdateProvider : Service<ProviderChange, ProviderView>
 {
     public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin);
 
-    protected override Error? Validate(ProviderChange input) => ProviderInput.Fields(input.Label, input.CustomerNumber, input.Endpoint).Check.Error;
+    protected override Error? Validate(ProviderChange input) => ProviderInput.Fields(input.Kind, input.Label, input.CustomerNumber, input.Endpoint).Check.Error;
 
     protected override async ValueTask<Result<ProviderView>> Run(Call<ProviderChange> c)
     {
-        var (label, customer, endpoint, _) = ProviderInput.Fields(c.In.Label, c.In.CustomerNumber, c.In.Endpoint);
-        var held = await c.Tx.QueryAsync("select customer_number, endpoint from dns_providers where id = $1", r => (Customer: r.GetString(0), Endpoint: r.GetString(1)), c.Ct, c.In.Id);
+        var (kind, label, customer, endpoint, _) = ProviderInput.Fields(c.In.Kind, c.In.Label, c.In.CustomerNumber, c.In.Endpoint);
+        var held = await c.Tx.QueryAsync("select customer_number, endpoint, kind from dns_providers where id = $1", r => (Customer: r.GetString(0), Endpoint: r.GetString(1), Kind: r.GetString(2)), c.Ct, c.In.Id);
         if (held.Count == 0) return Error.NotFound();
+        if (held[0].Kind != kind) return ProviderErrors.KindFixed;
         if (held[0].Endpoint != endpoint || held[0].Customer != customer)
         {
             var v = new Validator(); v.Fail("apiKey", "provider.secret_again"); v.Fail("apiPassword", "provider.secret_again");
@@ -199,21 +206,21 @@ public sealed class ReplaceProviderKeys(SecretBox box) : Service<ProviderKeysCha
 
     protected override Error? Validate(ProviderKeysChange input)
     {
-        var (_, _, _, v) = ProviderInput.Fields(input.Label, input.CustomerNumber, input.Endpoint);
-        if (string.IsNullOrEmpty(input.ApiKey)) v.Fail("apiKey", Validator.Required);
-        if (string.IsNullOrEmpty(input.ApiPassword)) v.Fail("apiPassword", Validator.Required);
-        v.Text("apiKey", input.ApiKey, 200); v.Text("apiPassword", input.ApiPassword, 200);
+        var (kind, _, _, _, v) = ProviderInput.Fields(input.Kind, input.Label, input.CustomerNumber, input.Endpoint);
+        ProviderInput.Secret(v, kind, input.ApiKey, input.ApiPassword, required: true);
         return v.Error;
     }
 
     protected override async ValueTask<Result<ProviderView>> Run(Call<ProviderKeysChange> c)
     {
-        var (label, customer, endpoint, _) = ProviderInput.Fields(c.In.Label, c.In.CustomerNumber, c.In.Endpoint);
+        var (kind, label, customer, endpoint, _) = ProviderInput.Fields(c.In.Kind, c.In.Label, c.In.CustomerNumber, c.In.Endpoint);
+        if (await c.Tx.QueryAsync("select kind from dns_providers where id = $1", r => r.GetString(0), c.Ct, c.In.Id) is not [var held]) return Error.NotFound();
+        if (held != kind) return ProviderErrors.KindFixed;
         try
         {
             var rows = await c.Tx.QueryAsync("update dns_providers set label = $2, customer_number = $3, endpoint = $4, secret_box = $5 where id = $1 returning id, kind, label, customer_number, endpoint, created_at, length(secret_box) > 0",
                 r => new ProviderView(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.Time(5), r.GetBoolean(6)), c.Ct,
-                c.In.Id, label, customer, endpoint, box.Encrypt(ProviderInput.SecretJson(c.In.ApiKey!.Trim(), c.In.ApiPassword!.Trim()), c.In.Id));
+                c.In.Id, label, customer, endpoint, box.Encrypt(ProviderInput.SecretJson(c.In.ApiKey!.Trim(), (c.In.ApiPassword ?? "").Trim()), c.In.Id));
             return rows.Count == 1 ? rows[0] : Error.NotFound();
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("provider.label_taken", "A provider with this label exists."); }

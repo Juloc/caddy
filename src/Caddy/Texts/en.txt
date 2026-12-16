@@ -1749,3 +1749,15 @@ rev.actor.setup = First setup (JulOS)
 rev.reason.boot = First start: the setup page by address
 rev.actor.boot = First start (automatic)
 ap.reason.gated_target = the target belongs to a route with a sign-in
+
+# DNS providers of more kinds (the token kinds have one API token)
+provider.kind = Provider
+provider.kind_is = Provider: {kind}
+provider.api_token = API token
+provider.token_hint.cloudflare = Cloudflare: an API token for your zone with the rights "Zone: Read" and "DNS: Edit" and nothing else.
+provider.token_hint.desec = deSEC: a token from your account's token page; it needs no extra rights beyond the default.
+provider.token_hint.hetzner = Hetzner: a Cloud project token with read and write rights, for the project that holds the DNS zone.
+provider.token_hint.ionos = IONOS: the API key "prefix.secret" of the hosting DNS API, for domains at IONOS.
+pv.note_token = The token is stored encrypted and never shown again. "Test" on the providers page checks it.
+err.provider.kind_fixed = The kind of a provider cannot be changed. Delete it and make a new one.
+err.dns.unknown_kind = This kind of provider is not known

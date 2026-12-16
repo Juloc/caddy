@@ -126,7 +126,7 @@ public static partial class ProxyValidator
 
     public static void CheckProvider(ProviderData p, Validator v, string prefix = "")
     {
-        if (!IsCustomerNumber(p.CustomerNumber)) v.Fail(prefix + "customerNumber", Validator.NotValid);
+        if (p.Kind == "netcup" ? !IsCustomerNumber(p.CustomerNumber) : !string.IsNullOrEmpty(p.CustomerNumber)) v.Fail(prefix + "customerNumber", Validator.NotValid);   // only netcup has a customer number; the token kinds have none
         if (!IsProviderEndpoint(p.Endpoint)) v.Fail(prefix + "endpoint", Validator.NotValid);
     }
 
