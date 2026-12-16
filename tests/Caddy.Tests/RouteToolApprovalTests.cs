@@ -207,6 +207,92 @@ public sealed class RouteToolApprovalTests : IDisposable
         Assert.Empty(_starts);
     }
 
+    // ---------- the rollback tools, with fakes
+
+    private sealed class RollbackWorld
+    {
+        public readonly Revision Old, Live;
+        public readonly Dictionary<Guid, Snapshot> Data = [];
+        public readonly List<(Guid Before, string Reason)> Starts = [];
+        private int _n;
+
+        public RollbackWorld(Snapshot old, Snapshot live)
+        {
+            Old = Make(); Live = Make();
+            Data[Old.Id] = old; Data[Live.Id] = live;
+        }
+
+        private Revision Make() => new(Guid.Parse($"00000000-0000-7000-8000-{++_n:D12}"), DateTimeOffset.UtcNow, null, "x", "", "apply", null, "applied", null, null, "d", DateTimeOffset.UtcNow);
+
+        public ToolRollbackPorts Ports(Revision? current = null) => new(
+            _ => Task.FromResult(new LiveState((current ?? Live).Id, "d")),
+            (id, _) => Task.FromResult<Revision?>(new[] { Old, Live }.Single(r => r.Id == id)),
+            _ => Task.FromResult<IReadOnlyList<Revision>>([Live, Old]),
+            (id, _) => Task.FromResult(Data.TryGetValue(id, out var d) ? d : null),
+            (before, reason, _) => { Starts.Add((before, reason)); return Task.FromResult<Result<ApplyStarted>>(new ApplyStarted(Guid.NewGuid(), null)); });
+    }
+
+    [Fact]
+    public async Task The_routine_rollback_refuses_a_way_back_that_touches_a_gate_and_loads_nothing()
+    {
+        var door = Route("app", signIn: true);
+        var w = new RollbackWorld(Snap(door with { Protected = false }), Snap(door));   // the old state had no sign-in
+        var done = await RouteToolRollback.RunAsync(null, false, w.Ports(), default);
+        Assert.Equal("route.needs_owner", done.Error!.Code);
+        Assert.Contains("rollback_to_last_good_with_approval", done.Error.Message);
+        Assert.Contains(w.Old.Id.ToString(), done.Error.Message);
+        Assert.Empty(w.Starts);
+        // the way back adds a route beside the gate (the live state had deleted it): near too
+        var w2 = new RollbackWorld(Snap(door, Route("app", "/old")), Snap(door));
+        Assert.Equal("route.needs_owner", (await RouteToolRollback.RunAsync(null, false, w2.Ports(), default)).Error!.Code);
+        Assert.Empty(w2.Starts);
+    }
+
+    [Fact]
+    public async Task A_routine_rollback_away_from_a_gate_still_runs()
+    {
+        var door = Route("admin", signIn: true);
+        var w = new RollbackWorld(Snap(door, Route("app")), Snap(door, Route("app"), Route("fresh")));
+        var done = await RouteToolRollback.RunAsync(null, false, w.Ports(), default);
+        Assert.True(done.Ok, done.Error?.Code);
+        Assert.Equal(w.Old.Id, w.Starts.Single().Before);
+        Assert.DoesNotContain("approved", w.Starts.Single().Reason);
+    }
+
+    [Fact]
+    public async Task The_approved_rollback_runs_exactly_the_revision_the_preview_named()
+    {
+        var door = Route("app", signIn: true);
+        var w = new RollbackWorld(Snap(door with { Protected = false }), Snap(door));
+        var plan = (await RouteToolRollback.PlanAsync(w.Ports(), default)).Value;
+        var preview = RouteToolRollback.Preview(plan, w.Old.Id);
+        Assert.Equal(w.Old.Id, preview.Revision);
+        Assert.True(preview.RevisionMatches);
+        Assert.Equal(["app.example.com: the sign-in is switched off"], preview.ProtectedHosts);
+        Assert.Single(preview.Changes);
+        Assert.False(RouteToolRollback.Preview(plan, Guid.NewGuid()).RevisionMatches);
+
+        // the last good revision is another one now: refused, nothing loaded
+        var late = await RouteToolRollback.RunAsync(Guid.NewGuid(), true, w.Ports(), default);
+        Assert.Equal("rollback.changed_since_preview", late.Error!.Code);
+        Assert.Empty(w.Starts);
+        Assert.Equal("rollback.changed_since_preview", (await RouteToolRollback.RunAsync(null, true, w.Ports(), default)).Error!.Code);
+
+        var done = await RouteToolRollback.RunAsync(w.Old.Id, true, w.Ports(), default);
+        Assert.True(done.Ok, done.Error?.Code);
+        Assert.Equal(w.Old.Id, w.Starts.Single().Before);
+        Assert.Contains("(approved)", w.Starts.Single().Reason);
+    }
+
+    [Fact]
+    public async Task A_rollback_with_no_earlier_revision_says_so_for_both_tools()
+    {
+        var w = new RollbackWorld(Snap(), Snap());
+        var adopt = w.Ports() with { Live = _ => Task.FromResult(new LiveState(w.Live.Id, "d", Adopt: true)) };
+        Assert.Equal("rollback.none", (await RouteToolRollback.RunAsync(null, false, adopt, default)).Error!.Code);
+        Assert.Equal("rollback.none", (await RouteToolRollback.RunAsync(w.Old.Id, true, adopt, default)).Error!.Code);
+    }
+
     // ---------- the tools as the host lists them
 
     private WebApplicationHolder Host()
@@ -226,6 +312,13 @@ public sealed class RouteToolApprovalTests : IDisposable
         Assert.Equal(Danger.Dangerous, approved.Danger);
         Assert.Equal(typeof(PreviewApplyStagedWithApproval), approved.Preview);
         Assert.Equal(Danger.Routine, all.Single(s => s is ApplyStaged).Info.Danger);
+        var rollback = all.Single(s => s is RollbackToLastGoodWithApproval).Info;
+        Assert.Equal(Danger.Dangerous, rollback.Danger);
+        Assert.Equal(typeof(PreviewRollbackToLastGoodWithApproval), rollback.Preview);
+        Assert.Equal(Danger.Routine, all.Single(s => s is RollbackToLastGood).Info.Danger);
+        var rollbackPreview = all.Single(s => s is PreviewRollbackToLastGoodWithApproval);
+        Assert.Equal(Op.Read, rollbackPreview.Info.Op);
+        Assert.NotNull(rollbackPreview.GetType().GetCustomAttribute<NoToolAttribute>());
         var preview = all.Single(s => s is PreviewApplyStagedWithApproval);
         Assert.Equal(Op.Read, preview.Info.Op);
         Assert.NotNull(preview.GetType().GetCustomAttribute<NoToolAttribute>());
@@ -245,6 +338,10 @@ public sealed class RouteToolApprovalTests : IDisposable
         Assert.NotNull(entry.GetType().GetProperty("Preview")!.GetValue(entry));
         Assert.Contains("apply_staged_with_approval", (string)Prop(entry, "ListJson"));
         Assert.Contains(entries, e => (string)Prop(e, "Name") == "apply_staged");
+        var back = entries.Single(e => (string)Prop(e, "Name") == "rollback_to_last_good_with_approval");
+        Assert.Equal(Danger.Dangerous, (Danger)Prop(back, "Danger"));
+        Assert.NotNull(back.GetType().GetProperty("Preview")!.GetValue(back));
+        Assert.DoesNotContain(entries, e => (string)Prop(e, "Name") == "preview_rollback_to_last_good_with_approval");
         Assert.DoesNotContain(entries, e => (string)Prop(e, "Name") == "preview_apply_staged_with_approval");
     }
 }

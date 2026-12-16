@@ -315,19 +315,98 @@ public sealed class PreviewApplyStagedWithApproval(ProxyStore data, RevisionStor
     }
 }
 
-/// <summary>Back to the last good state: the plain applied revision before the one the live one was built on or restored from (see <see cref="RollbackTarget"/>), with the same guard and watch.</summary>
+/// <summary>What a rollback of a tool needs from the outside, as functions, so the flow is the same for both rollback tools and can be run with fakes.</summary>
+internal sealed record ToolRollbackPorts(
+    Func<CancellationToken, Task<LiveState>> Live,
+    Func<Guid, CancellationToken, Task<Revision?>> Find,
+    Func<CancellationToken, Task<IReadOnlyList<Revision>>> Applied,
+    Func<Guid, CancellationToken, Task<Snapshot?>> Data,
+    Func<Guid, string, CancellationToken, Task<Result<ApplyStarted>>> Start)
+{
+    public static ToolRollbackPorts Of(ApplyRunner runner, Guid? actorId, string actorName, RevisionStore revisions) => new(
+        revisions.LiveAsync, revisions.FindAsync, async ct => await revisions.AppliedAsync(50, ct), revisions.DataAsync,
+        (before, reason, ct) => runner.StartToolAsync(actorId, actorName, reason, null, before, ct));
+}
+
+/// <summary>Where a rollback would go: the revision, its data and the live data it replaces.</summary>
+internal sealed record RollbackPlan(Revision Target, Snapshot Back, Snapshot? Live, IReadOnlyList<Change> Changes);
+
+public sealed record RollbackApprovalIn(Guid? Revision = null);
+
+public sealed record RollbackPreview(Guid Revision, DateTimeOffset Made, string RevisionReason, IReadOnlyList<string> Changes, IReadOnlyList<string> ProtectedHosts, bool RevisionMatches, string Summary);
+
+internal static class RouteToolRollback
+{
+    private static Error None() => Error.Conflict("rollback.none", "There is no earlier applied revision.");
+
+    public static async Task<Result<RollbackPlan>> PlanAsync(ToolRollbackPorts ports, CancellationToken ct)
+    {
+        var live = await ports.Live(ct);
+        if (live.RevisionId is not { } id || live.Adopt || await ports.Find(id, ct) is not { } liveRevision) return None();
+        if (RollbackTarget.Pick(liveRevision, await ports.Applied(ct)) is not { } before) return None();
+        if (await ports.Find(before, ct) is not { } target) return None();
+        if (await ports.Data(before, ct) is not { } back) return None();   // read once: a revision without its data cannot be rolled back to
+        var liveData = await ports.Data(id, ct);
+        return new RollbackPlan(target, back, liveData, Changes.Compute(liveData, back));
+    }
+
+    /// <summary>
+    /// The rollback of both tools. The routine tool refuses, before anything is loaded, a rollback whose difference touches a host with a sign-in or an access group (<see cref="GatedHosts"/>, live data and the revision both counted).
+    /// The approved tool runs only the revision the owner was shown: when the last good revision is another one now, it is refused.
+    /// </summary>
+    public static async Task<Result<ApplyStarted>> RunAsync(Guid? approvedRevision, bool approved, ToolRollbackPorts ports, CancellationToken ct)
+    {
+        var plan = await PlanAsync(ports, ct);
+        if (!plan.Ok) return plan.Error!;
+        var p = plan.Value;
+        if (!approved && GatedHosts.Touched(p.Live, p.Back).Count > 0)
+            return Error.Conflict(RouteToolApply.NeedsOwnerCode, $"This change touches a host with a sign-in. Use rollback_to_last_good_with_approval with revision {p.Target.Id}; the owner approves it.");
+        if (approved && approvedRevision != p.Target.Id) return Error.Conflict("rollback.changed_since_preview", "The last good revision is not the one the preview named.");
+        return await ports.Start(p.Target.Id, RouteToolHistory.Reason(p.Changes, p.Back, approved ? "rollback (approved)" : "rollback"), ct);
+    }
+
+    public static RollbackPreview Preview(RollbackPlan p, Guid? named)
+    {
+        var hits = GatedHosts.Touched(p.Live, p.Back);
+        var matches = named == p.Target.Id;
+        var summary = $"The proxy goes back to the revision of {p.Target.CreatedAt:yyyy-MM-dd HH:mm} UTC; {p.Changes.Count} change{(p.Changes.Count == 1 ? "" : "s")}."
+            + (hits.Count > 0 ? $" It touches {hits.Select(h => h.Host).Distinct().Count()} host(s) with a sign-in or an access group." : " It touches no host with a sign-in.")
+            + (matches ? "" : " The revision named in this call is not the last good one: the rollback will be refused.");
+        var reason = p.Target.Reason.Length <= 200 ? p.Target.Reason : p.Target.Reason[..200];
+        return new RollbackPreview(p.Target.Id, p.Target.CreatedAt, reason, RouteToolApply.Words(p.Changes), [.. hits.Select(h => $"{h.Host}: {h.Why}").Distinct()], matches, summary);
+    }
+}
+
+/// <summary>Back to the last good state: the plain applied revision before the one the live one was built on or restored from (see <see cref="RollbackTarget"/>), with the same guard and watch. Refused (route.needs_owner) when the way back touches a host with a sign-in or an access group: that goes through <see cref="RollbackToLastGoodWithApproval"/>.</summary>
 [Tool]
 public sealed class RollbackToLastGood(ApplyRunner runner, RevisionStore revisions) : Service<None, ApplyStarted>
 {
     public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin);
 
-    protected override async ValueTask<Result<ApplyStarted>> Run(Call<None> c)
+    protected override async ValueTask<Result<ApplyStarted>> Run(Call<None> c) =>
+        await RouteToolRollback.RunAsync(null, false, ToolRollbackPorts.Of(runner, c.UserId, c.Caller.Name, revisions), c.Ct);
+}
+
+/// <summary>The same rollback for a way back that touches a gate. Dangerous: never freed, each call goes to the owner's approval, which shows <see cref="PreviewRollbackToLastGoodWithApproval"/> and binds the revision named; only that revision is loaded.</summary>
+[Tool]
+public sealed class RollbackToLastGoodWithApproval(ApplyRunner runner, RevisionStore revisions) : Service<RollbackApprovalIn, ApplyStarted>
+{
+    public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin) { Danger = Danger.Dangerous, Preview = typeof(PreviewRollbackToLastGoodWithApproval) };
+    protected override Error? Validate(RollbackApprovalIn input) => input.Revision is null ? Error.Invalid("rollback.revision_required", "Name the revision from the refusal or the preview.") : null;
+
+    protected override async ValueTask<Result<ApplyStarted>> Run(Call<RollbackApprovalIn> c) =>
+        await RouteToolRollback.RunAsync(c.In.Revision, true, ToolRollbackPorts.Of(runner, c.UserId, c.Caller.Name, revisions), c.Ct);
+}
+
+/// <summary>A read that says which revision the rollback would load, the changes in words and the hosts with a sign-in they touch.</summary>
+[NoTool("shown to the owner with the approval of rollback_to_last_good_with_approval")]
+public sealed class PreviewRollbackToLastGoodWithApproval(RevisionStore revisions) : Service<RollbackApprovalIn, RollbackPreview>
+{
+    public override ServiceInfo Info => new(Op.Read, "proxy.apply", Area.Admin);
+
+    protected override async ValueTask<Result<RollbackPreview>> Run(Call<RollbackApprovalIn> c)
     {
-        var live = await revisions.LiveAsync(c.Ct);
-        if (live.RevisionId is not { } id || live.Adopt || await revisions.FindAsync(id, c.Ct) is not { } liveRevision) return Error.Conflict("rollback.none", "There is no earlier applied revision.");
-        if (RollbackTarget.Pick(liveRevision, await revisions.AppliedAsync(50, c.Ct)) is not { } before) return Error.Conflict("rollback.none", "There is no earlier applied revision.");
-        if (await revisions.DataAsync(before, c.Ct) is not { } back) return Error.Conflict("rollback.none", "There is no earlier applied revision.");   // read once: a revision without its data cannot be rolled back to
-        var changes = Changes.Compute(await revisions.LiveDataAsync(c.Ct), back);
-        return await runner.StartToolAsync(c.UserId, c.Caller.Name, RouteToolHistory.Reason(changes, back, "rollback"), null, before, c.Ct);
+        var plan = await RouteToolRollback.PlanAsync(ToolRollbackPorts.Of(null!, null, "", revisions), c.Ct);
+        return plan.Ok ? RouteToolRollback.Preview(plan.Value, c.In.Revision) : plan.Error!;
     }
 }
