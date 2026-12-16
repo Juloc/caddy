@@ -55,6 +55,19 @@ public sealed class ProtectionExceptionsPage(ReadExceptions read, ReadSignIns si
         PostButton.Write(ref h, "/protection/exceptions/remove", "pr.ex.remove", ButtonKind.Neutral, Ic.Trash, false, ("kind", r.Kind), ("address", r.Address));
     }
 
+    /// <summary>The gateways of the Docker networks (section 13): the ones the app found and the owner's own list, with the line that says what they are and the link to the page that changes the own list.</summary>
+    private IComponent GatewayCard(GatewayLists gateways)
+    {
+        var all = gateways.Found.Concat(gateways.Own).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        var card = new List<IComponent>
+        {
+            all.Length == 0 ? new El(Tag.P, new T("pr.gw.none")).Class("muted") : new El(Tag.P, new Text(string.Join(", ", all))).Class("mono"),
+            new El(Tag.P, new T("pr.gw.text")).Class("pr-note"),
+        };
+        if (_canWrite) card.Add(new El(Tag.Div, new LinkButton("/protection/gateways", "pr.gw.edit", ButtonKind.Neutral) { IconName = Ic.Edit }).Class("form-actions"));
+        return new FoldCard("pr.gw.title", [.. card]) { SubKey = all.Length == 0 ? "pr.gw.sub_none" : null, SubText = all.Length == 0 ? null : string.Join(", ", all) };
+    }
+
     public override void Define(PageBody page)
     {
         ProtectionFrame.Add(page, ProtectionFrame.Exceptions);
@@ -67,6 +80,7 @@ public sealed class ProtectionExceptionsPage(ReadExceptions read, ReadSignIns si
         ], "pr.tab.exceptions") { LabelKey = "pr.tab.exceptions", Actions = Buttons });
         page.Add(new Pager(_data.Next is { } next ? "/protection/exceptions?after=" + next : null));
         if (!_data.Continued) page.Add(new AutoLine());
+        if (_data.Gateways is { } gateways) page.Add(GatewayCard(gateways));
         if (!_data.Continued) page.Add(new SignInsSection(_signIns, _canWrite).Section());
     }
 }

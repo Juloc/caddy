@@ -13,6 +13,7 @@ read_rule = Reads one protection rule by name: its value, default and what it do
 read_exceptions = Lists the addresses and ranges the protection never blocks, with the reason for each.
 read_block = Reads one block entry by its id: the address or range, why it was blocked, when and until when.
 read_front_proxies = Lists the proxies in front of Caddy whose forwarded addresses are trusted.
+read_gateways = Lists the gateway addresses of the Docker networks (found by the app, and the owner's own list); a request from one is never counted as the home network.
 read_domain_list = Lists the domains Caddy manages, in pages, with the state of their certificates and records.
 read_domain = Reads one domain by its id: its provider, state and counts.
 read_domain_certs = Lists the certificates of one domain with their expiry dates and state.

@@ -18,12 +18,12 @@ public class ProtectionPageTests
     private static readonly string[] Pages =
     [
         "/protection", "/protection?span=7d", "/protection/suggestions", "/protection/events", "/protection/rules", "/protection/rules/limiter", "/protection/rules/scanner", "/protection/lists", "/protection/countries",
-        "/protection/exceptions", "/protection/exceptions/new", "/protection/exceptions/own", "/protection/proxies", "/protection/blocks/new", "/protection/reload", $"/protection/blocks/{Id1}/never", "/protection/chart", "/protection/guard",
+        "/protection/exceptions", "/protection/exceptions/new", "/protection/exceptions/own", "/protection/proxies", "/protection/gateways", "/protection/blocks/new", "/protection/reload", $"/protection/blocks/{Id1}/never", "/protection/chart", "/protection/guard",
     ];
 
     private static readonly string[] Posts =
     [
-        "/protection/blocks/new", $"/protection/blocks/{Id1}/release", $"/protection/blocks/{Id1}/never", "/protection/blocks/bulk", "/protection/reload", "/protection/exceptions/new", "/protection/exceptions/own", "/protection/proxies", "/protection/exceptions/remove",
+        "/protection/blocks/new", $"/protection/blocks/{Id1}/release", $"/protection/blocks/{Id1}/never", "/protection/blocks/bulk", "/protection/reload", "/protection/exceptions/new", "/protection/exceptions/own", "/protection/proxies", "/protection/gateways", "/protection/exceptions/remove",
         "/protection/rules/limiter", "/protection/rules/rate", $"/protection/rules/{RuleId(1)}/active", "/protection/lists", "/protection/lists/refresh", "/protection/countries",
     ];
 
@@ -502,6 +502,39 @@ public class ProtectionPageTests
         // another role cannot post
         var other = await kit.OtherAsync();
         Assert.Equal(HttpStatusCode.Forbidden, (await kit.PostAsync("/protection/proxies", other, ("guard.trustedProxy", "192.0.2.10"))).Response.StatusCode);
+    }
+
+    [Fact]
+    public async Task The_gateways_of_the_docker_networks_are_shown_with_the_exceptions_and_changed_on_a_page_of_their_own_through_the_rule_of_the_setting()
+    {
+        await using var kit = await AppKit.StartAsync(background: false);
+        var admin = await kit.AdminAsync();
+        var exceptions = Flat((await kit.VisitAsync("/protection/exceptions", admin)).Html);
+        Assert.Contains("Docker network gateways", exceptions); Assert.Contains("href=\"/protection/gateways\"", (await kit.VisitAsync("/protection/exceptions", admin)).Html);
+        Assert.Contains("never counted as the home network", exceptions);
+        // a network and a word are refused as a whole at the one field; nothing stored
+        foreach (var bad in new[] { "172.20.0.1\n172.20.0.0/16", "gateway.example.com", string.Join('\n', Enumerable.Range(1, 21).Select(i => "172.20.0." + i)) })
+        {
+            var (response, html) = await kit.PostAsync("/protection/gateways", admin, ("proxy.gateways", bad));
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+            Assert.Contains("id=\"f-proxy.gateways-error\"", html);
+        }
+        Assert.Null(await StoredAsync(kit, "proxy.gateways"));
+        var (saved, _) = await kit.PostAsync("/protection/gateways", admin, ("proxy.gateways", "172.20.0.1\r\nfd00::1\n\n"));
+        Assert.Equal(HttpStatusCode.SeeOther, saved.StatusCode);
+        Assert.Equal("/protection/exceptions", PageKit.Location(saved));
+        var settings = await kit.App.Services.GetRequiredService<Caddy.Proxy.IProxySettingsSource>().ReadAsync(default);
+        Assert.Contains("172.20.0.1", settings.Gateways!); Assert.Contains("fd00::1", settings.Gateways!);   // the builder gets them with the ones the app found
+        Assert.Contains("172.20.0.1, fd00::1", Flat((await kit.VisitAsync("/protection/exceptions", admin)).Html));
+        Assert.Contains("172.20.0.1\nfd00::1", (await kit.VisitAsync("/protection/gateways", admin)).Html);
+        // only this setting is written, whatever else the form says
+        await kit.PostAsync("/protection/gateways", admin, ("proxy.gateways", "172.20.0.1"), ("protection.allowlist", "[\"192.0.2.1\"]"));
+        Assert.Equal(0, await kit.Data.ScalarAsync<long>("select count(*) from instance_settings where key = 'protection.allowlist'", default));
+        // an empty form takes the setting back
+        Assert.Equal(HttpStatusCode.SeeOther, (await kit.PostAsync("/protection/gateways", admin, ("proxy.gateways", ""))).Response.StatusCode);
+        Assert.Null(await StoredAsync(kit, "proxy.gateways"));
+        var other = await kit.OtherAsync();
+        Assert.Equal(HttpStatusCode.Forbidden, (await kit.PostAsync("/protection/gateways", other, ("proxy.gateways", "172.20.0.1"))).Response.StatusCode);
     }
 
     [Fact]

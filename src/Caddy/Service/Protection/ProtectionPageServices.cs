@@ -242,11 +242,14 @@ public sealed class ReadRule(ProtectionService protection, SettingRules rules, T
 }
 
 public sealed record ExceptionsQuery(string? After);
-public sealed record ExceptionsData(IReadOnlyList<string> Allowlist, IReadOnlyList<TrustedView> Trusted, string? Next, bool Continued);
+/// <summary>The gateways of the Docker networks: the ones the app found (<c>Found</c>) and the owner's own list (<c>Own</c>, the setting <c>proxy.gateways</c>).</summary>
+public sealed record GatewayLists(IReadOnlyList<string> Found, IReadOnlyList<string> Own);
+
+public sealed record ExceptionsData(IReadOnlyList<string> Allowlist, IReadOnlyList<TrustedView> Trusted, string? Next, bool Continued, GatewayLists? Gateways = null);
 
 /// <summary>The addresses that are never blocked and never slowed: the list of the settings (at most fifty, all of them on the first page) and the never-block list, twenty to a page by cursor (newest first).</summary>
 [Tool]
-public sealed class ReadExceptions : Service<ExceptionsQuery, ExceptionsData>
+public sealed class ReadExceptions(Caddy.Proxy.DockerGateways gateways) : Service<ExceptionsQuery, ExceptionsData>
 {
     public const int PerPage = 20;
 
@@ -258,13 +261,15 @@ public sealed class ReadExceptions : Service<ExceptionsQuery, ExceptionsData>
         if (Cursor.TryDecode(c.In.After, 2, out var parts) && DateTimeOffset.TryParse(parts[0], CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var when) && AddressRules.Normalize(parts[1]) is { } ip) { at = when; address = ip.ToString(); }
         var batch = c.Sql.Batch();
         var allow = batch.Add("select value::text from instance_settings where key = $1", r => r.GetString(0), ProtectionSettings.Allow);
+        var own = batch.Add("select value::text from instance_settings where key = $1", r => r.GetString(0), Caddy.Proxy.ProxySettingRules.Gateways);
         var trusted = batch.Add("select address::text, note, created_at from block_trusted where $1::timestamptz is null or (created_at, address) < ($1, $2::inet) order by created_at desc, address desc limit $3",
             r => new TrustedView(ProtectionRows.Host(r.GetString(0)), r.GetString(1), r.Time(2)), at, address, PerPage + 1);
         await batch.RunAsync(c.Ct);
         var list = at is null && allow.Items.Count == 1 ? ReadList(allow.Items[0]) : [];
         var more = trusted.Items.Count > PerPage;
         var kept = more ? trusted.Items.Take(PerPage).ToList() : trusted.Items;
-        return new ExceptionsData(list, kept, more ? Cursor.Encode(kept[^1].CreatedAt.ToString("O", CultureInfo.InvariantCulture), kept[^1].Address) : null, at is not null);
+        return new ExceptionsData(list, kept, more ? Cursor.Encode(kept[^1].CreatedAt.ToString("O", CultureInfo.InvariantCulture), kept[^1].Address) : null, at is not null,
+            at is null ? new GatewayLists(gateways.Found, own.Items.Count == 1 ? ReadList(own.Items[0]) : []) : null);
     }
 
     private static List<string> ReadList(string json)
@@ -335,7 +340,7 @@ internal static class AreaSettings
 [NoTool("changes the proxy's setup or its data; a person decides")]
 public sealed class SaveProtectionSettings(SettingRules rules, SettingsStore store, BlockService blocks) : Service<SaveSettingsInput, None>
 {
-    private static bool InArea(string key) => key.StartsWith("protection.", StringComparison.Ordinal) || key.StartsWith("guard.", StringComparison.Ordinal);
+    private static bool InArea(string key) => key.StartsWith("protection.", StringComparison.Ordinal) || key.StartsWith("guard.", StringComparison.Ordinal) || key == Caddy.Proxy.ProxySettingRules.Gateways;
 
     public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin);
 
@@ -447,4 +452,18 @@ public sealed class ReadFrontProxies(SettingRules rules) : Service<None, FrontPr
 
     protected override async ValueTask<Result<FrontProxies>> Run(Call<None> c) =>
         new FrontProxies(ProtectionSettings.Read(await c.Sql.InstanceAsync(rules, c.Ct)).TrustedProxies ?? []);
+}
+
+/// <summary>The gateway addresses of the Docker networks (ARCHITECTURE.md, section 13): the ones the app found and the owner's own list, as the page of their edit needs them.</summary>
+[Tool]
+public sealed class ReadGateways(SettingRules rules, Caddy.Proxy.DockerGateways gateways) : Service<None, GatewayLists>
+{
+    public override ServiceInfo Info => new(Op.Read, "protection.read", Area.Admin);
+
+    protected override async ValueTask<Result<GatewayLists>> Run(Call<None> c)
+    {
+        var stored = await c.Sql.InstanceAsync(rules, c.Ct);
+        var own = Caddy.Proxy.ProxySettingRules.Read(stored).Gateways ?? [];
+        return new GatewayLists(gateways.Found, own);
+    }
 }
