@@ -45,7 +45,9 @@ public sealed record ProxySettings(string AcmeIssuer = "acme", string? AcmeEmail
     IReadOnlyList<string>? LockedHosts = null,
     // section 13: the owner's own addresses (the fixed list of the Protection pages and the allow-list), canonical, for the routes that answer the home network only. They are part of a revision's settings,
     // so an apply of an app and "back to this revision" build the same configuration.
-    IReadOnlyList<string>? HomeAddresses = null);
+    IReadOnlyList<string>? HomeAddresses = null,
+    // section 13: the gateway addresses of the Docker networks (found by the app plus the setting proxy.gateways), canonical and sorted; a client with one of these addresses is never the home network and never exempt from the country rule. null = none known.
+    IReadOnlyList<string>? Gateways = null);
 
 /// <summary>The document sent to Caddy, in canonical form (keys sorted, no spaces), and its SHA-256.</summary>
 public sealed record ProxyConfig(string Json, string Digest);

@@ -8,7 +8,8 @@ public static class ProxySettingRules
 {
     public const string AdminSocket = "proxy.adminSocket", ProbeAddress = "proxy.probeAddress", CanaryHost = "proxy.canaryHost", CanaryPort = "proxy.canaryPort",
         CustomHandlers = "proxy.customHandlers", LockedHosts = "proxy.lockedHosts", AcmeIssuer = "acme.issuer", AcmeEmail = "acme.email", AcmeStaging = "acme.staging", AcmeDirectory = "acme.directory",
-        SecretDirectory = "proxy.secretDirectory", GateAppUrl = "gate.appUrl", GateAppUpstream = "gate.appUpstream", GatePublicPort = "gate.publicPort", DdnsServicesV4 = "ddns.servicesV4", DdnsServicesV6 = "ddns.servicesV6", CertWarnDays = "cert.warnDays", CertCriticalDays = "cert.criticalDays";
+        SecretDirectory = "proxy.secretDirectory", GateAppUrl = "gate.appUrl", GateAppUpstream = "gate.appUpstream", GatePublicPort = "gate.publicPort", DdnsServicesV4 = "ddns.servicesV4", DdnsServicesV6 = "ddns.servicesV6", CertWarnDays = "cert.warnDays", CertCriticalDays = "cert.criticalDays",
+        Gateways = "proxy.gateways";
 
     public const string DefaultAdminSocket = "/run/caddy/admin/admin.sock", DefaultProbeAddress = "caddy:443", DefaultSecretDirectory = "/run/caddy/secrets", DefaultAppUpstream = "caddy-app:8080";
     public const int DefaultCanaryPort = 18999, DefaultWarnDays = 21, DefaultCriticalDays = 7;
@@ -21,6 +22,7 @@ public static class ProxySettingRules
         Checked(SecretDirectory, ProxyValidator.IsPlainPath),
         SettingRule.Int(CanaryPort, SettingScope.Instance, 1024, 65535),
         SettingRule.TextList(CustomHandlers, SettingScope.Instance, 50, 60, s => s.All(c => char.IsAsciiLetterOrDigit(c) || c == '_')),
+        SettingRule.TextList(Gateways, SettingScope.Instance, 20, 45, s => Caddy.Protection.AddressRules.Normalize(s) is not null),   // single addresses (the gateway of a Docker network the app does not see), shown on the exceptions page
         SettingRule.TextList(LockedHosts, SettingScope.Instance, 20, 253, ProxyValidator.IsDomainName),   // only the page changes it: the tool door has no instance settings
         SettingRule.OneOf(AcmeIssuer, SettingScope.Instance, "acme", "internal"),
         Checked(AcmeEmail, v => v.Length == 0 || ProxyValidator.IsEmail(v)),
@@ -69,6 +71,7 @@ public static class ProxySettingRules
             DdnsServicesV6: stored.TryGetValue(DdnsServicesV6, out var d6) ? JsonSerializer.Deserialize<string[]>(d6) : null,
             CustomHandlers: stored.TryGetValue(CustomHandlers, out var customJson) ? JsonSerializer.Deserialize<string[]>(customJson) : null,
             LockedHosts: stored.TryGetValue(LockedHosts, out var lockedJson) ? JsonSerializer.Deserialize<string[]>(lockedJson) : null,
+            Gateways: stored.TryGetValue(Gateways, out var gwJson) ? Caddy.Protection.AddressRules.CanonicalList(JsonSerializer.Deserialize<string[]>(gwJson)) : null,   // the owner's own list; ProxySettingsSource adds the ones the app found
             DevSetup: Caddy.Dns.DevSetup.IsOn,
             AcmeIssuer: Str(AcmeIssuer) ?? "acme",
             AcmeEmail: Str(AcmeEmail) is { Length: > 0 } e ? e : null,   // checked again by the builder

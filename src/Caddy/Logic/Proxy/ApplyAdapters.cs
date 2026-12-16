@@ -12,7 +12,7 @@ public sealed class SnapshotSource(ProxyStore store) : ISnapshotSource
     public Task<Snapshot> ReadAsync(CancellationToken ct) => store.SnapshotAsync(ct);
 }
 
-public sealed class ProxySettingsSource(SettingsStore store, NpgsqlDataSource db, Caddy.Shield.ShieldService? shield = null) : IProxySettingsSource
+public sealed class ProxySettingsSource(SettingsStore store, NpgsqlDataSource db, Caddy.Shield.ShieldService? shield = null, DockerGateways? gateways = null) : IProxySettingsSource
 {
     public async Task<ProxySettings> ReadAsync(CancellationToken ct)
     {
@@ -21,6 +21,8 @@ public sealed class ProxySettingsSource(SettingsStore store, NpgsqlDataSource db
         var fixedKeys = await db.QueryAsync("select key from fixed_addresses", r => r.GetString(0), ct);
         var settings = ProxySettingRules.Read(stored);
         settings = settings with { HomeAddresses = [.. Caddy.Protection.AddressRules.CanonicalList(fixedKeys.Concat(settings.GuardAllowlist ?? [])).Order(StringComparer.Ordinal)] };
+        // the gateways of the Docker networks (found at start, plus the owner's list): never the home network, never exempt from the country rule
+        settings = settings with { Gateways = (gateways ?? new DockerGateways(null, null)).With(settings.Gateways) };
         // the block lists and the country rule: the choice from the settings, the ranges from what is stored now (ARCHITECTURE.md, section 12)
         return shield is null ? settings : settings with { Shield = await shield.BuildAsync(Caddy.Shield.ShieldService.ChoiceFrom(stored), ct) };
     }

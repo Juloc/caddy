@@ -68,7 +68,7 @@ public static class ConfigBuilder
         if (!Protection.ProtectionSettings.PairOk(settings.GuardWindow, settings.GuardBlock)) return Error.Invalid("guard.pair", "The block lasts too long for this window.");
         if (settings.GuardEnabled && (settings.GuardRequests < Protection.ProtectionSettings.MinGuardRequests || settings.GuardBurst < Protection.ProtectionSettings.MinGuardBurst)) return Error.Invalid("guard.floor", "The limiter is set lower than it may be.");
         if (settings.GuardAllowlist?.Any(x => !Protection.AddressRules.IsAddressOrNetwork(x)) == true || settings.GuardTrustedProxy?.Any(x => !Protection.AddressRules.IsAddressOrNetwork(x)) == true) return Error.Invalid("settings.invalid", "An address list is not valid.");
-        if (settings.HomeAddresses?.Any(x => !Protection.AddressRules.IsAddressOrNetwork(x)) == true) return Error.Invalid("settings.invalid", "An address list is not valid.");
+        if (settings.HomeAddresses?.Any(x => !Protection.AddressRules.IsAddressOrNetwork(x)) == true || settings.Gateways?.Any(x => Protection.AddressRules.Normalize(x) is null) == true) return Error.Invalid("settings.invalid", "An address list is not valid.");
         if (!CustomRoutes.PlainDial(settings.AppUpstream)) return Error.Invalid("settings.invalid", "The address of the app is not a host and a port.");
         if (!settings.DevSetup)   // plain http to a provider is the development setup of the host (CADDY_DEVELOPMENT), never a setting that somebody can store (review of milestone 4, point 12)
         {
@@ -148,12 +148,12 @@ public static class ConfigBuilder
         foreach (var host in ordered.Where(x => IsThisApp(x.Route, settings)).Select(x => x.Host).Distinct(StringComparer.Ordinal))
             list.Add(new JsonObject { ["match"] = new JsonArray(new JsonObject { ["host"] = new JsonArray(host), ["path"] = new JsonArray("/api/apps", "/api/apps/*") }), ["handle"] = new JsonArray(Static(404, "Not found")), ["terminal"] = true });
         // the block lists and the country rules: before the gate's doors and every route of the owner (section 12)
-        foreach (var shieldRoute in ShieldRoutes(settings.Shield, AbroadExceptions(ordered.Select(x => (x.Route, x.Host))))) list.Add(shieldRoute);
+        foreach (var shieldRoute in ShieldRoutes(settings.Shield, AbroadExceptions(ordered.Select(x => (x.Route, x.Host))), settings.Gateways)) list.Add(shieldRoute);
         foreach (var host in ordered.Where(x => x.Route.Protected).Select(x => x.Host).Distinct(StringComparer.Ordinal)) foreach (var gateRoute in GateRoutes(host, settings)) list.Add(gateRoute);
         var home = HomeRanges(settings);
         foreach (var (r, _, host) in ordered)
         {
-            if (r.HomeOnly) list.Add(HomeRefusal(r, host, home));   // before the route (and so before its gate): a client from outside never gets as far as a sign-in
+            if (r.HomeOnly) list.Add(HomeRefusal(r, host, home, settings.Gateways));   // before the route (and so before its gate): a client from outside never gets as far as a sign-in
             list.Add(RouteJson(r, host, settings, protectedHosts));
         }
         list.Add(new JsonObject { ["handle"] = new JsonArray(Static(404, "Not found")) });   // a host nobody owns
@@ -204,13 +204,28 @@ public static class ConfigBuilder
 
     internal static string[] HomeRanges(ProxySettings s) => [.. PrivateRanges.Concat(s.HomeAddresses ?? []).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
 
-    /// <summary>A route that only the home network may use: the same host (and path) as the route, for a client that is in none of the home ranges, 403 and nothing else. <c>client_ip</c> honours the trusted front proxies like every other matcher of the document.</summary>
-    private static JsonObject HomeRefusal(RouteData r, string host, string[] ranges)
+    /// <summary>
+    /// A route that only the home network may use: the same host (and path) as the route, for a client that is in none of the home ranges, or that is one of the <paramref name="gateways"/> (a second matcher set of the same host and path; the sets of a match are ORed), 403 and nothing else.
+    /// <c>client_ip</c> honours the trusted front proxies like every other matcher of the document.
+    /// </summary>
+    private static JsonObject HomeRefusal(RouteData r, string host, string[] ranges, IReadOnlyList<string>? gateways)
     {
-        var matcher = new JsonObject { ["host"] = new JsonArray(host) };
-        if (r.PathPrefix != "/") matcher["path"] = new JsonArray(r.PathPrefix, r.PathPrefix + "/*");
+        JsonObject Base()
+        {
+            var m = new JsonObject { ["host"] = new JsonArray(host) };
+            if (r.PathPrefix != "/") m["path"] = new JsonArray(r.PathPrefix, r.PathPrefix + "/*");
+            return m;
+        }
+        var matcher = Base();
         matcher["not"] = new JsonArray(new JsonObject { ["client_ip"] = new JsonObject { ["ranges"] = new JsonArray(ranges.Select(x => (JsonNode)x).ToArray()) } });
-        return new JsonObject { ["match"] = new JsonArray(matcher), ["handle"] = new JsonArray(Static(403, HomeOnlyText)), ["terminal"] = true };
+        var match = new JsonArray(matcher);
+        if (gateways is { Count: > 0 })
+        {
+            var second = Base();
+            second["client_ip"] = new JsonObject { ["ranges"] = new JsonArray(gateways.Select(x => (JsonNode)x).ToArray()) };
+            match.Add(second);
+        }
+        return new JsonObject { ["match"] = match, ["handle"] = new JsonArray(Static(403, HomeOnlyText)), ["terminal"] = true };
     }
 
     /// <summary>The limit of a limiter that is switched off: so high that nobody meets it.</summary>
@@ -239,29 +254,40 @@ public static class ConfigBuilder
     /// in its "not" for each of <paramref name="abroad"/>: the host, the exact path and the method POST, so a POST to exactly that host and path is not refused by country (the sets of a "not" are ORed:
     /// it is true when none of them matches); a GET, another path or another host still is.
     /// </summary>
-    internal static IEnumerable<JsonObject> ShieldRoutes(Caddy.Shield.Shield? s, IReadOnlyList<(string Host, string Path)>? abroad = null)
+    internal static IEnumerable<JsonObject> ShieldRoutes(Caddy.Shield.Shield? s, IReadOnlyList<(string Host, string Path)>? abroad = null, IReadOnlyList<string>? gateways = null)
     {
         if (s is null) yield break;
         var never = Caddy.Shield.Nets.NeverAlways.Concat(s.Never).Distinct(StringComparer.Ordinal).ToArray();
         JsonObject Ranges(IEnumerable<string> r) => new() { ["client_ip"] = new JsonObject { ["ranges"] = new JsonArray(r.Select(x => (JsonNode)x).ToArray()) } };
         JsonObject Refuse(JsonObject match, string text, string marker) => new() { ["match"] = new JsonArray(match), ["handle"] = new JsonArray(Static(403, text, marker: marker)), ["terminal"] = true };
+        JsonObject RefuseAny(JsonArray match, string text, string marker) => new() { ["match"] = match, ["handle"] = new JsonArray(Static(403, text, marker: marker)), ["terminal"] = true };
         JsonObject InAndNotNever(IEnumerable<string> r) { var m = Ranges(r); m["not"] = new JsonArray(Ranges(never)); return m; }
         if (s.ListRanges.Count > 0) yield return Refuse(InAndNotNever(s.ListRanges), "Blocked by a block list.", Caddy.Statistics.Refusal.List);
         if (!s.CountriesActive) yield break;
-        JsonArray NotSets(JsonObject first)
+        JsonArray AbroadSets(JsonArray sets)
         {
-            var sets = new JsonArray(first);
             foreach (var x in abroad ?? []) sets.Add(new JsonObject { ["host"] = new JsonArray(x.Host), ["path"] = new JsonArray(x.Path), ["method"] = new JsonArray("POST") });
             return sets;
+        }
+        JsonArray NotSets(JsonObject first) => AbroadSets(new JsonArray(first));
+        // a gateway address says nothing about who the client is: it is refused by country too, with the same exception for a webhook (a second matcher set, ORed with the first)
+        JsonArray WithGateways(JsonObject first)
+        {
+            var match = new JsonArray(first);
+            if (gateways is not { Count: > 0 }) return match;
+            var gate = Ranges(gateways);
+            if (abroad is { Count: > 0 }) gate["not"] = AbroadSets(new JsonArray());
+            match.Add(gate);
+            return match;
         }
         if (s.CountryMode == Caddy.Shield.Shield.Block && s.CountryRanges.Count > 0)
         {
             var m = Ranges(s.CountryRanges);
             m["not"] = NotSets(Ranges(never));
-            yield return Refuse(m, "Not available from your country.", Caddy.Statistics.Refusal.Country);
+            yield return RefuseAny(WithGateways(m), "Not available from your country.", Caddy.Statistics.Refusal.Country);
         }
         if (s.CountryMode == Caddy.Shield.Shield.Allow && s.CountryRanges.Count > 0)
-            yield return Refuse(new JsonObject { ["not"] = NotSets(Ranges(s.CountryRanges.Concat(never))) }, "Not available from your country.", Caddy.Statistics.Refusal.Country);
+            yield return RefuseAny(WithGateways(new JsonObject { ["not"] = NotSets(Ranges(s.CountryRanges.Concat(never))) }), "Not available from your country.", Caddy.Statistics.Refusal.Country);
     }
 
     private static readonly string[] GateHeaders = ["Remote-User", "X-Gate-Secret", "X-Gate-Host", "X-Gate-Client", "Remote_User", "X_Gate_Secret", "X_Gate_Host", "X_Gate_Client"];
