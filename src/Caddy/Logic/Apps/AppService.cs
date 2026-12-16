@@ -76,7 +76,8 @@ public sealed class AppService(AppStore store, AppLimiter limiter, AppApplier ap
         var grant = await store.FindRowAsync(who.Grant.Id, ct) ?? who.Grant;
         // the owner's route on that host is only looked at when the installer said "adopt" (its label is the first one of the name)
         var world = await store.WorldAsync(grant, await settings.ReadAsync(ct), await revisions.LiveDataAsync(ct), ct, ask is { Adopt: true } ? host.Split('.')[0] : null, DownSince);
-        var reason = AppRules.Check(grant.Rule, host, wantProtected, world, ask?.Upstream);
+        var target = ask?.Upstream ?? $"{grant.View.UpstreamHost}:{grant.View.UpstreamPort}";   // where the route will lead: the installer's word, or the grant's own upstream
+        var reason = AppRules.Check(grant.Rule, host, wantProtected, world, ask?.Upstream, target);
         if (reason == AppReasons.InvalidHost) return Invalid(host, wantProtected);
         var held = world.Routes.Any(r => r.Host == host && r.MadeBy == grant.Id);
         string? why = null;
@@ -91,6 +92,7 @@ public sealed class AppService(AppStore store, AppLimiter limiter, AppApplier ap
                 else why = decision.Why;
             }
         }
+        if (reason == AppReasons.GatedTarget) why = AppRules.GatedWhy(grant.Rule, host, wantProtected, world, target);
         if (reason is not null)
         {
             // the refusal is the answer to this ask; a route the app holds already stays as it is (a GET still shows its state), and a host it holds nothing for is remembered as refused

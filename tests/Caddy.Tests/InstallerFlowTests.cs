@@ -283,4 +283,28 @@ public sealed class InstallerFlowTests : IClassFixture<TestDb>
         Assert.True(built.Ok, built.Error?.Code);
         Assert.Contains("203.0.113.9", built.Value.Json);
     }
+
+    [Fact]
+    public async Task A_target_of_a_protected_route_is_refused_at_the_door_and_the_proposal_says_so_and_a_protected_move_stays_protected()
+    {
+        await Setup();
+        var (_, key) = await MakeInstaller();
+        var who = await Who(key);
+        // the owner's protected route leads to dock:8080
+        await _t.Db.ExecAsync("insert into routes (id, domain_id, label, path_prefix, kind, enabled, cert_source, upstream_host, upstream_port, protected) values ($1, $2, 'dock', '/', 'proxy', true, 'inherit', 'dock', 8080, true)", default, Ids.New(), _example);
+        var refused = await _service.PutInstallerAsync(who, "dock2.example.com", new InstallerBody("dock:8080", "internet", null), default);
+        var answer = (RouteAnswer)refused.Body!;
+        Assert.Equal((AppStates.Refused, "gated_target", "same_target_as_protected"), (answer.State, answer.Reason, answer.Why));
+        Assert.Empty(await _store.RoutesOfAsync(who.Grant.Id));
+        Assert.Equal("refused:gated_target", refused.Audit);
+        var proposal = (ProposalAnswer)(await _service.ProposalAsync(who, "dock2", default, new InstallerBody("dock:8080", "internet", null))).Body!;
+        Assert.Equal(("gated_target", null), (proposal.Reason, proposal.Host));
+        Assert.Equal("dock2.example.com", ((ProposalAnswer)(await _service.ProposalAsync(who, "dock2", default, new InstallerBody("dock:8081", "internet", null))).Body!).Host);   // another port
+        Assert.Equal(201, (await Put(who, "dock3.example.com", "dock:8081")).Status);
+        // the installer's own protected route: a move to a new host keeps the sign-in, and without it the same refusal
+        Assert.Equal(201, (await _service.PutInstallerAsync(who, "todo.example.com", new InstallerBody("todo:8080", "internet", true), default)).Status);
+        var plain = (RouteAnswer)(await _service.PutInstallerAsync(who, "todo2.example.com", new InstallerBody("todo:8080", "internet", false), default)).Body!;
+        Assert.Equal(("gated_target", "protected_required"), (plain.Reason, plain.Why));
+        Assert.Equal(201, (await _service.PutInstallerAsync(who, "todo2.example.com", new InstallerBody("todo:8080", "internet", true), default)).Status);
+    }
 }

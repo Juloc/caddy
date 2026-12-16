@@ -115,7 +115,7 @@ public static class InstallerRules
         foreach (var label in Labels(app))
         {
             var host = $"{label}.{domain.Name}";
-            var reason = AppRules.Check(grant, host, false, world);
+            var reason = AppRules.Check(grant, host, ask?.Protected ?? false, world, null, ask?.Upstream);   // the answer to a proposal is the answer the PUT would give
             if (reason is null) return new(host, label, domain.Name, null);
             if (reason == AppReasons.NameUnavailable && ask is not null && label == app && AppRules.Adopt(grant, host, ask, world, now).Ok) return new(host, label, domain.Name, null, true);
             if (reason is not (AppReasons.NameUnavailable or AppReasons.NameNotAllowed)) return new(null, null, null, reason);

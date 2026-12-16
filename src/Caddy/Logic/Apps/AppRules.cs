@@ -6,13 +6,16 @@ namespace Caddy.Apps;
 public sealed record GrantRule(Guid Id, bool Enabled, string Mode, IReadOnlyList<Guid> DomainIds, IReadOnlyList<string> Patterns, bool AnyName, int MaxRoutes, int NewNamesPerDay, string Kind = GrantKinds.App);
 
 /// <summary>A host of a route that exists (live, asked or switched off) and who made it: null = the owner, by hand. A wildcard route is written "*.example.com".</summary>
-public sealed record WorldRoute(string Host, Guid? MadeBy, string? Upstream = null);
+public sealed record WorldRoute(string Host, Guid? MadeBy, string? Upstream = null, bool Gated = false);
+
+/// <summary>A route with a sign-in or an access group (in the tables or in what runs): its host, who made it (null = the owner) and where it leads ("host:port").</summary>
+public sealed record GatedRoute(string Host, Guid? MadeBy, string Upstream);
 
 /// <summary>
 /// Everything besides the grant that an ask depends on: the domains, every route host, the owner's reserved labels, how many routes the grant holds already
 /// (live, asked and removing all count) and the new names of the last day.
 /// </summary>
-public sealed record AppWorld(IReadOnlyList<DomainData> Domains, IReadOnlyList<WorldRoute> Routes, IReadOnlyList<string> Reserved, int InUse, int NewNamesToday, int NewSingleCertNamesToday, IReadOnlyList<HandRoute>? Hand = null);
+public sealed record AppWorld(IReadOnlyList<DomainData> Domains, IReadOnlyList<WorldRoute> Routes, IReadOnlyList<string> Reserved, int InUse, int NewNamesToday, int NewSingleCertNamesToday, IReadOnlyList<HandRoute>? Hand = null, IReadOnlyList<GatedRoute>? Gated = null);
 
 /// <summary>
 /// A route the owner made by hand on a host, with what the adoption rules need (ARCHITECTURE.md, section 13): only a proxy route on the path "/" is ever listed. <paramref name="AppliedAsSaved"/>: the live revision has exactly this route
@@ -31,7 +34,10 @@ public static class AppReasons
 {
     public const string InvalidHost = "invalid_host", GrantDisabled = "grant_disabled", NotInGrant = "not_in_grant", DomainDisabled = "domain_disabled", ModeNotAllowed = "mode_not_allowed",
         NameNotAllowed = "name_not_allowed", NameUnavailable = "name_unavailable", LimitReached = "limit_reached", RemovedByOwner = "removed_by_owner", ApplyFailed = "apply_failed", BlockedByDrift = "blocked_by_drift",
-        InvalidRequest = "invalid_request", NoDomain = "no_domain", InvalidApp = "invalid_app";
+        InvalidRequest = "invalid_request", NoDomain = "no_domain", InvalidApp = "invalid_app", GatedTarget = "gated_target";
+
+    /// <summary>Why a target is not free, as the field <c>why</c> of a <c>gated_target</c> answer: it is where a route with a sign-in leads that the grant does not hold, or the grant holds one and the new route does not ask for the sign-in too.</summary>
+    public const string SameTargetAsProtected = "same_target_as_protected", ProtectedRequired = "protected_required";
 
     /// <summary>Why a name is not free, as the field <c>why</c> of a <c>name_unavailable</c> answer: a route of the owner's own (or a name he keeps), or a route of another app's grant.</summary>
     public const string HeldByHand = "held_by_hand", HeldByApp = "held_by_app";
@@ -47,7 +53,7 @@ public static class AppRules
     public const int SingleCertsPerDay = 5;
 
     /// <summary>The reason an ask is refused, or null when it is fine. Order: invalid_host, grant_disabled, not_in_grant, domain_disabled, mode_not_allowed, name_not_allowed, limit_reached, name_unavailable.</summary>
-    public static string? Check(GrantRule grant, string host, bool wantProtected, AppWorld world, string? upstream = null)
+    public static string? Check(GrantRule grant, string host, bool wantProtected, AppWorld world, string? upstream = null, string? target = null)
     {
         // 1 the shape of the name: lower case, no port, no wildcard, not the apex, exactly one label before the domain
         if (host != host.ToLowerInvariant() || !ProxyValidator.IsDomainName(host)) return AppReasons.InvalidHost;
@@ -80,7 +86,21 @@ public static class AppRules
         if (world.Reserved.Contains(label, StringComparer.Ordinal) || world.Domains.Any(d => d.Name == host)) return AppReasons.NameUnavailable;
         foreach (var r in world.Routes)
             if (r.MadeBy != grant.Id && (r.Host == host || WildcardCovers(r.Host, host))) return AppReasons.NameUnavailable;
-        return null;
+        // 9 where the route leads is where a route with a sign-in leads (after the name, so the answer tells nothing about taken names)
+        return GatedWhy(grant, host, wantProtected, world, target) is null ? null : AppReasons.GatedTarget;
+    }
+
+    /// <summary>
+    /// The <c>why</c> of a <c>gated_target</c>, or null when the target is fine. <paramref name="target"/> is "host:port" (host without case). A route that leads where a gated route (sign-in or access group, live or saved) of another holder leads is refused;
+    /// when the grant holds that gated route itself, the new route has to ask for the sign-in as well. A route the grant holds on this very host that already leads there with the same protection is no change.
+    /// </summary>
+    public static string? GatedWhy(GrantRule grant, string host, bool wantProtected, AppWorld world, string? target)
+    {
+        if (target is null || world.Gated is not { Count: > 0 } gated) return null;
+        if (world.Routes.Any(r => r.Host == host && r.MadeBy == grant.Id && r.Gated == wantProtected && string.Equals(r.Upstream, target, StringComparison.OrdinalIgnoreCase))) return null;
+        var same = gated.Where(g => string.Equals(g.Upstream, target, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (same.Any(g => g.MadeBy != grant.Id)) return AppReasons.SameTargetAsProtected;
+        return same.Count > 0 && !wantProtected ? AppReasons.ProtectedRequired : null;
     }
 
     /// <summary>

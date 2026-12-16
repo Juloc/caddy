@@ -193,22 +193,28 @@ public sealed class AppStore(NpgsqlDataSource db, SettingsStore settings, TimePr
     {
         var domains = await db.QueryAsync("select id, name, cert_plan, cover_apex, challenge, dns_provider_id, enabled, extra_wildcards from domains order by name",
             r => new DomainData(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetBoolean(3), r.GetString(4), r.IsDBNull(5) ? null : r.GetGuid(5), r.GetBoolean(6), r.GetFieldValue<string[]>(7)), ct);
-        var routes = await db.QueryAsync("select r.id, case when r.label = '' then d.name else r.label || '.' || d.name end, r.made_by, r.upstream_host, r.upstream_port from routes r join domains d on d.id = r.domain_id",
-            r => (Id: r.GetGuid(0), Host: r.GetString(1), MadeBy: r.IsDBNull(2) ? (Guid?)null : r.GetGuid(2), Upstream: r.IsDBNull(3) || r.IsDBNull(4) ? null : $"{r.GetString(3)}:{r.GetInt32(4)}"), ct);
-        var world = routes.Select(r => new WorldRoute(r.Host, r.MadeBy, r.Upstream)).ToList();
+        var routes = await db.QueryAsync("select r.id, case when r.label = '' then d.name else r.label || '.' || d.name end, r.made_by, r.upstream_host, r.upstream_port, (r.protected or r.access_group_id is not null) from routes r join domains d on d.id = r.domain_id",
+            r => (Id: r.GetGuid(0), Host: r.GetString(1), MadeBy: r.IsDBNull(2) ? (Guid?)null : r.GetGuid(2), Upstream: r.IsDBNull(3) || r.IsDBNull(4) ? null : $"{r.GetString(3)}:{r.GetInt32(4)}", Gated: r.GetBoolean(5)), ct);
+        var world = routes.Select(r => new WorldRoute(r.Host, r.MadeBy, r.Upstream, r.Gated)).ToList();
+        var gated = routes.Where(r => r.Gated && r.Upstream is not null).Select(r => new GatedRoute(r.Host, r.MadeBy, r.Upstream!)).ToList();
         if (live is not null)
         {
             var known = routes.Select(r => r.Id).ToHashSet();
             var liveDomains = live.Domains.ToDictionary(d => d.Id);
             // a route that runs but is not in the tables any more (deleted in the draft) is the owner's as far as the name is concerned
             foreach (var r in live.Routes.Where(r => r.Enabled && !known.Contains(r.Id) && liveDomains.ContainsKey(r.DomainId))) world.Add(new WorldRoute(ProxyValidator.HostOf(liveDomains[r.DomainId], r), null));
+            // the routes with a sign-in or an access group that run now count where they lead, also when the tables have changed them since
+            foreach (var r in live.Routes.Where(r => GatedHosts.IsGated(r) && TargetOf(r) is not null && liveDomains.ContainsKey(r.DomainId)))
+                gated.Add(new GatedRoute(ProxyValidator.HostOf(liveDomains[r.DomainId], r), r.MadeBy, TargetOf(r)!));
         }
         var since = clock.GetUtcNow() - TimeSpan.FromDays(1);
         // a "moved" (the new host of an upstream the grant held already) takes no new-name slot, but its certificate order counts against the authority's limit
         var created = await db.QueryAsync("select host, result from app_audit where grant_id = $1 and result in ('created', 'adopted', 'moved') and at > $2 and host is not null", r => (Host: r.GetString(0), Moved: r.GetString(1) == "moved"), ct, grant.Id, since);
         var single = domains.Where(d => grant.View.Domains.Any(x => x.Id == d.Id) && d.CertPlan == "single").ToList();
-        return new AppWorld(domains, world, await ReservedAsync(proxy, ct), grant.View.RoutesUsed, created.Count(h => !h.Moved), created.Count(h => AppRules.DomainOf(single, h.Host) is not null), handLabel is null ? null : await HandRoutesAsync(handLabel, live, downSince, ct));
+        return new AppWorld(domains, world, await ReservedAsync(proxy, ct), grant.View.RoutesUsed, created.Count(h => !h.Moved), created.Count(h => AppRules.DomainOf(single, h.Host) is not null), handLabel is null ? null : await HandRoutesAsync(handLabel, live, downSince, ct), gated);
     }
+
+    private static string? TargetOf(RouteData r) => r.UpstreamHost is { Length: > 0 } h && r.UpstreamPort is { } p ? $"{h}:{p}" : null;
 
     /// <summary>
     /// The routes the owner made by hand with this label, as far as the adoption rules need them (ARCHITECTURE.md, section 13): proxy routes on "/" that are not asked to be removed. <paramref name="live"/> says whether the proxy runs a route exactly as saved;
