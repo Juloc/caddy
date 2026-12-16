@@ -7,7 +7,7 @@ namespace Caddy.Proxy;
 /// that was never read is adopted), under the apply lock, and again until the proxy answers. Later applies reconcile at their own start. Only a cut-off watch
 /// makes it load (it goes back to the earlier revision); otherwise it never changes the proxy.
 /// </summary>
-public sealed class ProxyBackground(ApplyEngine engine, ILogger<ProxyBackground> log, RevisionStore? revisions = null, ConfigFreshness? freshness = null) : BackgroundService
+public sealed class ProxyBackground(ApplyEngine engine, ILogger<ProxyBackground> log, IRevisionStore? revisions = null, ConfigFreshness? freshness = null, IProxySettingsSource? settings = null, CertificateService? certificates = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
@@ -16,7 +16,7 @@ public sealed class ProxyBackground(ApplyEngine engine, ILogger<ProxyBackground>
         {
             try
             {
-                if (await engine.ReconcileAtStartAsync(stop)) { await CheckFreshnessAsync(stop); return; }
+                if (await engine.ReconcileAtStartAsync(stop)) { await CheckFreshnessAsync(stop); await CatchUpGatewaysAsync(stop); return; }
                 log.LogWarning("The proxy does not answer yet (try {Attempt})", attempt);
             }
             catch (Exception e) when (e is not OperationCanceledException)
@@ -40,4 +40,37 @@ public sealed class ProxyBackground(ApplyEngine engine, ILogger<ProxyBackground>
         }
         catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning(e, "Could not tell whether the proxy runs the newest form of the configuration"); }
     }
+
+    /// <summary>
+    /// The gateway addresses are facts of this machine (ARCHITECTURE.md, section 13). When the live revision was built with other ones than the current (found at start plus the setting), one apply of the live revision's data and settings with the current gateways brings them into the
+    /// running configuration: the same routes, a history line "Gateway addresses updated", through the ordinary apply with all its checks (when the document would not change, nothing is loaded and no line is made). When it fails, the proxy keeps what it runs and the failure is logged like the other automatic applies. Public so a test can run it.
+    /// </summary>
+    public async Task<GatewayCatchUp> CatchUpGatewaysAsync(CancellationToken stop)
+    {
+        if (revisions is null || settings is null) return GatewayCatchUp.NotNeeded;
+        try
+        {
+            var live = await revisions.LiveAsync(stop);
+            if (live.RevisionId is not { } id || live.Adopt) return GatewayCatchUp.NotNeeded;
+            var stored = await revisions.SettingsAsync(id, stop);
+            var data = await revisions.DataAsync(id, stop);
+            if (stored is null || data is null) return GatewayCatchUp.NotNeeded;
+            var current = await settings.GatewaysAsync(stop);
+            if (!GatewayEntries.Differs(stored.Gateways, current)) return GatewayCatchUp.NotNeeded;
+            var code = RevisionReason.Code(RevisionReason.Gateways);
+            var result = await engine.ApplyAsync(new ApplyRequest(null, code, code, Snapshot: data, Kind: "gateways", Settings: stored with { Gateways = current },
+                AfterSealed: _ => { certificates?.Trigger(); return Task.CompletedTask; }, ExpectLiveRevision: live.RevisionId, KeepSecretFiles: true), stop);
+            if (!result.Ok) { log.LogWarning("The apply of the gateway addresses did not start: {Code}", result.Error!.Code); return GatewayCatchUp.Failed; }
+            if (result.Value.State is ApplyState.Applied or ApplyState.NoChanges) return GatewayCatchUp.Applied;
+            log.LogWarning("The apply of the gateway addresses ended as {State}: {Code}", result.Value.State, result.Value.ErrorCode);
+            return GatewayCatchUp.Failed;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            log.LogWarning(e, "The apply of the gateway addresses failed");
+            return GatewayCatchUp.Failed;
+        }
+    }
 }
+
+public enum GatewayCatchUp { NotNeeded, Applied, Failed }

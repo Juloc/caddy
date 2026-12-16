@@ -145,7 +145,8 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
         steps.Add("lock", "ok");
 
         // the settings first: the gateway takes the admin socket from them for every call of this apply, so no step reads the database again after the load
-        var settings = req.Settings ?? await settingsSource.ReadAsync(ct);
+        // settings handed in (an apply built from a revision) carry the gateways as they were then: the addresses of this machine are read now
+        var settings = req.Settings is { } given ? given with { Gateways = await settingsSource.GatewaysAsync(ct) } : await settingsSource.ReadAsync(ct);
         // 0 read live, compare with the record
         var read = await gateway.ReadConfigAsync(ct, settings.AdminSocket);
         if (!read.Ok) return new Error(ErrorKind.Failed, "proxy.unreachable", "The proxy does not answer.");

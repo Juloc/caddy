@@ -114,3 +114,43 @@ public sealed class DockerGateways
         return all.Length == 0 ? null : all;
     }
 }
+
+/// <summary>
+/// The gateways as they are now (ARCHITECTURE.md, section 13): what the app found at start plus the owner's list (<c>proxy.gateways</c>), read from the setting each time. They are a fact of the machine, not a saved choice, so every apply builds with these and never with the ones a revision stored.
+/// </summary>
+public sealed class GatewaySource(Base.Web.Settings.SettingsStore store, DockerGateways? found = null)
+{
+    private readonly DockerGateways _found = found ?? new DockerGateways(null, null);
+
+    /// <summary>Canonical, sorted, without doubles; null when none is known.</summary>
+    public async Task<IReadOnlyList<string>?> CurrentAsync(CancellationToken ct) => _found.With(ProxySettingRules.Read(await store.GetInstanceAsync(ct)).Gateways);
+}
+
+/// <summary>An entry of the owner's home addresses or of the never-block list that is a gateway address (a single address, or its /32 or /128) never counts: it is left out of the configuration and refused when it is saved. A range that only contains a gateway stays.</summary>
+public static class GatewayEntries
+{
+    /// <summary>The code of the field error (<c>form.error.gateway_home</c>: "This is a Docker network gateway; it can never count as home.").</summary>
+    public const string RefusedCode = "gateway_home";
+
+    /// <summary>Do two sets of gateways differ? None known and an empty list are the same.</summary>
+    public static bool Differs(IReadOnlyList<string>? built, IReadOnlyList<string>? current) =>
+        !(built ?? []).Order(StringComparer.Ordinal).SequenceEqual((current ?? []).Order(StringComparer.Ordinal), StringComparer.Ordinal);
+
+    public static bool IsGateway(string? entry, IReadOnlyList<string>? gateways)
+    {
+        if (gateways is not { Count: > 0 } || string.IsNullOrWhiteSpace(entry)) return false;
+        var text = entry.Trim(); var slash = text.IndexOf('/');
+        System.Net.IPAddress? ip;
+        if (slash < 0) ip = Caddy.Protection.AddressRules.Normalize(text);
+        else
+        {
+            ip = Caddy.Protection.AddressRules.Normalize(text[..slash]);
+            if (ip is null || !int.TryParse(text[(slash + 1)..], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var bits) || bits != (ip.AddressFamily == AddressFamily.InterNetwork ? 32 : 128)) return false;
+        }
+        return ip is not null && gateways.Any(g => Caddy.Protection.AddressRules.Normalize(g) is { } one && one.Equals(ip));
+    }
+
+    /// <summary>The entries without the gateways, in their order.</summary>
+    public static IReadOnlyList<string> Without(IEnumerable<string> entries, IReadOnlyList<string>? gateways) =>
+        gateways is not { Count: > 0 } ? [.. entries] : [.. entries.Where(x => !IsGateway(x, gateways))];
+}

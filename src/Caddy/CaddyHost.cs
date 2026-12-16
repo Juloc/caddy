@@ -148,6 +148,7 @@ public static class CaddyHost
         services.AddSingleton<RevisionStore>();
         services.AddSingleton<IRevisionStore>(sp => sp.GetRequiredService<RevisionStore>());
         services.AddSingleton<ISnapshotSource, SnapshotSource>();
+        services.AddSingleton<GatewaySource>();
         services.AddSingleton<DockerGateways>();   // reads /proc/net/route once, at start
         services.AddSingleton<IProxySettingsSource, ProxySettingsSource>();
         // block lists and countries (milestone 8): the data, the fetching, and the one worker that applies new data from the live snapshot

@@ -23,7 +23,7 @@ public static class RevisionReason
     /// <summary>The first character of a stored reason or actor that is data (U+001F, "unit separator").</summary>
     public const char Mark = '\u001F';
 
-    public const string Shield = "shield";
+    public const string Shield = "shield", Gateways = "gateways";
     private const string LegacyShieldReason = "New data of the block lists or countries", LegacyShieldActor = "Block lists (automatic)";
     private const int MaxNamed = 5, MaxApp = 100;
 

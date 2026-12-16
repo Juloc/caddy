@@ -39,7 +39,13 @@ public interface IApplyLock
 }
 
 public interface ISnapshotSource { Task<Snapshot> ReadAsync(CancellationToken ct); }
-public interface IProxySettingsSource { Task<ProxySettings> ReadAsync(CancellationToken ct); }
+public interface IProxySettingsSource
+{
+    Task<ProxySettings> ReadAsync(CancellationToken ct);
+
+    /// <summary>The gateway addresses as they are now (found plus the owner's setting): an apply built from stored settings takes these and never the ones the stored settings carry.</summary>
+    async Task<IReadOnlyList<string>?> GatewaysAsync(CancellationToken ct) => (await ReadAsync(ct)).Gateways;
+}
 
 /// <summary>Writes the provider secrets as files for Caddy's DNS module (it reads them at every load). Returns whether any file changed (then the load must be forced).</summary>
 public interface ISecretFiles
