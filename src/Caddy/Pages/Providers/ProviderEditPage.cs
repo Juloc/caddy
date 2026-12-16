@@ -9,7 +9,7 @@ namespace Caddy.Pages;
 /// "Edit provider" as a page of its own (the page frame with a way back, a card with the form; Escape and "Back" leave it): name, customer number, and new keys when they are given. Without keys it is a plain change (UpdateProvider); with keys it is the step that reaches the DNS of the domains and asks the person to confirm who they are
 /// first (ReplaceProviderKeys, AUTH-15): the button "Save" of the form is that confirmation (Form.Confirms, decision 465), so there is one press and no confirm page. Delete is the question before it, bottom left.
 /// </summary>
-[Page("/providers/{id:guid}/edit", "dns.write", KeepOnStepUp = ["label", "customerNumber"])]
+[Page("/providers/{id:guid}/edit", "dns.write")]
 public sealed class ProviderEditPage(ReadProvider read, UpdateProvider update, ReplaceProviderKeys replace) : Page
 {
     private ProviderRow _row = null!;

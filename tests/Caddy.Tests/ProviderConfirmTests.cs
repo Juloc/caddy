@@ -3,8 +3,8 @@ using System.Net;
 namespace Caddy.Tests;
 
 /// <summary>
-/// The keys of a DNS provider are a step that reaches the DNS of the domains (AUTH-15, purpose <c>dns.provider</c>). The button of the page's form is the confirmation (decision 465: <c>Form.Confirms</c>), so the person presses once and no confirm page
-/// comes in between; the service still refuses a call without the press, with the press of another purpose, and a press is good for one call only.
+/// The keys of a DNS provider are a step that reaches the DNS of the domains (AUTH-15, purpose <c>dns.provider</c>). The button of the page's form is the confirmation (decision 465: <c>Form.Confirms</c>), so the person presses once and no question comes in between;
+/// the service still refuses a call without the press or with the press of another purpose (the same page then asks "Really?"), and a press is good for one call only.
 /// </summary>
 public sealed class ProviderConfirmTests
 {
@@ -18,6 +18,15 @@ public sealed class ProviderConfirmTests
 
     private static (string, string)[] Fields(string label, params (string, string)[] more) =>
         [("label", label), ("customerNumber", "12345"), ("endpoint", ""), ("apiKey", "made-up-key"), ("apiPassword", "made-up-password"), .. more];
+
+    /// <summary>No press: the step did not run and the same page answers with base's "Really?" over it, whose form posts again with the purpose of the step.</summary>
+    private static async Task AssertAsksReallyAsync(HttpResponseMessage response)
+    {
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var html = await response.Content.ReadAsStringAsync();
+        Assert.Contains("id=\"really-form\"", html);
+        Assert.Contains($"name=\"{Press}\" value=\"dns.provider\"", html);
+    }
 
     [Fact]
     public async Task The_forms_of_the_keys_carry_the_purpose_so_their_button_is_the_confirmation()
@@ -35,15 +44,15 @@ public sealed class ProviderConfirmTests
         var (kit, admin) = await StartAsync();
         await using var _ = kit;
 
-        // no press: the service refuses before anything is written, and the person is sent to confirm (as before)
+        // no press: the service refuses before anything is written, and the same page asks "Really?" over the form
         var refused = await kit.SendAsync("/providers/new", admin, Fields("Without"));
         Assert.Equal(HttpStatusCode.SeeOther, refused.StatusCode);
-        Assert.StartsWith("/confirm", refused.Headers.Location!.OriginalString);
+        await AssertAsksReallyAsync(refused);
         Assert.Equal(0, await kit.ScalarAsync<long>("select count(*) from dns_providers"));
 
         // the press of another purpose confirms nothing for this step
         var other = await kit.SendAsync("/providers/new", admin, Fields("Other", (Press, "people.delete")));
-        Assert.StartsWith("/confirm", other.Headers.Location!.OriginalString);
+        await AssertAsksReallyAsync(other);
         Assert.Equal(0, await kit.ScalarAsync<long>("select count(*) from dns_providers"));
 
         // the press of this purpose runs it, once, straight to the list: no confirm page
@@ -54,7 +63,7 @@ public sealed class ProviderConfirmTests
 
         // the press stands for that one request: the same post without it asks again and writes nothing
         var again = await kit.SendAsync("/providers/new", admin, Fields("Twice"));
-        Assert.StartsWith("/confirm", again.Headers.Location!.OriginalString);
+        await AssertAsksReallyAsync(again);
         Assert.Equal(1, await kit.ScalarAsync<long>("select count(*) from dns_providers"));
     }
 
@@ -86,7 +95,7 @@ public sealed class ProviderConfirmTests
 
         // keys without the press: refused, the stored keys stay
         var refused = await kit.SendAsync($"/providers/{id}/edit", admin, ("label", "Renamed"), ("customerNumber", "12345"), ("endpoint", ""), ("apiKey", "new-key"), ("apiPassword", "new-password"));
-        Assert.StartsWith("/confirm", refused.Headers.Location!.OriginalString);
+        await AssertAsksReallyAsync(refused);
         Assert.Equal(sealedBefore, await kit.ScalarAsync<string>("select encode(secret_box, 'hex') from dns_providers where id = $1", id));
 
         // with the press: one press, the keys are replaced
