@@ -64,6 +64,7 @@ internal static class AppEndpoints
         var who = Who(ctx);
         var r = await act(who);
         var call = ctx.GetEndpoint()?.DisplayName is { } n ? n.Split(" => ")[0] : ctx.Request.Method;
+        if (r.Label is not null) call = Trim(call + " · " + r.Label);   // the label of a maintenance call is for the audit only (section 15)
         if (r.Audit is not null) await ctx.RequestServices.GetRequiredService<AppStore>().AuditAsync(who.Grant.Id, who.KeyId, who.Address, call, r.Host, r.Audit, CancellationToken.None);   // (a change was written with the change itself)
         return r.Status switch
         {
@@ -105,6 +106,14 @@ internal static class AppEndpoints
             }
             return await Run(ctx, who => apps.PutAsync(who, host, wanted, ctx.RequestAborted));
         }).WithDisplayName("PUT /routes/{host}");
+
+        door.MapPut("/routes/{host}/maintenance", async (string host, HttpContext ctx, AppService apps) =>
+        {
+            MaintenanceBody? body;
+            try { body = await JsonSerializer.DeserializeAsync<MaintenanceBody>(ctx.Request.Body, DoorJson, ctx.RequestAborted); }
+            catch (JsonException) { body = null; }
+            return await Run(ctx, who => apps.MaintenanceAsync(who, host, body, ctx.RequestAborted));
+        }).WithDisplayName("PUT /routes/{host}/maintenance");
 
         door.MapGet("/proposal/{app}", (string app, HttpContext ctx, AppService apps) =>
         {

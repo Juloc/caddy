@@ -45,11 +45,15 @@ public sealed class AppPage(ReadApp read) : Page
     }
 
     /// <summary>The calls of the door as they are written in the audit, and the key of their words (a key cannot hold a slash or a brace).</summary>
-    private static string? CallKey(string call) => call switch { "PUT /routes/{host}" => "ap.call.put", "GET /routes/{host}" => "ap.call.get", "GET /routes" => "ap.call.list", "GET /grant" => "ap.call.grant", "GET /proposal/{app}" => "ap.call.proposal", "DELETE /routes/{host}" => "ap.call.delete", _ => null };
+    private static string? CallKey(string call) => call switch { "PUT /routes/{host}" => "ap.call.put", "GET /routes/{host}" => "ap.call.get", "GET /routes" => "ap.call.list", "GET /grant" => "ap.call.grant", "GET /proposal/{app}" => "ap.call.proposal", "DELETE /routes/{host}" => "ap.call.delete", "PUT /routes/{host}/maintenance" => "ap.call.maintenance", _ => null };
 
     private static void CallTitle(ref Html h, AuditRow a)
     {
-        if (CallKey(a.Call) is { } key) h.T(key); else h.Text(a.Call);
+        // a maintenance call carries the label the app sent after " · " (for the audit only, section 15)
+        var cut = a.Call.IndexOf(" · ", StringComparison.Ordinal);
+        var call = cut < 0 ? a.Call : a.Call[..cut];
+        if (CallKey(call) is { } key) h.T(key); else h.Text(a.Call);
+        if (cut >= 0 && CallKey(call) is not null) { h.Text(" · "); h.Text(a.Call[(cut + 3)..]); }
         if (a.Host is { } host) { h.Text(" · "); h.Open(Tag.Code); h.Text(host); h.Close(Tag.Code); }
     }
 

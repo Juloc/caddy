@@ -30,7 +30,7 @@ internal sealed class AppKit : IAsyncDisposable
     internal static readonly Type[] BackgroundWork =
     [
         typeof(Caddy.Protection.ProtectionBackground), typeof(Caddy.Statistics.AccessLogReader), typeof(Caddy.Statistics.StatsMaintenance), typeof(Caddy.Dns.DdnsBackground),
-        typeof(Caddy.Proxy.CertificateBackground), typeof(Caddy.Shield.ShieldApplier), typeof(Caddy.Shield.ShieldBackground), typeof(Caddy.Proxy.ProxyBackground), typeof(Caddy.Apps.AppApplier), typeof(Caddy.Live.MenuCountsBackground), typeof(Caddy.Notify.NotifyBackground),
+        typeof(Caddy.Proxy.CertificateBackground), typeof(Caddy.Shield.ShieldApplier), typeof(Caddy.Shield.ShieldBackground), typeof(Caddy.Proxy.ProxyBackground), typeof(Caddy.Apps.AppApplier), typeof(Caddy.Apps.MaintenanceExpiry), typeof(Caddy.Live.MenuCountsBackground), typeof(Caddy.Notify.NotifyBackground),
     ];
 
     private static readonly string Key = Convert.ToBase64String(Enumerable.Repeat((byte)7, 32).ToArray());

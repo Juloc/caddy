@@ -177,6 +177,8 @@ public static class CaddyHost
         services.AddSingleton<AppService>();
         services.AddSingleton<AppApplier>();
         services.AddHostedService(sp => sp.GetRequiredService<AppApplier>());
+        services.AddSingleton<MaintenanceExpiry>();   // the wait page's mark ends after at most 30 minutes (section 15)
+        services.AddHostedService(sp => sp.GetRequiredService<MaintenanceExpiry>());
     }
 
     /// <summary>

@@ -13,7 +13,7 @@ public enum AppRound { Nothing, Applied, Blocked, Failed, Busy, Unreachable, Unk
 /// </summary>
 public sealed class AppApplier(AppStore store, ApplyEngine engine, IRevisionStore revisions, CertificateService? certificates, TimeProvider clock, ILogger<AppApplier> log) : BackgroundService
 {
-    public static readonly TimeSpan Coalesce = TimeSpan.FromSeconds(3), MinGap = TimeSpan.FromMinutes(1), RetryBlocked = TimeSpan.FromMinutes(1), RetryBusy = TimeSpan.FromSeconds(30);
+    public static readonly TimeSpan Coalesce = TimeSpan.FromSeconds(3), MinGap = TimeSpan.FromMinutes(1), RetryBlocked = TimeSpan.FromMinutes(1), RetryBusy = TimeSpan.FromSeconds(30), RetryBusyUrgent = TimeSpan.FromSeconds(2);
 
     private readonly SemaphoreSlim _poke = new(0);
     private int _pending;
@@ -42,16 +42,18 @@ public sealed class AppApplier(AppStore store, ApplyEngine engine, IRevisionStor
                 var poked = await _poke.WaitAsync(TimeSpan.FromHours(1), stop);
                 if (clock.GetUtcNow() - lastTrim >= TimeSpan.FromHours(1)) { lastTrim = clock.GetUtcNow(); await store.TrimAuditAsync(stop); }
                 if (!poked) continue;
-                if (!_urgent)
+                var urgent = _urgent;
+                if (!urgent)
                 {
-                    await Task.Delay(Coalesce, stop);
-                    if (lastApply + MinGap - clock.GetUtcNow() is { Ticks: > 0 } wait) await Task.Delay(wait, stop);
+                    await WaitUnlessUrgent(Coalesce, stop);
+                    if (lastApply + MinGap - clock.GetUtcNow() is { Ticks: > 0 } wait) await WaitUnlessUrgent(wait, stop);
                 }
+                urgent |= _urgent;   // an urgent poke that came while it waited
                 _urgent = false; Interlocked.Exchange(ref _pending, 0);
                 var round = await RunRoundAsync(stop);
                 if (round is AppRound.Applied or AppRound.Failed) lastApply = clock.GetUtcNow();
-                if (round is AppRound.Blocked or AppRound.Unreachable or AppRound.Unknown) Later(RetryBlocked, stop);
-                else if (round == AppRound.Busy) Later(RetryBusy, stop);
+                if (round is AppRound.Blocked or AppRound.Unreachable or AppRound.Unknown) Later(RetryBlocked, stop, false);
+                else if (round == AppRound.Busy) Later(urgent ? RetryBusyUrgent : RetryBusy, stop, urgent);   // the wait page is wanted before the app stops: an apply that is running is waited for in seconds
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { return; }
             catch (Exception e)
@@ -62,7 +64,14 @@ public sealed class AppApplier(AppStore store, ApplyEngine engine, IRevisionStor
         }
     }
 
-    private void Later(TimeSpan wait, CancellationToken stop) => _ = Task.Delay(wait, stop).ContinueWith(t => { if (t.IsCompletedSuccessfully) Poke(); }, TaskScheduler.Default);
+    private void Later(TimeSpan wait, CancellationToken stop, bool urgent = false) => _ = Task.Delay(wait, stop).ContinueWith(t => { if (t.IsCompletedSuccessfully) Poke(urgent); }, TaskScheduler.Default);
+
+    /// <summary>Waits as <see cref="Task.Delay(TimeSpan, CancellationToken)"/> does, but ends at once when an urgent poke (the wait page, a grant switched off) comes meanwhile.</summary>
+    private async Task WaitUnlessUrgent(TimeSpan span, CancellationToken stop)
+    {
+        var step = TimeSpan.FromMilliseconds(100);
+        for (var left = span; left > TimeSpan.Zero && !_urgent; left -= step) await Task.Delay(left < step ? left : step, stop);
+    }
 
     /// <summary>One round: what the apps asked since the live revision, applied as one revision. Public so a test can run it without the waiting.</summary>
     public async Task<AppRound> RunRoundAsync(CancellationToken ct)
@@ -79,24 +88,27 @@ public sealed class AppApplier(AppStore store, ApplyEngine engine, IRevisionStor
     private async Task<AppRound> RoundAsync(CancellationToken ct)
     {
         var rows = await store.AllAppRoutesAsync(ct);
-        if (rows.Count == 0) { _blocked = false; return AppRound.Nothing; }
+        var marks = await store.MarkedRoutesAsync(ct);   // the wait page (section 15): any route, the owner's too
         var live = await revisions.LiveAsync(ct);
         // an old revision has no settings snapshot, and the first read of a foreign proxy has no data of ours: nothing to build from, so nothing is applied until the owner's next apply
         var settings = live.RevisionId is { } id && !live.Adopt ? await revisions.SettingsAsync(id, ct) : null;
         var data = live.RevisionId is { } id2 && !live.Adopt ? await revisions.DataAsync(id2, ct) : null;
+        // nothing of any app and no wait page mark in the tables or in what runs: nothing to do
+        if (rows.Count == 0 && marks.Count == 0 && data?.Routes.Any(r => r.Maintenance) != true) { _blocked = false; return AppRound.Nothing; }
         // a row an app asked to delete that never went live goes at once (nothing to take out of the proxy)
         var dead = rows.Where(r => r.RemovalAsked && (data is null || data.Routes.All(x => x.Id != r.Route.Id))).Select(r => r.Route.Id).ToList();
         if (dead.Count > 0) { await store.DeleteRemovedAsync(dead, ct); rows = [.. rows.Where(r => !dead.Contains(r.Route.Id))]; }
-        if (rows.Count == 0) { _blocked = false; return AppRound.Nothing; }
-        if (settings is null || data is null) return Block(live.RevisionId, rows.Any(r => Pending(r)));
+        if (rows.Count == 0 && marks.Count == 0 && data?.Routes.Any(r => r.Maintenance) != true) { _blocked = false; return AppRound.Nothing; }
+        if (settings is null || data is null) return Block(live.RevisionId, rows.Any(r => Pending(r)) || marks.Count > 0);
 
         var grants = (await store.GrantsAsync(ct)).ToDictionary(g => g.Id);
-        var plan = AppApplyPlan.Build(data, rows, grants.ToDictionary(g => g.Key, g => g.Value.Enabled));
+        var plan = AppApplyPlan.Build(data, rows, grants.ToDictionary(g => g.Key, g => g.Value.Enabled), marks);
         if (plan.Collided.Count > 0) await store.FailAddedAsync(plan.Collided, AppReasons.NameUnavailable, ct);   // the owner took the name since the ask
-        if (plan.Items.Count == 0 && plan.RemovedRouteIds.Count == 0) { _blocked = false; return AppRound.Nothing; }
+        if (plan.Items.Count == 0 && plan.RemovedRouteIds.Count == 0 && (plan.Marks?.Count ?? 0) == 0) { _blocked = false; return AppRound.Nothing; }
 
-        var actor = string.Join(", ", plan.Items.Select(i => grants[i.GrantId].Label).Distinct()) + " (App)";
-        var reason = AppApplyPlan.Reason(plan.Items, grants.ToDictionary(g => g.Key, g => g.Value.Name));
+        // only wait page marks changed: the actor is the wait page itself (no app made a route change)
+        var actor = plan.Items.Count == 0 && plan.RemovedRouteIds.Count == 0 ? RevisionReason.Code("wait") : string.Join(", ", plan.Items.Select(i => grants[i.GrantId].Label).Distinct()) + " (App)";
+        var reason = AppApplyPlan.Reason(plan.Items, grants.ToDictionary(g => g.Key, g => g.Value.Name), plan.Marks);
         var result = await engine.ApplyAsync(new ApplyRequest(null, actor, reason, Snapshot: plan.Data, Kind: "app", Settings: settings, AfterSealed: _ => { certificates?.Trigger(); return Task.CompletedTask; },
             ExpectLiveRevision: live.RevisionId, KeepSecretFiles: true, Force: plan.Adopted is { Count: > 0 }), ct);   // a take-over is a history entry even when the proxy runs the same document
         if (!result.Ok)
