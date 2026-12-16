@@ -21,11 +21,7 @@ public sealed class NetcupClient : IDnsClient
     /// <summary>One lock per account (the provider's address and the customer number), not per row of this app: two rows that name the same account share it.</summary>
     private static string LockKey(DnsAccount a) => (a.Endpoint.Length > 0 ? a.Endpoint : DefaultEndpoint).ToLowerInvariant() + "|" + a.CustomerNumber;
 
-    private static Error Fail(string code) => new(ErrorKind.Failed, code, code switch
-    {
-        "dns.login_failed" => "The provider did not accept the login.", "dns.zone_not_found" => "The domain is not in this account.", "dns.rate_limited" => "The provider asks to slow down.",
-        "dns.endpoint_insecure" => "The provider's address must be https.", "dns.unreachable" => "The provider cannot be reached.", _ => "The provider answered with an error.",
-    });
+    private static Error Fail(string code) => DnsErrors.Fail(code);
 
     private sealed class Session(HttpClient http, DnsAccount account, string endpoint, string id) { public HttpClient Http = http; public DnsAccount Account = account; public string Endpoint = endpoint; public string Id = id; }
 

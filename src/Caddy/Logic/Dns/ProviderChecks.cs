@@ -21,7 +21,7 @@ public sealed class ProviderChecks(NpgsqlDataSource db, ProxyStore store, IDnsCl
     private async Task<DnsAccount?> AccountAsync(Guid providerId, CancellationToken ct)
     {
         if (await store.FindProviderAsync(providerId, ct) is not { } p || await store.SecretAsync(providerId, ct) is not { } secret) return null;
-        return new DnsAccount(providerId, p.CustomerNumber, p.Endpoint, secret.ApiKey, secret.ApiPassword, DevSetup.IsOn);
+        return new DnsAccount(providerId, p.CustomerNumber, p.Endpoint, secret.ApiKey, secret.ApiPassword, DevSetup.IsOn, p.Kind);
     }
 
     public async Task<ProviderTestResult?> TestAsync(Guid providerId, CancellationToken ct)

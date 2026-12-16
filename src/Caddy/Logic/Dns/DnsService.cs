@@ -64,7 +64,7 @@ public sealed class DnsService(NpgsqlDataSource db, ProxyStore store, IDnsClient
             return Error.Invalid("dns.in_parent_zone", "The records of this name are in the zone of the domain above it.");
         if (domain.DnsProviderId is not { } pid || await store.FindProviderAsync(pid, ct) is not { } provider) return Error.Invalid("dns.no_provider", "This domain has no DNS provider.");
         if (await store.SecretAsync(pid, ct) is not { } secret) return Error.Invalid("secrets.unreadable", "The stored secret cannot be read.");
-        return (new DnsAccount(pid, provider.CustomerNumber, provider.Endpoint, secret.ApiKey, secret.ApiPassword, await DevSetupAsync(ct)), domain);
+        return (new DnsAccount(pid, provider.CustomerNumber, provider.Endpoint, secret.ApiKey, secret.ApiPassword, await DevSetupAsync(ct), provider.Kind), domain);
     }
 
     private async Task<HashSet<string>> OwnedByJobsAsync(Guid domainId, CancellationToken ct) =>

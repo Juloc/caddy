@@ -6,11 +6,23 @@ namespace Caddy.Dns;
 /// <summary>One record as the provider keeps it. <see cref="Name"/> is "@" for the domain itself, else the part before the domain ("app", "*", "_dmarc").</summary>
 public sealed record DnsRecord(string? Id, string Name, string Type, int? Priority, string Destination);
 
-/// <summary>What the client needs to speak to one provider account (the secret is decrypted for one operation and not kept).</summary>
-public sealed record DnsAccount(Guid ProviderId, string CustomerNumber, string Endpoint, string ApiKey, string ApiPassword, bool AllowPlainHttp)
+/// <summary>The kinds of DNS provider account. netcup has a customer number, an API key and an API password; every other kind has one API token, which is kept in the key's place (the password stays empty).</summary>
+public static class DnsKinds
 {
-    /// <summary>A record prints all its fields; this one holds a key and a password, so it prints neither (a log line or an exception text must never carry them).</summary>
-    public override string ToString() => $"DnsAccount {{ ProviderId = {ProviderId}, CustomerNumber = {CustomerNumber}, Endpoint = {Endpoint}, ApiKey = ***, ApiPassword = *** }}";
+    public const string Netcup = "netcup", Cloudflare = "cloudflare", Desec = "desec", Hetzner = "hetzner", Ionos = "ionos";
+    public static readonly string[] All = [Netcup, Cloudflare, Desec, Hetzner, Ionos];
+    public static bool IsKnown(string? kind) => kind is not null && All.Contains(kind, StringComparer.Ordinal);
+    /// <summary>True for the kinds that have one API token and no customer number or password.</summary>
+    public static bool IsToken(string kind) => kind != Netcup;
+    /// <summary>What a form or a request that names no kind means: netcup, as it was before the other kinds.</summary>
+    public static string Normalize(string? kind) => string.IsNullOrEmpty(kind) ? Netcup : kind.ToLowerInvariant();
+}
+
+/// <summary>What the client needs to speak to one provider account (the secret is decrypted for one operation and not kept). For a token kind the token is <see cref="ApiKey"/>.</summary>
+public sealed record DnsAccount(Guid ProviderId, string CustomerNumber, string Endpoint, string ApiKey, string ApiPassword, bool AllowPlainHttp, string Kind = DnsKinds.Netcup)
+{
+    /// <summary>A record prints all its fields; this one holds a key and a password (or a token), so it prints none of them (a log line or an exception text must never carry them).</summary>
+    public override string ToString() => $"DnsAccount {{ ProviderId = {ProviderId}, Kind = {Kind}, CustomerNumber = {CustomerNumber}, Endpoint = {Endpoint}, ApiKey = ***, ApiPassword = *** }}";
 }
 
 public sealed record ZoneInfo(string Name, int? Ttl, string? Serial);
