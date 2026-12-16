@@ -893,6 +893,10 @@ The normal protection of every route is in front of it, unchanged: the guard (li
 
 The confirmation by the owner in the Docker app or JulOS, the catalog entry that carries the default reach and the choice of the gate, the DNS records for the new name (the domain's plan covers the certificate; a name outside a wildcard domain needs its record as ever), a statistics marker for refusals by the home network (the answer is a plain 403 in the access log), and the installer's own "home" definition per route. The learned owner addresses are not home addresses (see above).
 
+## 14. Route tools and a host with a sign-in
+
+The route tools of the AI (`docs/ROUTE-TOOLS.md`) stage changes in the draft and apply them with `apply_staged`. A **gated host** is a host with a route that is protected (sign-in) or has an access group. A staged set is **near a gate** (`GatedHosts.Touched`, pure) when a changed route sits on a gated host at any path (in the live data or in the saved data), when the change switches the sign-in off or takes the access group away, when a wildcard route covers a gated host, when a gated route is deleted, or when a domain that holds one changes. `apply_staged` then refuses with `route.needs_owner` and applies nothing; `apply_staged_with_approval` is the same apply, dangerous (never freed, each call goes to the owner's approval through the hub), with a preview that lists the changes in words and the gated hosts they touch. A set that is not near a gate applies as before.
+
 ## Open points: decided by the orchestrator (2026-11-24)
 
 1. **Reading the real installation: not yet.** The orchestrator asks the owner when milestone 1 runs against the test Caddy. Until then the import is built and tested against the fixture.
