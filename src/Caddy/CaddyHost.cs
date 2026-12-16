@@ -54,7 +54,7 @@ public static class CaddyHost
             new("/settings", "settings.title", "sliders", Permissions.Session, Foot: true),
         ],
         // the gate and the door of the apps are own doors: the proxy proves itself with the gate secret, an app with its key; the session cookie never counts there (SEC-07)
-        Doors = [GateEndpoints.Door, AppEndpoints.Door, Caddy.Tls.TlsAskEndpoints.Door],
+        Doors = [GateEndpoints.Door, AppEndpoints.Door, Caddy.Tls.TlsAskEndpoints.Door, Caddy.Acme.AcmeDnsEndpoints.Door],
         // warnings (a target that does not answer, a certificate in trouble) go through the base's outbox to the hub (CONTRACT-04) and the base's bell and push (SHELL-05): Logic/Notify/NotifyRound.cs
         SendsHubMessages = true,
         // the widget "Proxy status" for the desk and a phone's home (SHELL-04): a part of the app at /widgets/status (Pages/Widgets/StatusWidget.cs)
@@ -81,6 +81,7 @@ public static class CaddyHost
         app.MapGate();
         app.MapAppDoor();
         Caddy.Tls.TlsAskEndpoints.MapTlsAsk(app);
+        Caddy.Acme.AcmeDnsEndpoints.MapAcmeDns(app);
         Caddy.Live.CaddyLive.MapCaddyLive(app);   // the live streams of the overview and the live log, on the base's live channel (Live/CaddyLive.cs)
         // a committed write says "look again" to the live view of the proxy (it is rebuilt then, not per tick); an Execute service that writes through its own store says it with c.Wrote() (ProxyTouch)
         var live = app.Services.GetRequiredService<ProxyLive>();
@@ -111,6 +112,10 @@ public static class CaddyHost
         // TryAdd: a test that registered its own provider client (and address finder) before the app's registrations keeps it; a real start has none
         services.TryAddSingleton<IDnsClient>(sp => new LoggedDnsClient(new NetcupClient(), sp.GetRequiredService<ProviderCallLog>()));
         services.AddSingleton<DnsService>();
+        // the challenge records of every provider but Netcup are set by the app for the proxy (ARCHITECTURE.md, section 5): the door, its token (new at every start, written for the proxy) and the one service behind it
+        services.AddSingleton<AcmeDnsToken>();
+        services.AddSingleton(sp => new AcmeDnsService(sp.GetRequiredService<ISnapshotSource>(), sp.GetRequiredService<DnsService>().AccountAsync, sp.GetRequiredService<IDnsClient>(), sp.GetRequiredService<TimeProvider>()));
+        services.AddHostedService<AcmeDnsTokenWriter>();
         services.AddSingleton<SignIns>();
         services.AddSingleton<OwnerAddresses>();
         services.AddSingleton<BlockService>();

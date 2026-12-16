@@ -13,6 +13,12 @@ public static class ConfigBuilder
     public const string StagingCa = "https://acme-staging-v02.api.letsencrypt.org/directory";
     /// <summary>How long Caddy waits before it checks a new TXT record at Netcup, and how long it keeps checking (section 5; the old installation's values).</summary>
     public const string NetcupPropagationDelay = "10m", NetcupPropagationTimeout = "15m";
+    /// <summary>The one kind whose challenge records the proxy sets itself (its own Go module, with the keys in files). Every other kind is done by the app: the proxy's module "caddyapp" asks it (ARCHITECTURE.md, section 5).</summary>
+    public const string NetcupKind = "netcup";
+    /// <summary>The name of the proxy's module that asks the app (<c>caddy/appdns</c>).</summary>
+    public const string AppDnsModule = "caddyapp";
+    /// <summary>The wait for a TXT record that a provider API has set (the app answers after the provider took it): short, not the minutes of a name server that is slow to serve a new record.</summary>
+    public const string AppDnsPropagationDelay = "20s", AppDnsPropagationTimeout = "3m";
     /// <summary>How long an open WebSocket or stream of a proxy route lives on after an apply replaced the configuration it came through.</summary>
     public const string StreamCloseDelay = "1h";
     /// <summary>Whether a document names the canary server (a rollback target may not: nothing before the first apply, or an adopted configuration).</summary>
@@ -92,7 +98,7 @@ public static class ConfigBuilder
             ["admin"] = new JsonObject { ["listen"] = settings.AdminListen },
             ["apps"] = new JsonObject
             {
-                ["http"] = Http(routes, settings, boot ? settings.BootUpstream : null),
+                ["http"] = Http(routes, settings, boot ? settings.BootUpstream : null, AppDnsInUse(data)),
                 ["tls"] = Tls(domains.Values.ToList(), managed, data.Providers, settings, boot),
             },
             ["logging"] = Logging(settings),
@@ -127,9 +133,31 @@ public static class ConfigBuilder
         return [.. Managed(domains, routes).Values.SelectMany(x => x).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
     }
 
+    /// <summary>
+    /// The names the proxy gets a certificate for by the DNS challenge through the app: the names of the enabled domains that are proven by DNS with a provider other than Netcup, as the challenge sees them (a wildcard
+    /// "*.x" asks at the name "x"), with the domain row each belongs to. The door of the app sets a challenge record for these names and no others.
+    /// </summary>
+    public static IReadOnlyList<(DomainData Domain, string Name)> AppDnsNames(Snapshot data)
+    {
+        var domains = data.Domains.Where(d => d.Enabled).ToDictionary(d => d.Id);
+        var routes = data.Routes.Where(r => r.Enabled && domains.ContainsKey(r.DomainId)).Select(r => (Route: r, Domain: domains[r.DomainId])).ToList();
+        var result = new List<(DomainData, string)>();
+        foreach (var (id, names) in Managed(domains, routes))
+        {
+            var d = domains[id];
+            if (d.Challenge != "dns" || ProxyValidator.IsLocalName(d.Name) || data.Providers.FirstOrDefault(p => p.Id == d.DnsProviderId) is not { } provider || provider.Kind == NetcupKind) continue;
+            foreach (var n in names) result.Add((d, n.StartsWith("*.", StringComparison.Ordinal) ? n[2..] : n));
+        }
+        return [.. result.Distinct()];
+    }
+
     // ---------- http
 
-    private static JsonObject Http(List<(RouteData Route, DomainData Domain)> routes, ProxySettings settings, string? bootUpstream = null)
+    /// <summary>Whether some enabled domain is proven by DNS through a provider that the app speaks to (every kind but Netcup): then the challenge goes through the app's internal door.</summary>
+    private static bool AppDnsInUse(Snapshot data) =>
+        data.Domains.Any(d => d.Enabled && d.Challenge == "dns" && data.Providers.Any(p => p.Id == d.DnsProviderId && p.Kind != NetcupKind));
+
+    private static JsonObject Http(List<(RouteData Route, DomainData Domain)> routes, ProxySettings settings, string? bootUpstream = null, bool appDns = false)
     {
         var ordered = routes
             .Select(x => (x.Route, x.Domain, Host: ProxyValidator.HostOf(x.Domain, x.Route)))
@@ -148,6 +176,8 @@ public static class ConfigBuilder
         // and the door of the gate is not reachable from outside at all (the secret is the second line, not the only one)
         list.Add(new JsonObject { ["handle"] = new JsonArray(new JsonObject { ["handler"] = "headers", ["request"] = new JsonObject { ["delete"] = new JsonArray(GateHeaders.Select(h => (JsonNode)h).ToArray()) } }) });
         list.Add(new JsonObject { ["match"] = new JsonArray(new JsonObject { ["path"] = new JsonArray("/api/gate", "/api/gate/*") }), ["handle"] = new JsonArray(Static(404, "Not found")), ["terminal"] = true });
+        // the door the proxy's own module asks to set a challenge record (/api/acme) is for the internal network only: no host passes it from outside (the token is the second line); only when a provider needs it, so the document of the others stays as it was
+        if (appDns) list.Add(new JsonObject { ["match"] = new JsonArray(new JsonObject { ["path"] = new JsonArray(Caddy.Dns.AcmeDnsRules.Prefix, Caddy.Dns.AcmeDnsRules.Prefix + "/*") }), ["handle"] = new JsonArray(Static(404, "Not found")), ["terminal"] = true });
         // the door of the apps (/api/apps/v1) is this app's own: on a host whose route leads to this app it is not reachable from outside (the apps call the app on the internal network).
         // Other hosts pass /api/apps through to their upstream: another service (the hub) serves that path itself.
         foreach (var host in ordered.Where(x => IsThisApp(x.Route, settings)).Select(x => x.Host).Distinct(StringComparer.Ordinal))
@@ -578,22 +608,36 @@ public static class ConfigBuilder
         else if (settings.AcmeStaging) issuer["ca"] = StagingCa;
         if (dns is not null)
         {
-            // the secrets are not in the document: the module reads the files named by the placeholders (section 5)
-            var provider = new JsonObject
+            JsonObject challenge;
+            if (dns.Kind != NetcupKind)
             {
-                ["name"] = dns.Kind,
-                ["customer_number"] = dns.CustomerNumber,
-                ["api_key"] = "{env." + SecretName(dns.Id, "KEY") + "}",
-                ["api_password"] = "{env." + SecretName(dns.Id, "PASS") + "}",
-            };
-            if (dns.Endpoint.Length > 0) provider["endpoint"] = dns.Endpoint;
-            var challenge = new JsonObject { ["provider"] = provider };
-            // Netcup's name servers take minutes to serve a new TXT record; Caddy's default wait (2 minutes) ends before that and every order fails.
-            // The values the old installation used for years. Not for a development authority (AcmeDirectory), whose fake DNS answers at once.
-            if (dns.Kind == "netcup" && string.IsNullOrEmpty(settings.AcmeDirectory))
+                // the app owns the keys and does the DNS call (section 5): the module only asks the app's internal door with a token it reads from a file. No key, no token, no provider detail in the document
+                challenge = new JsonObject { ["provider"] = new JsonObject { ["name"] = AppDnsModule, ["endpoint"] = "http://" + settings.AppUpstream + Caddy.Dns.AcmeDnsRules.Path, ["secret_directory"] = settings.ProxySecretDirectory } };
+                if (string.IsNullOrEmpty(settings.AcmeDirectory))   // not for a development authority, whose fake DNS answers at once
+                {
+                    challenge["propagation_delay"] = AppDnsPropagationDelay;
+                    challenge["propagation_timeout"] = AppDnsPropagationTimeout;
+                }
+            }
+            else
             {
-                challenge["propagation_delay"] = NetcupPropagationDelay;
-                challenge["propagation_timeout"] = NetcupPropagationTimeout;
+                // the secrets are not in the document: the module reads the files named by the placeholders (section 5)
+                var provider = new JsonObject
+                {
+                    ["name"] = dns.Kind,
+                    ["customer_number"] = dns.CustomerNumber,
+                    ["api_key"] = "{env." + SecretName(dns.Id, "KEY") + "}",
+                    ["api_password"] = "{env." + SecretName(dns.Id, "PASS") + "}",
+                };
+                if (dns.Endpoint.Length > 0) provider["endpoint"] = dns.Endpoint;
+                challenge = new JsonObject { ["provider"] = provider };
+                // Netcup's name servers take minutes to serve a new TXT record; Caddy's default wait (2 minutes) ends before that and every order fails.
+                // The values the old installation used for years. Not for a development authority (AcmeDirectory), whose fake DNS answers at once.
+                if (string.IsNullOrEmpty(settings.AcmeDirectory))
+                {
+                    challenge["propagation_delay"] = NetcupPropagationDelay;
+                    challenge["propagation_timeout"] = NetcupPropagationTimeout;
+                }
             }
             issuer["challenges"] = new JsonObject { ["dns"] = challenge };
         }

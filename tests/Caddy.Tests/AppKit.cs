@@ -29,7 +29,7 @@ internal sealed class AppKit : IAsyncDisposable
     /// </summary>
     internal static readonly Type[] BackgroundWork =
     [
-        typeof(Caddy.Protection.ProtectionBackground), typeof(Caddy.Statistics.AccessLogReader), typeof(Caddy.Statistics.StatsMaintenance), typeof(Caddy.Dns.DdnsBackground),
+        typeof(Caddy.Protection.ProtectionBackground), typeof(Caddy.Statistics.AccessLogReader), typeof(Caddy.Statistics.StatsMaintenance), typeof(Caddy.Dns.DdnsBackground), typeof(Caddy.Dns.AcmeDnsTokenWriter),
         typeof(Caddy.Proxy.CertificateBackground), typeof(Caddy.Shield.ShieldApplier), typeof(Caddy.Shield.ShieldBackground), typeof(Caddy.Proxy.ProxyBackground), typeof(Caddy.Apps.AppApplier), typeof(Caddy.Apps.MaintenanceExpiry), typeof(Caddy.Live.MenuCountsBackground), typeof(Caddy.Notify.NotifyBackground),
     ];
 
