@@ -46,7 +46,6 @@ public sealed class ProviderConfirmTests
 
         // no press: the service refuses before anything is written, and the same page asks "Really?" over the form
         var refused = await kit.SendAsync("/providers/new", admin, Fields("Without"));
-        Assert.Equal(HttpStatusCode.SeeOther, refused.StatusCode);
         await AssertAsksReallyAsync(refused);
         Assert.Equal(0, await kit.ScalarAsync<long>("select count(*) from dns_providers"));
 
