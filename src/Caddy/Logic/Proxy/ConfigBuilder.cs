@@ -179,7 +179,7 @@ public static class ConfigBuilder
         foreach (var host in ordered.Where(x => IsThisApp(x.Route, settings)).Select(x => x.Host).Distinct(StringComparer.Ordinal))
             list.Add(new JsonObject { ["match"] = new JsonArray(new JsonObject { ["host"] = new JsonArray(host), ["path"] = new JsonArray("/api/apps", "/api/apps/*") }), ["handle"] = new JsonArray(Static(404, "Not found")), ["terminal"] = true });
         // the block lists and the country rules: before the gate's doors and every route of the owner (section 12)
-        foreach (var shieldRoute in ShieldRoutes(settings.Shield, AbroadExceptions(ordered.Select(x => (x.Route, x.Host))), settings.Gateways)) list.Add(shieldRoute);
+        foreach (var shieldRoute in ShieldRoutes(settings.Shield, AbroadExceptions(ordered.Select(x => (x.Route, x.Host))), settings.Gateways, WorldHosts(ordered.Select(x => (x.Route, x.Host))))) list.Add(shieldRoute);
         foreach (var host in ordered.Where(x => x.Route.Protected).Select(x => x.Host).Distinct(StringComparer.Ordinal)) foreach (var gateRoute in GateRoutes(host, settings)) list.Add(gateRoute);
         var home = HomeRanges(settings);
         foreach (var (r, _, host) in ordered)
@@ -282,13 +282,17 @@ public static class ConfigBuilder
         [.. routes.Where(x => x.Route.AbroadPath is { Length: > 0 } && !x.Route.HomeOnly).Select(x => (x.Host, Path: x.Route.AbroadPath!)).Distinct()
             .OrderBy(x => x.Host, StringComparer.Ordinal).ThenBy(x => x.Path, StringComparer.Ordinal)];
 
+    /// <summary>The hosts reachable from every country (section 12): the host of each route marked world (a home-only route never counts), sorted and without doubles.</summary>
+    internal static IReadOnlyList<string> WorldHosts(IEnumerable<(RouteData Route, string Host)> routes) =>
+        [.. routes.Where(x => x.Route.World && !x.Route.HomeOnly).Select(x => x.Host).Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal)];
+
     /// <summary>
     /// The routes of the block lists and the country rules (section 12), in Caddy's own matcher: blocked is "in the ranges and not in the never-set", or in allow mode
     /// "not in the allowed ranges and not in the never-set". None when nothing is on. The block list refusal comes first and has no exception. The country refusal (both modes) has one more set
     /// in its "not" for each of <paramref name="abroad"/>: the host, the exact path and the method POST, so a POST to exactly that host and path is not refused by country (the sets of a "not" are ORed:
     /// it is true when none of them matches); a GET, another path or another host still is.
     /// </summary>
-    internal static IEnumerable<JsonObject> ShieldRoutes(Caddy.Shield.Shield? s, IReadOnlyList<(string Host, string Path)>? abroad = null, IReadOnlyList<string>? gateways = null)
+    internal static IEnumerable<JsonObject> ShieldRoutes(Caddy.Shield.Shield? s, IReadOnlyList<(string Host, string Path)>? abroad = null, IReadOnlyList<string>? gateways = null, IReadOnlyList<string>? world = null)
     {
         if (s is null) yield break;
         var never = Caddy.Shield.Nets.NeverAlways.Concat(GatewayEntries.Without(s.Never, gateways)).Distinct(StringComparer.Ordinal).ToArray();
@@ -300,6 +304,7 @@ public static class ConfigBuilder
         if (!s.CountriesActive) yield break;
         JsonArray AbroadSets(JsonArray sets)
         {
+            foreach (var h in world ?? []) sets.Add(new JsonObject { ["host"] = new JsonArray(h) });
             foreach (var x in abroad ?? []) sets.Add(new JsonObject { ["host"] = new JsonArray(x.Host), ["path"] = new JsonArray(x.Path), ["method"] = new JsonArray("POST") });
             return sets;
         }
@@ -310,7 +315,7 @@ public static class ConfigBuilder
             var match = new JsonArray(first);
             if (gateways is not { Count: > 0 }) return match;
             var gate = Ranges(gateways);
-            if (abroad is { Count: > 0 }) gate["not"] = AbroadSets(new JsonArray());
+            if (abroad is { Count: > 0 } || world is { Count: > 0 }) gate["not"] = AbroadSets(new JsonArray());
             match.Add(gate);
             return match;
         }

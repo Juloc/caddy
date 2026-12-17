@@ -26,7 +26,8 @@ public sealed record RouteData(
     bool HomeOnly = false,   // section 13: a client outside the home network is answered 403 before anything else
     string? AbroadPath = null,   // section 12: one exact path where only a POST skips the country rule (a signed webhook); null = none
     bool Maintenance = false,   // section 15: the wait page stands in for an upstream that fails (set by the door of the apps, from routes.maintenance_until)
-    string? MaintenanceDetails = null);   // section 15: the https address the wait page links as "Details"; null = no link
+    string? MaintenanceDetails = null,   // section 15: the https address the wait page links as "Details"; null = no link
+    bool World = false);   // section 12: the whole host skips the country rule
 
 /// <summary>The wanted state at one moment: what a revision stores as its data, and the whole input of the pure builder.</summary>
 public sealed record Snapshot(IReadOnlyList<ProviderData> Providers, IReadOnlyList<DomainData> Domains, IReadOnlyList<RouteData> Routes);

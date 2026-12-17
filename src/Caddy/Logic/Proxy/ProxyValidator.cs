@@ -169,6 +169,7 @@ public static partial class ProxyValidator
         else if (HostOf(d, r).Length > MaxHost) v.Fail(prefix + "label", Validator.TooLong);
         if (!IsPathPrefix(r.PathPrefix)) v.Fail(prefix + "pathPrefix", "route.path_invalid");
         if (r.AbroadPath is not null) CheckAbroadPath(r, v, prefix);
+        if (r.World && r.HomeOnly) v.Fail(prefix + "world", "route.world_home");   // a home-only route is closed to everyone outside the home network: nothing to open
         if (!RouteKinds.All.Contains(r.Kind)) { v.Fail(prefix + "kind", Validator.NotValid); return; }
         if (r.CertSource is not ("inherit" or "wildcard" or "own")) v.Fail(prefix + "certSource", Validator.NotValid);
         else if (IsRouteLabel(r.Label) && ResolveCertificate(d, r).ErrorCode is { } cert) v.Fail(prefix + "certSource", cert);

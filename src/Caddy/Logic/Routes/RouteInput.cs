@@ -23,7 +23,7 @@ internal static class RouteInput
             kind == RouteKinds.Redirect ? b.RedirectTarget?.Trim() : null, kind == RouteKinds.Redirect && (b.RedirectPermanent ?? false),
             kind == RouteKinds.Custom ? b.CustomText : null, kind == RouteKinds.Custom ? adapted : null,
             kind == RouteKinds.Answer ? b.AnswerStatus : null, kind == RouteKinds.Answer ? b.AnswerBody ?? "" : null,
-            v.OptionalText("note", b.Note, 500), b.Protected ?? false, HomeOnly: homeOnly, AbroadPath: string.IsNullOrWhiteSpace(b.AbroadPath) ? null : b.AbroadPath.Trim());
+            v.OptionalText("note", b.Note, 500), b.Protected ?? false, HomeOnly: homeOnly, AbroadPath: string.IsNullOrWhiteSpace(b.AbroadPath) ? null : b.AbroadPath.Trim(), World: b.World ?? false);
         ProxyValidator.CheckRoute(route, domain, v);
         return v.Error is { } e ? (null, e) : (route, null);
     }
