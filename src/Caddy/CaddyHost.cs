@@ -36,6 +36,8 @@ public static class CaddyHost
         Icon = "shield",
         AccentColor = "#1f1f1f",                          // the same colour as --accent-color in Assets/app.css (COLOR-01)
         Embeddable = true,                                // only the connected, switched-on hub may show Caddy in its desk window (base decisions 464 and 467); without a linked hub nothing changes
+        // the hub's AI app may call the tools ([Tool] services, docs/ROUTE-TOOLS.md) as one person, once an administrator has connected it; the scope is the only wiring
+        Connect = new ConnectOptions { Scopes = [ConnectScope.Tools] },
         Start = "/overview",                              // the overview is the start page; "/" leads to it (Pages/StartPage.cs)
         Roles = [new AppRole(Roles.Admin, new Localized("Administrator", "Administration"))],
         Migrations = [Migrations],
