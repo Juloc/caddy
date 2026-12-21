@@ -148,8 +148,8 @@ internal sealed class StatsViewBody(StatsView v, ReaderLine? reader, StatsParams
                 var rank = r;
                 title = new MonoText(new Markup((ref Html w) =>
                 {
-                    if (rank.HostLink is not null) { w.Open(Tag.A); w.Set(Attr.Href, p.Href(host: rank.HostLink)); w.Text(rank.HostLink); w.Close(Tag.A); }
-                    w.Text(rank.Name);
+                    if (rank.HostLink is not null) { w.Open(Tag.A); w.Set(Attr.Href, p.Href(host: rank.HostLink)); new AddressText(rank.HostLink).Write(ref w); w.Close(Tag.A); }
+                    new AddressText(rank.Name).Write(ref w);
                 }));
             }
             var shown = r;

@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Net;
 using Base.Data;
 using Base.Ui;
@@ -118,6 +119,22 @@ public class RoutePageTests
         await kit.Data.ExecAsync("update routes set kind = 'redirect', redirect_target = 'https://blog.example.org{uri}', redirect_permanent = true where id = $1", default, id);
         var html = (await kit.VisitAsync("/routes", admin)).Html;
         Assert.Contains("<span class=\"mono\">301 → https://blog.example.org{uri}</span>", html.Replace("<wbr>", ""));                // the whole target stands in one piece of fixed-width text; it may break at its dots and slashes
+    }
+
+    /// <summary>A field shown only for a choice must have a control that marks that choice; without one nobody can ever reach the field (the switch "HTTPS to the target" once did not).</summary>
+    [Theory]
+    [InlineData("/routes/new", "upstreamTlsSkipVerify")]
+    [InlineData("/apps/new", "upstreamHost")]
+    public async Task Every_field_that_is_shown_for_a_choice_can_be_reached(string path, string field)
+    {
+        await using var kit = await AppKit.StartAsync();
+        var admin = await kit.AdminAsync();
+        await kit.DomainAsync("example.com");
+        var html = (await kit.VisitAsync(path, admin)).Html;
+        Assert.Contains("name=\"" + field + "\"", html);
+        var marked = Regex.Matches(html, "data-on=\"([a-p ]+)\"").SelectMany(m => m.Groups[1].Value.Split(' ')).ToHashSet();
+        var asked = Regex.Matches(html, "data-if=\"([a-p ]+)\"").SelectMany(m => m.Groups[1].Value.Split(' ')).ToHashSet();
+        Assert.NotEmpty(asked); Assert.Subset(marked, asked);
     }
 
     [Fact]

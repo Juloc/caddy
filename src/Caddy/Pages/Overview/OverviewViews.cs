@@ -27,16 +27,13 @@ internal sealed class OverviewHead(ProxyLiveView view, bool canApply, int down =
         else if (s.PendingChanges > 0 || s.Drift || s.ConfigBehind || expiring > 0 || down > 0) { kind = "warn"; var plain = s.PendingChanges == 0 && !s.Drift && !s.ConfigBehind; icon = plain && expiring > 0 ? Ic.Clock : plain && down > 0 ? Ic.Alert : Ic.Refresh; }
         else if (s.LiveRevisionId is null && view.Routes == 0) { kind = "accent"; icon = "spark"; }
         else { kind = "ok"; icon = Ic.CheckCircle; }
-        // the words on the left, the step at the right (a phone gives the words what is left of the row)
         var text = new Piece((ref Html w) =>
         {
-            w.Open(Tag.Div); w.Class("grow"u8);
             w.Open(Tag.Strong); Title(ref w, s, expiring); w.Close(Tag.Strong);
             w.Open(Tag.Div); Sub(ref w, s, expiring); w.Close(Tag.Div);
-            w.Close(Tag.Div);
-            Actions(ref w, s, expiring);
         });
-        new Notice(kind, new El(Tag.Div, text).Class("cluster")) { IconName = icon }.Write(ref h);
+        // the step stands under the words, as in every notice of the base
+        new Notice(kind, text, new Piece((ref Html w) => Actions(ref w, s, expiring))) { IconName = icon }.Write(ref h);
     }
 
     private void Title(ref Html h, ProxyStatus s, int expiring)

@@ -76,12 +76,14 @@ public sealed class CertificatesPage(ReadAllCertificates read, CheckCertificates
     public override void Define(PageBody page)
     {
         page.Title("nav.domains").Sub("dm.sub");
-        if (_canCheck) page.Add(new ActionBar(null, null, new PostButton(_domain is null ? "/certificates" : "/certificates?domain=" + Uri.EscapeDataString(_domain), "cert.check") { Kind = ButtonKind.Tonal, Mini = false, IconName = Ic.Refresh, Name = "do", Value = "check" }));
+        // the one action of the page: a button with its words in the page's bar, sent by the form at the end
+        if (_canCheck) page.Add(new ActionBar(null, null, new Button("cert.check", ButtonKind.Primary) { FormId = "check-form", IconName = Ic.Refresh }));
         page.Add(new Tabs("dm.tabs", new NavLink("/domains", "nav.domains"), new NavLink("/certificates", "cert.title", true)));
         page.Add(RoutesPendingPart.Bar());   // the same head as the tab Domains, so the page does not jump between the tabs
         if (_data.Domains is { Count: > 1 }) page.Add(new DomainFilter(_data.Domains, _domain));
         var keep = _domain is null ? "" : "&domain=" + Uri.EscapeDataString(_domain);
         page.Add(new Table<CertificateLine>(_data.Lines, Columns(_data.AnyAttempt), "cert.none") { LabelKey = "cert.title", Empty = new EmptyState(Ic.Lock, "cert.none.title", "cert.none"), Foot = new Pager(_data.Next is { } next ? "/certificates?after=" + next + keep : null) });
+        if (_canCheck) page.Add(new Form(_domain is null ? "/certificates" : "/certificates?domain=" + Uri.EscapeDataString(_domain), new HiddenField("do", "check")) { Id = "check-form", Layout = "" });     // last on the page: it holds no field, so it takes no room above the list
     }
 }
 
