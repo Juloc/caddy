@@ -96,7 +96,7 @@ public sealed class ProvidersPage(ReadProviderList read) : Page
             }
             calls = new RowList(rows);
         }
-        new PanelRow((5, new Card("pv.account", new Facts([.. facts]))), (7, new Card("pv.calls", calls))).Write(ref h);
+        new El(Tag.Div, new Card("pv.account", new Facts([.. facts])), new Card("pv.calls", calls)).Class("stack").Write(ref h);
     }
 
     public override void Define(PageBody page)
