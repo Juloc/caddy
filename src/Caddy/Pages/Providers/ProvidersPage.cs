@@ -71,7 +71,7 @@ public sealed class ProvidersPage(ReadProviderList read) : Page
         return "pv.failed";
     }
 
-    private static void Detail(ref Html h, ProviderRow r)
+    internal static void Detail(ref Html h, ProviderRow r)
     {
         var facts = new List<(string, IComponent)>
         {
