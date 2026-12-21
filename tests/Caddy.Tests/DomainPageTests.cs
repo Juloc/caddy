@@ -124,7 +124,7 @@ public sealed class DomainPageTests
         Assert.Contains("<h1", html);
         Assert.Contains("example.com", html);
         Assert.Contains($"href=\"/domains/{id}/edit\"", html);                                    // "Edit" is in the head, once, whatever the section
-        Assert.Contains("*.os.example.com", html);                                                // the extra wildcard is a fact of the head
+        Assert.Contains("*.os.example.com", html.Replace("<wbr>", ""));                           // the extra wildcard is a fact of the head
         Assert.Contains("DDNS 198.51.100.7", html);
         foreach (var section in new[] { "dns", "certs", "ddns", "routes" }) Assert.Contains($"id=\"{section}\"", html);
         Assert.Contains("href=\"/certificates?domain=example.com\"", html);                      // the certificates are on the list, not shown twice

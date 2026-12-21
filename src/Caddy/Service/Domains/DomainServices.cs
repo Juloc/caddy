@@ -10,8 +10,13 @@ namespace Caddy.Services;
 // The domains, written the way 1.0 wants it (the pages of group A): a read is a read service on the request's one read connection with all its statements in ONE trip, a change is a write service in a transaction of its own. The statements are
 // the ones of the 0.x store (ProxyStore keeps its copies for the background services and the apply). A call to the proxy or to a provider is never in here: the certificate check and the DDNS preview are Execute services in ProxyServices.cs and DnsServices.cs.
 
-/// <summary>One row of the list of domains: the domain, the label of its provider, how many routes and jobs it has, and the certificate of it that runs out first.</summary>
-public sealed record DomainRow(DomainData Domain, string? ProviderLabel, int Routes, int Jobs, CertificateRow? Soonest);
+/// <summary>
+/// One row of the list of domains: the domain, the label of its provider, how many routes and jobs it has, the certificate of it that runs out first, how many of its targets do not answer, and its first hosts with the state of their targets.
+/// </summary>
+public sealed record DomainRow(DomainData Domain, string? ProviderLabel, int Routes, int Jobs, CertificateRow? Soonest, int Down = 0, IReadOnlyList<DomainHost>? Hosts = null);
+
+/// <summary>One host of a domain in the list of domains: the route behind it, its label (empty for the domain itself) and path, and whether its target answers.</summary>
+public sealed record DomainHost(Guid RouteId, string Label, string Path, TargetStatus Target);
 
 public sealed record DomainList(Page<DomainRow> Domains);
 
@@ -101,9 +106,12 @@ internal sealed class HeadQuery
 
 /// <summary>The list of domains by name, twenty-five to a page: each row with the label of its provider, its routes, its jobs and the certificate of it that runs out first. All of it in ONE trip, none per row.</summary>
 [Tool(Main = true)]
-public sealed class ReadDomainList(TimeProvider clock) : Service<PageIn, DomainList>
+public sealed class ReadDomainList(TimeProvider clock, TargetView targets) : Service<PageIn, DomainList>
 {
     public override ServiceInfo Info => new(Op.Read, "proxy.read");
+
+    /// <summary>The hosts a domain shows in the list; the rest is on its own page and in the list of routes.</summary>
+    public const int HostsShown = 5;
 
     private const string Ids = "select id from domains where $1::text is null or name > $1 order by name limit $2";
 
@@ -114,7 +122,13 @@ public sealed class ReadDomainList(TimeProvider clock) : Service<PageIn, DomainL
         object?[] args = [after, page.Limit + 1];
         var batch = c.Sql.Batch();
         var domains = batch.Add($"select {DomainQueries.Columns}, p.label from domains d left join dns_providers p on p.id = d.dns_provider_id where d.id in ({Ids}) order by d.name", r => (DomainQueries.Domain(r), r.TextOrNull(8)), args);
-        var routes = batch.Add($"select domain_id, count(*) from routes where domain_id in ({Ids}) group by domain_id", r => (r.GetGuid(0), (int)r.GetInt64(1)), args);
+        // the counts and the first hosts of each domain are one statement: the domain itself, then its subdomains by name; which targets do not answer is known in memory, its ids go in
+        var routes = batch.Add($"select domain_id, count(*), count(*) filter (where enabled and id = any($3::uuid[])) from routes where domain_id in ({Ids}) group by domain_id", r => (r.GetGuid(0), ((int)r.GetInt64(1), (int)r.GetInt64(2))), [.. args, targets.DownIds().ToArray()]);
+        var hosts = batch.Add($"""
+            select {ProxyStore.RouteColumns} from (
+              select r.*, row_number() over (partition by r.domain_id order by r.label <> '', r.label = '*', r.label, r.path_prefix, r.position, r.id) as n from routes r where r.domain_id in ({Ids})) x
+            where n <= {HostsShown} order by domain_id, n
+            """, ProxyStore.ReadRoute, args);
         var jobs = batch.Add($"select domain_id, count(*) from ddns_jobs where domain_id in ({Ids}) group by domain_id", r => (r.GetGuid(0), (int)r.GetInt64(1)), args);
         var certs = batch.Add($"select {DomainQueries.CertColumns} from certificate_checks c where exists (select 1 from domains d where d.id in ({Ids}) and (c.subject = d.name or right(c.subject, length(d.name) + 1) = '.' || d.name))", DomainQueries.Cert, args);
         var settings = batch.Add(DomainQueries.SettingsSql, DomainQueries.Setting);
@@ -123,8 +137,11 @@ public sealed class ReadDomainList(TimeProvider clock) : Service<PageIn, DomainL
         var (warn, critical) = DomainQueries.Days(settings.Items);
         var rows = certs.Items.Select(x => DomainQueries.Row(x, now, warn, critical)).ToList();
         var routeCount = routes.Items.ToDictionary(x => x.Item1, x => x.Item2);
+        var hostsOf = hosts.Items.ToLookup(x => x.DomainId);
+        DomainHost[] First(DomainData d) => [.. hostsOf[d.Id].Select(x => new DomainHost(x.Id, x.Label, x.PathPrefix, targets.Of(x, x.Label.Length == 0 ? d.Name : x.Label + "." + d.Name, d.Enabled)))];
         var jobCount = jobs.Items.ToDictionary(x => x.Item1, x => x.Item2);
-        var list = domains.Items.Select(d => new DomainRow(d.Item1, d.Item2, routeCount.GetValueOrDefault(d.Item1.Id), jobCount.GetValueOrDefault(d.Item1.Id), DomainQueries.Soonest(rows.Where(r => DomainQueries.Under(d.Item1.Name, r.Subject))))).ToList();
+        var list = domains.Items.Select(d => new DomainRow(d.Item1, d.Item2, routeCount.GetValueOrDefault(d.Item1.Id).Item1, jobCount.GetValueOrDefault(d.Item1.Id), DomainQueries.Soonest(rows.Where(r => DomainQueries.Under(d.Item1.Name, r.Subject))),
+            routeCount.GetValueOrDefault(d.Item1.Id).Item2, First(d.Item1))).ToList();
         return new DomainList(Page<DomainRow>.From(list, page.Limit, r => Cursor.Encode(r.Domain.Name)));
     }
 }

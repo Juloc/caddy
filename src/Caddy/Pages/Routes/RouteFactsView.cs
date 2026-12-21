@@ -14,7 +14,7 @@ internal static class RouteFactsView
     {
         var rows = new List<(string, IComponent)>
         {
-            ("rt.col.health", new Piece((ref Html h) => Health.Write(ref h, n.Target, h.Context.Now, true))),
+            ("rt.col.health", new Piece((ref Html h) => Health.Write(ref h, n.Target, h.Context.Now))),
             ("rt.col.state", new Piece((ref Html h) => RoutesPage.State(ref h, n))),
         };
         if (n.Route?.AbroadPath is { Length: > 0 } abroad)

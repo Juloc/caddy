@@ -62,7 +62,7 @@ public class RoutePageTests
         var (response, html) = await kit.VisitAsync("/routes", admin);
         PageKit.Dump("routes", html);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Contains("<h1 class=\"page-title\">Routes</h1>", html);
+        Assert.DoesNotContain("page-title", html); Assert.Contains("<title>Routes", html);               // no heading takes room; the tab of the browser still names the page
         // a block for every domain, with its number of routes, its switch (a small form that posts the opposite) and its add button; a domain that is off is grey
         Assert.Contains("<span class=\"t-gname\">example.com</span><span class=\"t-gcount\">7</span>", html);
         Assert.Contains("<span class=\"t-gname\">example.net</span><span class=\"t-gcount\">0</span>", html);
@@ -119,6 +119,33 @@ public class RoutePageTests
         await kit.Data.ExecAsync("update routes set kind = 'redirect', redirect_target = 'https://blog.example.org{uri}', redirect_permanent = true where id = $1", default, id);
         var html = (await kit.VisitAsync("/routes", admin)).Html;
         Assert.Contains("<span class=\"mono\">301 → https://blog.example.org{uri}</span>", html.Replace("<wbr>", ""));                // the whole target stands in one piece of fixed-width text; it may break at its dots and slashes
+    }
+
+    /// <summary>The levels of a domain: a path stands under its host, a host under the nearest host above it that has a route; without one it stays at the first level with its whole label.</summary>
+    [Fact]
+    public void The_routes_of_a_domain_stand_in_levels()
+    {
+        var domain = new RouteDomain(Guid.NewGuid(), "example.com", true, 8);
+        RouteListRow Row(string label, string path = "/") => new(domain, new Caddy.Proxy.RouteData(Guid.NewGuid(), domain.Id, label, path, "proxy", 0, true, "inherit", "up", 80, false, false, true, null, false, null, null, null, null), null, false, null, null);
+        var top = RoutesPage.Tree(domain, [Row(""), Row("", "/api"), Row("os"), Row("nas.os"), Row("nas.os", "/admin"), Row("a.b"), Row("lost", "/x")], 21);
+        Assert.Equal(["example.com", "os", "a.b", "lost"], top.Select(n => n.Own));
+        Assert.Equal("/api", Assert.Single(top[0].Kids!).Route!.PathPrefix);
+        var nas = Assert.Single(top[1].Kids!); Assert.Equal(("nas", "nas.os.example.com"), (nas.Own, nas.Host));
+        Assert.Equal("/admin", Assert.Single(nas.Kids!).Route!.PathPrefix);
+        Assert.Null(top[2].Kids); Assert.Null(top[3].Kids);
+    }
+
+    /// <summary>Every state of a target is the same kind of tag in the list: none is plain text, none is missing.</summary>
+    [Theory]
+    [InlineData(Caddy.Proxy.TargetState.Answers)] [InlineData(Caddy.Proxy.TargetState.Errors)] [InlineData(Caddy.Proxy.TargetState.Down)] [InlineData(Caddy.Proxy.TargetState.Unknown)]
+    [InlineData(Caddy.Proxy.TargetState.Redirect)] [InlineData(Caddy.Proxy.TargetState.Fixed)] [InlineData(Caddy.Proxy.TargetState.Custom)] [InlineData(Caddy.Proxy.TargetState.Off)]
+    public void Every_state_of_a_target_is_a_tag(Caddy.Proxy.TargetState state)
+    {
+        var buffer = new System.Buffers.ArrayBufferWriter<byte>();
+        var h = new Html(buffer, Texts.Load(typeof(Page).Assembly, typeof(CaddyHost).Assembly)["en"]);
+        Health.Tag(ref h, new Caddy.Proxy.TargetStatus(state));
+        var html = System.Text.Encoding.UTF8.GetString(buffer.WrittenSpan).Trim();
+        Assert.Matches("^<span class=\"badge [a-z]+ fixed\"><svg.*</svg>[^<]+</span>$", html);
     }
 
     /// <summary>A field shown only for a choice must have a control that marks that choice; without one nobody can ever reach the field (the switch "HTTPS to the target" once did not).</summary>

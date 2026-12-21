@@ -20,6 +20,17 @@ internal sealed class RouteNode(string kind, RouteDomain domain, string label, R
     public int? CertDays { get; } = certDays;
 
     public string Host => Label.Length == 0 ? Domain.Name : Label + "." + Domain.Name;
+
+    /// <summary>The rows under this one: the paths of the host, and the hosts below it (<c>nas.os</c> under <c>os</c>). Null when there are none.</summary>
+    public List<RouteNode>? Kids { get; private set; }
+
+    /// <summary>The label of the row this one stands under; null at the first level.</summary>
+    public string? Under { get; private set; }
+
+    /// <summary>What names the row at its level: the part of the host the row above does not say yet ("docs", "nas"), or the domain itself.</summary>
+    public string Own => Label.Length == 0 ? Domain.Name : Under is { Length: > 0 } up && Label.EndsWith("." + up, StringComparison.Ordinal) ? Label[..^(up.Length + 1)] : Label;
+
+    public void Add(RouteNode kid) { kid.Under = Label; (Kids ??= []).Add(kid); }
 }
 
 /// <summary>
@@ -40,7 +51,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
     private static readonly Column<RouteNode>[] Columns =
     [
         new("rt.col.host", static (ref Html h, RouteNode n) => Host(ref h, n)) { Link = static (ref Html h, RouteNode n) => EditLink(ref h, n), Wrap = true },
-        new("rt.col.health", static (ref Html h, RouteNode n) => Health.Write(ref h, n.Target, h.Context.Now, false)) { From = ColumnFrom.M, State = true, Wrap = true },
+        new("rt.col.health", static (ref Html h, RouteNode n) => Health.Write(ref h, n.Target, h.Context.Now)) { From = ColumnFrom.M, State = true, Wrap = true },
         new("rt.col.target", static (ref Html h, RouteNode n) => Target(ref h, n)) { Width = ColumnWidth.Medium, OwnLine = true, Wrap = true },
         new("rt.col.state", static (ref Html h, RouteNode n) => ListState(ref h, n)) { State = true, From = ColumnFrom.L },
         new("rt.col.protect", static (ref Html h, RouteNode n) => Protection(ref h, n)) { PhoneHide = true, From = ColumnFrom.Xl, Width = ColumnWidth.Narrow },
@@ -59,11 +70,11 @@ public sealed class RoutesPage(ReadRoutes read) : Page
         var result = await c.Run(read, new RouteListQuery(_q, _filter, _after));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _list = result.Value;
-        _groups = Groups(_list, _after is not null, _canWrite, _here);
+        _groups = Groups(_list, _canWrite, _here);
     }
 
     /// <summary>The rows of the page, in the order the statement gave them (a domain after a domain, a host after its paths), as the blocks of the table with their trees.</summary>
-    private static List<TableGroup<RouteNode>> Groups(RouteList list, bool continued, bool canWrite, string here)
+    private static List<TableGroup<RouteNode>> Groups(RouteList list, bool canWrite, string here)
     {
         var groups = new List<TableGroup<RouteNode>>();
         for (var i = 0; i < list.Rows.Count;)
@@ -71,7 +82,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
             var domain = list.Rows[i].Domain;
             var rows = new List<RouteListRow>();
             while (i < list.Rows.Count && list.Rows[i].Domain.Id == domain.Id) rows.Add(list.Rows[i++]);
-            var top = Tree(domain, rows, continued && groups.Count == 0, list.WarnDays);
+            var top = Tree(domain, rows, list.WarnDays);
             groups.Add(new TableGroup<RouteNode>(domain.Name, top)
             {
                 Count = domain.Routes,
@@ -83,16 +94,30 @@ public sealed class RoutesPage(ReadRoutes read) : Page
         return groups;
     }
 
-    /// <summary>The routes of a domain as one flat list, in the order the statement gave them (a host, then its paths, then its subdomains): one level under the domain's head (UI-21).</summary>
-    private static List<RouteNode> Tree(RouteDomain domain, List<RouteListRow> rows, bool continued, int warnDays)
+    /// <summary>
+    /// The routes of a domain as levels (UI-21), in the order the statement gave them (a host, then its paths, then its subdomains): a path stands under its host, a host under the nearest host above it that has a route on this page
+    /// (<c>nas.os</c> under <c>os</c>). A row whose host above is not here (it has no route, or stands on the page before) stays at the first level with its whole label.
+    /// </summary>
+    internal static List<RouteNode> Tree(RouteDomain domain, IReadOnlyList<RouteListRow> rows, int warnDays)
     {
-        var list = new List<RouteNode>(rows.Count);
+        var top = new List<RouteNode>(rows.Count);
+        var hosts = new Dictionary<string, RouteNode>(StringComparer.Ordinal);
         foreach (var row in rows)
         {
             if (row.Route is not { } r) continue;
-            list.Add(new RouteNode(r.PathPrefix == "/" ? "host" : "path", domain, r.Label, r, row.MadeByLabel, row.Pending, RoutePending.MarkedDays(row.CertDays, warnDays), row.Target));   // a certificate is marked from the days the settings say
+            var host = r.PathPrefix == "/";
+            var node = new RouteNode(host ? "host" : "path", domain, r.Label, r, row.MadeByLabel, row.Pending, RoutePending.MarkedDays(row.CertDays, warnDays), row.Target);   // a certificate is marked from the days the settings say
+            RouteNode? above = null;
+            if (host)
+            {
+                hosts.TryAdd(r.Label, node);
+                // the domain's own host is not a row above its subdomains: the domain's head is
+                for (var dot = r.Label.IndexOf('.'); dot >= 0 && above is null; dot = r.Label.IndexOf('.', dot + 1)) hosts.TryGetValue(r.Label[(dot + 1)..], out above);
+            }
+            else hosts.TryGetValue(r.Label, out above);
+            if (above is null) top.Add(node); else above.Add(node);
         }
-        return list;
+        return top;
     }
 
     // ---------- the cells
@@ -100,7 +125,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
 
     private static void EditLink(ref Html h, RouteNode n) => h.SetUrl(Attr.Href, "/routes/", n.Route!.Id);
 
-    /// <summary>The name of a route on one line (it ends in dots when it is long, the whole name stands in the title): the host, and its path when it has one.</summary>
+    /// <summary>The name of a route: what is new at its level is strong ("docs", "nas", a path), the rest of the host quiet behind it, so the subdomains read at a glance and the whole address still stands there.</summary>
     private static void Host(ref Html h, RouteNode n)
     {
         var r = n.Route!;
@@ -108,8 +133,13 @@ public sealed class RoutesPage(ReadRoutes read) : Page
         h.Open(Tag.Span); h.Class("line"u8);
         Icon.Write(ref h, KindIcon(r.Kind));
         h.Open(Tag.Span);
-        h.Open(Tag.Strong); new AddressText(n.Host).Write(ref h); h.Close(Tag.Strong);
-        if (r.PathPrefix != "/") { h.Text(" "); new MonoText(r.PathPrefix).Write(ref h); }
+        if (n.Kind == "path" && n.Under is not null) { h.Open(Tag.Strong); new MonoText(new AddressText(r.PathPrefix)).Write(ref h); h.Close(Tag.Strong); }
+        else
+        {
+            h.Open(Tag.Strong); new AddressText(n.Own).Write(ref h); h.Close(Tag.Strong);
+            if (n.Host.Length > n.Own.Length) new Muted(new AddressText(n.Host[n.Own.Length..])) { Inline = true }.Write(ref h);
+            if (r.PathPrefix != "/") { h.Text(" "); new MonoText(new AddressText(r.PathPrefix)).Write(ref h); }
+        }
         h.Close(Tag.Span);
         h.Close(Tag.Span);
     }
@@ -186,7 +216,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
 
     public override void Define(PageBody page)
     {
-        page.Title("nav.routes");
+        page.Title("nav.routes").WithoutHead();     // no heading: the marked place in the menu and the tab say it (the owner)
         if (_canWrite && _list.AnyDomain) page.Add(new ActionBar(null, null, new LinkButton("/routes/new", "route.new", ButtonKind.Primary) { IconName = Ic.Plus }));
         page.Add(new Tabs("rt.tabs", new NavLink("/routes", "nav.routes", true), new NavLink("/routes/history", "rt.history")));
         if (!_list.AnyDomain && _q.Length == 0 && _filter is null)
@@ -209,6 +239,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
         {
             LabelKey = "nav.routes",
             Explorer = true,
+            Children = static n => n.Kids,
             Key = "routes",
             Head = head,
             Status = new TableStatus(RoutesPendingStatusPart.Place(), TextCh: 40),
