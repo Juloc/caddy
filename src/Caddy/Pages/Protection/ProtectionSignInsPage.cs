@@ -116,10 +116,8 @@ public sealed class SignInAddPage(AddFixedAddress add) : Page
 
     public override void Define(PageBody page)
     {
-        page.Title("pr.si.add").Back("/protection/exceptions#signins");
-        page.Layout("narrow stack");
-        page.Action(new Button("common.save", ButtonKind.Primary) { FormId = "f-1", IconName = Ic.Check });
-        page.Add(new Card(null,
+        page.Title("pr.si.add");
+        page.AddDialog(ProtectionDialog.Of("pr.si.add", "/protection/exceptions#signins", "f-1",
             new Form("/protection/signins/add",
                 new FormControl("address", "prot.address", Form, ControlKind.Text, 60).Placeholder("pr.address.ph").Raw().Required(),
                 new FormControl("note", "prot.note", Form, ControlKind.Text, 100),

@@ -231,8 +231,7 @@ public sealed class ProtectionRulePage(ReadRule read, SaveProtectionSettings sav
 
     public override void Define(PageBody page)
     {
-        page.Title("pr.name." + _rule.Key).Back("/protection/rules");
-        page.Layout("stack");
+        page.Title("pr.name." + _rule.Key);
         var s = _data.Stored;
         var controls = new List<IComponent> { new FormSwitch("enabled", "pr.f.enabled", Form, StoredRules.On(s, _rule.On)) };
         foreach (var n in _rule.Numbers)
@@ -251,9 +250,11 @@ public sealed class ProtectionRulePage(ReadRule read, SaveProtectionSettings sav
             var minutes = StoredRules.Int(s, _rule.MinutesKey, ProtectionSettings.DefaultAutoMinutes);
             controls.Add(new FormSelect(_rule.MinutesKey, "pr.duration", Form, [.. RuleDef.Minutes.Select(m => new Choice(ProtectionWords.Number(m), "pr.dur." + m))], RuleDef.Minutes.Contains(minutes) ? ProtectionWords.Number(minutes) : "60"));
         }
-        if (_canWrite) page.Action(new Button("common.save", ButtonKind.Primary) { FormId = "rule-form", IconName = Ic.Check });
-        page.Add(new Card(null, new Form("/protection/rules/" + _rule.Key, [.. controls]) { Id = "rule-form" }));
-        page.Add(new RuleHits(_data.Hits));
+        var form = new Form("/protection/rules/" + _rule.Key, [.. controls]) { Id = "rule-form" };
+        IComponent[] foot = _canWrite
+            ? [new LinkButton("/protection/rules", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { FormId = "rule-form", IconName = Ic.Check }]
+            : [new LinkButton("/protection/rules", "common.close", ButtonKind.Primary) { IconName = Ic.X }];
+        page.AddDialog(new DialogCard("pr.name." + _rule.Key, "/protection/rules", [form, new RuleHits(_data.Hits)], [], foot, 'l'));
     }
 }
 

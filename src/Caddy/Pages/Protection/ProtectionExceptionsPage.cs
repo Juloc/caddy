@@ -74,7 +74,7 @@ public sealed class ProtectionExceptionsPage(ReadExceptions read, ReadSignIns si
     public override void Define(PageBody page)
     {
         ProtectionFrame.Add(page, ProtectionFrame.Exceptions);
-        if (_canWrite) { page.Action(new LinkButton("/protection/exceptions/own", "pr.ex.add_own", ButtonKind.Neutral) { IconName = Ic.Plus }); page.Action(new LinkButton("/protection/exceptions/new", "pr.ex.add", ButtonKind.Primary) { IconName = Ic.Plus }); }
+        if (_canWrite) page.Add(new ActionBar(null, null, new LinkButton("/protection/exceptions/new", "pr.ex.add", ButtonKind.Primary) { IconName = Ic.Plus }, new LinkButton("/protection/exceptions/own", "pr.ex.add_own", ButtonKind.Quiet) { IconName = Ic.Plus }));
         page.Add(new Muted("prot.trusted_hint"));
         page.Add(new Table<ExRow>(_rows, [
             new("prot.address", static (ref Html h, ExRow r) => Address(ref h, r)),
@@ -116,10 +116,8 @@ public sealed class ExceptionNewPage(AddTrusted add) : Page
 
     public override void Define(PageBody page)
     {
-        page.Title("pr.ex.add").Back("/protection/exceptions");
-        page.Layout("narrow stack");
-        page.Action(new Button("common.save", ButtonKind.Primary) { FormId = "f-1", IconName = Ic.Check });
-        page.Add(new Card(null,
+        page.Title("pr.ex.add");
+        page.AddDialog(ProtectionDialog.Of("pr.ex.add", "/protection/exceptions", "f-1",
             new Form("/protection/exceptions/new",
                 new FormControl("address", "prot.address", Form, ControlKind.Text, 100).Placeholder("pr.address.ph").Raw().Required(),
                 new FormControl("note", "prot.note", Form, ControlKind.Text, 100),
@@ -141,10 +139,8 @@ public sealed class ExceptionOwnNewPage(AddAllowed add) : Page
 
     public override void Define(PageBody page)
     {
-        page.Title("pr.ex.own_head").Back("/protection/exceptions");
-        page.Layout("narrow stack");
-        page.Action(new Button("common.save", ButtonKind.Primary) { FormId = "f-2", IconName = Ic.Check });
-        page.Add(new Card(null,
+        page.Title("pr.ex.own_head");
+        page.AddDialog(ProtectionDialog.Of("pr.ex.own_head", "/protection/exceptions", "f-2",
             new Form("/protection/exceptions/own",
                 new FormControl("address", "prot.address", Form, ControlKind.Text, 60).Placeholder("pr.address.ph").Raw().Required(),
                 new Muted("pr.ex.own_hint")) { Id = "f-2" }));

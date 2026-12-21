@@ -34,10 +34,8 @@ public sealed class ProtectionGatewaysPage(ReadGateways read, SaveProtectionSett
 
     public override void Define(PageBody page)
     {
-        page.Title("pr.gw.head").Back("/protection/exceptions");
-        page.Layout("narrow stack");
-        page.Action(new Button("common.save", ButtonKind.Primary) { FormId = "f-1", IconName = Ic.Check });
-        page.Add(new Card(null,
+        page.Title("pr.gw.head");
+        page.AddDialog(ProtectionDialog.Of("pr.gw.head", "/protection/exceptions", "f-1",
             new Form("/protection/gateways",
                 new FormControl(ProxySettingRules.Gateways, "pr.gw.label", Form, ControlKind.Multiline, start: string.Join('\n', _data.Own)).Placeholder("pr.gw.ph").Raw(),
                 new Muted("pr.gw.text")) { Id = "f-1" }));

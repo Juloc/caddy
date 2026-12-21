@@ -42,18 +42,17 @@ public sealed class BlockNewPage(CreateBlock create) : Page
 
     public override void Define(PageBody page)
     {
-        page.Title("prot.new").Back("/protection");
-        page.Layout("narrow stack");
+        page.Title("prot.new");
         Choice[] choices = [.. Durations.Select(m => new Choice(m.ToString(CultureInfo.InvariantCulture), "pr.dur." + m)), new Choice(Forever, "pr.forever")];
-        page.Action(new Button("prot.block", ButtonKind.Primary) { FormId = "f-1", IconName = Ic.Shield });
-        page.Add(new Card(null,
-            new Form("/protection/blocks/new",
+        page.AddDialog(new DialogCard("prot.new", "/protection",
+            [new Form("/protection/blocks/new",
                 new FormControl("address", "prot.address", Form, ControlKind.Text, 100, _address).Placeholder("pr.address.ph").Raw().Required(),
                 new FormControl("reason", "prot.reason", Form, ControlKind.Text, BlockList.MaxReason, _reason).Required(),
                 new FormSelect("minutes", "prot.minutes", Form, choices, _minutes),
                 new Muted("pr.block.what_note"),
                 new Muted("pr.block.safe"),
-                new Muted("pr.block.release")) { Id = "f-1" }));
+                new Muted("pr.block.release")) { Id = "f-1" }], [],
+            [new LinkButton("/protection", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("prot.block", ButtonKind.Primary) { FormId = "f-1", IconName = Ic.Shield }]));
     }
 }
 

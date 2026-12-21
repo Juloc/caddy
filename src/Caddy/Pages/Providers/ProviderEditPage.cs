@@ -34,19 +34,7 @@ public sealed class ProviderEditPage(ReadProvider read, UpdateProvider update, R
     public override void Define(PageBody page)
     {
         var p = _row.Provider;
-        page.Title("provider.edit").Back("/providers").Layout("narrow stack");
-        page.Add(new PageScript());
-        List<IComponent> body = ProviderForm.Fields(Form, p.Kind, p.Label, p.CustomerNumber, p.Endpoint, true, [.. _row.Domains.Select(d => d.Name)]);
-        body.Add(new El(Tag.Div,
-            new LinkButton($"/providers/{p.Id}/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash },
-            new LinkButton("/providers", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X },
-            new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check }).Class("cluster"));
-        page.Add(new Card(null, new Form($"/providers/{p.Id}/edit", [.. body]) { Confirms = ProxyInput.StepUpPurpose }));   // the press of "Save" confirms new keys (decision 465); without keys no step asks for it
-    }
-
-    /// <summary>Links the page's script: Escape leaves the page the way "Back" does (ProviderEditPage.js). Without script the back button and "Cancel" do it.</summary>
-    private sealed class PageScript : IComponent
-    {
-        public void Write(ref Html h) => h.Use("p/ProviderEditPage.js");
+        // the press of "Save" confirms new keys (decision 465); without keys no step asks for it
+        page.Title("provider.edit").AddDialog(ProviderForm.Dialog("provider.edit", $"/providers/{p.Id}/edit", "/providers", Form, p.Kind, "common.save", p.Label, p.CustomerNumber, p.Endpoint, true, [.. _row.Domains.Select(d => d.Name)], $"/providers/{p.Id}/delete"));
     }
 }

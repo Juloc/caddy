@@ -6,6 +6,14 @@ using Caddy.Services;
 
 namespace Caddy.Pages;
 
+/// <summary>A form of the protection pages as a dialog written as a page (DIALOG-01): "Cancel" and "Save" in its foot, never a Save alone in the page head. <c>after</c> stands in the body under the form.</summary>
+internal static class ProtectionDialog
+{
+    public static DialogCard Of(string titleKey, string back, string formId, Form form, params IComponent[] after) =>
+        new(titleKey, back, [form, .. after], [],
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { FormId = formId, IconName = Ic.Check }]);
+}
+
 /// <summary>
 /// The chart of the head: the requests the proxy refused, per hour of today or per day of the span, one layer for each rule: over the rate limit, blocked (the guard's block), block lists and countries. It counts many events, so it is not the page's own request: it arrives after the page in a box of a fixed height (SHELL-02) and has its own
 /// budget. The span is in the address (<c>p</c>), like the page's.
@@ -75,7 +83,8 @@ public sealed class GuardStatePart(ReadGuardState read) : Part
         {
             var words = new Markup((ref Html w) => { w.T(live == false ? "prot.no_guard" : live == true ? "pr.guard_on" : "pr.guard_unknown"); if (fileError) { w.Text(" "); w.T("prot.file_error"); } });
             var bad = live == false || fileError;
-            (bad ? Notice.Danger(words) : live == true ? Notice.Ok(words) : Notice.Info(words)).Write(ref h);
+            if (!bad && live == true) new QuietLine(Ic.CheckCircle, words).Write(ref h);
+            else (bad ? Notice.Danger(words) : Notice.Info(words)).Write(ref h);
         }
     }
 }

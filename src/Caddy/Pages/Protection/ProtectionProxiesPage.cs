@@ -35,10 +35,8 @@ public sealed class ProtectionProxiesPage(ReadFrontProxies read, SaveProtectionS
 
     public override void Define(PageBody page)
     {
-        page.Title("pr.proxies.head").Back("/protection/rules");
-        page.Layout("narrow stack");
-        page.Action(new Button("common.save", ButtonKind.Primary) { FormId = "f-1", IconName = Ic.Check });
-        page.Add(new Card(null,
+        page.Title("pr.proxies.head");
+        page.AddDialog(ProtectionDialog.Of("pr.proxies.head", "/protection/rules", "f-1",
             new Form("/protection/proxies",
                 new FormControl(ProtectionSettings.GuardTrusted, "pr.proxies.label", Form, ControlKind.Multiline, start: string.Join('\n', _data.Items)).Placeholder("pr.proxies.ph").Raw(),
                 new Muted("pr.proxies.text")) { Id = "f-1" }));
