@@ -102,7 +102,7 @@ public sealed class ProvidersPage(ReadProviderList read) : Page
     public override void Define(PageBody page)
     {
         page.Title("nav.providers").Sub("pv.sub");
-        if (_canWrite) page.Action(new LinkButton("/providers/new", "pv.add", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true });
+        if (_canWrite) page.Add(new ActionBar(null, null, new LinkButton("/providers/new", "pv.add", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true }));
         page.Add(new Table<ProviderRow>(_list.Items, Columns, "pv.empty.title")
         {
             LabelKey = "nav.providers",

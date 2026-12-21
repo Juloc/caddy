@@ -80,7 +80,7 @@ internal static class ChangeWords
             var certs = new System.Collections.Generic.List<string>();
             foreach (var w in warnings) if (w.Code == "cert.new") certs.Add(w.Subject);
             if (certs.Count > 0) new Notice("warn", new Say("warning.cert.new", ("subject", string.Join(", ", certs.Take(10)) + (certs.Count > 10 ? " …" : "")))).Write(ref h);
-            else if (anyChange) new Notice("ok", new T("apply.cert_covered")).Write(ref h);
+            else if (anyChange) new QuietLine(Ic.CheckCircle, new T("apply.cert_covered")).Write(ref h);
             var others = false;
             foreach (var w in warnings) if (w.Code != "cert.new") others = true;
             if (!others) return;

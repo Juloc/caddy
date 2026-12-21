@@ -55,11 +55,13 @@ public sealed class ApplyOutcomePage(ReadRevisionPage read, TextCatalog catalog)
             var pending = steps.FirstOrDefault(s => s.Name == "verify")?.Detail?["pending"]?.GetValue<int>() ?? 0;
             var kind = r.State switch { "applied" => pending > 0 ? "warn" : "ok", "applying" => "", "rejected" or "rolled_back" => "warn", _ => "danger" };
             h.Open(Tag.Div); h.Class("stack"u8); h.Class("s"u8);
-            new Notice(kind, new Markup((ref Html w) =>
+            var words = new Markup((ref Html w) =>
             {
                 if (r.State == "applied" && pending > 0) w.Plural("apply.outcome.certs_pending", pending);
                 else w.T("apply.outcome." + (r.State == "applying" ? "running" : r.State));
-            })) { IconName = kind.Length == 0 ? Ic.Refresh : null }.Write(ref h);
+            });
+            if (kind == "ok") new QuietLine(Ic.CheckCircle, words).Write(ref h);
+            else new Notice(kind, words) { IconName = kind.Length == 0 ? Ic.Refresh : null }.Write(ref h);
             if (r.State != "applied" && (r.ErrorCode is not null || r.ErrorDetail is not null))
             {
                 h.Open(Tag.Pre); h.Text(RevisionWords.Failure(h.Texts, r)); h.Close(Tag.Pre);

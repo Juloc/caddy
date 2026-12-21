@@ -26,7 +26,7 @@ internal static class ProviderForm
         var keep = existing ? "pv.keep" : null;
         List<IComponent> fields = [];
         if (!existing) fields.Add(new Chips("provider.kind", [.. DnsKinds.All.Select(k => new Chip(Chips.Pick("/providers/new", "kind", k), null, k == kind, Text: KindName(k)))]) { ShowLabel = true });
-        else fields.Add(new Notice("", new Say("provider.kind_is", ("kind", KindName(kind)))));
+        else fields.Add(new Muted(new Say("provider.kind_is", ("kind", KindName(kind)))));
         fields.Add(new HiddenField("kind", kind));
         fields.Add(new FormControl("label", "pv.name", state, maxLength: 100, start: label).Required().Placeholder("pv.name.ph").Hints("off"));
         if (DnsKinds.IsToken(kind))
@@ -35,7 +35,7 @@ internal static class ProviderForm
             if (keep is not null) token.Placeholder(keep); else token.Required();
             fields.Add(new HiddenField("endpoint", endpoint));
             fields.Add(token);
-            fields.Add(new Notice("", new T("pv.note_token")));
+            fields.Add(new Muted("pv.note_token"));
         }
         else
         {
@@ -46,9 +46,9 @@ internal static class ProviderForm
             fields.Add(new FormControl("customerNumber", "provider.customer_number", state, maxLength: 20, start: customer).Required().Placeholder("pv.customer.ph").Hints("off", "numeric"));
             fields.Add(new HiddenField("endpoint", endpoint));
             fields.Add(key); fields.Add(password);
-            fields.Add(new Notice("", new T("pv.note")));
+            fields.Add(new Muted("pv.note"));
         }
-        fields.Add(new Notice("", new T("stepup.for.dns.provider")));   // (the purpose is ProxyInput.StepUpPurpose) what the button of the form confirms (AUTH-15, decision 465)
+        fields.Add(new Muted("stepup.for.dns.provider"));   // (the purpose is ProxyInput.StepUpPurpose) what the button of the form confirms (AUTH-15, decision 465)
         if (usedBy.Count > 0) fields.Add(new Notice("warn", new Say("pv.in_use", ("names", string.Join(", ", usedBy)))));
         return fields;
     }
