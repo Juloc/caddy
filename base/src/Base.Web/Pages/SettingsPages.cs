@@ -201,15 +201,10 @@ internal sealed class InstallationSettingsPage(ReadInstallationSettings read, Sa
     }
 }
 
-/// <summary>
-/// The way back of a settings page of the base (<c>/settings/appearance</c>, <c>/settings/installation</c>, <c>/settings/connections</c>, <c>/settings/ai</c>), as an app's own settings subpage has: to the app's settings place, the place of the menu that
-/// stands in the foot group (<see cref="Place.Foot"/>). An app without one has no way back to draw.
-/// </summary>
 internal static class SettingsBack
 {
-    public static void Apply(PageBody page, ShellInfo? shell)
-    {
-        var place = shell?.Places.FirstOrDefault(p => p.Foot && !p.MenuOnly);
-        if (place is not null) page.Back(place.Path.Split('#')[0]);
-    }
+    /// <summary>
+    /// Since decision 859 the frame writes the way back of every page under the settings or the administration itself (to the list it belongs to, or to the parent area), so the page names none; kept so the pages that call it stay as they are.
+    /// </summary>
+    public static void Apply(PageBody page, ShellInfo? shell) { }
 }

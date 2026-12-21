@@ -73,6 +73,8 @@ public static class BaseApp
         }
         services.TryAddSingleton(_ => OutsideHttp.Create());        // the one client that talks to the providers; a test registers its own first
         services.AddSingleton<OutsideClient>();
+        services.AddSingleton<OutsideHubClient>();          // the Google client of the linked hub, asked only when no own client is stored (decision 857)
+        services.AddSingleton<OutsideClientResolver>();     // the one read of an outside client: own first, else the hub's
         services.AddSingleton<OutsideConnect>();
         services.AddSingleton<OutsideTokens>();            // the access token of a person for the app's workers (refreshed one at a time)
         services.AddSingleton<OutsideRevoker>();
@@ -172,7 +174,7 @@ public static class BaseApp
         services.AddUi(options.Languages, [typeof(BaseApp).Assembly, .. AppAssemblies(options)]);
         if (options.IconPack is not ("outline" or "filled")) throw new ArgumentException($"The icon pack '{options.IconPack}' is not one of outline and filled.", nameof(options));
         // the shell: the app's name, its mark (the same drawing as at the door), the places of its menu and its icon pack; a place with an icon the base does not have stops the start
-        services.AddSingleton(sp => new ShellInfo(options.Name, sp.GetRequiredService<DoorBrand>().Mark, WithBasePlaces(options), options.IconPack == "filled", options.Installable) { Badges = sp.GetService<IMenuBadges>(), Look = options.Look, Frame = options.Frame, SettingsBeside = options.SettingsBeside, ActionsDock = options.ActionsDock, Activity = sp.GetRequiredService<ActivityList>(), Dock = options.Dock, AiPath = options.AiPage, DesignedIcons = options.AppIcon is not null });
+        services.AddSingleton(sp => new ShellInfo(options.Name, sp.GetRequiredService<DoorBrand>().Mark, WithBasePlaces(options), options.IconPack == "filled", options.Installable) { Badges = sp.GetService<IMenuBadges>(), Look = options.Look, Frame = options.Frame, ActionsDock = options.ActionsDock, Activity = sp.GetRequiredService<ActivityList>(), Dock = options.Dock, AiPath = options.AiPage, DesignedIcons = options.AppIcon is not null });
         // The middleware itself believes any address, but only requests from a trusted proxy reach it at all (UseWhen in UseBase, ProxyTrust).
         services.Configure<ForwardedHeadersOptions>(o =>
         {
@@ -262,6 +264,7 @@ public static class BaseApp
         if (route == "/connect/back") return shown.HasFlag(BasePageSet.Settings);           // the way back of a connect this app asked for (the asking half) belongs to the settings pages
         if (route == "/connect" || route.StartsWith("/settings/connected-apps", StringComparison.Ordinal)) return options.Connect is { Enabled: true };       // the consent page and the list of connected apps exist only for an app that offers connect (CONTRACT-03)
         if (route == OutsideClientsPage.Address || route.StartsWith(OutsideClientsPage.Address + "/", StringComparison.Ordinal)) return shown.HasFlag(BasePageSet.Settings) && options.Outside is { Enabled: true };       // the clients of the outside providers exist only for an app that names one (decision 367)
+        if (route == "/administration") return shown.HasFlag(BasePageSet.Settings) || shown.HasFlag(BasePageSet.People);       // the list of the administration areas (decision 859)
         bool Under(string prefix) => route == prefix || route.StartsWith(prefix + "/", StringComparison.Ordinal);
         if (Under("/account")) return shown.HasFlag(BasePageSet.Account);
         if (Under("/people") || Under("/invite")) return shown.HasFlag(BasePageSet.People);

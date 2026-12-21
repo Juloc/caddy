@@ -57,7 +57,7 @@
   .capsule::-webkit-scrollbar { display: none; }
   .capsule > .capsule-thumb, .capsule > .thumb { display: none; }
   .capsule .capsule-item { flex: none; position: relative; height: 40px; padding: 0 var(--s3); background: none; box-shadow: none; border-radius: var(--r-btn); color: var(--text-2); }
-  .capsule .capsule-item[aria-current="page"] { background: var(--key-fill); box-shadow: var(--raised); color: var(--accent-ink); }
+  .capsule .capsule-item[aria-current="page"] { --own: var(--key-fill); background: var(--own); box-shadow: var(--raised); color: var(--accent-ink); }
   .chips:not(.start-chips) { position: relative; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .chips:not(.start-chips)::-webkit-scrollbar { display: none; }
   .chips:not(.start-chips) > * { flex: none; }

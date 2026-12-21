@@ -1,9 +1,13 @@
 /* ActionsDock (BaseAppOptions.ActionsDock): the page's actions in ONE floating bar at the bottom of a wide screen; the selection pill of the same ActionBar replaces them while rows are chosen
    (the script marks the bar .selecting, and .action-pill.selecting > :not(.pill-sel) hides the actions). Position is the action bar's own (legacy.css); the look is the phone pill's (owner, 20 Dec: a floating 3D pill): --plate-fill, --plate, 7 px padding, 50 x 46 keys, every key is its icon and its name (the main action the accent key "+ New"; names go when they do not fit: .short, ActionPill.js), the plate a white one in light (the bar's `--surface`) and `--plate-fill` in dark, the menu opens upward. A phone keeps the top bar: the dock is not drawn. */
 .actions-dock { display: none; }
+/* the pill is a raised plate (the bar's own --plate / --plate-float) and every button in it is a raised KEY (owner, 21 Dec): the main one the accent key (.go), the others white; pressed one pixel down, no shadow */
+.action-pill .btn:not(.go):not(.dgo), .action-pill .btn:not(.go):not(.dgo):hover { background: var(--btn-fill); color: var(--text); box-shadow: var(--raised); }
+.action-pill .btn:not(.go):not(.dgo):active { transform: translateY(1px); box-shadow: var(--raised-down); }
 @media (min-width: 900px) {
   .actions-dock { display: flex; }
   .actions-dock.sel-only:not(.selecting) { display: none; }
+  .actions-dock:not(.selecting):has(> .dock-acts > .top-change.unchanged:only-child) { display: none; }     /* a form that is unchanged has no visible key: no dock, no empty plate */
   .actions-dock .dock-acts { display: flex; align-items: center; gap: 4px; }
   .action-bar.actions-dock { gap: 4px; padding: 7px; border-radius: var(--r-btn); background: light-dark(var(--surface), var(--plate-fill)); backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: var(--plate); }
   .actions-dock .page-more-btn[hidden] { display: none; }     /* the "⋮" shows only while it holds something */

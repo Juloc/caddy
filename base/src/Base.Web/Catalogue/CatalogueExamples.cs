@@ -78,7 +78,7 @@ internal static partial class CatalogueExamples
         // end
     }
 
-    [Example("Frame", "List of settings areas", "On a phone the settings are a list of areas (icon, name, a line, an arrow) and an area is a page of its own with a way back; a wide screen has the same areas in the side menu, which the settings switch to (decision 422). A page puts SettingsAreas first on its settings page; the frame writes it from the places that have a SettingsGroup. Here the markup is shown with made-up areas.", typeof(SettingsAreas))]
+    [Example("Frame", "List of settings areas", "On a phone the settings are a list of areas (icon, name, a line, an arrow) and an area is a page of its own with a way back; a wide screen has the same areas, with the same lines, in the side menu, which the settings switch to (decision 859), and goes from this list to the first area. A page puts SettingsAreas first on its settings page (SettingsAreas { Admin = true } is the administration's list); the frame writes it from the places that have a SettingsGroup. Here the markup is shown with made-up areas.", typeof(SettingsAreas))]
     private static IComponent SettingsAreasExample()
     {
         // show
@@ -88,13 +88,17 @@ internal static partial class CatalogueExamples
         // end
     }
 
-    [Example("Frame", "Settings layout", "The areas beside the section (UI-12); a phone shows the list, then the section with a way back. The frame writes it when the app sets SettingsBeside.", typeof(SettingsLayout))]
-    private static IComponent SettingsLayoutExample()
+    [Example("Frame", "Settings menu entry", "An area in the side menu that the settings and the administration swap to (decision 859): icon, name, the line under it (Place.SubKey, two lines at most) and an arrow; the area that holds the page is the white raised key. The frame writes it; here the markup is shown.", typeof(SettingsAreas))]
+    private static IComponent SettingsMenuEntryExample()
     {
         // show
-        var area = new El(Tag.A, new T("settings.appearance")).Class("area-item").Set(Attr.Href, "/base/catalog").Set(Attr.AriaCurrent, "page");
-        var section = new El(Tag.Div, new Text("settings.sub.appearance")).Class("settings-section");
-        return new El(Tag.Div, new El(Tag.Nav, area).Class("area-list"), section).Class("settings-layout has-section");
+        static IComponent Entry(string icon, string title, string sub, bool current)
+        {
+            var entry = new El(Tag.A, new Icon(icon), new El(Tag.Span, new El(Tag.Span, new T(title)).Class("nav-area-name"), new El(Tag.Span, new T(sub)).Class("nav-area-sub")).Class("nav-area-text"), new Icon(Ic.Right))
+                .Class("nav-item nav-area").Set(Attr.Href, "/base/catalog");
+            return current ? entry.Set(Attr.AriaCurrent, "page") : entry;
+        }
+        return new El(Tag.Nav, Entry(Ic.Eye, "settings.appearance", "settings.sub.appearance", true), Entry(Ic.Shield, "account.title", "settings.sub.account", false)).Class("nav");
         // end
     }
 

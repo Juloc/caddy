@@ -63,7 +63,6 @@ b-table { display: block; }
 .t-explorer .table-foot-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); width: 100%; min-height: 28px; }
 .t-explorer .table-foot-row .pager { margin: 0; }
 .t-explorer .bulk-actions { border-top: 0; }
-.t-explorer .table.rich tr.t-row { animation: none; }
 /* the sorting header: a link, quiet until the pointer is on it, the column in order in the ink of the accent with its arrow */
 .t-explorer .t-sort { display: inline-flex; align-items: center; gap: 5px; color: inherit; text-decoration: none; }
 .t-explorer .t-sort .icon { width: 14px; height: 14px; flex: none; opacity: 0.35; stroke-width: 2.2; }
@@ -122,6 +121,9 @@ b-table { display: block; }
 /* ---------- Table refinement (decision 424; the owner's UI rules C1 to C7, A4 to A7) ----------
  * One bar above the rows (search, chips, "Select", the app's status), a small switch and one "⋯" in a row, a group as a header row of the same columns, one indent step of 16 px, no box inside a box, and a phone row of two lines that never
  * breaks a word. Spacing only from the steps 4, 8, 12, 16, 24 and 32 px; only tokens for colour. */
+/* a search or filter that finds nothing: the bar and the header stay, the body is ONE calm cell with "No matches" and the way back (NoMatches); never a row card, never a phone card */
+.t-explorer .table.rich tbody.t-none > tr > td { height: auto; padding: 0; background: none; box-shadow: none; }
+.t-explorer .table.rich tbody.t-none .empty.compact { padding: var(--s6) var(--s4); }
 .t-explorer { --t-step: 16px; --t-h: max(40px, calc(var(--row-h) * 0.75)); }     /* a comfortable row: three quarters of the density's list row (airy 48, normal and compact 40) */
 .table-bar-head, .t-explorer .table-bar > .table-bar { display: contents; }     /* the page's own wrapper of search and chips adds no box of its own (an older page that wrote the bar itself nests one: the same) */
 /* the bar: one row on a wide card; the search, the chips (they swipe, with a soft edge where there is more) and, at the right end, the status */
@@ -175,10 +177,10 @@ b-table { display: block; }
 /* a small switch inside a table: the row is 34 px, so the switch is 36 by 20 and has no margin or padding of a form's switch (FormSwitch in a cell does the same); the target stays the row's height */
 .table.rich .switch { min-height: 0; margin: 0; padding: 0; gap: 0; justify-content: flex-end; }
 .table.rich .switch .sw { width: 36px; height: 20px; border-radius: 10px; }
-.table.rich .switch .sw::after { top: 2px; left: 2px; width: 16px; height: 16px; box-shadow: var(--shadow-knob-s); }
+.table.rich .switch .sw::after { top: 2px; left: 2px; width: 16px; height: 16px; box-shadow: var(--raised-small); }
 .table.rich .switch:active .sw::after { width: 16px; }
 .table.rich .switch input:checked + .sw::after, .table.rich .switch[aria-checked="true"] > .sw::after, .table.rich .switch:active input:checked + .sw::after, .table.rich .switch[aria-checked="true"]:active > .sw::after { width: 16px; transform: translateX(16px); }
-.table.rich .switch input:checked + .sw, .table.rich .switch[aria-checked="true"] > .sw { animation: none; box-shadow: none; }
+.table.rich .switch input:checked + .sw, .table.rich .switch[aria-checked="true"] > .sw { animation: none; }
 .table.rich .switch .switch-text { display: none; }
 .t-ghead > form { display: flex; align-items: center; }
 .t-explorer .t-more { display: inline-flex; }
@@ -207,16 +209,16 @@ b-table { display: block; }
 .t-explorer .table.rich:has(.t-acts > :nth-child(5)) :is(th, td).c-act { width: 164px; }
 /* a child row (a tree) is a row with one more step of indent: no block, no corner, no colour of its own beyond the zebra */
 .t-explorer .table.rich tr.t-child > td { --t-own: transparent; background: transparent !important; box-shadow: none !important; }
-.t-explorer .table.rich tr.t-child:nth-child(even) > td { --t-own: var(--surface-1); background: var(--surface-1) !important; }
 .t-explorer .table.rich tr.t-child > td::before, .t-explorer .table.rich tr.t-child > td::after { display: none; }
 .t-explorer .table.rich tr.t-child:hover > td { background: var(--surface-2) !important; }
 .t-explorer .table.rich tr.t-child:is(.opened, .selected) > td { background: var(--accent-soft) !important; }
 /* a state tag in a column of its own: the same width for every state (StateTag { Fixed = true }); in a row it is as high as the row's text */
 /* the phone: two lines, the name above (one line, ends in dots, never breaks a word), the most important fact under it, the switch and "⋯" at the right */
 @container t-table (max-width: 639px) {
+  .t-explorer .table.rich tbody.t-none > tr > td { display: block; }     /* no matches on a phone: the cell takes the whole row, so the words stand in the middle */
   /* six places in a row: the box to choose with, a tick (the app's one inline action), the title, a main action, the "⋯", the switch; an empty place has no width */
   .t-explorer .table.rich tr.t-row:has(.t-acts .btn.sm:is(.tick, .done)) { grid-template-columns: auto auto minmax(0, 1fr) auto auto auto; grid-template-areas: none; padding-block: var(--s2); }
-  .t-explorer .table.rich tr.t-row { margin: 0 0 var(--s2); padding: var(--s2) var(--s3); border-top: 0; border-radius: var(--r-m); background: var(--key-fill); box-shadow: var(--raised); grid-template-columns: auto auto minmax(0, 1fr) auto auto auto; grid-template-areas: none; }
+  .t-explorer .table.rich tr.t-row { margin: 0 0 var(--s2); padding: var(--s2) var(--s3); border-top: 0; border-radius: var(--r-m); --own: var(--key-fill); background: var(--own); box-shadow: var(--raised); grid-template-columns: auto auto minmax(0, 1fr) auto auto auto; grid-template-areas: none; }
   .t-explorer .table.rich tr.t-row > td.c-sel { grid-area: 1 / 1; }
   .t-explorer .table.rich tr.t-row > td.c-title { grid-area: 1 / 3; }
   .t-explorer .table.rich tr.t-row > td.c-act, .t-explorer .table.rich tr.t-row .t-acts { display: contents; }
@@ -240,21 +242,21 @@ b-table { display: block; }
   .t-explorer .t-more .btn, .t-explorer .t-more .menu-wrap > summary, .t-explorer .t-more .menu-wrap > summary.btn.ghost.icon-only { width: 36px; height: 36px; }
 }
 /* a table in a flush card (the security history of the account) is part of the card in dark: no plate of its own, so no second rounded edge and shadow over the card's edge */
-@media (prefers-color-scheme: dark) { :root:not([data-scheme="light"]) .card.flush > .panel.table-panel { background: transparent; box-shadow: none; border-radius: 0; } }
-:root[data-scheme="dark"] .card.flush > .panel.table-panel { background: transparent; box-shadow: none; border-radius: 0; }
+@media (prefers-color-scheme: dark) { :root:not([data-scheme="light"]) .card.flush > .panel.table-panel { background: transparent; box-shadow: none; border-radius: inherit; } }
+:root[data-scheme="dark"] .card.flush > .panel.table-panel { background: transparent; box-shadow: none; border-radius: inherit; }
 
 /* ---------- Rows of an explorer table (owner, 19 Dec): CARDS, and one header look: a set-in strip with a raised key per label ----------
  * Every row is ONE small RAISED card (--key-fill on --raised, carried by the row, never by a cell) with rounded ends and an even gap; the padding of the panel keeps the shadow from being clipped. The check box, the actions and the "⋮" are cells of the card.
  * The header: a taller (48 px) SET-IN strip with bigger semibold labels, each label a small RAISED white key standing in it. */
 @container t-table (min-width: 640px) {
   /* the fill of a card and of the strip is an inset shadow as wide as the row (--t-fill), under the edges of the material: Chromium paints the background of a table ROW square at its start and round at its end, a shadow follows the row's radius at both ends */
-  .t-explorer .table.rich tr.t-row { border-radius: var(--r-s); background: none; box-shadow: var(--raised-small), inset 0 0 0 100vmax var(--t-fill, var(--key-fill)); }
+  .t-explorer .table.rich tr.t-row { border-radius: var(--r-s); --own: var(--t-fill, var(--key-fill)); background: none; box-shadow: var(--raised-small-filled); }
   .t-explorer .table.rich tr.t-row:hover { --t-fill: var(--surface-1); }
   .t-explorer .table.rich tr.t-row:is(.opened, .selected) { --t-fill: var(--accent-soft); }
   .t-explorer .table.rich tr.t-row:is(.opened, .selected, :hover):has(.t-fold-in:checked) { --t-fill: var(--surface-1); }
   .t-explorer .table.rich tr.t-row > td { border-bottom: 0; background: transparent; }
   .t-explorer .table.rich tr.t-row:is(.opened, .selected, :hover) > td, .t-explorer .table.rich tr.t-row:has(.t-fold-in:checked) > td { background: transparent; }
-  .t-explorer .table.rich thead tr { border-radius: var(--r-s); background: none; box-shadow: var(--raised-small), inset 0 0 0 100vmax var(--side-fill); }
+  .t-explorer .table.rich thead tr { border-radius: var(--r-s); --own: var(--side-fill); background: none; box-shadow: var(--raised-small-filled); }
   .t-explorer .table.rich :is(th, td):first-child:not(.c-sel) { padding-left: var(--s4); --t-pad: 16px; }
   .t-explorer .table.rich tr.t-row > td:last-child { padding-right: var(--s3); }
   .t-explorer .table.rich :is(th, td).c-sel .t-check { display: block; margin: -9px auto; }     /* the box is centred in its cell, header and rows alike (the 44 px target hangs 9 px over the 26 px box) */
@@ -276,3 +278,25 @@ b-table { display: block; }
 /* ---------- the explorer's look: the tray (owner, 19 Dec the one look, 20 Dec "2") ----------
  * ONE set-in TRAY (--tray-fill, round at the outside) holds the filter strip, the header, the rows and the foot; every row is a white RAISED card in the small size of the 3D effect (--raised-small), 4 px apart so the tray shows between them;
  * the header is a raised row of the same shape in the side menu's background (--side-fill). A phone (600 px and less) keeps the card list. Only tokens. */
+
+/* a frame with a side menu has no bar on top: the head of the table stands at the very top, so no row looks out above it */
+@media (min-width: 900px) { .shell:not(.topbar) .t-explorer .table.rich thead { top: 0; } }
+
+/* a row and its children are ONE card (the explorer table): no gap between them, one hairline, and a line that leads from the row to each child */
+.t-explorer tr.t-child .t-name > .t-ln:has(+ .t-text) { position: relative; width: 28px; }
+.t-explorer tr.t-child .t-name > .t-ln:has(+ .t-text)::before { content: ""; position: absolute; left: 7px; top: calc(var(--s2) * -1); bottom: calc(50% - 1px); width: 13px; border: solid var(--line-strong); border-width: 0 0 2px 2px; border-bottom-left-radius: var(--s2); }
+.t-explorer tr.t-child:not(.t-bot) .t-name > .t-ln:has(+ .t-text)::after { content: ""; position: absolute; left: 7px; top: calc(50% - var(--s2)); bottom: calc(var(--s2) * -1); border-left: 2px solid var(--line-strong); }
+.t-explorer .table.rich tr.t-row:has(+ tr.t-child) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+@container t-table (min-width: 640px) {
+  .t-explorer .table.rich tr.t-child { border-top-left-radius: 0; border-top-right-radius: 0; box-shadow: var(--raised-small-filled), 0 calc(var(--s1) * -1) 0 0 var(--own); }
+}
+@container t-table (max-width: 639px) {
+  .t-explorer .table.rich tr.t-row:has(+ tr.t-child) { margin-bottom: 0; }
+  .t-explorer .table.rich tr.t-child, .t-explorer .table.rich tr.t-child.t-top { margin: 0; border-radius: 0; }
+  .t-explorer .table.rich tr.t-child:not(:has(+ tr.t-child)) { margin-bottom: var(--s2); border-bottom-left-radius: var(--r-m); border-bottom-right-radius: var(--r-m); }
+}
+.t-explorer .table.rich tr.t-child > td.c-title, .t-explorer .table.rich tr.t-row:has(+ tr.t-child) > td.c-title { overflow: visible; }     /* the line runs over the seam between the rows; the words cut themselves (.t-text) */
+@container t-table (max-width: 639px) {
+  .t-explorer tr.t-child .t-name > .t-ln:has(+ .t-text)::before { top: calc(var(--s2) * -1); }
+  .t-explorer tr.t-child:not(.t-bot) .t-name > .t-ln:has(+ .t-text)::after { bottom: calc(var(--s8, 48px) * -1); }
+}

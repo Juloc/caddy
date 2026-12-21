@@ -4,7 +4,7 @@
 /* ---------- the catalogue (/base/catalog) ---------- */
 /* Styles of the catalogue page only. An app never loads this file. */
 .cat { display: flex; flex-direction: column; min-height: 100dvh; }
-.cat-head { position: sticky; top: 0; z-index: 30; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s4); padding: var(--s3) var(--s4); background: var(--glass-strong); backdrop-filter: var(--blur-bar); -webkit-backdrop-filter: var(--blur-bar); box-shadow: 0 14px 30px -24px var(--sh-1); }
+.cat-head { position: sticky; top: 0; z-index: 30; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s4); padding: var(--s3) var(--s4); background: var(--glass-strong); backdrop-filter: var(--blur-bar); -webkit-backdrop-filter: var(--blur-bar); box-shadow: var(--bar-fall); }
 .cat-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
 .cat-hue { display: flex; flex-wrap: wrap; white-space: nowrap; align-items: center; gap: var(--s2); font-size: var(--text-s); color: var(--text-2); min-height: var(--touch); }
 .cat-hue input { width: 140px; accent-color: var(--accent); }
@@ -114,15 +114,6 @@
  * Nothing has a border or a divider: a soft shadow does the work. Only single elements move (a button lifts, a switch knob springs), never a whole card; prefers-reduced-motion stops all of it.
  * ===================================================================== */
 :root { --tile: var(--tile-fill); --tile-danger: color-mix(in oklab, var(--danger) 13%, var(--surface)); }
-@keyframes breathe { 50% { opacity: 0.3; transform: scale(0.7); } }
-@keyframes swpop { 40% { transform: scale(1.06); } }
-@keyframes numin { from { transform: translateY(100%); opacity: 0; } to { transform: none; opacity: 1; } }
-@keyframes barup { from { height: 0; } }
-@keyframes grow { from { width: 0; } }
-@keyframes rise { from { transform: translateY(40%); opacity: 0; } to { transform: none; opacity: 1; } }
-@keyframes up { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
-@keyframes pop { from { transform: scale(0.4); opacity: 0; } }
-@keyframes tick-pop { 40% { scale: 1.14; } }
 /* nothing ever makes the page wider than the screen (0.5.1, MOBILE-02): clip, not hidden, so position: sticky keeps working */
 body { overflow-x: clip; margin: 0; min-height: 100%; color: var(--text); font: 400 var(--text-m)/1.5 var(--font); font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; overflow-wrap: anywhere; -webkit-tap-highlight-color: transparent; line-height: 1.45; }
 .icon { width: 20px; height: 20px; stroke-width: 2; }

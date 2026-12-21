@@ -30,6 +30,9 @@ toast.region = Messages
 bar.actions = Actions
 bar.more = More
 shell.settings_nav = Settings
+shell.admin = Administration
+shell.admin_nav = Administration
+shell.back_nav = Back
 shell.account = Account
 shell.look = Look
 bar.selected = selected
@@ -108,7 +111,7 @@ deferred.retry = Try again
 deferred.needs_script = This part loads with script.
 deferred.open = Show this part
 dropdown.search = Search
-dropdown.nothing = Nothing found
+dropdown.nothing = No matches
 dropdown.any = any
 dropdown.chosen = {n} chosen
 datepicker.prev = Previous month
@@ -128,6 +131,8 @@ table.row_menu = More actions for this row
 table.resize = Change the width of this column
 table.columns = Show and hide columns
 table.shown = {n} shown
+table.no_matches = No matches
+table.reset_filters = Reset filters
 number.strip = Numbers
 
 # the installable app (1.0 step 6a): the offer that a new version waits, in the module that registers the worker
@@ -419,6 +424,19 @@ screen.connecting = Connecting
 screen.connected = Connected
 screen.lost = Connection lost
 screen.keys = Extra keys
+liveterm.live = Live
+liveterm.resumed = Live, session resumed
+liveterm.ended = Session ended
+liveterm.failed = The terminal could not be opened
+liveterm.close = End session
+liveterm.new = New session
+liveterm.input = Terminal input. Shift+Tab leaves the terminal.
+liveterm.screen = Terminal screen
+liveterm.paste = Paste
+liveterm.cancel = Cancel
+liveterm.pasteask = Paste {n} lines? Every line runs as soon as it is pasted.
+liveterm.inputfull = Too much input is waiting, this was not sent
+liveterm.inputlost = Input could not be sent, so the terminal stopped
 
 # the first state of a workspace without script (PAGE-01)
 workspace.remote.needs = The remote picture needs script, and script is off. The pages around it still work:

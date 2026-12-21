@@ -1,5 +1,18 @@
 namespace Base.Ui;
 
+/// <summary>
+/// What a table's <see cref="Table{TRow}.Head"/> can say about itself so the table keeps it when a search or filter finds nothing: whether a search or filter is on and the address of the list without them
+/// ("Reset filters"). The <see cref="Toolbar"/> and the <see cref="FilterBar"/> have it; an app part that wraps them can pass it on.
+/// </summary>
+public interface IFilterHead
+{
+    /// <summary>True when a search or a filter is on.</summary>
+    bool Filtered { get; }
+
+    /// <summary>The address of the list with no search and no filter (what is kept, a sort for example, stays).</summary>
+    string ResetHref { get; }
+}
+
 /// <summary>The cell of a column: writes the content of one cell straight into the writer. Make it <c>static</c>, so a row costs no object.</summary>
 public delegate void Cell<in TRow>(ref Html h, TRow row);
 
@@ -352,7 +365,10 @@ public sealed class Table<TRow> : IComponent
     /// </summary>
     public IComponent? Head { get; init; }
 
-    /// <summary>True when the table is empty because of a search or filter (A01): the bar (the search and the chips) stays above the empty state, so the search can be changed or cleared. False (the default): an empty table shows only its empty state.</summary>
+    /// <summary>
+    /// True when the table is empty because of a search or filter: the bar and the header of the table stay and the body says "No matches" with the button "Reset filters". A <see cref="Head"/> that is a <see cref="Toolbar"/> or a
+    /// <see cref="FilterBar"/> (or any <see cref="IFilterHead"/>) says so itself, so the page passes only its rows; set this for a head the table cannot ask. False: an empty table without a filter shows only its empty state.
+    /// </summary>
     public bool KeepHeadWhenEmpty { get; init; }
 
     /// <summary>A status with one action at the right end of the bar (<see cref="TableStatus"/>), for example "26 changes" and "Review"; null: none.</summary>
@@ -384,17 +400,11 @@ public sealed class Table<TRow> : IComponent
 
     public void Write(ref Html h)
     {
-        if (_groups is null ? _rows.Count == 0 : _groups.Count == 0)
+        var none = _groups is null ? _rows.Count == 0 : _groups.Count == 0;
+        // a search or filter that finds nothing keeps the bar and the header and says so in the body; a table that is empty without one shows only the empty state
+        var noMatches = none && Explorer && Head is not null && (KeepHeadWhenEmpty || Head is IFilterHead { Filtered: true });
+        if (none && !noMatches)
         {
-            // a search or filter that finds nothing keeps its bar (the search and the chips), so it can be changed or cleared (A01, round 2b); a table that is empty without a bar shows only the empty state
-            if (Explorer && Head is not null && KeepHeadWhenEmpty)
-            {
-                h.Open(Tag.Div); h.Class("panel"u8); h.Class("table-panel"u8); h.Class("t-explorer"u8);
-                h.Open(Tag.Div); h.Class("table-bar"u8); Head.Write(ref h); h.Close(Tag.Div);
-                (Empty ?? new EmptyState(Ic.Inbox, emptyKey)).Write(ref h);
-                h.Close(Tag.Div);
-                return;
-            }
             (Empty ?? new EmptyState(Ic.Inbox, emptyKey)).Write(ref h);
             return;
         }
@@ -510,7 +520,15 @@ public sealed class Table<TRow> : IComponent
         }
         h.Close(Tag.Tr); h.Close(Tag.Thead);
         var previous = 0;
-        if (_groups is null)
+        if (noMatches)
+        {
+            h.Open(Tag.Tbody); h.Class("t-none"u8);
+            h.Open(Tag.Tr); h.Open(Tag.Td); h.Set(Attr.Colspan, cells.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            new NoMatches((Head as IFilterHead)?.ResetHref).Write(ref h);
+            h.Close(Tag.Td); h.Close(Tag.Tr);
+            h.Close(Tag.Tbody);
+        }
+        else if (_groups is null)
         {
             h.Open(Tag.Tbody);
             WriteRows(ref h, _rows, 0, false, false, ref previous, 0, cells);

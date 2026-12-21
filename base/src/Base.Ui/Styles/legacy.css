@@ -71,7 +71,7 @@ img, svg { display: block; max-width: 100%; }
 .shell { min-height: 100dvh; display: flex; flex-direction: column; }
 .side { display: none; }
 .shell-body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
-.skip { position: absolute; left: var(--s2); top: -100px; z-index: 100; padding: var(--s2) var(--s3); background: var(--surface-2); border-radius: var(--r-m); box-shadow: var(--shadow-2); }
+.skip { position: absolute; left: var(--s2); top: -100px; z-index: 100; padding: var(--s2) var(--s3); --own: var(--surface-2); background: var(--own); border-radius: var(--r-m); box-shadow: var(--raised); }
 .skip:focus { top: var(--s2); }
 
 /* legacy-late.css: what follows the part files in the old order of legacy.css: the rules the server's markup needs, the catalogue and the airy look laid over all of it (decision 354) with the decisions after it. The order of the files is the cascade; a rule moves to its part (Components/<Name>/<Name>.css) when no equal rule between the two places can tie with it (KIT-07). */
@@ -147,12 +147,12 @@ body:has(.action-bar:not(.sel-only, .actions-dock), .selection-bar) .shell-main 
 
 /* a dot or a count on a place of the menu (navBadge()): an accent dot for something new, red for a count or "!" that needs a look */
 .nav-badge { -webkit-user-select: none; user-select: none; display: grid; place-items: center; flex: none; font: 700 10px/1 var(--font); white-space: nowrap; }
-.nav-badge.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--surface); }
+.nav-badge.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); box-shadow: var(--cut-2); }
 .nav-badge.count { width: max-content; min-width: 18px; height: 18px; padding: 0 5px; border-radius: calc(9px * var(--r-k)); background: var(--danger); color: var(--on-danger); }
 .tab .nav-badge { position: absolute; top: 3px; left: calc(50% + 6px); }
 .tab .nav-badge.count { top: 0; }
 .nav-item .nav-badge { margin-left: auto; }
-.nav-item .nav-badge.dot { box-shadow: 0 0 0 3px var(--accent-soft); background: var(--accent-ink); }
+.nav-item .nav-badge.dot { box-shadow: var(--halo-soft); background: var(--accent-ink); }
 .btile .icon { width: 18px; height: 18px; stroke-width: 2; }
 /* the mark of the shell is the app's own icon (/icon.svg: the app's file when it has one, else the one the base draws), so tab, home screen and menu look the same */
 .btile:has(> img) { background: none; overflow: hidden; }
@@ -213,7 +213,7 @@ body:has(.action-bar:not(.sel-only, .actions-dock), .selection-bar) .shell-main 
 /* the main button: a crisp line in the accent, a soft tint and a little light round it (the glow stays on the edge, it never lifts or moves the button) */
 .btn.go { background: var(--accent); color: var(--on-accent); border-color: transparent; letter-spacing: 0.02em; }
 .btn.dgo { background: var(--btn-fill); color: var(--danger); border-color: transparent; }
-.btn.outline { background: var(--btn-fill); color: var(--text); border-color: transparent; box-shadow: var(--shadow-btn-line); }
+.btn.outline { background: var(--btn-fill); color: var(--text); border-color: transparent; box-shadow: var(--raised-line); }
 .btn.outline:hover { background: var(--btn-fill); }
 .btn.ghost { background: transparent; color: var(--accent-ink); border-color: transparent; padding: 0 var(--s3); }
 .btn.ghost.dgo { color: var(--danger); background: transparent; border-color: transparent; }
@@ -225,7 +225,7 @@ body:has(.action-bar:not(.sel-only, .actions-dock), .selection-bar) .shell-main 
 /* split button (0.4.5): the main action and an arrow with a menu, one shape with a fine seam */
 .btn-split { position: relative; display: inline-flex; align-items: stretch; }
 .btn-split > .btn:first-child { border-start-end-radius: 0; border-end-end-radius: 0; }
-.btn-split > .split-more { width: 40px; padding: 0; border-start-start-radius: 0; border-end-start-radius: 0; box-shadow: inset 1px 0 color-mix(in oklab, currentColor 28%, transparent); }
+.btn-split > .split-more { width: 40px; padding: 0; border-start-start-radius: 0; border-end-start-radius: 0; box-shadow: var(--split-seam); }
 .btn-split > .split-more .icon { width: 18px; height: 18px; }
 .btn-split > .split-more[aria-expanded="true"] .icon { transform: rotate(180deg); }
 /* opened (0.4.7, the owner's wish): every alternative is a button of the split button's own shape, width and height, stacked directly above it, the first one nearest */
@@ -241,7 +241,7 @@ body:has(.action-bar:not(.sel-only, .actions-dock), .selection-bar) .shell-main 
 .btn.sm { position: relative; min-height: 34px; min-width: 34px; padding: 0 14px; border-radius: var(--r-row); border-color: transparent; background: var(--btn-fill); color: var(--text); font-size: var(--text-s); }
 .btn.sm:hover { background: var(--btn-fill); }
 .btn.sm.strong { background: var(--accent); color: var(--on-accent); border-color: transparent; }
-.btn.sm.strong:hover { box-shadow: var(--shadow-btn-go); }
+.btn.sm.strong:hover { box-shadow: var(--raised); }
 .btn.sm.quiet { border-color: transparent; background: none; color: var(--text-2); }
 .btn.sm.dgo { border-color: transparent; background: var(--btn-fill); color: var(--danger); }
 .btn.sm.dgo:hover { background: var(--btn-fill); }
@@ -284,17 +284,19 @@ body:has(.action-bar:not(.sel-only, .actions-dock), .selection-bar) .shell-main 
 .dd.open .dd-button .icon { transform: rotate(180deg); }
 /* a part that fills the whole window above the shell (a remote session, a terminal; decision 743): no margin, no rounded corner; toasts (written later) still lie over it */
 .full-window { position: fixed; inset: 0; z-index: 60; height: auto; min-height: 0; margin: 0; border-radius: 0; }
-.dd-scrim { display: none; position: fixed; inset: 0; z-index: 79; background: var(--scrim); backdrop-filter: var(--scrim-blur); -webkit-backdrop-filter: var(--scrim-blur); }
+.dd-scrim { display: none; position: fixed; inset: 0; width: auto; height: auto; margin: 0; padding: 0; border: 0; z-index: 79; background: var(--scrim); backdrop-filter: var(--scrim-blur); -webkit-backdrop-filter: var(--scrim-blur); }
 .dd-list {
   position: fixed; z-index: 80; display: flex; flex-direction: column; padding: var(--hl-inset); border-radius: var(--r-l); background: var(--surface); color: var(--text);
   box-shadow: var(--shadow-float); animation: window-in var(--dur) var(--ease); user-select: none; -webkit-user-select: none;
+  /* a list is a popover (the top layer: never under a dialog, never cut by its edge); the browser's own popover box is reset here */
+  inset: auto; width: auto; height: auto; margin: 0; border: 0; overflow: hidden;
 }
 .dd-title { display: none; padding: var(--s1) var(--s3) var(--s2); font: 700 var(--text-m)/1.3 var(--font); }
-.dd-search { display: flex; align-items: center; gap: var(--s2); min-height: 40px; padding: 0 var(--s2); margin-bottom: 6px; border-radius: var(--r-s); user-select: text; -webkit-user-select: text; box-shadow: var(--shadow-field); background: var(--field); }
+.dd-search { display: flex; align-items: center; flex: none; gap: var(--s2); min-height: 40px; padding: 0 var(--s3); margin-bottom: var(--hl-inset); border-radius: var(--r-full); user-select: text; -webkit-user-select: text; box-shadow: var(--shadow-field); background: var(--field); }
 .dd-search:focus-within { box-shadow: var(--field-focus); }
 .dd-search .icon { width: 16px; height: 16px; color: var(--text-2); }
 .dd-search input { flex: 1 1 auto; min-width: 0; min-height: 38px; border: 0; background: none; font: 500 var(--text-m)/1.2 var(--font); color: var(--text); outline: none; }
-.dd-options { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: var(--hl-gap); overflow-y: auto; overscroll-behavior: contain; }
+.dd-options { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: var(--hl-gap); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 /* ---- decision 482: neighbouring options never touch: a gap of 2 px above and below each (a margin, so the hover and selected fill stays inside) ---- */
 .dd-option { display: flex; align-items: center; gap: var(--s2); min-height: 42px; padding: 0 12px; border-radius: var(--hl-r); cursor: pointer; font: 500 var(--text-s)/1.3 var(--font); flex: none; }
 .dd-option[aria-selected="true"] { background: var(--accent-soft); color: var(--on-accent-soft); font-weight: 700; }
@@ -312,7 +314,7 @@ body:has(.action-bar:not(.sel-only, .actions-dock), .selection-bar) .shell-main 
 .dd-head { padding: var(--s3) 12px var(--s1); font: 600 var(--text-label)/1.3 var(--font); letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-2); }     /* the header of an optgroup: the quiet section label, no entry */
 .dd-group:first-child > .dd-head { padding-top: var(--s1); }
 .dd-group[hidden] { display: none; }
-.dd-none { padding: var(--s2) 12px; font-size: var(--text-s); color: var(--text-2); }
+.dd-none { padding: var(--s4) 12px; text-align: center; font-size: var(--text-s); color: var(--text-2); }
 @media (max-width: 599px) {
   .dd-scrim { display: block; }
   .dd-list { inset: auto 0 0 0; max-height: 72dvh; padding: var(--s3) var(--s3) calc(var(--s3) + env(safe-area-inset-bottom)); border-radius: var(--r-xl) var(--r-xl) 0 0; animation-name: sheet-in; }
@@ -332,7 +334,7 @@ body:has(.action-bar:not(.sel-only, .actions-dock), .selection-bar) .shell-main 
  * On it is filled with the ink of the accent (design 0.4: "check box in the accent ink"), the tick in the colour of the card. One look for .check and the table (.t-check). */
 .check input, .t-check { -webkit-appearance: none; appearance: none; box-shadow: none; position: relative; flex: none; width: var(--touch); height: var(--touch); margin: calc((26px - var(--touch)) / 2); padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; vertical-align: middle; }
 .check input:hover::before, .t-check:hover::before { border-color: var(--accent); }
-.check input:checked::before, .t-check:checked::before, .check input:indeterminate::before, .t-check:indeterminate::before { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 12px -2px var(--glow); }
+.check input:checked::before, .t-check:checked::before, .check input:indeterminate::before, .t-check:indeterminate::before { border-color: var(--accent); background: var(--accent-soft); box-shadow: var(--glow-soft); }
 .check input:checked::after, .t-check:checked::after { clip-path: inset(0); }
 .check input:indeterminate::after, .t-check:indeterminate::after { width: 10px; height: 0; border-width: 0 0 2px; border-color: var(--accent-ink); transform: translate(-50%, -50%); clip-path: inset(0); }
 .check input:focus-visible, .t-check:focus-visible { outline: none; }
@@ -345,13 +347,13 @@ body:has(.action-bar:not(.sel-only, .actions-dock), .selection-bar) .shell-main 
 .swatches { display: flex; flex-wrap: wrap; gap: 2px; }
 .swatch-pick { position: relative; display: grid; place-items: center; width: var(--touch); height: var(--touch); border-radius: 50%; cursor: pointer; }
 .swatch-pick input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
-.swatch-dot { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; box-shadow: var(--raised-small), 0 0 0 2px var(--surface), 0 0 0 3px var(--line-strong); transition: box-shadow var(--dur) var(--ease); pointer-events: none; }     /* a small raised tile in its colour; the chosen one has a clear ring */
-.swatch-dot.app { background: var(--accent-color, var(--accent-from-hue)); }
-.swatch-dot.free { background: conic-gradient(var(--cat-8), var(--cat-1), var(--cat-7), var(--cat-2), var(--cat-4), var(--cat-0), var(--cat-6), var(--cat-3), var(--cat-8)); color: var(--text); }
+.swatch-dot { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; box-shadow: var(--raised-swatch); transition: box-shadow var(--dur) var(--ease); pointer-events: none; }     /* a small raised tile in its colour; the chosen one has a clear ring */
+.swatch-dot.app { --own: var(--accent-color, var(--accent-from-hue)); background: var(--own); }
+.swatch-dot.free { --own: var(--cat-0); background: conic-gradient(var(--cat-8), var(--cat-1), var(--cat-7), var(--cat-2), var(--cat-4), var(--cat-0), var(--cat-6), var(--cat-3), var(--cat-8)); color: var(--text); }
 .swatch-dot.free .icon { width: 16px; height: 16px; padding: 2px; border-radius: 50%; background: var(--surface); }
-.swatch-pick input:checked + .swatch-dot, .swatch-pick.on .swatch-dot { box-shadow: var(--raised-small), 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
+.swatch-pick input:checked + .swatch-dot, .swatch-pick.on .swatch-dot { box-shadow: var(--raised-swatch-on); }
 .swatch-pick input:focus-visible + .swatch-dot { outline: 2px solid var(--accent-ink); outline-offset: 4px; }
-.swatch-pick:hover input:checked + .swatch-dot, .swatch-pick.on:hover .swatch-dot { box-shadow: var(--raised-small), 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
+.swatch-pick:hover input:checked + .swatch-dot, .swatch-pick.on:hover .swatch-dot { box-shadow: var(--raised-swatch-on); }
 
 /* ---- Mark choice (decision 680): a category colour dot, a "none" dot and a symbol button in the swatch row ---- */
 .swatch-dot.swatch-cat { background: var(--cat); }
@@ -366,7 +368,7 @@ body:has(.action-bar:not(.sel-only, .actions-dock), .selection-bar) .shell-main 
 .choice input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
 .choice-title { font: 700 var(--text-s)/1.3 var(--font); }
 .choice-line { font-size: var(--text-xs); line-height: 1.4; color: var(--text-2); }
-.choice:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: var(--accent-soft); color: var(--on-accent-soft); }
+.choice:has(input:checked) { border-color: var(--accent); box-shadow: var(--ring-accent); background: var(--accent-soft); color: var(--on-accent-soft); }
 .choice:has(input:checked) .choice-line { color: inherit; }
 .choice:has(input:focus-visible) { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
 
@@ -516,9 +518,9 @@ html:has(.quick-sheet:target) { overflow: hidden; }
 .toast { pointer-events: auto; display: flex; align-items: center; gap: var(--s3); width: min(440px, 100%); min-height: var(--touch); padding: var(--s2) var(--s2) var(--s2) var(--s4); background: var(--surface); color: var(--text); border-radius: var(--r-btn); box-shadow: var(--shadow-float); font-size: var(--text-s); font-weight: 600; animation: toast-down var(--dur-m) var(--ease-out); -webkit-user-select: none; user-select: none; opacity: 1; backdrop-filter: none; -webkit-backdrop-filter: none; }
 .toast-text { flex: 1 1 auto; min-width: 0; padding-block: var(--s1); }
 .toast .btn.toast-action { min-height: 0; height: auto; min-width: 0; padding: 0 var(--s1); border-radius: var(--r-xs); background: none; box-shadow: none; color: var(--accent-ink); font-weight: 700; }     /* the action is a text link in the accent, not a button */
-.toast::before { content: ""; display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: var(--r-xs); background: var(--tile-info); box-shadow: var(--raised-info); color: var(--on-tile); font: 700 14px/1 var(--font); }     /* the state tile before the words, its own colour for fill and edges */
-.toast.ok::before { content: "\2713"; background: var(--tile-ok); box-shadow: var(--raised-ok); }
-.toast.danger::before { content: "!"; background: var(--tile-bad); box-shadow: var(--raised-bad); }
+.toast::before { content: ""; display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: var(--r-xs); --own: var(--tile-info); background: var(--own); box-shadow: var(--raised-small); color: var(--on-tile); font: 700 14px/1 var(--font); }     /* the state tile before the words, its own colour for fill and edges */
+.toast.ok::before { content: "\2713"; --own: var(--tile-ok); background: var(--own); box-shadow: var(--raised-small); }
+.toast.danger::before { content: "!"; --own: var(--tile-bad); background: var(--own); box-shadow: var(--raised-small); }
 .toast .btn.toast-action:hover { background: none; text-decoration: underline; }
 @media (min-width: 900px) { .toasts { top: var(--s4); left: var(--side-w); } }
 /* above an action or selection bar (about 58 px high), never over it: "Eintrag angelegt" must not hide "Neuer Eintrag" */
@@ -646,7 +648,6 @@ b-zonepick, .auth-pair { display: contents; }
   backdrop-filter: var(--blur-bar);
   -webkit-backdrop-filter: var(--blur-bar);
   box-shadow: var(--shadow-float);
-  animation: sheet-in var(--dur-m) var(--ease-out);
 }
 .float-bar {
   -webkit-user-select: none;
@@ -668,7 +669,6 @@ b-zonepick, .auth-pair { display: contents; }
   backdrop-filter: var(--blur-bar);
   -webkit-backdrop-filter: var(--blur-bar);
   box-shadow: var(--shadow-float);
-  animation: sheet-in var(--dur-m) var(--ease-out);
 }
 .action-bar > .icon { margin-left: var(--s3); color: var(--accent-ink); }
 .action-bar-text { flex: 1 1 auto; min-width: 0; padding-inline: var(--s3); font: 600 var(--text-s)/1.3 var(--font); }
@@ -689,7 +689,7 @@ body:has(.selection-bar) .action-bar, body:has(.selection-bar) .float-bar { disp
 
 /* ---------- pieces of pages (0.4, steps 4 and 5; ui/parts.js) ---------- */
 /* a white panel: table, chart, feed, folding card */
-.panel { background: var(--glass); border-radius: var(--r-card); box-shadow: 0 0 0 1px var(--glass-edge); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); overflow: hidden; }
+.panel { background: var(--glass); border-radius: var(--r-card); box-shadow: var(--glass-line); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); overflow: hidden; }
 .panel.pad { padding: 11px var(--s3); }
 
 /* a row you swipe sideways: the soft edge where there is more (swipeFade() sets more-left and more-right) */
@@ -737,7 +737,7 @@ a.chip.danger:hover { background: color-mix(in oklab, var(--danger-soft) 88%, va
 .tick-button.done .icon, .tick-button.done:hover .icon { stroke-dashoffset: 0; opacity: 1; transition-delay: 0.05s; }
 .tick-button:disabled { cursor: progress; }
 .tick-button:focus-visible { outline: none; }
-.tick-button:focus-visible::before { box-shadow: inset 0 0 0 1.75px var(--accent), var(--ring); outline: 1.5px solid var(--accent); outline-offset: 2px; }
+.tick-button:focus-visible::before { box-shadow: var(--tick-focus); outline: 1.5px solid var(--accent); outline-offset: 2px; }
 
 /* ring with a number */
 .dial { --ring-c: var(--accent-ink); display: inline-grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 50%; background: conic-gradient(var(--ring-c) calc(var(--ring-p) * 1%), var(--track) 0); }
@@ -788,9 +788,8 @@ a.chip.danger:hover { background: color-mix(in oklab, var(--danger-soft) 88%, va
 /* live feed */
 .feed-head { display: flex; align-items: center; gap: var(--s2); padding: 14px 12px 8px var(--s4); }
 .feed-title { flex: 1 1 auto; font: 700 var(--text-m)/1.2 var(--font); }
-.live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent-ink); animation: pulse 2s infinite; }
-.feed.paused .live-dot { animation: none; opacity: 0.35; }
-@keyframes pulse { 50% { opacity: 0.3; } }
+.live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent-ink); }
+.feed.paused .live-dot { opacity: 0.35; }
 .feed-waiting { font: 700 var(--text-xs)/1 var(--font); color: var(--on-accent-soft); }
 .feed-waiting:not(:empty) { padding: 4px 8px; border-radius: calc(8px * var(--r-k)); background: var(--accent-soft); }
 .feed-list { list-style: none; margin: 0; padding: 0; }
@@ -814,18 +813,18 @@ a.chip.danger:hover { background: color-mix(in oklab, var(--danger-soft) 88%, va
 .ch-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s3); margin-bottom: var(--s2); }
 .ch-head b { flex: 1 1 auto; font: 700 var(--text-m, 16px)/1.25 var(--font); }
 .ch-legend { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 var(--s3); }
-.ch-key { display: inline-flex; align-items: center; gap: 6px; padding: 3px 12px 3px 8px; border: 0; border-radius: 999px; background: var(--key-fill); box-shadow: var(--raised-small); color: var(--text); font: 600 var(--text-xs)/1.4 var(--font); cursor: pointer; min-height: 32px; }
+.ch-key { display: inline-flex; align-items: center; gap: 6px; padding: 3px 12px 3px 8px; border: 0; border-radius: 999px; --own: var(--key-fill); background: var(--own); box-shadow: var(--raised-small); color: var(--text); font: 600 var(--text-xs)/1.4 var(--font); cursor: pointer; min-height: 32px; }
 .ch-key:hover { background: var(--surface-2); }
 .ch-key[aria-pressed="false"] { opacity: 0.4; }
 .ch-key:focus-visible { outline: 2px solid var(--accent-ink); }
-.ch-swatch { display: inline-block; flex: none; width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 1px 0 var(--chart-glint), 0 1px 2px color-mix(in oklab, var(--ch-c) 55%, transparent); }
+.ch-swatch { display: inline-block; flex: none; width: 12px; height: 12px; border-radius: 50%; --own: var(--ch-c); background: var(--own); box-shadow: var(--raised-small); }
 .ch-body { padding-left: calc(var(--ch-y-w, 32px) + 6px); }     /* as wide as the widest y number (measured by chart(), 0.5.1) */
 .ch-plot { position: relative; height: var(--ch-h, 190px); touch-action: pan-y; cursor: crosshair; -webkit-user-select: none; user-select: none; }
 .ch-plot:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 4px; border-radius: var(--r-xs); }
 .ch-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .ch-guide { stroke: color-mix(in oklab, var(--text) 11%, transparent); stroke-width: 1; vector-effect: non-scaling-stroke; stroke-dasharray: 1 5; stroke-linecap: round; }
 .ch-y span { position: absolute; right: calc(100% + 6px); transform: translateY(-50%); white-space: nowrap; text-align: right; font-size: 11px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
-.ch-axis { position: relative; height: 20px; margin-top: 6px; font-size: 11px; font-weight: 600; color: var(--text-2); }
+.ch-axis { position: relative; height: 20px; margin-top: 6px; font-size: 11px; font-weight: 600; color: var(--text-2); container: ch-axis / inline-size; }
 .ch-axis span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
 .ch-axis span.first { transform: none; }
 .ch-axis span.last { transform: translateX(-100%); }
@@ -888,17 +887,17 @@ a.chip.danger:hover { background: color-mix(in oklab, var(--danger-soft) 88%, va
 .table.rich tr.t-child:not([data-level="1"]) > td:last-child::after { right: calc(var(--t-edge) + 8px); }
 .table.rich tr.t-child.t-end1 > td.c-title::after { bottom: var(--t-gap); border-bottom-left-radius: var(--t-r); }
 .table.rich tr.t-child.t-end1 > td:last-child::before { bottom: var(--t-gap); border-bottom-right-radius: var(--t-r); }
-.table.rich tr.t-child.t-end1 > td.c-title ~ td:not(:last-child) { box-shadow: inset 0 calc(var(--t-gap) * -1) var(--surface); }
+.table.rich tr.t-child.t-end1 > td.c-title ~ td:not(:last-child) { box-shadow: var(--t-seam-end1); }
 /* the corners and the gaps of the row's own block */
 .table.rich tr.t-child.t-top > td.c-title::before { top: var(--t-gap); border-top-left-radius: var(--t-r); }
 .table.rich tr.t-child.t-bot > td.c-title::before { bottom: var(--t-gap); border-bottom-left-radius: var(--t-r); }
 .table.rich tr.t-child.t-top > td:last-child::after, .table.rich tr.t-child.t-top > td.c-title:last-child::before { top: var(--t-gap); border-top-right-radius: var(--t-r); }
 .table.rich tr.t-child.t-bot > td:last-child::after, .table.rich tr.t-child.t-bot > td.c-title:last-child::before { bottom: var(--t-gap); border-bottom-right-radius: var(--t-r); }
-.table.rich tr.t-child.t-top > td.c-title ~ td:not(:last-child) { box-shadow: inset 0 var(--t-gap) var(--t-behind); }
-.table.rich tr.t-child.t-bot > td.c-title ~ td:not(:last-child) { box-shadow: inset 0 calc(var(--t-gap) * -1) var(--t-behind); }
-.table.rich tr.t-child.t-top.t-bot > td.c-title ~ td:not(:last-child) { box-shadow: inset 0 var(--t-gap) var(--t-behind), inset 0 calc(var(--t-gap) * -1) var(--t-behind); }
-.table.rich tr.t-child.t-bot.t-end1 > td.c-title ~ td:not(:last-child) { box-shadow: inset 0 calc(var(--t-gap) * -1) var(--surface), inset 0 calc(var(--t-gap) * -2) var(--t-block); }
-.table.rich tr.t-child.t-top.t-bot.t-end1 > td.c-title ~ td:not(:last-child) { box-shadow: inset 0 var(--t-gap) var(--t-block), inset 0 calc(var(--t-gap) * -1) var(--surface), inset 0 calc(var(--t-gap) * -2) var(--t-block); }
+.table.rich tr.t-child.t-top > td.c-title ~ td:not(:last-child) { box-shadow: var(--t-seam-top); }
+.table.rich tr.t-child.t-bot > td.c-title ~ td:not(:last-child) { box-shadow: var(--t-seam-bot); }
+.table.rich tr.t-child.t-top.t-bot > td.c-title ~ td:not(:last-child) { box-shadow: var(--t-seam-top-bot); }
+.table.rich tr.t-child.t-bot.t-end1 > td.c-title ~ td:not(:last-child) { box-shadow: var(--t-seam-bot-end1); }
+.table.rich tr.t-child.t-top.t-bot.t-end1 > td.c-title ~ td:not(:last-child) { box-shadow: var(--t-seam-all); }
 .table.rich tr.t-child.t-bot.t-end1 > td.c-title::before, .table.rich tr.t-child.t-bot.t-end1 > td:last-child::after { bottom: calc(var(--t-gap) * 2); }
 /* hover and choice tint the row's own block */
 .table.rich tr.t-child:hover > td.c-title ~ td:not(:last-child), .table.rich tr.t-child:hover > td.c-title::before, .table.rich tr.t-child:hover > td:last-child::after { background: color-mix(in oklab, var(--accent) 9%, var(--t-own)); }
@@ -999,12 +998,12 @@ a.chip.danger:hover { background: color-mix(in oklab, var(--danger-soft) 88%, va
   .table.rich tr.t-row:has(.t-acts .btn.sm:is(.tick, .done)) td.c-act { margin-left: -8px; margin-right: 3px; }
   .table.rich .t-acts .btn.sm:is(.tick, .done) { display: grid; place-items: center; width: var(--touch); min-width: var(--touch); min-height: var(--touch); padding: 0; border: 0; border-radius: 50%; background: none; color: var(--accent-ink); box-shadow: none; }
   .table.rich .t-acts .btn.sm:is(.tick, .done)::after { content: none; }
-  .table.rich .t-acts .btn.sm:is(.tick, .done)::before { content: ""; grid-area: 1 / 1; width: 26px; height: 26px; border-radius: 50%; box-shadow: inset 0 0 0 1.75px var(--line-strong); transition: background var(--dur-m) var(--ease), box-shadow var(--dur-m) var(--ease); }
+  .table.rich .t-acts .btn.sm:is(.tick, .done)::before { content: ""; grid-area: 1 / 1; width: 26px; height: 26px; border-radius: 50%; box-shadow: var(--tick-ring); transition: background var(--dur-m) var(--ease), box-shadow var(--dur-m) var(--ease); }
   .table.rich .t-acts .btn.sm:is(.tick, .done) .icon { grid-area: 1 / 1; width: 18px; height: 18px; stroke-width: 2.2; stroke-dasharray: 24; stroke-dashoffset: 24; transition: stroke-dashoffset 0.22s var(--ease-soft); }
   .table.rich .t-acts .btn.sm.tick:hover, .table.rich .t-acts .btn.sm.done:hover { background: none; }
-  .table.rich .t-acts .btn.sm.tick:hover::before { box-shadow: inset 0 0 0 1.75px var(--accent); }
+  .table.rich .t-acts .btn.sm.tick:hover::before { box-shadow: var(--tick-ring-on); }
   .table.rich .t-acts .btn.sm.tick:hover .icon { stroke-dashoffset: 0; opacity: 0.35; color: var(--text-2); }
-  .table.rich .t-acts .btn.sm.done::before { background: var(--accent-soft); box-shadow: inset 0 0 0 1.75px var(--accent), 0 0 12px -2px var(--glow); }
+  .table.rich .t-acts .btn.sm.done::before { background: var(--accent-soft); box-shadow: var(--tick-done); }
   .table.rich .t-acts .btn.sm.done .icon { stroke-dashoffset: 0; color: var(--on-accent-mark); }
   /* the state is a quiet word in the second line, not a pill (the badge keeps its kind in the colour of its text) */
   /* a row without a tick in a table that has them keeps the title in line */
@@ -1023,7 +1022,7 @@ a.chip.danger:hover { background: color-mix(in oklab, var(--danger-soft) 88%, va
 .day-days { display: flex; flex-direction: column; gap: var(--s3); }
 .day { background: var(--surface); border-radius: var(--r-l); box-shadow: var(--shadow-card); overflow: clip; }
 .day-head { position: sticky; top: var(--day-top, 0px); z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: 44px; margin: 0; padding: 8px 16px; background: var(--surface); font: 700 var(--text-s)/1.3 var(--font); transition: background var(--dur) var(--ease), box-shadow var(--dur) var(--ease); }
-.day-head.stuck { background: var(--glass-strong); backdrop-filter: var(--blur-bar); -webkit-backdrop-filter: var(--blur-bar); box-shadow: 0 1px 0 var(--glass-edge), 0 8px 18px -12px color-mix(in oklab, var(--text) 40%, transparent); }
+.day-head.stuck { background: var(--glass-strong); backdrop-filter: var(--blur-bar); -webkit-backdrop-filter: var(--blur-bar); box-shadow: var(--bar-stuck); }
 .day-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .day-label.today { flex: none; padding: 3px var(--s2); border-radius: var(--r-btn); background: var(--text); color: var(--bg); }
 .day.future .day-label:not(.today) { color: var(--text-2); }
@@ -1053,7 +1052,7 @@ button.day-row:focus-visible { outline: 2px solid var(--accent-ink); outline-off
 .tick::after { content: ""; position: absolute; left: 50%; top: 50%; width: 6px; height: 11px; border: solid var(--accent-ink); border-width: 0 2px 2px 0; transform: translate(-50%, -62%) rotate(45deg); clip-path: inset(100% 100% 0 0); transition: clip-path 0.22s var(--ease) 0.05s; }
 .selecting .tick { display: block; }
 .selecting .day-lead > :not(.tick) { display: none; }
-.selected .tick { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 12px -2px var(--glow); }
+.selected .tick { border-color: var(--accent); background: var(--accent-soft); box-shadow: var(--glow-soft); }
 @media (forced-colors: active) {
   .day { border: 1px solid CanvasText; }
   .tick { border-color: ButtonText; background: Canvas; }
@@ -1096,7 +1095,7 @@ button.day-row:focus-visible { outline: 2px solid var(--accent-ink); outline-off
 /* calm (decision of 2026-12-14): no float shadow where the bar sits at the top of the page, above a card (it looked heavy and doubled); a hairline only once the page has scrolled under it */
 @supports (animation-timeline: scroll()) {
   .list-bar { animation: list-bar-stuck linear both; animation-timeline: scroll(root block); animation-range: 0 80px; }
-  @keyframes list-bar-stuck { from { box-shadow: 0 0 0 transparent; } to { box-shadow: 0 1px 0 var(--glass-edge); } }
+  @keyframes list-bar-stuck { from { box-shadow: var(--bar-flat); } to { box-shadow: var(--glass-under); } }
 }
 @media (min-width: 900px) { .list-bar { top: var(--s3); padding: var(--s3); } }     /* no head on a wide screen: the bar keeps a little room to the window's edge */
 .list-bar-row { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
@@ -1244,30 +1243,12 @@ button.day-row:focus-visible { outline: 2px solid var(--accent-ink); outline-off
 
 /* ---------- motion (Lavender crisp) ----------
  * CSS only (CODE-06), transform and opacity only, so nothing moves the layout and nothing repaints (PERF-*). NOTHING lifts, moves or tilts a card on hover or press; a button and a place of the pill give a little when pressed (scale),
- * a switch's knob squashes, a place of the pill pops in with a spring, the head of a page and the rows of a list rise in with a stagger, bars grow, ticks draw. prefers-reduced-motion switches all of it off. */
-/* the head and the rows rise without fading in: with a fade and a backwards fill they stood at opacity 0 until a frame was painted, so a tab in the background
-   or a picture taken early showed pale or missing buttons */
-@keyframes head-rise { from { transform: translateY(14px); } }
-@keyframes slide-in { from { opacity: 0; transform: translateX(28px); } }
-@keyframes pop-in { from { opacity: 0; scale: 0.7; } }
-@keyframes layer-grow { from { transform: scaleY(0); } }
-/* the head of a page rises; the cards of a page do not move (decision 354: motion only on single elements, never whole cards) */
-.shell-main > .page-head { animation: head-rise 0.4s var(--ease-soft) 60ms backwards; }
-/* rows and table rows follow, 50 ms apart (the first eight; the rest come with their card) */
+ * a switch's knob squashes, a place of the pill pops in with a spring, ticks draw. prefers-reduced-motion switches all of it off. */
+/* no motion on load (owner, 21 Dec): the page, its rows and its charts stand still when they arrive; motion answers an action (tests/Base.Tests/MotionTests.cs) */
 /* Step 7d: groups, tree rows, row detail and the switch column. All of it works without script: a fold is a check box inside its label, and :has() shows or hides what it governs. Only tokens. */
 /* the tree: 0.x gave a row its --depth and --level with a style attribute; here the level is in data-level, and a row inside a group stands one step deeper */
-.table.rich tr.t-row { animation: head-rise 0.45s var(--ease-soft) 250ms backwards; --depth: 0; --level: 0; }
-.table.rich tr.t-row:nth-child(2) { animation-delay: 300ms; }
-.table.rich tr.t-row:nth-child(3) { animation-delay: 350ms; }
-.table.rich tr.t-row:nth-child(4) { animation-delay: 400ms; }
-.table.rich tr.t-row:nth-child(5) { animation-delay: 450ms; }
-.table.rich tr.t-row:nth-child(6) { animation-delay: 500ms; }
-.table.rich tr.t-row:nth-child(7) { animation-delay: 550ms; }
-.table.rich tr.t-row:nth-child(8) { animation-delay: 600ms; }
-.table.rich tr.t-row:nth-child(n+9) { animation-delay: 600ms; }
+
+.table.rich tr.t-row { --depth: 0; --level: 0; }
 /* a chart's layers grow from the floor */
-.ch-layer { stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; transform-box: fill-box; transform-origin: 50% 100%; animation: layer-grow 0.5s var(--spring) 200ms backwards; --ch-c: var(--accent); fill-opacity: 0.5; stroke: var(--ch-c); }
+.ch-layer { stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; transform-box: fill-box; transform-origin: 50% 100%; --ch-c: var(--accent); fill-opacity: 0.5; stroke: var(--ch-c); }
 .ch-layer { fill: var(--ch-c); }
-@media (prefers-reduced-motion: reduce) {
-  body::before, .tab[aria-current="page"], .ch-layer, .shell-main > .page-head, .table.rich tr.t-row { animation: none; }
-}

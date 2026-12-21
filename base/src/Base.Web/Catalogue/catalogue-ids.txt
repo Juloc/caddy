@@ -27,6 +27,7 @@ chart-data-selector
 chart-donut
 chart-lines
 chart-with-legend
+check-chips
 check-list
 chips
 chips-with-a-label-and-numbers
@@ -66,6 +67,7 @@ file-rows-and-file-tiles
 filter-bar
 filter-chips-with-counts
 filter-sheet
+flag
 flash
 folding-card
 foot-bar-of-a-step-flow
@@ -92,9 +94,12 @@ live-feed
 live-log
 live-region
 live-table--list-changed
+live-terminal
 log
+main-and-side-column
 mark-choice
 mark-of-an-app
+marked-field
 menu
 menu-badge
 meter-with-a-threshold-mark
@@ -131,7 +136,7 @@ secret-shown-once
 settings-group
 settings-group-in-error
 settings-groups-on-one-page
-settings-layout
+settings-menu-entry
 settings-under-one-form
 settings-with-a-placeholder
 short-date
@@ -163,6 +168,7 @@ table-with-detail
 table-with-groups
 table-with-row-keys
 table-with-tinted-rows
+task-row-with-a-tick-ring
 taskbar--windows-of-an-app
 terminal-and-remote-desktop-screens
 text-cut-after-some-lines
@@ -192,3 +198,4 @@ words-of-time
 workspace--first-state
 # removed: chart - now "Chart area stacked" in the group Charts
 # removed: chart-horizontal-bars - now "Chart bars horizontal" in the group Charts
+# removed: settings-layout - the second column is gone (decision 859)

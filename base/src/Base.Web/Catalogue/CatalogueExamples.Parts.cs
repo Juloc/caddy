@@ -330,6 +330,14 @@ internal static partial class CatalogueExamples
         // end
     }
 
+    [Example("Building blocks", "Flag", "The flag of a country from an ISO 3166-1 alpha-2 code in any case: a small image of the base's own SVG files (no flag emoji, so it also shows on Windows) with width and height set, lazy loading, a rounded corner and a hairline edge so a white flag shows on white. The alt is the name of the country in the page language when the system has names, else the code (Label gives the app's own name). An unknown code stands as quiet text, an empty one writes nothing.", typeof(Flag))]
+    private static IComponent FlagExample()
+    {
+        // show
+        return new El(Tag.Div, new Flag("de"), new Flag("FR"), new Flag("jp"), new Flag("us") { Width = 32 }, new Flag("BR") { Label = "Brazil" }, new Flag("gb"), new Flag("zz")).Class("cluster");
+        // end
+    }
+
     [Example("Building blocks", "Day balance", "The balance at the end of a day: quiet when it is only expected (the app puts the word in the text), with a warning icon and its words when something is wrong.", typeof(DayEndAmount))]
     private static IComponent DayEndAmountExample()
     {
@@ -375,6 +383,17 @@ internal static partial class CatalogueExamples
         return new RowList(
             new ListRow(new DayLead(today, today), new T("catalog.nav.open"), null),
             new ListRow(new DayLead(today.AddDays(-9), today), new T("catalog.nav.done"), null));
+        // end
+    }
+
+    [Example("Forms", "Marked field", "A text field whose recognised words an app's script can mark (a quiet highlight under the typed text), with an empty chip row under it for the same script (Chips). The script answers the event \"marks\" on the field: detail = { text, marks: [] }, a listener pushes { from, length }; the base paints the ranges, and the app fills the row with button.chip. Without a listener, as here (the catalogue has no place for an example's own script), it is a plain field; Rows above 1 makes a textarea.", typeof(MarkedField))]
+    private static IComponent MarkedFieldExample()
+    {
+        // show
+        var failed = FormState.Failed(new Dictionary<string, string> { ["_form"] = "mf-one", ["task"] = "Pay the rent #home" }, new Dictionary<string, string> { ["task"] = "invalid" }, focus: false);
+        return new El(Tag.Div,
+            new Form(Here, new MarkedField("task", "catalog.mf.label", failed) { Id = "mf-task", PlaceholderKey = "catalog.mf.placeholder", MaxLength = 400, Required = true, Chips = true }, Button.Primary("common.save")) { Id = "mf-one" },
+            new Form(Here, new MarkedField("notes", "catalog.mf.label") { Id = "mf-notes", Rows = 2, PlaceholderKey = "catalog.mf.placeholder" }, Button.Primary("common.save")) { Id = "mf-two" }).Class("stack");
         // end
     }
 

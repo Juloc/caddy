@@ -40,11 +40,11 @@
 .fb-form .check, .fb-stack .check { overflow: visible; }     /* the tick's press animation grows past its box: nothing around it (row, field, label) may clip it */
 
 /* the controls are white and raised on the page; the search and the buttons have the height of the fields */
-.fb-form :is(.dd-button, .bd-button), .fb-stack :is(.dd-button, .bd-button) { border-radius: var(--r-btn); background: var(--key-fill); box-shadow: var(--raised); font-weight: 500; padding-inline: var(--s3); }
+.fb-form :is(.dd-button, .bd-button), .fb-stack :is(.dd-button, .bd-button) { border-radius: var(--r-btn); --own: var(--key-fill); background: var(--own); box-shadow: var(--raised); font-weight: 500; padding-inline: var(--s3); }
 /* in the strip: one size and one inner padding for the text of every control (search, choices, dates, the tick box) */
 .fb-form :is(.dd-button, .bd-button, .list-bar-search .input) { font-size: var(--text-s); line-height: 1.3; }
 .fb-form b-dropdown > .dd-native, .fb-stack b-dropdown > .dd-native { display: block; min-width: 0; width: 100%; }     /* block: an inline select leaves a line gap that made the field 2 px taller (its label stood higher) */
-.t-explorer .table-bar .fb-form .list-bar-search .input { min-height: var(--input-h); height: var(--input-h); border-radius: var(--r-btn); background: var(--key-fill); box-shadow: var(--raised); }
+.t-explorer .table-bar .fb-form .list-bar-search .input { min-height: var(--input-h); height: var(--input-h); border-radius: var(--r-btn); --own: var(--key-fill); background: var(--own); box-shadow: var(--raised); }
 .t-explorer .table-bar .fb-form .btn:not(.sm) { height: var(--input-h); min-height: var(--input-h); border-radius: var(--r-btn); }
 /* the x of an active control: a small round cross at the right end, over the control's own arrow or calendar icon (which hides while it is there); the same in the strip and in the sheet */
 .fb-f { position: relative; display: flex; flex-direction: column; }
@@ -70,3 +70,12 @@
   .fb-chips { display: flex; }
   .fb-chips:empty { display: none; }
 }
+
+/* a bar with one or two filters: they fit beside the search far below 900 px, and the status of the table stands in the same line */
+@container fb (min-width: 520px) and (max-width: 899px) {
+  .fb-form.few .fb-filters { display: contents; }
+  .fb-form.few .fb-search { flex: 3 1 220px; max-width: 360px; }
+  .fb-form.few .btn.fb-open { display: none; }
+  .fb-form.few .fb-chips { display: none; }
+}
+@container t-table (min-width: 800px) { .t-explorer .table-bar .fb-form.few { flex: 1 1 0; } }

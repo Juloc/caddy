@@ -72,6 +72,8 @@ public sealed class Badge : IComponent
 
     private Badge(string? textKey, string? text, string kind) { _textKey = textKey; _text = text; _kind = kind; }
 
+    private bool _soft;
+
     /// <summary>A badge with a ready text (a fact of the page such as "VPN · NL", encoded when written) instead of a text key; the kind keeps its tone and icon.</summary>
     public static Badge OfText(string text, BadgeKind kind = BadgeKind.Neutral) => new(null, text ?? throw new ArgumentNullException(nameof(text)), Name(kind));
 
@@ -94,6 +96,13 @@ public sealed class Badge : IComponent
         return new Badge(textKey, cat, true);
     }
 
+    /// <summary>
+    /// A small chip in a category colour whose words come from data (a person's own label such as "Home"; encoded when written): <paramref name="cat"/> is any whole number, taken modulo ten like <see cref="CategoryText"/> (the part of a page; CategoryText is the writer of a table cell).
+    /// It is a <see cref="Category"/> badge with the soft tint of the colour (<c>cat-soft</c>), so the text stays readable; the words say it, the colour only helps.
+    /// </summary>
+    public static Badge OfCategory(string text, int cat) =>
+        new(null, text ?? throw new ArgumentNullException(nameof(text)), PartWords.Category(cat)) { _soft = true };
+
     private static string Name(BadgeKind kind) => kind switch
     {
         BadgeKind.Neutral => "", BadgeKind.Ok => "ok", BadgeKind.Wait => "wait", BadgeKind.Danger => "danger", BadgeKind.Gone => "gone",
@@ -110,7 +119,7 @@ public sealed class Badge : IComponent
 
     public void Write(ref Html h)
     {
-        if (Content is null) { Write(ref h, _textKey, _text, _kind, IconName, Fixed); return; }
+        if (Content is null) { Write(ref h, _textKey, _text, _kind, IconName, Fixed, soft: _soft); return; }
         h.Gap();
         h.Open(Tag.Span); h.Class("badge"u8); h.Class(ClassOf(_kind)); if (Fixed) h.Class("fixed"u8);
         if ((IconName ?? IconOf(_kind)) is { Length: > 0 } name) Icon.Write(ref h, name);
@@ -253,6 +262,15 @@ public sealed class EmptyState(string icon, string titleKey, string? textKey = n
         }
         h.Close(Tag.Div);
     }
+}
+
+/// <summary>
+/// What a list says when a search or filter finds nothing: one calm line "No matches" and, when the list has an address without the filters, the button "Reset filters" (a link to that address). It stands in the body of the list
+/// under the bar that stays; it is the compact <see cref="EmptyState"/>, so a list that is empty with no filter says its own empty state and never this.
+/// </summary>
+public sealed class NoMatches(string? resetHref) : IComponent
+{
+    public void Write(ref Html h) => new EmptyState(Ic.Search, "table.no_matches", null, resetHref, resetHref is null ? null : "table.reset_filters", Ic.X) { Compact = true }.Write(ref h);
 }
 
 /// <summary>
@@ -434,25 +452,16 @@ public sealed class FootBar(IComponent? text, params IComponent[] actions) : ICo
 }
 
 /// <summary>
-/// The list of the settings areas a person may open (decision 422): rows with the icon, the name, a line and an arrow, as a phone shows the settings (a wide screen has the same areas in its side menu, so the list is for the phone only
-/// and hidden from 900 px). A page puts it first on its settings page. It is written by the frame, because the places and the person's permissions are the frame's (a page that is no part of a frame writes nothing).
+/// The list of the settings areas a person may open (decisions 422 and 859): rows with the icon, the name, a line and an arrow, as a phone shows the settings (a wide screen has the same areas in its side menu and goes from the list to the first area).
+/// A page puts it first on the list page of the settings, or with <see cref="Admin"/> of the administration. It is written by the frame, because the places and the person's permissions are the frame's (a page that is no part of a frame writes nothing).
 /// </summary>
 public sealed class SettingsAreas : IComponent
 {
-    /// <summary>The address of an area whose sub areas this lists (decision 488): the list of the sub pages of Connections stands on that page. Null: the list of the settings.</summary>
+    /// <summary>The address of an area whose sub areas this lists (decision 488): the list of the sub pages of Connections stands on that page. Null: the list of the settings (or of the administration).</summary>
     public string? Parent { get; init; }
 
-    public void Write(ref Html h) { }
-}
-
-/// <summary>
-/// The settings laid out (UI-12): the list of areas beside the section on a wide screen (320 px, the section at most 720 px); on a phone the list alone, or the section alone with a way back to the list. The area that holds the page is marked
-/// (<c>aria-current</c>). Without a section the list is the whole content on every width. The frame writes it, because the places and the person's permissions are the frame's: an app sets <see cref="ShellInfo.SettingsBeside"/> once and every page
-/// under the settings is laid out so (a page is not wrapped by itself); a page that is no part of a frame writes nothing.
-/// </summary>
-public sealed class SettingsLayout(IComponent? section) : IComponent
-{
-    internal IComponent? Section => section;
+    /// <summary>The list of the administration areas, not of the settings areas (decision 859). The base's page <c>/administration</c> is the one that sets it.</summary>
+    public bool Admin { get; init; }
 
     public void Write(ref Html h) { }
 }
@@ -465,6 +474,9 @@ public sealed class LinkButton(string href, string labelKey, ButtonKind kind) : 
     internal string Href => href;
     internal string LabelKey => labelKey;
     internal ButtonKind Kind => kind;
+
+    /// <summary>A rare action: a page's action bar keeps it behind the ⋮ from the start, as a normal menu line; elsewhere it changes nothing.</summary>
+    public bool InMenu { get; init; }
 
     public string? IconName { get; init; }
     public bool IconOnly { get; init; }
@@ -543,12 +555,15 @@ public sealed class PageHead(string? titleKey, string? titleText, string? subKey
     /// <summary>The page's actions of its bars, as the frame writes them at the right of the title on a computer (<see cref="PageActions"/>).</summary>
     internal PageActions? Acts { get; init; }
 
+    /// <summary>The way back leads to the list of the settings or of the administration (decision 859): a wide screen has "Back" in its swapped side menu, so the stylesheet hides this one there.</summary>
+    internal bool BackIsList { get; init; }
+
     public void Write(ref Html h)
     {
         h.Open(Tag.Div); h.Class("page-head"u8); if (keepOnPhone) h.Class("keep-title"u8);
         if (back is not null)
         {
-            h.Open(Tag.Span); h.Class("page-back"u8);
+            h.Open(Tag.Span); h.Class("page-back"u8); if (BackIsList) h.Class("page-back-list"u8);
             new LinkButton(back, "common.back", ButtonKind.Quiet) { IconName = Ic.Left, IconOnly = true }.Write(ref h);
             h.Close(Tag.Span);
         }
@@ -665,7 +680,7 @@ public static class AccentPresets
     public const string SwatchFile = "swatches.css";
 
     internal static byte[] SwatchCss() =>
-        System.Text.Encoding.UTF8.GetBytes(string.Concat(All.Select(c => $".swatch-dot.sw-{c[1..]}{{background:{c}}}\n")));
+        System.Text.Encoding.UTF8.GetBytes(string.Concat(All.Select(c => $".swatch-dot.sw-{c[1..]}{{--own:{c};background:var(--own)}}\n")));
 }
 
 /// <summary>
@@ -723,16 +738,4 @@ public sealed class ColorChoice(string labelKey, string hintKey, FormState state
         h.Close(Tag.Span);
         h.Close(Tag.Label);
     }
-}
-
-/// <summary>The list of the sub areas of an area (<see cref="SettingsAreas.Parent"/>) inside the section of a <see cref="SettingsLayout"/>: the frame writes it, as it writes every list of areas.</summary>
-internal sealed class SubAreas(ShellInfo info, Base.Service.RequestScope scope, string? parent) : IComponent
-{
-    public void Write(ref Html h) => ShellFrame.AreaList(ref h, info, scope, parent);
-}
-
-/// <summary>Several components written one after the other, with no element of their own (the frame hands the page's content to <see cref="SettingsLayout"/> as one section).</summary>
-internal sealed class Many(IReadOnlyList<IComponent> items) : IComponent
-{
-    public void Write(ref Html h) { foreach (var c in items) c.Write(ref h); }
 }

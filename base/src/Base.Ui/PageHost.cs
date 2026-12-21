@@ -598,32 +598,26 @@ internal sealed class PageRunner(ObjectFactory make, string[] ownFiles, PageAttr
             var headItems = body.HeadMenuItems;
             if (toolbar?.Menu is Menu toolMenu && toolMenu.Entries.Length > 0)
                 headItems = headItems is null ? toolMenu.Entries : [.. headItems, new MenuItem(MenuKind.Separator), .. toolMenu.Entries];
-            // the settings beside their areas (ShellInfo.SettingsBeside): the section writes the one way back (UI-13), so a page's own way back into the settings is not drawn in the head as well
-            var beside = shell.SettingsBeside && ShellFrame.InSettings(shell, path) && !body.Children.Any(c => c is SettingsLayout);
-            var back = beside && body.BackHref is { } own && ShellFrame.InSettings(shell, own) ? null : body.BackHref;
-            ShellFrame.Begin(ref b, shell, scope, caller, path, back, body.NoBarTitle ? null : body.TitleKey, body.NoBarTitle ? null : body.TitleText, body.Badges, body.TopSlot, headItems, inDesk: inDesk, place: body.NamedPlace, bars: bars, toolbar: toolbar);
+            // the place the person came from, for the "Back" of the swapped menu under the settings (decision 859): remembered when a place of work is shown, read when the settings are
+            var fromName = Cookies.FromName(app, ctx.Request.IsHttps);
+            ctx.Request.Cookies.TryGetValue(fromName, out var fromCookie);
+            if (!inDesk && ShellFrame.PlaceToRemember(shell, scope, path, body.NamedPlace) is { } remember && remember != fromCookie && ctx.Request.Method == "GET")
+                ctx.Response.Cookies.Append(fromName, remember, Cookies.FromOptions(ctx.Request));
+            ShellFrame.Begin(ref b, shell, scope, caller, path, body.BackHref, body.NoBarTitle ? null : body.TitleKey, body.NoBarTitle ? null : body.TitleText, body.Badges, body.TopSlot, headItems, inDesk: inDesk, place: body.NamedPlace, bars: bars, toolbar: toolbar, from: fromCookie);
             if (ctx.Request.Query.ContainsKey(DeskPlaces.NoDesk)) b.Use("kit.js");     // kit.js takes ?nodesk=1 out of the address (decision 509); a plain page loads it only then (JulOS)
             Hint.Of(hint).Write(ref b);
             banner?.Write(ref b);      // "N of M done" for an administrator (decision 792)
             var acts = inDesk || shell.DocksActions ? null : PageActions.Of(bars);      // with ActionsDock the wide screen's actions stand in the bottom dock (ShellFrame.End), not in the page's head
-            // the way back is ONE, top left (UI-13): the page's own, or under the settings the settings (decision 488)
-            if (!body.NoHead) new PageHead(body.TitleKey, body.TitleText, body.SubKey, body.SubText, back ?? (beside ? null : ShellFrame.SettingsBack(shell, path)), body.ActionList, null, body.KeepsTitle) { Acts = acts }.Write(ref b);
+            // the way back is ONE, top left (UI-13): the page's own, or under the settings the list (decisions 488 and 859); a wide screen has the menu's "Back" and hides this one under the settings
+            var listBack = ShellFrame.SettingsBack(shell, path);
+            var backIsList = listBack is not null && (body.BackHref is null || ShellFrame.WithoutFragment(body.BackHref) == listBack);
+            if (!body.NoHead) new PageHead(body.TitleKey, body.TitleText, body.SubKey, body.SubText, body.BackHref ?? listBack, body.ActionList, null, body.KeepsTitle) { Acts = acts, BackIsList = backIsList }.Write(ref b);
             else if (acts is not null) { b.Open(Tag.Div); b.Class("page-head"u8); b.Class("acts-only"u8); acts.WriteButtons(ref b, ShellFrame.PageMorePage, "page-acts"); b.Close(Tag.Div); }
-            b.Open(Tag.Div); b.Class("page"u8); b.Class(body.LayoutClasses); if (beside && ShellFrame.SettingsBack(shell, path) is not null) b.Class("settings-beside"u8);      // only a section beside the list makes the page wide; the list alone stays narrow
-            if (beside)
-            {
-                // the settings beside their areas: the page's own content is the section (the settings page itself has none: the list, then what else the page wrote); a list the page wrote itself is not written twice
-                // a list of sub areas (Connections' pages, decision 488) stays in the section, written by the frame like everywhere
-                var rest = body.Children.Where(c => c is not ActionBar and not SettingsAreas { Parent: null }).Select(c => c is SettingsAreas sub ? new SubAreas(shell, scope, sub.Parent) : c).ToList();
-                var onSettings = ShellFrame.SettingsBack(shell, path) is null;
-                ShellFrame.SettingsBeside(ref b, shell, scope, path, onSettings ? null : new Many(rest));
-                if (onSettings) foreach (var c in rest) c.Write(ref b);
-            }
-            else foreach (var c in body.Children)
+            b.Open(Tag.Div); b.Class("page"u8); b.Class(body.LayoutClasses); if (ShellFrame.InSettings(shell, path)) b.Class("settings-page"u8);      // under the settings and the administration the content uses the width beside the side menu (decision 859)
+            foreach (var c in body.Children)
             {
                 if (c is ActionBar) continue;
-                if (c is SettingsLayout layout) ShellFrame.SettingsBeside(ref b, shell, scope, path, layout.Section);
-                else if (c is SettingsAreas areas) ShellFrame.AreaList(ref b, shell, scope, areas.Parent);
+                if (c is SettingsAreas areas) ShellFrame.AreaList(ref b, shell, scope, areas.Parent, admin: areas.Admin);
                 else c.Write(ref b);
             }
             b.Close(Tag.Div);

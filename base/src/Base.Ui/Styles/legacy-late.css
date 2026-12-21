@@ -71,7 +71,7 @@ body:has(.sheet.as-page) .shell-main { padding-bottom: var(--s6); }
 
 /* ---------- the colour of the person ----------
  * A colour of their own (not one of the presets) shows in the last swatch; the stylesheet of the person (/accent/rrggbb.css) holds it as --accent-person. */
-.swatch-dot.free.chosen { background: var(--accent-person); }
+.swatch-dot.free.chosen { --own: var(--accent-person); background: var(--own); }
 
 /* ---------- a link to copy ----------
  * The invitation link is shown once as text. It wraps (it is longer than a phone is wide) and a tap or a click selects all of it, so it can be copied without script. */

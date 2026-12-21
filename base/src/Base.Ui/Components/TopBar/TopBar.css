@@ -2,7 +2,7 @@
    count of the notifications on it (the bell is a line of the person menu). A computer has no bar (owner, 20 Dec): the head is the first row of the page (title at 22 px at the left, the page's actions at the right, scrolling with the page) and
    the side list carries the app, the avatar and the set-in search "In <app>" at its top. Only the menu frame (the top-bar frame keeps its own rules in legacy.css) and not a window of the desk. Values are tokens. */
 .shell:not(.topbar, .in-desk) > .shell-body > .shell-head > .person-button { position: relative; display: grid; place-items: center; flex: none; width: var(--touch); height: var(--touch); padding: 0; border: 0; border-radius: var(--r-full); background: none; cursor: pointer; }
-.shell:not(.topbar, .in-desk) > .shell-body > .shell-head > .person-button > .bell-count { position: absolute; top: -2px; right: -3px; z-index: 1; box-shadow: 0 0 0 2px var(--surface); }     /* the count sits on the ring of the avatar */
+.shell:not(.topbar, .in-desk) > .shell-body > .shell-head > .person-button > .bell-count { position: absolute; top: -2px; right: -3px; z-index: 1; box-shadow: var(--cut-2); }     /* the count sits on the ring of the avatar */
 .shell:not(.topbar, .in-desk) > .shell-body > .shell-head > .person-button > .avatar { position: relative; }
 @media (min-width: 900px) {
   /* no bar on a computer: the head is the first row of the page, not floating and not a plate, and it scrolls with the page: the title (22 px) at the left, the page's actions at the right; the way back stays the first item */

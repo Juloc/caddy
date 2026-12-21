@@ -30,6 +30,9 @@ toast.region = Meldungen
 bar.actions = Aktionen
 bar.more = Mehr
 shell.settings_nav = Einstellungen
+shell.admin = Verwaltung
+shell.admin_nav = Verwaltung
+shell.back_nav = Zurück
 shell.account = Konto
 shell.look = Aussehen
 bar.selected = ausgewählt
@@ -108,7 +111,7 @@ deferred.retry = Nochmal versuchen
 deferred.needs_script = Dieser Teil wird mit Skript geladen.
 deferred.open = Diesen Teil anzeigen
 dropdown.search = Suchen
-dropdown.nothing = Nichts gefunden
+dropdown.nothing = Keine Treffer
 dropdown.any = alle
 dropdown.chosen = {n} gewählt
 datepicker.prev = Voriger Monat
@@ -128,6 +131,8 @@ table.row_menu = Weitere Aktionen für diese Zeile
 table.resize = Breite dieser Spalte ändern
 table.columns = Spalten ein- und ausblenden
 table.shown = {n} angezeigt
+table.no_matches = Keine Treffer
+table.reset_filters = Filter zurücksetzen
 number.strip = Zahlen
 
 # die installierbare App (1.0 Schritt 6a): das Angebot, dass eine neue Version bereitsteht, im Modul, das den Worker anmeldet
@@ -419,6 +424,19 @@ screen.connecting = Verbindet
 screen.connected = Verbunden
 screen.lost = Verbindung verloren
 screen.keys = Zusatztasten
+liveterm.live = Live
+liveterm.resumed = Live, Sitzung wieder aufgenommen
+liveterm.ended = Sitzung beendet
+liveterm.failed = Das Terminal konnte nicht geöffnet werden
+liveterm.close = Sitzung beenden
+liveterm.new = Neue Sitzung
+liveterm.input = Terminal-Eingabe. Mit Umschalt+Tab verlässt du das Terminal.
+liveterm.screen = Terminal-Bildschirm
+liveterm.paste = Einfügen
+liveterm.cancel = Abbrechen
+liveterm.pasteask = {n} Zeilen einfügen? Jede Zeile läuft sofort los.
+liveterm.inputfull = Zu viel Eingabe wartet, das wurde nicht gesendet
+liveterm.inputlost = Die Eingabe ging nicht durch, darum hat das Terminal angehalten
 
 # der erste Zustand einer Arbeitsfläche ohne Script (PAGE-01)
 workspace.remote.needs = Das Fernbild braucht Script, und Script ist aus. Die Seiten drumherum gehen weiter:
