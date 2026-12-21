@@ -186,6 +186,7 @@ public sealed class FilterBar(string labelKey, string path, FilterItem[] filters
         Toolbar.WriteSearch(ref h, SearchName, SearchValue, SearchPlaceholderKey, SearchLabelKey);
         if (SearchValue.Length > 0) Clear(ref h, Address(noSearch: true), SearchLabelKey);
         h.Close(Tag.Div);
+        if (filters.Length == 0) { h.Close(Tag.Div); return; }     // only a search: Enter sends it, nothing to open or to apply
         OpenButton(ref h, "#" + SheetId);
         h.Open(Tag.Div); h.Class("fb-filters"u8);
         foreach (var f in filters) Control(ref h, f, "fb-", inside: true);

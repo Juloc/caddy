@@ -17,22 +17,31 @@ public sealed class CertificatesPage(ReadAllCertificates read, CheckCertificates
 {
     private CertificateOverview _data = new([], false);
     private bool _canCheck;
-    private string? _domain;
+    private string[] _domains = [];
+    private string _q = "", _sort = "expiry";
+    private bool _down;
 
-    private static Column<CertificateLine>[] Columns(bool attempts)
+    private static readonly Column<CertificateLine>[] Columns =
+    [
+        new("cert.col.name", static (ref Html h, CertificateLine l) => Name(ref h, l)) { Wrap = true, KeepWide = true, SortKey = "name" },
+        new("cert.col.days", static (ref Html h, CertificateLine l) => CertBadge.Write(ref h, l.Cert)) { State = true, SortKey = "expiry" },
+        new("cert.col.until", static (ref Html h, CertificateLine l) => { if (l.Cert.NotAfter is { } until) h.On(until); else h.Text("–"); }) { Width = ColumnWidth.Narrow },
+        new("cert.col.issuer", static (ref Html h, CertificateLine l) => h.Text(Issuer(l.Cert.Issuer))) { PhoneHide = true, From = ColumnFrom.L, Wrap = true },
+        new("cert.col.checked", static (ref Html h, CertificateLine l) => { if (l.Cert.CheckedAt is { } at) h.Ago(at); else h.T("cert.not_checked"); }) { PhoneHide = true, SortKey = "checked", Width = ColumnWidth.Medium },
+    ];
+
+    /// <summary>The name and, under it, why there is no good certificate: what the authority said at the last attempt, else in plain words what the last look at the proxy found.</summary>
+    private static void Name(ref Html h, CertificateLine l)
     {
-        var columns = new List<Column<CertificateLine>>
-        {
-            new("cert.col.name", static (ref Html h, CertificateLine l) => new MonoText(l.Cert.Subject).Write(ref h)),
-            new("cert.col.days", static (ref Html h, CertificateLine l) => CertBadge.Write(ref h, l.Cert)) { Width = ColumnWidth.Medium },
-            new("cert.col.until", static (ref Html h, CertificateLine l) => { if (l.Cert.NotAfter is { } until) h.On(until); else h.Text("–"); }) { Width = ColumnWidth.Medium },
-            new("cert.col.issuer", static (ref Html h, CertificateLine l) => h.Text(Issuer(l.Cert.Issuer))) { PhoneHide = true, From = ColumnFrom.Xl },
-            new("cert.col.domain", static (ref Html h, CertificateLine l) => h.Text(l.Domain.Length == 0 ? "–" : l.Domain)) { PhoneHide = true, From = ColumnFrom.L },
-            new("cert.col.checked", static (ref Html h, CertificateLine l) => Checked(ref h, l.Cert)) { PhoneHide = true },
-        };
-        if (attempts) columns.Add(new("cert.col.attempt", static (ref Html h, CertificateLine l) => Attempt(ref h, l.Attempt)) { PhoneHide = true });
-        return [.. columns];
+        h.Open(Tag.Strong); new AddressText(l.Cert.Subject).Write(ref h); h.Close(Tag.Strong);
+        if (l.Attempt?.Detail is null && l.Cert.Error is null) return;
+        h.Open(Tag.Div);
+        new Muted(l.Attempt?.Detail is { } said ? new Text(said) : new T(NoAnswer(l.Cert.Error!) ? "cert.why.no_answer" : "cert.why.none")) { Inline = true }.Write(ref h);
+        h.Close(Tag.Div);
     }
+
+    /// <summary>Whether a failed look means that the proxy did not answer at all (the rest: it answered and had no certificate for the name).</summary>
+    private static bool NoAnswer(string error) => error.Contains("refused", StringComparison.OrdinalIgnoreCase) || error.Contains("cancel", StringComparison.OrdinalIgnoreCase) || error.Contains("timed out", StringComparison.OrdinalIgnoreCase) || error.Contains("unreachable", StringComparison.OrdinalIgnoreCase) || error.Contains("known", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The common name of the issuer ("CN=Let's Encrypt R11, O=..." gives the first CN), or the whole text; a dash when none.</summary>
     internal static string Issuer(string? issuer)
@@ -42,32 +51,33 @@ public sealed class CertificatesPage(ReadAllCertificates read, CheckCertificates
         return issuer;
     }
 
-    private static void Checked(ref Html h, CertificateRow r)
-    {
-        if (r.CheckedAt is { } at) h.Ago(at); else h.T("cert.not_checked");
-        if (r.Error is { } error) new LateText(null, error).Write(ref h);
-    }
-
-    private static void Attempt(ref Html h, CertificateAttempt? a)
-    {
-        if (a is null) { h.Text("–"); return; }
-        h.Ago(a.At);
-        if (a.Detail is { } d) new LateText(null, d).Write(ref h);
-    }
-
     public override async ValueTask Load(PageContext c)
     {
         _canCheck = c.Allows("proxy.apply");
-        var result = await c.Run(read, new CertificatesIn(c.Query("after"), c.Query("domain")));
+        (_sort, _down) = TableSort.Parse(c.Query("sort"), c.Query("dir"), ["expiry", "name", "checked"], "expiry", false);
+        _q = (c.Query("q") ?? "").Trim();
+        if (_q.Length > 100) _q = _q[..100];
+        var asked = c.QueryAll("domain");
+        var result = await c.Run(read, new CertificatesIn(c.Query("after"), string.Join(',', asked), _q, _sort, _down));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _data = result.Value;
-        var asked = c.Query("domain");
-        _domain = _data.Domains?.FirstOrDefault(n => n.Equals(asked, StringComparison.OrdinalIgnoreCase));
+        _domains = [.. (_data.Domains ?? []).Where(n => asked.Contains(n, StringComparer.OrdinalIgnoreCase))];
+    }
+
+    /// <summary>The address of the list with its search and its domains, without the order; <paramref name="order"/> adds it.</summary>
+    private string Address(bool order, string? after = null)
+    {
+        var parts = new List<string>();
+        if (_q.Length > 0) parts.Add("q=" + Uri.EscapeDataString(_q));
+        foreach (var d in _domains) parts.Add("domain=" + Uri.EscapeDataString(d));
+        if (order && (_sort != "expiry" || _down)) { parts.Add("sort=" + _sort); parts.Add("dir=" + (_down ? "desc" : "asc")); }
+        if (after is not null) parts.Add("after=" + after);
+        return parts.Count == 0 ? "/certificates" : "/certificates?" + string.Join('&', parts);
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        var here = c.Query("domain") is { Length: > 0 } d ? "/certificates?domain=" + Uri.EscapeDataString(d) : "/certificates";
+        var here = "/certificates" + c.Request.QueryString.Value;
         if (form.Get("do") != "check") return PageResult.Redirect(here);
         var checkedNow = await c.Run(check, default);
         return checkedNow.Ok ? PageResult.Redirect(here, "cert.checked") : PageResult.From(checkedNow.Error!);
@@ -80,23 +90,17 @@ public sealed class CertificatesPage(ReadAllCertificates read, CheckCertificates
         if (_canCheck) page.Add(new ActionBar(null, null, new Button("cert.check", ButtonKind.Primary) { FormId = "check-form", IconName = Ic.Refresh }));
         page.Add(new Tabs("dm.tabs", new NavLink("/domains", "nav.domains"), new NavLink("/certificates", "cert.title", true)));
         page.Add(RoutesPendingPart.Bar());   // the same head as the tab Domains, so the page does not jump between the tabs
-        if (_data.Domains is { Count: > 1 }) page.Add(new DomainFilter(_data.Domains, _domain));
-        var keep = _domain is null ? "" : "&domain=" + Uri.EscapeDataString(_domain);
-        page.Add(new Table<CertificateLine>(_data.Lines, Columns(_data.AnyAttempt), "cert.none") { LabelKey = "cert.title", Empty = _domain is null ? new EmptyState(Ic.Lock, "cert.none.title", "cert.none") : new EmptyState(Ic.Lock, "cert.none.title", "cert.none", "/certificates", "list.reset", Ic.X), Foot = new Pager(_data.Next is { } next ? "/certificates?after=" + next + keep : null) });
-        if (_canCheck) page.Add(new Form(_domain is null ? "/certificates" : "/certificates?domain=" + Uri.EscapeDataString(_domain), new HiddenField("do", "check")) { Id = "check-form", Layout = "" });     // last on the page: it holds no field, so it takes no room above the list
-    }
-}
-
-/// <summary>"Which domain": a list with a search, sent as a form that only asks (method get), so the choice lands in the address and works without script; the same way as the host of the statistics.</summary>
-internal sealed class DomainFilter(IReadOnlyList<string> names, string? chosen) : IComponent
-{
-    public void Write(ref Html h)
-    {
-        var choices = new List<Choice>(names.Count + 1) { new("", "cert.filter.all") };
-        foreach (var name in names) choices.Add(new Choice(name, "stats.host", null, name));
-        h.Open(Tag.Form); h.Class("cluster"u8); h.Set(Attr.Method, "get"); h.Set(Attr.Action, "/certificates");
-        new El(Tag.Div, new FormSelect("domain", "cert.filter.label", FormState.Empty, [.. choices], chosen ?? "") { Search = true }).Class("grow").Write(ref h);
-        new Button("cert.filter.show", ButtonKind.Tonal).Write(ref h);
-        h.Close(Tag.Form);
+        FilterItem[] filters = _data.Domains is { Count: > 1 } names ? [FilterItem.Multi("domain", "cert.filter.label", [.. names.Select(n => new Choice(n, "stats.host", null, n))], _domains)] : [];
+        page.Add(new Table<CertificateLine>(_data.Lines, Columns, "cert.none")
+        {
+            LabelKey = "cert.title",
+            Explorer = true,
+            Key = "certificates",
+            Head = new FilterBar("cert.search", "/certificates", filters) { SearchValue = _q, SearchPlaceholderKey = "cert.search", Keep = _sort != "expiry" || _down ? [("sort", _sort), ("dir", _down ? "desc" : "asc")] : [] },
+            Sort = new TableSort(_sort, _down, Address(false)),
+            Empty = new EmptyState(Ic.Lock, "cert.none.title", "cert.none"),
+            Foot = new Pager(_data.Next is { } next ? Address(true, next.ToString(System.Globalization.CultureInfo.InvariantCulture)) : null),
+        });
+        if (_canCheck) page.Add(new Form(Address(true), new HiddenField("do", "check")) { Id = "check-form", Layout = "" });     // last on the page: it holds no visible field
     }
 }

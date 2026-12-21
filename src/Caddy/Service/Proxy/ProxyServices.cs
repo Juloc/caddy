@@ -143,8 +143,20 @@ public sealed class ReadAllCertificates(CertificateService certificates, ProxySt
             return domains.FirstOrDefault(d => name.Equals(d, StringComparison.OrdinalIgnoreCase) || name.EndsWith("." + d, StringComparison.OrdinalIgnoreCase)) ?? "";
         }
         var names = snapshot.Domains.Select(d => d.Name).Order(StringComparer.Ordinal).ToList();
-        var only = names.FirstOrDefault(n => n.Equals(c.In.Domain, StringComparison.OrdinalIgnoreCase));        // a name that is none of the domains shows all
-        var ordered = rows.Where(r => only is null || DomainOf(r.Subject) == only).OrderBy(r => r.DaysLeft ?? int.MaxValue).ThenBy(r => r.Subject, StringComparer.Ordinal).ToList();
+        var asked = (c.In.Domain ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var only = names.Where(n => asked.Contains(n, StringComparer.OrdinalIgnoreCase)).ToHashSet(StringComparer.Ordinal);        // a name that is none of the domains filters nothing
+        var q = (c.In.Q ?? "").Trim();
+        var kept = rows.Where(r => (only.Count == 0 || only.Contains(DomainOf(r.Subject))) && (q.Length == 0 || r.Subject.Contains(q, StringComparison.OrdinalIgnoreCase)));
+        // by expiry: what has run out or runs out soon, then what is missing, then the rest by its days
+        static int Urgency(CertificateRow r) => r.State switch { CertificateRules.Expired or CertificateRules.Critical or CertificateRules.Warning => 0, CertificateRules.Missing => 1, _ => 2 };
+        var inOrder = c.In.Sort switch
+        {
+            "name" => kept.OrderBy(r => r.Subject.StartsWith("*.", StringComparison.Ordinal) ? r.Subject[2..] : r.Subject, StringComparer.Ordinal).ThenBy(r => r.Subject, StringComparer.Ordinal),
+            "checked" => kept.OrderBy(r => r.CheckedAt ?? DateTimeOffset.MinValue).ThenBy(r => r.Subject, StringComparer.Ordinal),
+            _ => kept.OrderBy(Urgency).ThenBy(r => r.DaysLeft ?? int.MaxValue).ThenBy(r => r.Subject, StringComparer.Ordinal),
+        };
+        var ordered = inOrder.ToList();
+        if (c.In.Descending) ordered.Reverse();
         var from = int.TryParse(c.In.Cursor, out var n) && n > 0 ? Math.Min(n, ordered.Count) : 0;
         var page = ordered.Skip(from).Take(PerPage).ToList();
         var attempts = new Dictionary<string, CertificateAttempt>(StringComparer.OrdinalIgnoreCase);

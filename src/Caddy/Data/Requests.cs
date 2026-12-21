@@ -9,7 +9,8 @@ public sealed record ById(Guid Id);
 
 /// <summary>A page of a list by cursor (LIST-01).</summary>
 /// <summary>The list of all certificates: the cursor and, optionally, the name of one domain to show only its certificates (user test C2).</summary>
-public sealed record CertificatesIn(string? Cursor = null, string? Domain = null);
+/// <summary>Which certificates: of one domain or several (a comma between), whose name holds <paramref name="Q"/>, in the order of <paramref name="Sort"/> (<c>expiry</c>, the default, <c>name</c> or <c>checked</c>).</summary>
+public sealed record CertificatesIn(string? Cursor = null, string? Domain = null, string? Q = null, string? Sort = null, bool Descending = false);
 
 public sealed record PageIn(int? Limit = null, string? Cursor = null)
 {

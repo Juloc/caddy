@@ -117,7 +117,7 @@ public sealed class DnsRecordsPart(ReadDnsListed list, ReadDnsTabState state, Ti
                 LabelKey = "dm.part.dns",
                 Explorer = true,
                 Key = "domain-dns",
-                Head = new Toolbar("dn.search", $"/domains/{part._domain}") { SearchValue = part._query, SearchPlaceholderKey = "dn.search" },
+                Head = new FilterBar("dn.search", $"/domains/{part._domain}", []) { SearchValue = part._query, SearchPlaceholderKey = "dn.search" },
                 Status = new TableStatus(new Piece((ref Html w) => { w.T("dp.records", "n", part._table.Total.ToString(System.Globalization.CultureInfo.InvariantCulture)); w.Text(" "); w.T("dn.read_at"); w.Text(" "); w.Ago(part._at); })),
                 Empty = new EmptyState(Ic.List, "dn.empty"),
                 Actions = part._canWrite ? part.Actions : null,
