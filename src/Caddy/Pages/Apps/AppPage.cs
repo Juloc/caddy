@@ -41,7 +41,7 @@ public sealed class AppPage(ReadApp read) : Page
     private static void StateBadge(ref Html h, AppRoute r)
     {
         Badge.Write(ref h, "ap.state." + r.State, Tone(r.State));
-        if (r.State == AppStates.Refused && r.Reason is { } why) { h.Text(" "); h.Open(Tag.Span); h.Class("muted"u8); TextOr(ref h, "ap.reason." + why, why); h.Close(Tag.Span); }
+        if (r.State == AppStates.Refused && r.Reason is { } why) { h.Text(" "); var reason = why; new Muted(new Markup((ref Html w) => TextOr(ref w, "ap.reason." + reason, reason))).Write(ref h); }
     }
 
     /// <summary>The calls of the door as they are written in the audit, and the key of their words (a key cannot hold a slash or a brace).</summary>
@@ -81,7 +81,7 @@ public sealed class AppPage(ReadApp read) : Page
     public override void Define(PageBody page)
     {
         var g = _app.Grant;
-        page.TitleOf(g.Label).SubOf(g.Name).Back("/apps").Layout("stack cx-title");
+        page.TitleOf(g.Label).SubOf(g.Name).Back("/apps").Layout("stack");
         page.Action(new LinkButton($"/apps/{g.Id}/key", "ap.new_key", ButtonKind.Tonal) { IconName = Ic.Key });
         page.Action(new LinkButton($"/apps/{g.Id}/edit", "common.edit", ButtonKind.Quiet) { IconName = Ic.Edit });
         if (!g.Enabled) page.Add(new Notice("warn", new T("ap.is_off")));
@@ -93,7 +93,7 @@ public sealed class AppPage(ReadApp read) : Page
         // the card carries the heading "Last calls of the app" once; with no calls it holds the empty state
         var shown = _allCalls ? _app.Audit : [.. _app.Audit.Take(FewCalls)];
         page.Add(new Card("ap.calls", shown.Count == 0 ? (IComponent)new EmptyState(Ic.Inbox, "ap.no_calls") : new RowList([.. shown.Select(a => new CallRow(a))])));
-        if (!_allCalls && _app.Audit.Count > FewCalls) page.Add(new El(Tag.Div, new LinkButton($"/apps/{g.Id}?calls=all", "ap.calls_all", ButtonKind.Quiet) { IconName = Ic.List }).Class("form-actions"));
+        if (!_allCalls && _app.Audit.Count > FewCalls) page.Add(new LinkButton($"/apps/{g.Id}?calls=all", "ap.calls_all", ButtonKind.Quiet) { IconName = Ic.List });
     }
 
     /// <summary>The facts of the grant, in the card of the page.</summary>

@@ -26,35 +26,6 @@ class	src/Caddy/Pages/Apply/ApplyViews.cs	muted
 class	src/Caddy/Pages/Apply/ApplyViews.cs	muted
 class	src/Caddy/Pages/Apply/ApplyViews.cs	muted
 class	src/Caddy/Pages/Apply/ApplyViews.cs	sr-only
-class	src/Caddy/Pages/Apps/AppForms.cs	ap-any-note
-class	src/Caddy/Pages/Apps/AppForms.cs	ap-checks
-class	src/Caddy/Pages/Apps/AppForms.cs	ap-for-app
-class	src/Caddy/Pages/Apps/AppForms.cs	ap-for-app
-class	src/Caddy/Pages/Apps/AppForms.cs	field-hint
-class	src/Caddy/Pages/Apps/AppForms.cs	field-hint
-class	src/Caddy/Pages/Apps/AppForms.cs	field-hint
-class	src/Caddy/Pages/Apps/AppKeyDialog.cs	muted
-class	src/Caddy/Pages/Apps/AppKeyDialog.cs	muted
-class	src/Caddy/Pages/Apps/AppKeyPage.cs	muted
-class	src/Caddy/Pages/Apps/AppKeyPage.cs	muted
-class	src/Caddy/Pages/Apps/AppPage.cs	form-actions
-class	src/Caddy/Pages/Apps/AppPage.cs	muted
-class	src/Caddy/Pages/Apps/AppsPage.cs	ap-app
-class	src/Caddy/Pages/Apps/AppsPage.cs	ap-app-text
-class	src/Caddy/Pages/Apps/AppsPage.cs	ap-detail
-class	src/Caddy/Pages/Apps/AppsPage.cs	ap-mark
-class	src/Caddy/Pages/Apps/AppsPage.cs	ap-more
-class	src/Caddy/Pages/Apps/AppsPage.cs	ap-ok
-class	src/Caddy/Pages/Apps/AppsPage.cs	ap-pill
-class	src/Caddy/Pages/Apps/AppsPage.cs	ap-pill
-class	src/Caddy/Pages/Apps/AppsPage.cs	ap-rules
-class	src/Caddy/Pages/Apps/AppsPage.cs	ap-target
-class	src/Caddy/Pages/Apps/AppsPage.cs	ap-use
-class	src/Caddy/Pages/Apps/AppsPage.cs	btn
-class	src/Caddy/Pages/Apps/AppsPage.cs	facts
-class	src/Caddy/Pages/Apps/AppsPage.cs	muted
-class	src/Caddy/Pages/Apps/AppsPage.cs	muted
-class	src/Caddy/Pages/Apps/AppsPage.cs	sm
 class	src/Caddy/Pages/Certificates/CertificatesPage.cs	cert-error
 class	src/Caddy/Pages/Certificates/CertificatesPage.cs	cert-error
 class	src/Caddy/Pages/Certificates/CertificatesPage.cs	cert-filter
@@ -285,8 +256,6 @@ class	src/Caddy/Pages/Widgets/StatusWidget.cs	muted
 class	src/Caddy/Pages/Widgets/StatusWidget.cs	muted
 class	src/Caddy/Pages/Widgets/StatusWidget.cs	small
 class	src/Caddy/Pages/Widgets/StatusWidget.cs	small
-css	src/Caddy/Assets/app.css	.shell-main:has(.page.cx-title) .page-head .page-title
-css	src/Caddy/Assets/app.css	@media (max-width: 899px)
 css	src/Caddy/Pages/Apply/ApplyPage.css	.ap-live
 css	src/Caddy/Pages/Apply/ApplyPage.css	.ap-mark
 css	src/Caddy/Pages/Apply/ApplyPage.css	.ap-mark .icon
@@ -311,25 +280,6 @@ css	src/Caddy/Pages/Apply/ApplyPage.css	.diff-line.removed
 css	src/Caddy/Pages/Apply/ApplyPage.css	@keyframes ap-spin
 css	src/Caddy/Pages/Apply/ApplyPage.css	@media (prefers-reduced-motion: reduce)
 css	src/Caddy/Pages/Apply/ApplyPage.css	to
-css	src/Caddy/Pages/Apps/AppsPage.css	.ap-app
-css	src/Caddy/Pages/Apps/AppsPage.css	.ap-app, .ap-app-text, .ap-app-text > *
-css	src/Caddy/Pages/Apps/AppsPage.css	.ap-app-text
-css	src/Caddy/Pages/Apps/AppsPage.css	.ap-app-text > span
-css	src/Caddy/Pages/Apps/AppsPage.css	.ap-checks .check > span
-css	src/Caddy/Pages/Apps/AppsPage.css	.ap-checks [role=group]
-css	src/Caddy/Pages/Apps/AppsPage.css	.ap-checks [role=group]
-css	src/Caddy/Pages/Apps/AppsPage.css	.ap-detail
-css	src/Caddy/Pages/Apps/AppsPage.css	.ap-detail > .facts
-css	src/Caddy/Pages/Apps/AppsPage.css	.ap-for-app
-css	src/Caddy/Pages/Apps/AppsPage.css	.ap-mark
-css	src/Caddy/Pages/Apps/AppsPage.css	.ap-ok
-css	src/Caddy/Pages/Apps/AppsPage.css	.ap-pill
-css	src/Caddy/Pages/Apps/AppsPage.css	.ap-rules
-css	src/Caddy/Pages/Apps/AppsPage.css	.ap-target
-css	src/Caddy/Pages/Apps/AppsPage.css	.ap-use
-css	src/Caddy/Pages/Apps/AppsPage.css	@media (min-width: 640px)
-css	src/Caddy/Pages/Apps/AppsPage.css	form:has(input[name="kind"][value="installer"]:checked) .ap-for-app
-css	src/Caddy/Pages/Apps/AppsPage.css	form:has(input[name="names"][value="list"]:checked) .ap-any-note
 css	src/Caddy/Pages/Certificates/CertificatesPage.css	.cert-error
 css	src/Caddy/Pages/Certificates/CertificatesPage.css	.cert-filter
 css	src/Caddy/Pages/Certificates/CertificatesPage.css	.cert-filter
