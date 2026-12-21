@@ -14,15 +14,14 @@ internal sealed class StatsFilters(StatsParams p, IReadOnlyList<string> hosts) :
 {
     public void Write(ref Html h)
     {
-        h.Use("p/StatisticsPage.css");
-        h.Open(Tag.Div); h.Class("st-filters"u8);
+        h.Open(Tag.Div); h.Class("cluster"u8);
         new SpanChooser("/statistics", StatsParams.SpanOf(p.Period), "stats.period", p.Keep()).Write(ref h);
 
         // the host: a list with a search (script), a form that only asks (method get): what is chosen lands in the address; the period and the choice about the owner's requests travel along
         var choices = new List<Choice>(hosts.Count + 2) { new("", "stats.all_hosts") };
         foreach (var host in hosts) choices.Add(new Choice(host, "stats.host", null, host));
         if (p.Host is { } chosen && !hosts.Contains(chosen)) choices.Add(new Choice(chosen, "stats.host", null, chosen));          // a host that has no row (yet) is still the one that was asked for
-        h.Open(Tag.Form); h.Class("st-host"u8); h.Set(Attr.Method, "get"); h.Set(Attr.Action, "/statistics");
+        h.Open(Tag.Form); h.Class("cluster"u8); h.Set(Attr.Method, "get"); h.Set(Attr.Action, "/statistics");
         Hidden(ref h, BackSpans.Param, BackSpans.Name(StatsParams.SpanOf(p.Period)));
         if (p.ShowOwn) Hidden(ref h, "own", "1");
         if (p.HideBlocked) Hidden(ref h, "hideblocked", "1");
@@ -30,16 +29,10 @@ internal sealed class StatsFilters(StatsParams p, IReadOnlyList<string> hosts) :
         new Button("stats.show", ButtonKind.Tonal).Write(ref h);
         h.Close(Tag.Form);
 
-        h.Open(Tag.Div); h.Class("st-switches"u8);
         new Chips("stats.hide_own_group", new Chip(p.Href(showOwn: !p.ShowOwn), "stats.hide_own", !p.ShowOwn, IconName: p.ShowOwn ? null : Ic.Check)).Write(ref h);
         new Chips("stats.hide_blocked_group", new Chip(p.Href(hideBlocked: !p.HideBlocked), "stats.hide_blocked", p.HideBlocked, IconName: p.HideBlocked ? Ic.Check : null)).Write(ref h);
         if (p.Host is not null)
-        {
-            h.Open(Tag.A); h.Class("chip"u8); h.Class("on"u8); h.Set(Attr.Href, p.Href(host: null)); h.Set(Attr.Role, "button");
-            h.T("stats.only_host", "host", p.Host); Icon.Write(ref h, Ic.X);
-            h.Close(Tag.A);
-        }
-        h.Close(Tag.Div);
+            new Chips("stats.host", new Chip(p.Href(host: null), null, true, Text: StatsViewBody.Words(h.Texts, "stats.only_host", "host", p.Host), IconName: Ic.X)).Write(ref h);
         h.Close(Tag.Div);
     }
 
@@ -54,14 +47,13 @@ internal sealed class StatsViewBody(StatsView v, ReaderLine? reader, StatsParams
 
     public void Write(ref Html h)
     {
-        h.Use("p/StatisticsPage.css");
-        h.Open(Tag.Div); h.Class("st-main"u8); h.Class("stack"u8);
+        h.Open(Tag.Div); h.Class("stack"u8);
         Notices(ref h);
         // nothing counted yet (a new installation, or the owner's own requests hidden and nobody else came): one empty state in place of four zeros and an empty chart
         if (v.Totals.Requests == 0 && p.Host is null && p.Period == StatsParams.DefaultPeriod && v.Hosts.Count == 0)
         {
             new EmptyState("activity", "stats.empty.title", p.HideBlocked ? "stats.empty.blocked" : p.ShowOwn ? "stats.empty.text" : "stats.empty.own").Write(ref h);
-            if (reader is not null) { h.Open(Tag.P); h.Class("st-reader"u8); WriteReaderLine(ref h, reader); h.Close(Tag.P); }
+            if (reader is not null) new Muted(new Markup((ref Html w) => WriteReaderLine(ref w, reader))).Write(ref h);
             h.Close(Tag.Div);
             return;
         }
@@ -71,10 +63,10 @@ internal sealed class StatsViewBody(StatsView v, ReaderLine? reader, StatsParams
             new NumberBox("file", Number(h.Texts, t.PageViews), "stats.page_views") { Change = Change(h.Texts, StatChange.Of(t.PageViews, before?.PageViews)) },
             new NumberBox("download", Bytes(h.Texts, t.Bytes), "stats.traffic") { Change = Change(h.Texts, StatChange.Of(t.Bytes, before?.Bytes)) },
             new NumberBox("alert", Share(h.Texts, t.ErrorRate), "stats.errors_short") { Change = Change(h.Texts, StatChange.OfShare(t.ErrorRate, before?.ErrorRate, badWhenUp: true)) }).Write(ref h);
-        if (t.P95Ms is { } ms) { h.Open(Tag.P); h.Class("st-note"u8); h.Text(Words(h.Texts, "stats.p95", "ms", ms.ToString(CultureInfo.InvariantCulture))); h.Close(Tag.P); }
+        if (t.P95Ms is { } ms) new Muted(new Text(Words(h.Texts, "stats.p95", "ms", ms.ToString(CultureInfo.InvariantCulture)))).Write(ref h);
         Chart(ref h);
         Lists(ref h);
-        if (reader is not null) { h.Open(Tag.P); h.Class("st-reader"u8); WriteReaderLine(ref h, reader); h.Close(Tag.P); }
+        if (reader is not null) new Muted(new Markup((ref Html w) => WriteReaderLine(ref w, reader))).Write(ref h);
         h.Close(Tag.Div);
     }
 
@@ -119,61 +111,58 @@ internal sealed class StatsViewBody(StatsView v, ReaderLine? reader, StatsParams
     private void Lists(ref Html h)
     {
         var texts = h.Texts;
-        h.Open(Tag.Div); h.Class("st-cols"u8);
-        List("hosts", ref h, v.Hosts.Take(HostRows).Select(r => new Rank(r.Host, null, r.Requests, r.Bytes, null, null, Host: null, HostLink: r.Host)).ToList(), r => Compact(texts, r.Count));
-        List("paths", ref h, v.Paths.Select(r => new Rank(r.Key, null, r.Requests, r.Bytes, null, null, r.Host, r.Host.Length > 0 ? r.Host : null)).ToList(), r => Compact(texts, r.Count));
-        List("slowest", ref h, v.Slowest.Select(r => new Rank(r.Key, null, r.Millis, r.Bytes, null, null, r.Host, r.Host.Length > 0 ? r.Host : null)).ToList(), r => Number(texts, r.Count) + " ms");
-        List("clients", ref h, v.Clients.Select(r => new Rank(r.Key, r.Country, r.Requests, r.Bytes, r.Key, null, null, null)).ToList(), r => Compact(texts, r.Count));
-        h.Close(Tag.Div);
-        if (v.TopSource == "daily") { h.Open(Tag.P); h.Class("st-note"u8); h.T("stats.top_daily"); h.Close(Tag.P); }
+        var hosts = List("hosts", v.Hosts.Take(HostRows).Select(r => new Rank(r.Host, null, r.Requests, r.Bytes, null, null, Host: null, HostLink: r.Host)).ToList(), r => Compact(texts, r.Count));
+        var paths = List("paths", v.Paths.Select(r => new Rank(r.Key, null, r.Requests, r.Bytes, null, null, r.Host, r.Host.Length > 0 ? r.Host : null)).ToList(), r => Compact(texts, r.Count));
+        var slowest = List("slowest", v.Slowest.Select(r => new Rank(r.Key, null, r.Millis, r.Bytes, null, null, r.Host, r.Host.Length > 0 ? r.Host : null)).ToList(), r => Number(texts, r.Count) + " ms");
+        var clients = List("clients", v.Clients.Select(r => new Rank(r.Key, r.Country, r.Requests, r.Bytes, r.Key, null, null, null)).ToList(), r => Compact(texts, r.Count));
+        new PanelRow((1, hosts), (1, paths)).Write(ref h);
+        new PanelRow((1, slowest), (1, clients)).Write(ref h);
+        if (v.TopSource == "daily") new Muted("stats.top_daily").Write(ref h);
     }
 
     /// <summary>One line of a list: the name (a host, a path, an address), the number that ranks it, its traffic, the host a path belongs to and whether a click on that host filters the page.</summary>
     private readonly record struct Rank(string Name, string? Country, long Count, long Bytes, string? BlockAddress, string? Unused, string? Host, string? HostLink);
 
-    private void List(string kind, ref Html h, List<Rank> rows, Func<Rank, string> number)
+    private IComponent List(string kind, List<Rank> rows, Func<Rank, string> number)
     {
-        h.Open(Tag.Section); h.Class("st-colbox"u8); h.Class("st-k-" + kind);
-        h.Open(Tag.H3); h.Class("st-coltitle"u8); h.T("stats." + kind); h.Close(Tag.H3);
-        if (rows.Count == 0) { h.Open(Tag.P); h.Class("st-none"u8); h.T("stats.no_data"); h.Close(Tag.P); h.Close(Tag.Section); return; }
+        if (rows.Count == 0) return new Card("stats." + kind, new Muted("stats.no_data"));
         var top = 1L;
         foreach (var r in rows) top = Math.Max(top, r.Count);
-        h.Open(Tag.Ol); h.Class("st-rank"u8);
+        var items = new List<IComponent>(rows.Count);
         for (var i = 0; i < rows.Count; i++)
         {
             var r = rows[i];
             var active = kind == "hosts" && r.HostLink is not null && r.HostLink == p.Host;
-            h.Open(Tag.Li); h.Class("st-row"u8); if (active) h.Class("on"u8);
-            h.Open(Tag.Span); h.Class("st-n"u8); h.Number(i + 1); h.Close(Tag.Span);
-            h.Open(Tag.Span); h.Class("st-name"u8);
-            if (kind == "hosts")
-            {
-                h.Open(Tag.A); h.Class("st-hostname"u8); h.Set(Attr.Href, p.Href(host: active ? null : r.HostLink)); h.Text(r.Name); h.Close(Tag.A);
-            }
+            IComponent title;
+            IComponent? sub = null;
+            string? href = null;
+            if (kind == "hosts") { title = new Text(r.Name); href = p.Href(host: active ? null : r.HostLink); }
             else if (kind == "clients")
             {
-                h.Open(Tag.Span); h.Class("mono"u8); h.Text(r.Name); h.Close(Tag.Span);
-                if (r.Country is { Length: 2 } cc) { h.Open(Tag.Span); h.Class("st-sub"u8); h.Text(cc); h.Close(Tag.Span); }
+                title = new MonoText(r.Name);
+                if (r.Country is { Length: 2 } cc) sub = new Text(cc);
             }
             else
             {
                 // a path comes with its host in front of it; a click on the host filters the page to it (a list made before the host was kept has the path only)
-                h.Open(Tag.Span); h.Class("mono"u8); h.Class("st-hostpath"u8);
-                if (r.HostLink is not null) { h.Open(Tag.A); h.Class("st-pathhost"u8); h.Set(Attr.Href, p.Href(host: r.HostLink)); h.Text(r.HostLink); h.Close(Tag.A); }
-                h.Text(r.Name);
-                h.Close(Tag.Span);
+                var rank = r;
+                title = new MonoText(new Markup((ref Html w) =>
+                {
+                    if (rank.HostLink is not null) { w.Open(Tag.A); w.Set(Attr.Href, p.Href(host: rank.HostLink)); w.Text(rank.HostLink); w.Close(Tag.A); }
+                    w.Text(rank.Name);
+                }));
             }
-            new Meter((int)(r.Count * 1000 / top), 1000) { Bare = true, LabelText = r.Name }.Write(ref h);
-            h.Close(Tag.Span);
-            h.Open(Tag.Span); h.Class("st-num"u8); h.Text(number(r)); h.Close(Tag.Span);
-            h.Open(Tag.Span); h.Class("st-two"u8);
-            if (kind == "clients" && r.BlockAddress is not null) { h.Open(Tag.A); h.Class("btn"u8); h.Class("sm"u8); h.Class("quiet"u8); h.Set(Attr.Href, "/statistics/block?address=" + Uri.EscapeDataString(r.BlockAddress)); h.T("prot.block"); h.Close(Tag.A); }
-            else Bytes(ref h, r.Bytes);
-            h.Close(Tag.Span);
-            h.Close(Tag.Li);
+            var shown = r;
+            IComponent last = kind == "clients" && r.BlockAddress is not null
+                ? new LinkButton("/statistics/block?address=" + Uri.EscapeDataString(r.BlockAddress), "prot.block", ButtonKind.Quiet) { Mini = true }
+                : new Muted(new Markup((ref Html w) => Bytes(ref w, shown.Bytes)));
+            items.Add(new Base.Ui.ListRow(null, title, sub, new Markup((ref Html w) => w.Text(number(shown))), last)
+            {
+                Href = href,
+                Extra = [new Meter((int)(r.Count * 1000 / top), 1000) { Bare = true, LabelText = r.Name }],
+            });
         }
-        h.Close(Tag.Ol);
-        h.Close(Tag.Section);
+        return new Card("stats." + kind, new RowList(items)) { };
     }
 
     private static void Bytes(ref Html h, long bytes) => h.Bytes(bytes);
@@ -182,7 +171,7 @@ internal sealed class StatsViewBody(StatsView v, ReaderLine? reader, StatsParams
         h.T("stats.reader_line", [("lines", Number(h.Texts, r.Meters.Lines)), ("size", Bytes(h.Texts, r.Sizes.Total)), ("ceiling", Bytes(h.Texts, r.CeilingMegabytes * 1048576)), ("days", r.Sizes.Level1Days.ToString(CultureInfo.InvariantCulture)), ("skipped", Number(h.Texts, r.Meters.Skipped + r.Meters.Unparsed))]);
 
     private static string Name(TextSet texts, string key) => System.Text.Encoding.UTF8.GetString(texts.Get(key));
-    private static string Words(TextSet texts, string key, string name, string value) => Name(texts, key).Replace("{" + name + "}", value, StringComparison.Ordinal);
+    internal static string Words(TextSet texts, string key, string name, string value) => Name(texts, key).Replace("{" + name + "}", value, StringComparison.Ordinal);
 
     internal static string Number(TextSet texts, long value) { Span<char> b = stackalloc char[Format.BufferSize]; return new string(b[..Format.Number(b, value, 0, texts.Format)]); }
     internal static string Compact(TextSet texts, long value) { Span<char> b = stackalloc char[Format.BufferSize]; return new string(b[..Format.Compact(b, value, texts.Format)]); }

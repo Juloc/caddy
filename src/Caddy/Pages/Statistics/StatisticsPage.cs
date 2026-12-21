@@ -38,7 +38,7 @@ public sealed class StatisticsPage(ReadStatsHosts hosts, ReadRefusedBy refusedBy
         page.Add(StatisticsTabs.Bar(log: false));
         page.Action(new LinkButton("/statistics/log?cat=requests", "stats.open_live", ButtonKind.Neutral) { IconName = Ic.Activity });     // the live requests are on "Protokoll" only (user test C6)
         page.Add(new StatsFilters(_p, _hosts));
-        page.Add(new Deferred(_p.Href("/statistics/view"), 1720, 2400) { Uses = ["p/StatisticsPage.css", "c/Chart.js"] });
+        page.Add(new Deferred(_p.Href("/statistics/view"), 1720, 2400) { Uses = ["c/Chart.js"] });
         if (_lists is not null && _countries is not null) page.Add(new RefusedCard(_lists, _countries));      // what the lists and the countries turned away; the Rules tab links here
     }
 }

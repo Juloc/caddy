@@ -280,37 +280,6 @@ class	src/Caddy/Pages/Settings/SettingsPage.cs	muted
 class	src/Caddy/Pages/Settings/SettingsPage.cs	st-icon
 class	src/Caddy/Pages/Settings/SettingsPage.cs	st-links
 class	src/Caddy/Pages/Settings/SettingsPage.cs	st-text
-class	src/Caddy/Pages/Statistics/StatsViews.cs	(expression)
-class	src/Caddy/Pages/Statistics/StatsViews.cs	btn
-class	src/Caddy/Pages/Statistics/StatsViews.cs	chip
-class	src/Caddy/Pages/Statistics/StatsViews.cs	mono
-class	src/Caddy/Pages/Statistics/StatsViews.cs	mono
-class	src/Caddy/Pages/Statistics/StatsViews.cs	on
-class	src/Caddy/Pages/Statistics/StatsViews.cs	on
-class	src/Caddy/Pages/Statistics/StatsViews.cs	quiet
-class	src/Caddy/Pages/Statistics/StatsViews.cs	sm
-class	src/Caddy/Pages/Statistics/StatsViews.cs	st-colbox
-class	src/Caddy/Pages/Statistics/StatsViews.cs	st-cols
-class	src/Caddy/Pages/Statistics/StatsViews.cs	st-coltitle
-class	src/Caddy/Pages/Statistics/StatsViews.cs	st-filters
-class	src/Caddy/Pages/Statistics/StatsViews.cs	st-host
-class	src/Caddy/Pages/Statistics/StatsViews.cs	st-hostname
-class	src/Caddy/Pages/Statistics/StatsViews.cs	st-hostpath
-class	src/Caddy/Pages/Statistics/StatsViews.cs	st-main
-class	src/Caddy/Pages/Statistics/StatsViews.cs	st-n
-class	src/Caddy/Pages/Statistics/StatsViews.cs	st-name
-class	src/Caddy/Pages/Statistics/StatsViews.cs	st-none
-class	src/Caddy/Pages/Statistics/StatsViews.cs	st-note
-class	src/Caddy/Pages/Statistics/StatsViews.cs	st-note
-class	src/Caddy/Pages/Statistics/StatsViews.cs	st-num
-class	src/Caddy/Pages/Statistics/StatsViews.cs	st-pathhost
-class	src/Caddy/Pages/Statistics/StatsViews.cs	st-rank
-class	src/Caddy/Pages/Statistics/StatsViews.cs	st-reader
-class	src/Caddy/Pages/Statistics/StatsViews.cs	st-reader
-class	src/Caddy/Pages/Statistics/StatsViews.cs	st-row
-class	src/Caddy/Pages/Statistics/StatsViews.cs	st-sub
-class	src/Caddy/Pages/Statistics/StatsViews.cs	st-switches
-class	src/Caddy/Pages/Statistics/StatsViews.cs	st-two
 class	src/Caddy/Pages/Widgets/StatusWidget.cs	d-big
 class	src/Caddy/Pages/Widgets/StatusWidget.cs	muted
 class	src/Caddy/Pages/Widgets/StatusWidget.cs	muted
@@ -571,32 +540,3 @@ css	src/Caddy/Pages/Settings/SettingsPage.css	.st-links li
 css	src/Caddy/Pages/Settings/SettingsPage.css	.st-links li:first-child
 css	src/Caddy/Pages/Settings/SettingsPage.css	.st-text
 css	src/Caddy/Pages/Settings/SettingsPage.css	.st-text > .muted
-css	src/Caddy/Pages/Statistics/StatisticsPage.css	.st-colbox
-css	src/Caddy/Pages/Statistics/StatisticsPage.css	.st-cols
-css	src/Caddy/Pages/Statistics/StatisticsPage.css	.st-coltitle
-css	src/Caddy/Pages/Statistics/StatisticsPage.css	.st-filters
-css	src/Caddy/Pages/Statistics/StatisticsPage.css	.st-host
-css	src/Caddy/Pages/Statistics/StatisticsPage.css	.st-host
-css	src/Caddy/Pages/Statistics/StatisticsPage.css	.st-host .field
-css	src/Caddy/Pages/Statistics/StatisticsPage.css	.st-host .field
-css	src/Caddy/Pages/Statistics/StatisticsPage.css	.st-hostname
-css	src/Caddy/Pages/Statistics/StatisticsPage.css	.st-hostpath
-css	src/Caddy/Pages/Statistics/StatisticsPage.css	.st-main
-css	src/Caddy/Pages/Statistics/StatisticsPage.css	.st-main .trio.n4
-css	src/Caddy/Pages/Statistics/StatisticsPage.css	.st-n
-css	src/Caddy/Pages/Statistics/StatisticsPage.css	.st-name
-css	src/Caddy/Pages/Statistics/StatisticsPage.css	.st-name .mono, .st-hostname
-css	src/Caddy/Pages/Statistics/StatisticsPage.css	.st-none
-css	src/Caddy/Pages/Statistics/StatisticsPage.css	.st-note
-css	src/Caddy/Pages/Statistics/StatisticsPage.css	.st-num
-css	src/Caddy/Pages/Statistics/StatisticsPage.css	.st-pathhost
-css	src/Caddy/Pages/Statistics/StatisticsPage.css	.st-rank
-css	src/Caddy/Pages/Statistics/StatisticsPage.css	.st-reader
-css	src/Caddy/Pages/Statistics/StatisticsPage.css	.st-row
-css	src/Caddy/Pages/Statistics/StatisticsPage.css	.st-row.on
-css	src/Caddy/Pages/Statistics/StatisticsPage.css	.st-row:first-child
-css	src/Caddy/Pages/Statistics/StatisticsPage.css	.st-sub
-css	src/Caddy/Pages/Statistics/StatisticsPage.css	.st-switches
-css	src/Caddy/Pages/Statistics/StatisticsPage.css	.st-two
-css	src/Caddy/Pages/Statistics/StatisticsPage.css	@media (max-width: 599px)
-css	src/Caddy/Pages/Statistics/StatisticsPage.css	@media (min-width: 600px)
