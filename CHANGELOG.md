@@ -6,6 +6,8 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 The first full release. What is new since 0.5.0, in plain words:
 
+- **Routes in levels.** Under each domain stand its hosts with the subdomain in bold, a path or a deeper host under the one it belongs to. Every route says in the same kind of tag whether its target answers.
+- **Domains at a glance.** Each domain is a card with its certificate, its numbers and its first hosts.
 - **A new, calmer look, the same as in the other apps of the family.** The actions of a page are in one place: at the bottom of the page on a computer, in the top bar on a phone. Long addresses break at their dots instead of being cut. Forms of the protection pages are dialogs with "Cancel" and "Save".
 - **The AI asks you before it opens a second way to a protected app.** A route without a sign-in that would lead to the same app (same address and port) as a route with a sign-in or an access group now goes through the approved apply, like a change beside a protected host.
 - **More DNS providers: Cloudflare, deSEC, Hetzner and IONOS, besides netcup.** You choose the kind per provider account (page Providers, "Provider"); the four new kinds need one API token instead of a customer number, key and password. Records, the DNS pages, DDNS and the two tests (read, write) work the same with each. The README lists what token each needs, and how to use the app with no provider at all (one `*` record at your registrar) or with Strato, which has no DNS API. Not tried against real accounts. Migration 035.

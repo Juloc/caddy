@@ -30,7 +30,7 @@ internal sealed class DomainStrips(IReadOnlyList<DomainRow> rows, bool canEdit) 
             if (r.Routes > hosts.Count) parts.Add(new MoreLink("/routes?q=" + Uri.EscapeDataString(d.Name), "dm.all_routes"));
         }
         else parts.Add(new Muted("dm.no_routes"));
-        return new Card(null, [.. parts]);
+        return new Card(null, new El(Tag.Div, [.. parts]).Class("stack"));
     }
 
     /// <summary>The ring, the name with the plan and the proof under it, and "Edit" at the right.</summary>
