@@ -41,7 +41,7 @@ public sealed class GateDeniedPage : Page
         List<IComponent> actions = [];
         if (other) actions.Add(new SignOutButton());
         actions.Add(new LinkButton("/", "gate.to_app", other ? ButtonKind.Quiet : ButtonKind.Primary) { Wide = true });
-        page.Door().Title(titleKey).Add(new AuthCard(AppMark.Of(CaddyHost.Options), titleKey, line, null, 0, 0, new El(Tag.Div, [.. actions]).Class("auth-form")));
+        page.Door().Title(titleKey).Add(new AuthCard(AppMark.Of(CaddyHost.Options), titleKey, line, null, 0, 0, new El(Tag.Div, [.. actions]).Class("stack")));
     }
 
     public override void Define(PageBody page) => Card(page, _code, null, _signedIn);

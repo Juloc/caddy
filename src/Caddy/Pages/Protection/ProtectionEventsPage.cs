@@ -23,9 +23,9 @@ public sealed class ProtectionEventsPage(ReadEventsPage read) : Page
         ProtectionFrame.Add(page, ProtectionFrame.Events);
         page.Add(new Table<EventRow>(_data.Rows, [
             // two lines on a phone: the title (when and what), then the address and the host (the table puts the dot between the cells of the second line)
-            new("pr.col.time", static (ref Html h, EventRow e) => { h.Open(Tag.Span); h.Class("pr-time"u8); h.At(e.At); h.Close(Tag.Span); h.Text(" · "); Kind(ref h, e); }),
+            new("pr.col.time", static (ref Html h, EventRow e) => { h.At(e.At); h.Text(" · "); Kind(ref h, e); }),
             new("prot.address", static (ref Html h, EventRow e) => ProtectionWords.Address(ref h, e.Address, e.Country)),
-            new("pr.col.request", static (ref Html h, EventRow e) => { h.Open(Tag.Span); h.Class("mono"u8); h.Text(e.Host ?? ""); h.Close(Tag.Span); }),
+            new("pr.col.request", static (ref Html h, EventRow e) => new MonoText(e.Host ?? "").Write(ref h)),
         ], "pr.ev.none")
         {
             LabelKey = "pr.tab.events",

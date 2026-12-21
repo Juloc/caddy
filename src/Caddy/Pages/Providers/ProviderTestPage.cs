@@ -46,33 +46,27 @@ public sealed class ProviderTestPage(ReadProvider read, TestProvider test, TestP
     {
         public void Write(ref Html h)
         {
-            h.Open(Tag.Dl); h.Class("facts"u8);
-            h.Open(Tag.Dt); h.T("pv.read"); h.Close(Tag.Dt);
-            h.Open(Tag.Dd);
-            if (read.Ok) Badge.Write(ref h, "pv.test_ok", "ok"); else Failed(ref h, read.Code ?? read.Domains.FirstOrDefault(d => !d.Ok)?.Code);
-            h.Close(Tag.Dd);
-            h.Open(Tag.Dt); h.T("pv.write"); h.Close(Tag.Dt);
-            h.Open(Tag.Dd);
-            if (!read.Ok) Badge.Write(ref h, "pv.not_tried", "");
-            else if (write is null && writeRefused is null) Badge.Write(ref h, "pv.no_domain", "");
-            else if (writeRefused is { } refused) Failed(ref h, refused.Code);
-            else if (write!.Ok) Badge.Write(ref h, "pv.test_ok", "ok");
-            else
-            {
-                h.Open(Tag.Span); h.Class("badge"u8); h.Class("danger"u8);
-                if (write.Left is { } left) h.T("provider.write.failed", "left", left); else h.T("provider.write.failed_clean");
-                h.Close(Tag.Span);
-            }
-            h.Close(Tag.Dd);
-            h.Close(Tag.Dl);
+            new Facts(
+                ("pv.read", new Markup((ref Html w) => { if (read.Ok) Badge.Write(ref w, "pv.test_ok", "ok"); else Failed(ref w, read.Code ?? read.Domains.FirstOrDefault(d => !d.Ok)?.Code); })),
+                ("pv.write", new Markup((ref Html w) =>
+                {
+                    if (!read.Ok) Badge.Write(ref w, "pv.not_tried", "");
+                    else if (write is null && writeRefused is null) Badge.Write(ref w, "pv.no_domain", "");
+                    else if (writeRefused is { } refused) Failed(ref w, refused.Code);
+                    else if (write!.Ok) Badge.Write(ref w, "pv.test_ok", "ok");
+                    else Badge.OfText(write.Left is { } left ? Text(ref w, "provider.write.failed", ("left", left)) : Text(ref w, "provider.write.failed_clean"), BadgeKind.Danger).Write(ref w);
+                }))).Write(ref h);
         }
 
-        private static void Failed(ref Html h, string? code)
+        private static string Text(ref Html h, string key, params (string Name, string Value)[] values)
         {
-            h.Open(Tag.Span); h.Class("badge"u8); h.Class("danger"u8);
-            if (code is null || !h.TryT("err." + code)) h.T("pv.failed");
-            h.Close(Tag.Span);
+            var text = System.Text.Encoding.UTF8.GetString(h.Texts.Get(key));
+            foreach (var (name, value) in values) text = text.Replace("{" + name + "}", value, StringComparison.Ordinal);
+            return text;
         }
+
+        private static void Failed(ref Html h, string? code) =>
+            Badge.Write(ref h, code is not null && h.Texts.Has("err." + code) ? "err." + code : "pv.failed", "danger");
     }
 
     public override void Define(PageBody page)
@@ -85,6 +79,6 @@ public sealed class ProviderTestPage(ReadProvider read, TestProvider test, TestP
         }
         page.TitleOf(p.Label).Back("/providers").Layout("narrow stack");
         page.Add(new Card("pv.test_done", new Outcome(_readResult, _writeResult, _writeRefused)));
-        page.Add(new El(Tag.Div, new LinkButton("/providers", "common.back", ButtonKind.Quiet) { IconName = Ic.Left }).Class("cluster"));
+        page.Add(new LinkButton("/providers", "common.back", ButtonKind.Quiet) { IconName = Ic.Left });
     }
 }

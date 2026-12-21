@@ -429,7 +429,7 @@ public class RoutePageTests
         // the page of a revision: how it ended, its three steps and the rollback
         var page = (await kit.VisitAsync($"/apply/{ids[6]}", admin)).Html;
         Assert.Contains("Rolled back: the check failed", page);
-        Assert.Contains("class=\"ap-step ok\"", page); Assert.Contains("class=\"ap-step failed\"", page); Assert.Contains("Roll back", page);
+        Assert.Contains("class=\"ap-step ok\"", page); Assert.Contains("class=\"ap-step fail\"", page); Assert.Contains("Roll back", page);
         Assert.Contains("href=\"/apply\"", page);                                                        // review again
     }
 

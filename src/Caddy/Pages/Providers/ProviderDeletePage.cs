@@ -30,7 +30,7 @@ public sealed class ProviderDeletePage(ReadProvider read, DeleteProvider delete)
         {
             // a domain still uses it: the question says so at once and offers no delete
             page.Title("provider.blocked_title").AddDialog(new DialogCard("provider.blocked_title", $"/providers/{id}/edit",
-                [new El(Tag.P, new Say("provider.blocked_text", ("name", _row.Provider.Label), ("names", string.Join(", ", _row.Domains.Select(d => d.Name))))).Class("muted")],
+                [new Muted(new Say("provider.blocked_text", ("name", _row.Provider.Label), ("names", string.Join(", ", _row.Domains.Select(d => d.Name)))))],
                 [], [new LinkButton($"/providers/{id}/edit", "common.back", ButtonKind.Quiet) { IconName = Ic.X }], size: 's'));
             return;
         }

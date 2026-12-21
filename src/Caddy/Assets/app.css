@@ -8,7 +8,3 @@
 
 /* faults are raspberry, not the base's red (the same colour as in 0.x; the one more variable COLOR-01 allows) */
 :root { --danger-hue: 5; }
-
-/* the page of one domain or one app writes its name as the heading of the page too, also on a phone where the base leaves it to the top bar (user test S8, U13) */
-@media (max-width: 899px) { .shell-main:has(.page.cx-title) .page-head .page-title { display: block !important; } }
-

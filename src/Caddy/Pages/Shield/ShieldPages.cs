@@ -8,12 +8,6 @@ using Caddy.Shield;
 
 namespace Caddy.Pages;
 
-/// <summary>Links the stylesheet of the two pages of the block lists and the countries.</summary>
-internal sealed class ShieldStyle : IComponent
-{
-    public void Write(ref Html h) => h.Use("p/Shield.css");
-}
-
 internal static class ShieldWords
 {
     /// <summary>The words for a code a fetch failed with (<c>sh.err.*</c>), else the code itself.</summary>
@@ -23,7 +17,7 @@ internal static class ShieldWords
     /// <summary>"DB-IP" credit (CC BY 4.0): next to every country feature and in the page about the app.</summary>
     public static void Credit(ref Html h)
     {
-        h.Open(Tag.A); h.Class("sh-credit"u8); h.Set(Attr.Href, "https://db-ip.com"); h.NewTab(); h.T("sh.credit"); h.Close(Tag.A);
+        new LinkButton("https://db-ip.com", "sh.credit", ButtonKind.Quiet) { NewTab = true }.Write(ref h);
     }
 }
 
@@ -56,7 +50,6 @@ public sealed class ShieldListsPage(ReadShield read, SaveShieldSettings save) : 
     public override void Define(PageBody page)
     {
         ProtectionFrame.Add(page, ProtectionFrame.Rules);
-        page.Add(new ShieldStyle());
         if (_view.ApplyBlocked) page.Add(new Notice("warn", new T("sh.apply_blocked")));
         page.Add(new ListsCard(_view.Lists, Form, _canWrite));
     }
@@ -76,10 +69,10 @@ internal sealed class RefusedCard(RefusedByData lists, RefusedByData countries) 
         var sub = System.Text.Encoding.UTF8.GetString(h.Texts.Get("stats.refused.sub")).Replace("{n}", StatsViewBody.Number(h.Texts, total), StringComparison.Ordinal);
         new FoldCard("stats.refused.title",
             new El(Tag.H3, new T("sh.lists.title")).Class("section-title"),
-            new El(Tag.P, new T("sh.refused.lists_note")).Class("pr-note"),
+            new Muted("sh.refused.lists_note"),
             new RefusedTable(lists, Countries: false),
             new El(Tag.H3, new T("sh.country.title")).Class("section-title"),
-            new El(Tag.P, new T("sh.refused.countries_note")).Class("pr-note"),
+            new Muted("sh.refused.countries_note"),
             new RefusedTable(countries, Countries: true)) { SubText = sub }.Write(ref h);
     }
 }
@@ -94,7 +87,7 @@ internal sealed record RefusedTable(RefusedByData Data, bool Countries) : ICompo
         else foreach (var s in ShieldService.Sources) rows.Add(new RefusedCount(s.Id, Data.Rows.FirstOrDefault(r => r.Key == s.Id)?.Requests ?? 0));
         new Table<RefusedCount>(rows, [
             new(Countries ? "sh.refused.col.country" : "sh.refused.col.list", Countries ? CountryCell : ListCell),
-            new("sh.refused.col.requests", static (ref Html h, RefusedCount r) => { h.Open(Tag.Span); h.Class("pr-time"u8); h.Number((int)Math.Min(r.Requests, int.MaxValue)); h.Close(Tag.Span); }) { End = true },
+            new("sh.refused.col.requests", static (ref Html h, RefusedCount r) => h.Number((int)Math.Min(r.Requests, int.MaxValue))) { End = true },
         ], "sh.refused.none")
         {
             LabelKey = Countries ? "sh.country.title" : "sh.lists.title",
@@ -106,7 +99,7 @@ internal sealed record RefusedTable(RefusedByData Data, bool Countries) : ICompo
 
     private static void CountryCell(ref Html h, RefusedCount r)
     {
-        h.Open(Tag.Span); h.Class("pr-addr-cell"u8);
+        h.Open(Tag.Span); h.Class("cluster"u8);
         if (r.Key == RefusalCounter.Unknown) h.T("sh.refused.unknown");
         else { ProtectionWords.Country(ref h, r.Key); if (h.Texts.Has("country." + r.Key.ToLowerInvariant())) { h.Text(" "); h.T("country." + r.Key.ToLowerInvariant()); } }
         h.Close(Tag.Span);
@@ -117,47 +110,41 @@ internal sealed class ListsCard(IReadOnlyList<ShieldListView> lists, FormState s
 {
     public void Write(ref Html h)
     {
-        h.Open(Tag.Section); h.Class("panel"u8); h.Class("sh-card"u8);
-        h.Open(Tag.Div); h.Class("sh-head"u8);
-        h.Open(Tag.H3); h.Class("section-title"u8); h.T("sh.lists.title"); h.Close(Tag.H3);
         // "waits for the apply" once, in the head, not on each row
-        if (lists.Any(l => l.Enabled && l.State != "never" && !l.Live)) Badge.Write(ref h, "sh.state.waits", "warn");
-        if (canWrite) new PostButton("/protection/lists/refresh", "sh.refresh") { Kind = ButtonKind.Tonal, Mini = false, IconName = Ic.Refresh }.Write(ref h);
-        h.Close(Tag.Div);
-        h.Open(Tag.P); h.Class("sh-small"u8); h.T("sh.lists.note"); h.Close(Tag.P);
-        var rows = new IComponent[lists.Count + 1];
-        for (var i = 0; i < lists.Count; i++) rows[i] = new ListRow(lists[i], state, canWrite);
-        rows[^1] = canWrite ? new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions") : new El(Tag.Div);
-        new Form("/protection/lists", rows).Write(ref h);
-        h.Open(Tag.P); h.Class("sh-small"u8); h.T("sh.lists.when"); h.Close(Tag.P);
-        h.Close(Tag.Section);
+        var waits = lists.Any(l => l.Enabled && l.State != "never" && !l.Live);
+        var rows = new List<IComponent> { new RowList(lists.Select(l => (IComponent)new ShieldRow(l, state, canWrite))) };
+        if (canWrite) rows.Add(new Button("common.save") { IconName = Ic.Check });
+        new Card("sh.lists.title", new Muted("sh.lists.note"), new Form("/protection/lists", [.. rows]), new Muted("sh.lists.when"))
+        {
+            Action = new Markup((ref Html w) =>
+            {
+                if (waits) Badge.Write(ref w, "sh.state.waits", "warn");
+                if (canWrite) new PostButton("/protection/lists/refresh", "sh.refresh") { Kind = ButtonKind.Tonal, Mini = false, IconName = Ic.Refresh }.Write(ref w);
+            }),
+        }.Write(ref h);
     }
 }
 
 /// <summary>One list as one compact row: its switch (a box of the form) with its name, when it was fetched (or that it was not), why the last fetch failed, and the way to the source.</summary>
-internal sealed class ListRow(ShieldListView l, FormState state, bool canWrite) : IComponent
+internal sealed class ShieldRow(ShieldListView l, FormState state, bool canWrite) : IComponent
 {
     public void Write(ref Html h)
     {
-        h.Open(Tag.Div); h.Class("sh-row"u8);
-        h.Open(Tag.Div); h.Class("sh-row-main"u8);
-        if (canWrite) new FormSwitch(l.Id == "drop" ? ShieldService.DropKey : ShieldService.FireholKey, "sh.list." + l.Id, state, l.Enabled).Write(ref h);
-        else { h.Open(Tag.Strong); h.T("sh.list." + l.Id); h.Close(Tag.Strong); }
-        if (l.Note is { Length: > 0 } note) { h.Open(Tag.Span); h.Class("sh-note"u8); h.Text(note); h.Close(Tag.Span); }
+        var title = canWrite
+            ? new FormSwitch(l.Id == "drop" ? ShieldService.DropKey : ShieldService.FireholKey, "sh.list." + l.Id, state, l.Enabled)
+            : (IComponent)new El(Tag.Strong, new T("sh.list." + l.Id));
+        var extra = new List<IComponent>();
+        if (l.Note is { Length: > 0 } note) extra.Add(new Muted(new Text(note)));
         if (l.Error is not null)
         {
-            h.Open(Tag.Span); h.Class("sh-err"u8); Icon.Write(ref h, Ic.Alert);
-            h.Open(Tag.Span); h.T("sh.failed", "why", ShieldWords.Why(ref h, l.Error)); if (l.State == "ok") { h.Text(" "); h.T("sh.kept_list"); } h.Close(Tag.Span);
-            h.Close(Tag.Span);
+            var error = l.Error; var kept = l.State == "ok";
+            extra.Add(new QuietLine(Ic.Alert, new Markup((ref Html w) => { w.T("sh.failed", "why", ShieldWords.Why(ref w, error)); if (kept) { w.Text(" "); w.T("sh.kept_list"); } })));
         }
-        h.Close(Tag.Div);
-        h.Open(Tag.Div); h.Class("sh-row-end"u8);
-        if (l.Enabled && l.State == "never") Badge.Write(ref h, "sh.state.never", "warn");
-        else if (l.FetchedAt is { } at) { h.Open(Tag.Span); h.Class("sh-facts"u8); h.Ago(at); h.Close(Tag.Span); }
-        h.Open(Tag.A); h.Class("btn"u8); h.Class("sm"u8); h.Class("quiet"u8); h.Class("icon-only"u8); h.Set(Attr.Href, l.Home); h.NewTab(); h.AttrT(Attr.AriaLabel, "sh.source"); h.AttrT(Attr.Title, "sh.source");
-        Icon.Write(ref h, "external"); h.Close(Tag.A);
-        h.Close(Tag.Div);
-        h.Close(Tag.Div);
+        var end = new List<IComponent>();
+        if (l.Enabled && l.State == "never") end.Add(new Markup(static (ref Html w) => Badge.Write(ref w, "sh.state.never", "warn")));
+        else if (l.FetchedAt is { } at) end.Add(new Muted(new Markup((ref Html w) => w.Ago(at))));
+        end.Add(new LinkButton(l.Home, "sh.source", ButtonKind.Quiet) { IconName = "external", IconOnly = true, Mini = true, NewTab = true });
+        new Base.Ui.ListRow(null, title, null, [.. end]) { Extra = extra }.Write(ref h);
     }
 }
 
@@ -225,7 +212,6 @@ public sealed class ShieldCountriesPage(ReadShield read, SaveShieldSettings save
     public override void Define(PageBody page)
     {
         ProtectionFrame.Add(page, ProtectionFrame.Rules);
-        page.Add(new ShieldStyle());
         if (_view.ApplyBlocked) page.Add(new Notice("warn", new T("sh.apply_blocked")));
         page.Add(new CountriesCard(_view, Form, _canWrite));
     }
@@ -259,15 +245,14 @@ internal sealed class CountriesBody(ShieldView view, FormState state, bool canWr
     public void Write(ref Html h)
     {
         var c = view.Country;
-        h.Open(Tag.P); h.Class("sh-small"u8); h.T("sh.country.note"); h.Close(Tag.P);
+        new Muted("sh.country.note").Write(ref h);
         if (canWrite) { Choices(ref h, c); Facts(ref h, c); }
         else { Facts(ref h, c); }
-        h.Open(Tag.P); h.Class("sh-small"u8); h.T("sh.never"); h.Close(Tag.P);
+        new Muted("sh.never").Write(ref h);
         if (view.AbroadPaths > 0 && c.Mode != "off")
         {
-            h.Open(Tag.P); h.Class("sh-small"u8);
-            h.Open(Tag.A); h.Set(Attr.Href, "/routes"); h.Plural("sh.abroad", view.AbroadPaths); h.Close(Tag.A);
-            h.Close(Tag.P);
+            var paths = view.AbroadPaths;
+            new Muted(new Markup((ref Html w) => { w.Open(Tag.A); w.Set(Attr.Href, "/routes"); w.Plural("sh.abroad", paths); w.Close(Tag.A); })).Write(ref h);
         }
         ShieldWords.Credit(ref h);
     }
@@ -278,14 +263,14 @@ internal sealed class CountriesBody(ShieldView view, FormState state, bool canWr
         {
             new ChoiceTiles("mode", "sh.country.mode", state, [new Tile("off", "sh.mode.off"), new Tile("block", "sh.mode.block"), new Tile("allow", "sh.mode.allow")], c.Mode),
         };
-        if (c.Mode == "allow") inForm.Add(new El(Tag.P, new T("sh.allow.warn")).Class("sh-small"));
-        inForm.Add(new El(Tag.Div, new CheckList("continents", "sh.country.continents", state, [.. view.Continents.Select(k => new CheckRow(k, "sh.cont." + k.ToLowerInvariant(), c.Continents.Contains(k)))])).Class("sh-checks"));
-        if (c.Countries.Count > 0 || state.Error("countries") is not null) inForm.Add(new El(Tag.Div, new CheckList("countries", "sh.country.chosen", state, [.. c.Countries.Select(code => new CheckRow(code, "country." + code.ToLowerInvariant(), true))])).Class("sh-checks"));
-        else inForm.Add(new El(Tag.P, new T("sh.country.none")).Class("sh-small"));
+        if (c.Mode == "allow") inForm.Add(new Muted("sh.allow.warn"));
+        inForm.Add(new CheckList("continents", "sh.country.continents", state, [.. view.Continents.Select(k => new CheckRow(k, "sh.cont." + k.ToLowerInvariant(), c.Continents.Contains(k)))]));
+        if (c.Countries.Count > 0 || state.Error("countries") is not null) inForm.Add(new CheckList("countries", "sh.country.chosen", state, [.. c.Countries.Select(code => new CheckRow(code, "country." + code.ToLowerInvariant(), true))]));
+        else inForm.Add(new Muted("sh.country.none"));
         var free = view.Catalog.Where(x => !c.Countries.Contains(x.Code)).Select(x => new Choice(x.Code, "country." + x.Code.ToLowerInvariant())).ToList();
         free.Insert(0, new Choice("", "sh.country.add_choose"));
         inForm.Add(new FormSelect("add", "sh.country.add", state, [.. free]) { Search = true });
-        inForm.Add(new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("form-actions"));
+        inForm.Add(new Button("common.save") { IconName = Ic.Check });
         new Form("/protection/countries", [.. inForm]) { Id = "countries-form" }.Write(ref h);
     }
 
@@ -297,16 +282,17 @@ internal sealed class CountriesBody(ShieldView view, FormState state, bool canWr
         }
         else
         {
-            h.Open(Tag.P); h.Class("sh-facts"u8);
-            h.T("sh.data.line", [("version", c.Version ?? ""), ("rows", ProtectionWords.Number(c.Rows))]);
-            if (c.FetchedAt is { } at) { h.Text(" · "); h.T("sh.fetched_pre"); h.Text(" "); h.Ago(at); }
-            h.Close(Tag.P);
-            if (c.Error is not null) { h.Open(Tag.P); h.Class("sh-err"u8); Icon.Write(ref h, Ic.Alert); h.Open(Tag.Span); h.T("sh.failed", "why", ShieldWords.Why(ref h, c.Error)); h.Text(" "); h.T("sh.kept_data"); h.Close(Tag.Span); h.Close(Tag.P); }
+            new Muted(new Markup((ref Html w) =>
+            {
+                w.T("sh.data.line", [("version", c.Version ?? ""), ("rows", ProtectionWords.Number(c.Rows))]);
+                if (c.FetchedAt is { } at) { w.Text(" · "); w.T("sh.fetched_pre"); w.Text(" "); w.Ago(at); }
+            })).Write(ref h);
+            if (c.Error is not null) { var why = ShieldWords.Why(ref h, c.Error); new QuietLine(Ic.Alert, new Markup((ref Html w) => { w.T("sh.failed", "why", why); w.Text(" "); w.T("sh.kept_data"); })).Write(ref h); }
         }
         if (c.Mode != "off" && (c.Countries.Count > 0 || c.Continents.Count > 0))
         {
             var over = c.Ranges > c.MaxRanges;
-            h.Open(Tag.P); h.Class("sh-range"u8); if (over) h.Class("over"u8); h.T(c.Ranges == 1 ? "sh.ranges.one" : "sh.ranges.other", [("n", ProtectionWords.Number(c.Ranges)), ("max", ProtectionWords.Number(c.MaxRanges))]); h.Close(Tag.P);
+            new Muted(new Markup((ref Html w) => w.T(c.Ranges == 1 ? "sh.ranges.one" : "sh.ranges.other", [("n", ProtectionWords.Number(c.Ranges)), ("max", ProtectionWords.Number(c.MaxRanges))]))).Write(ref h);
             if (over) new Notice("danger", new Say("sh.too_large", ("max", ProtectionWords.Number(c.MaxRanges)))).Write(ref h);
             Badge.Write(ref h, c.Live ? "sh.state.live" : "sh.state.waits", c.Live ? "ok" : "warn");
         }

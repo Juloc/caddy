@@ -23,7 +23,7 @@ public sealed class CertificatesPage(ReadAllCertificates read, CheckCertificates
     {
         var columns = new List<Column<CertificateLine>>
         {
-            new("cert.col.name", static (ref Html h, CertificateLine l) => { h.Open(Tag.Span); h.Class("mono"u8); h.Text(l.Cert.Subject); h.Close(Tag.Span); }),
+            new("cert.col.name", static (ref Html h, CertificateLine l) => new MonoText(l.Cert.Subject).Write(ref h)),
             new("cert.col.days", static (ref Html h, CertificateLine l) => CertBadge.Write(ref h, l.Cert)) { Width = ColumnWidth.Medium },
             new("cert.col.until", static (ref Html h, CertificateLine l) => { if (l.Cert.NotAfter is { } until) h.On(until); else h.Text("–"); }) { Width = ColumnWidth.Medium },
             new("cert.col.issuer", static (ref Html h, CertificateLine l) => h.Text(Issuer(l.Cert.Issuer))) { PhoneHide = true, From = ColumnFrom.Xl },
@@ -45,14 +45,14 @@ public sealed class CertificatesPage(ReadAllCertificates read, CheckCertificates
     private static void Checked(ref Html h, CertificateRow r)
     {
         if (r.CheckedAt is { } at) h.Ago(at); else h.T("cert.not_checked");
-        if (r.Error is { } error) { h.Open(Tag.Span); h.Class("cert-error"u8); h.Text(error); h.Close(Tag.Span); }
+        if (r.Error is { } error) new LateText(null, error).Write(ref h);
     }
 
     private static void Attempt(ref Html h, CertificateAttempt? a)
     {
         if (a is null) { h.Text("–"); return; }
         h.Ago(a.At);
-        if (a.Detail is { } d) { h.Open(Tag.Span); h.Class("cert-error"u8); h.Text(d); h.Close(Tag.Span); }
+        if (a.Detail is { } d) new LateText(null, d).Write(ref h);
     }
 
     public override async ValueTask Load(PageContext c)
@@ -92,7 +92,7 @@ internal sealed class DomainFilter(IReadOnlyList<string> names, string? chosen) 
     {
         var choices = new List<Choice>(names.Count + 1) { new("", "cert.filter.all") };
         foreach (var name in names) choices.Add(new Choice(name, "stats.host", null, name));
-        h.Open(Tag.Form); h.Class("cert-filter"u8); h.Set(Attr.Method, "get"); h.Set(Attr.Action, "/certificates");
+        h.Open(Tag.Form); h.Class("cluster"u8); h.Set(Attr.Method, "get"); h.Set(Attr.Action, "/certificates");
         new FormSelect("domain", "cert.filter.label", FormState.Empty, [.. choices], chosen ?? "") { Search = true }.Write(ref h);
         new Button("cert.filter.show", ButtonKind.Tonal).Write(ref h);
         h.Close(Tag.Form);

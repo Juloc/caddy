@@ -55,17 +55,14 @@ public sealed class ApplyOutcomePage(ReadRevisionPage read, TextCatalog catalog)
             var pending = steps.FirstOrDefault(s => s.Name == "verify")?.Detail?["pending"]?.GetValue<int>() ?? 0;
             var kind = r.State switch { "applied" => pending > 0 ? "warn" : "ok", "applying" => "", "rejected" or "rolled_back" => "warn", _ => "danger" };
             h.Open(Tag.Div); h.Class("stack"u8); h.Class("s"u8);
-            h.Open(Tag.Div); h.Class("notice"u8); if (kind.Length > 0) h.Class(kind); h.Set(Attr.Role, kind == "danger" ? "alert" : "status");
-            Icon.Write(ref h, kind switch { "ok" => Ic.CheckCircle, "warn" or "danger" => Ic.Alert, _ => Ic.Refresh });
-            h.Open(Tag.Div); h.Class("notice-text"u8);
-            if (r.State == "applied" && pending > 0) h.Plural("apply.outcome.certs_pending", pending);
-            else h.T("apply.outcome." + (r.State == "applying" ? "running" : r.State));
-            h.Close(Tag.Div); h.Close(Tag.Div);
+            new Notice(kind, new Markup((ref Html w) =>
+            {
+                if (r.State == "applied" && pending > 0) w.Plural("apply.outcome.certs_pending", pending);
+                else w.T("apply.outcome." + (r.State == "applying" ? "running" : r.State));
+            })) { IconName = kind.Length == 0 ? Ic.Refresh : null }.Write(ref h);
             if (r.State != "applied" && (r.ErrorCode is not null || r.ErrorDetail is not null))
             {
-                h.Open(Tag.P); h.Class("muted"u8); h.Class("pre"u8);
-                h.Text(RevisionWords.Failure(h.Texts, r));
-                h.Close(Tag.P);
+                h.Open(Tag.Pre); h.Text(RevisionWords.Failure(h.Texts, r)); h.Close(Tag.Pre);
             }
             h.Close(Tag.Div);
         }
@@ -73,20 +70,10 @@ public sealed class ApplyOutcomePage(ReadRevisionPage read, TextCatalog catalog)
 
     private sealed class Facts(Revision r, bool live) : IComponent
     {
-        public void Write(ref Html h)
-        {
-            h.Open(Tag.Dl); h.Class("facts"u8);
-            h.Open(Tag.Dt); h.T("history.state"); h.Close(Tag.Dt);
-            h.Open(Tag.Dd); h.T("rev.state." + r.State);
-            if (live) { h.Text(" "); h.Open(Tag.Span); h.Class("ap-live"u8); h.T("rt.live_now"); h.Close(Tag.Span); }
-            h.Close(Tag.Dd);
-            h.Open(Tag.Dt); h.T("routes_history.when"); h.Close(Tag.Dt);
-            h.Open(Tag.Dd); h.Moment(r.CreatedAt); h.Close(Tag.Dd);
-            h.Open(Tag.Dt); h.T("history.who"); h.Close(Tag.Dt);
-            h.Open(Tag.Dd); h.Text(RevisionWords.Actor(h.Texts, r.ActorName)); h.Close(Tag.Dd);
-            h.Open(Tag.Dt); h.T("history.kind"); h.Close(Tag.Dt);
-            h.Open(Tag.Dd); if (!h.TryT("rev.kind." + r.Kind)) h.Text(r.Kind); h.Close(Tag.Dd);
-            h.Close(Tag.Dl);
-        }
+        public void Write(ref Html h) => new Base.Ui.Facts(
+            ("history.state", new Markup((ref Html w) => { w.T("rev.state." + r.State); if (live) { w.Text(" "); Badge.Write(ref w, "rt.live_now", "ok"); } })),
+            ("routes_history.when", new Markup((ref Html w) => w.Moment(r.CreatedAt))),
+            ("history.who", new Markup((ref Html w) => w.Text(RevisionWords.Actor(w.Texts, r.ActorName)))),
+            ("history.kind", new Markup((ref Html w) => { if (!w.TryT("rev.kind." + r.Kind)) w.Text(r.Kind); }))).Write(ref h);
     }
 }

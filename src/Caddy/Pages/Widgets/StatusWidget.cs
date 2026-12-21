@@ -59,17 +59,19 @@ public sealed class StatusWidget(ReadStatusWidget read) : Widget
         /// <summary>The line about the certificates: the one that runs out first with its days (the list is ordered by the end), and how many more; or "Certificates are fine".</summary>
         private void Certs(ref Html h)
         {
-            h.Open(Tag.P); h.Class("muted small"u8);
-            if (data.Certs.Count == 0) h.T("widget.certs_ok");
-            else
+            var certs = data.Certs;
+            new Muted(new Markup((ref Html w) =>
             {
-                var first = data.Certs[0];
-                h.Open(Tag.B); h.Text(first.Subject); h.Close(Tag.B);
-                h.Text(" · ");
-                if (first.Expired) h.T("cert.state.expired"); else h.Plural("cert.days_left", first.DaysLeft);
-                if (data.Certs.Count > 1) { h.Text(" · "); h.Plural("widget.more", data.Certs.Count - 1); }
-            }
-            h.Close(Tag.P);
+                if (certs.Count == 0) w.T("widget.certs_ok");
+                else
+                {
+                    var first = certs[0];
+                    w.Open(Tag.B); w.Text(first.Subject); w.Close(Tag.B);
+                    w.Text(" · ");
+                    if (first.Expired) w.T("cert.state.expired"); else w.Plural("cert.days_left", first.DaysLeft);
+                    if (certs.Count > 1) { w.Text(" · "); w.Plural("widget.more", certs.Count - 1); }
+                }
+            })).Write(ref h);
         }
 
         private void List(ref Html h)
@@ -79,7 +81,7 @@ public sealed class StatusWidget(ReadStatusWidget read) : Widget
             foreach (var c in data.Certs) rows.Add(new Base.Ui.ListRow(new Lead(Ic.Lock, null), new Text(c.Subject), null, c.Expired ? new T("cert.state.expired") : new Count("cert.days_left", c.DaysLeft)));
             if (rows.Count == 0) { Certs(ref h); return; }
             new RowList(rows.Take(Rows)) { Variant = ListVariant.Dense }.Write(ref h);
-            if (rows.Count > Rows) { h.Open(Tag.P); h.Class("muted small"u8); h.Plural("widget.more", rows.Count - Rows); h.Close(Tag.P); }
+            if (rows.Count > Rows) { var more = rows.Count - Rows; new Muted(new Markup((ref Html w) => w.Plural("widget.more", more))).Write(ref h); }
         }
     }
 

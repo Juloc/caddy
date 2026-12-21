@@ -14,8 +14,8 @@ internal sealed class AppKeyDialog(string label, string key, string doneHref) : 
     public void Write(ref Html h) =>
         new DialogCard("ap.key.heading", doneHref,
         [
-            new El(Tag.P, new Say("ap.key.for", ("name", label))).Class("muted"),
-            new El(Tag.P, new T("ap.key.where")).Class("muted"),
+            new Muted(new Say("ap.key.for", ("name", label))),
+            new Muted("ap.key.where"),
             new El(Tag.P, new T("ap.key.address"), new Text(" "), new CopyText(DoorAddress, "ap.key.copy_address")),
             new CopyText(key, "ap.key.copy"),
             new Notice("warn", new T("ap.key.once")),

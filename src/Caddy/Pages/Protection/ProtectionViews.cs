@@ -5,12 +5,6 @@ using Caddy.Services;
 
 namespace Caddy.Pages;
 
-/// <summary>Links the stylesheet of the protection pages (tokens only, COLOR-01); a component that writes nothing else.</summary>
-internal sealed class ProtectionStyle : IComponent
-{
-    public void Write(ref Html h) => h.Use("p/Protection.css");
-}
-
 /// <summary>What every protection page shares: the heading and the four tabs, one page for each (a tab is a link, so each costs its own read and works without script). Suggestions sit under the blocks, the block lists and the countries under the rules, the unknown sign-ins under the exceptions (user test C5); the old addresses lead there.</summary>
 internal static class ProtectionFrame
 {
@@ -19,7 +13,6 @@ internal static class ProtectionFrame
     public static void Add(PageBody page, string tab)
     {
         page.Title("nav.protection");
-        page.Add(new ProtectionStyle());
         page.Add(new Tabs("nav.protection",
             new NavLink("/protection", "pr.tab.blocks", tab == Blocks),
             new NavLink("/protection/events", "pr.tab.events", tab == Events),
@@ -35,18 +28,18 @@ internal static class ProtectionWords
     /// <summary>An address, monospace, with the flag and the code of its country when the data knows one (the name is its title).</summary>
     public static void Address(ref Html h, string? address, string? country)
     {
-        h.Open(Tag.Span); h.Class("pr-addr-cell"u8);
-        h.Open(Tag.Span); h.Class("mono"u8); h.Class("pr-addr"u8); h.Text(address ?? ""); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("cluster"u8);
+        new MonoText(address ?? "").Write(ref h);
         if (country is { Length: 2 }) Country(ref h, country);
         h.Close(Tag.Span);
     }
 
     public static void Country(ref Html h, string code)
     {
-        h.Open(Tag.Span); h.Class("sh-flag"u8);
+        h.Open(Tag.Span);
         var key = "country." + code.ToLowerInvariant();
         if (h.Texts.Has(key)) h.AttrT(Attr.Title, key);
-        h.Open(Tag.Span); h.Class("sh-flag-code"u8); h.Text(code); h.Close(Tag.Span);
+        Badge.OfText(code).Write(ref h);
         h.Close(Tag.Span);
     }
 

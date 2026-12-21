@@ -5,12 +5,6 @@ using Caddy.Services;
 
 namespace Caddy.Pages;
 
-/// <summary>Links the stylesheet of the apps pages (the boxes of the domains).</summary>
-internal sealed class AppsStyle : IComponent
-{
-    public void Write(ref Html h) => h.Use("p/AppsPage.css");
-}
-
 /// <summary>The form of an app, shared by the page of a new one and the page of an existing one. A new one asks for everything; an existing one keeps its id, its target and its access (they are what its routes were made with) and changes the shown name, the domains, the names and the limits.</summary>
 internal static class AppFormView
 {
@@ -31,22 +25,20 @@ internal static class AppFormView
         fields.Add(new FormControl("label", "ap.label", state, maxLength: 100, start: g?.Label ?? "").Required().Placeholder("ap.label.ph").Hints("off"));
         if (!existing)
         {
-            // not asked of an installation (it says it with every route): hidden by the choice above where the browser knows :has(), the service ignores them for an installer either way
-            fields.Add(new El(Tag.Div,
-                new AppsStyle(),
-                new FormControl("upstreamHost", "ap.upstream", state, maxLength: ProxyValidatorMax).Placeholder("ap.upstream.ph").Hint("ap.upstream.hint").Hints("off").Raw(),
-                new FormControl("upstreamPort", "route.upstream_port", state, ControlKind.Number).Range("1", "65535").Hints(inputmode: "numeric"),
-                new FoldCard("ap.advanced", new FormSwitch("upstreamTls", "rt.tls", state))).Class("ap-for-app"));
+            // an installation does not use them (it says its target with every route): the service ignores them for an installer
+            fields.Add(new FormControl("upstreamHost", "ap.upstream", state, maxLength: ProxyValidatorMax).Placeholder("ap.upstream.ph").Hint("ap.upstream.hint").Hints("off").Raw());
+            fields.Add(new FormControl("upstreamPort", "route.upstream_port", state, ControlKind.Number).Range("1", "65535").Hints(inputmode: "numeric"));
+            fields.Add(new FoldCard("ap.advanced", new FormSwitch("upstreamTls", "rt.tls", state)));
         }
         // the boxes are the base's CheckList; the posted ids are checked by the service against the real domains (grant.domain_missing), which is the set that counts here
         var have = g is null ? new HashSet<string>() : g.Domains.Select(d => d.Id.ToString()).ToHashSet();
-        fields.Add(new El(Tag.Div, new AppsStyle(), new CheckList("domainIds", "ap.domains", state, [.. domains.Select(d => new CheckRow(d.Id.ToString(), null, have.Contains(d.Id.ToString()), d.Name + (d.Plan == "wildcard" ? " · *" : "")))])).Class("ap-checks"));
-        fields.Add(new El(Tag.P, new T(moreDomains ? "ap.domains.hint_more" : "ap.domains.hint")).Class("field-hint"));
+        fields.Add(new CheckList("domainIds", "ap.domains", state, [.. domains.Select(d => new CheckRow(d.Id.ToString(), null, have.Contains(d.Id.ToString()), d.Name + (d.Plan == "wildcard" ? " · *" : "")))]));
+        fields.Add(new Muted(moreDomains ? "ap.domains.hint_more" : "ap.domains.hint"));
         fields.Add(new ChoiceTiles("names", "ap.names", state, [new Tile("list", "ap.names.list", "ap.names.list.line"), new Tile("any", "ap.names.any", "ap.names.any.line")], names));
-        fields.Add(new El(Tag.P, new T("ap.any.warn")).Class("field-hint").Class("ap-any-note"));     // a plain note at its choice: with a browser that has :has() it shows only for "any free name"
+        fields.Add(new Muted("ap.any.warn"));
         fields.Add(new FormControl("patterns", "ap.patterns", state, maxLength: 1500, start: g is null ? "" : string.Join(", ", g.Patterns)).Placeholder("ap.patterns.ph").Hint("ap.patterns.hint").Hints("off").Raw());
         if (!existing)
-            fields.Add(new El(Tag.Div, new ChoiceTiles("mode", "ap.mode", state, [new Tile("public", "ap.mode.public", "ap.mode.public.line"), new Tile("protected", "ap.mode.protected", "ap.mode.protected.line")], "public")).Class("ap-for-app"));
+            fields.Add(new ChoiceTiles("mode", "ap.mode", state, [new Tile("public", "ap.mode.public", "ap.mode.public.line"), new Tile("protected", "ap.mode.protected", "ap.mode.protected.line")], "public"));
         // the three limits are rarely changed: one closed fold whose line says them (routes at once / new names a day / changes a day)
         // a new grant leaves them empty: the service fills in the defaults of the kind chosen above (an app 20 / 20 / 100, an installer 100 / 30 / 100); an existing one shows what it has
         var (max, fresh, changes) = (state.Value("maxRoutes", g?.MaxRoutes.ToString() ?? ""), state.Value("newNamesPerDay", g?.NewNamesPerDay.ToString() ?? ""), state.Value("changesPerDay", g?.ChangesPerDay.ToString() ?? ""));
@@ -57,7 +49,7 @@ internal static class AppFormView
             new FormControl("newNamesPerDay", "ap.new_per_day", state, ControlKind.Number, start: fresh).Range("1", "1000").Hints(inputmode: "numeric"),
             new FormControl("changesPerDay", "ap.changes_per_day", state, ControlKind.Number, start: changes).Range("1", "5000").Hints(inputmode: "numeric"),
         ];
-        if (!existing) limits.Add(new El(Tag.P, new Say("ap.limits.hint_new", ("app", $"{app.MaxRoutes} / {app.NewNamesPerDay} / {app.ChangesPerDay}"), ("installer", $"{inst.MaxRoutes} / {inst.NewNamesPerDay} / {inst.ChangesPerDay}"))).Class("field-hint"));
+        if (!existing) limits.Add(new Muted(new Say("ap.limits.hint_new", ("app", $"{app.MaxRoutes} / {app.NewNamesPerDay} / {app.ChangesPerDay}"), ("installer", $"{inst.MaxRoutes} / {inst.NewNamesPerDay} / {inst.ChangesPerDay}"))));
         fields.Add(new FoldCard("ap.limits", [.. limits]) { SubText = existing ? $"{max} / {fresh} / {changes}" : $"{app.MaxRoutes} / {app.NewNamesPerDay} / {app.ChangesPerDay} · {inst.MaxRoutes} / {inst.NewNamesPerDay} / {inst.ChangesPerDay}" });
         return new DialogCard(titleKey, closeHref, deleteHref is null ? [new Form(action, [.. fields]) { Id = FormId }] : [new Form(action, [.. fields]) { Id = FormId }, new Form(deleteHref) { Id = "delete-form", Layout = "" }],
             deleteHref is null ? [] : [new Button("common.delete", ButtonKind.QuietDanger) { FormId = "delete-form", IconName = Ic.Trash }],

@@ -36,10 +36,10 @@ public sealed class ProtectionGatewaysPage(ReadGateways read, SaveProtectionSett
     {
         page.Title("pr.gw.head").Back("/protection/exceptions");
         page.Layout("narrow stack");
+        page.Action(new Button("common.save", ButtonKind.Primary) { FormId = "f-1", IconName = Ic.Check });
         page.Add(new Card(null,
             new Form("/protection/gateways",
                 new FormControl(ProxySettingRules.Gateways, "pr.gw.label", Form, ControlKind.Multiline, start: string.Join('\n', _data.Own)).Placeholder("pr.gw.ph").Raw(),
-                new El(Tag.P, new T("pr.gw.text")).Class("pr-note"),
-                new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }, new LinkButton("/protection/exceptions", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }).Class("form-actions"))));
+                new Muted("pr.gw.text")) { Id = "f-1" }));
     }
 }

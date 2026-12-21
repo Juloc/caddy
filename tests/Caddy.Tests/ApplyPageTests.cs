@@ -254,7 +254,7 @@ public class ApplyPageTests
         var page = (await kit.VisitAsync(PageKit.Location(post), admin)).Html;
         PageKit.Dump("apply-rolled-back", page);
         Assert.Contains("Rolled back: the check failed", page);
-        Assert.Contains("class=\"ap-step failed\"", page);                                               // the verify step
+        Assert.Contains("class=\"ap-step fail\"", page);                                               // the verify step
         Assert.Matches("class=\"ap-step ok\"[^>]*>(?:(?!</li>).)*Roll back", page.Replace("\n", " "));
         Assert.Contains("href=\"/apply\"", page);                                                        // review again
         Assert.DoesNotContain("Back to the state before", page);                                         // nothing was applied that one could go back from
@@ -281,7 +281,7 @@ public class ApplyPageTests
         Assert.Contains("The apply is still running.", running);
         Assert.Contains($"href=\"{address}\"", running);                                                 // a plain refresh link
         Assert.Contains("Refresh", running);
-        Assert.Contains("class=\"ap-step run\"", running); Assert.Contains("class=\"ap-step queued\"", running);
+        Assert.Contains("class=\"ap-step run\"", running); Assert.Contains("class=\"ap-step wait\"", running);
         // a second apply meanwhile is refused (one at a time) with its reason on the page
         var (busy, busyHtml) = await kit.PostAsync("/apply", admin, ("expect", ProxyKit.Digest(await Preview(kit, admin))));
         Assert.Equal(HttpStatusCode.Conflict, busy.StatusCode);

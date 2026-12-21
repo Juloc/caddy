@@ -46,23 +46,6 @@ internal readonly record struct SettingsLink(string Href, string TitleKey, strin
 /// <summary>A list of ways to other pages, each with its icon, its title and one line. // stopgap: belongs in base (CODE-07): the base's own settings pages have no list of links to put an app's pages beside them.</summary>
 internal sealed class SettingsLinks(IReadOnlyList<SettingsLink> links) : IComponent
 {
-    public void Write(ref Html h)
-    {
-        h.Use("p/SettingsPage.css");
-        h.Open(Tag.Ul); h.Class("st-links"u8);
-        foreach (var link in links)
-        {
-            h.Open(Tag.Li);
-            h.Open(Tag.A); h.Set(Attr.Href, link.Href);
-            h.Open(Tag.Span); h.Class("st-icon"u8); Icon.Write(ref h, link.Icon); h.Close(Tag.Span);
-            h.Open(Tag.Span); h.Class("st-text"u8);
-            h.Open(Tag.Strong); h.T(link.TitleKey); h.Close(Tag.Strong);
-            h.Open(Tag.Span); h.Class("muted"u8); h.T(link.LineKey); h.Close(Tag.Span);
-            h.Close(Tag.Span);
-            Icon.Write(ref h, Ic.Right);
-            h.Close(Tag.A);
-            h.Close(Tag.Li);
-        }
-        h.Close(Tag.Ul);
-    }
+    public void Write(ref Html h) =>
+        new RowList(links.Select(link => (IComponent)new ListRow(new Lead(link.Icon), new T(link.TitleKey), new T(link.LineKey)) { Href = link.Href })).Write(ref h);
 }

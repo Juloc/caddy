@@ -37,10 +37,10 @@ public sealed class ProtectionProxiesPage(ReadFrontProxies read, SaveProtectionS
     {
         page.Title("pr.proxies.head").Back("/protection/rules");
         page.Layout("narrow stack");
+        page.Action(new Button("common.save", ButtonKind.Primary) { FormId = "f-1", IconName = Ic.Check });
         page.Add(new Card(null,
             new Form("/protection/proxies",
                 new FormControl(ProtectionSettings.GuardTrusted, "pr.proxies.label", Form, ControlKind.Multiline, start: string.Join('\n', _data.Items)).Placeholder("pr.proxies.ph").Raw(),
-                new El(Tag.P, new T("pr.proxies.text")).Class("pr-note"),
-                new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }, new LinkButton("/protection/rules", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }).Class("form-actions"))));
+                new Muted("pr.proxies.text")) { Id = "f-1" }));
     }
 }

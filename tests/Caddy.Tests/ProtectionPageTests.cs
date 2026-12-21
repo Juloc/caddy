@@ -336,7 +336,7 @@ public class ProtectionPageTests
         var admin = await kit.AdminAsync();
         var (response, html) = await kit.PartAsync("/protection/guard", admin);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Contains("pr-guard", html);
+        Assert.Contains("class=\"notice\"", html);
         Assert.Contains("could not be read", Flat(html));
     }
 

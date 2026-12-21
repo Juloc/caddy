@@ -34,7 +34,6 @@ public sealed class ApplyLivePart(ReadApplyLive read) : Part
     {
         public void Write(ref Html h)
         {
-            h.Use("p/ApplyPage.css");
             h.Open(Tag.Div); h.Class("stack"u8);
             if (!live.LiveReadable) new Notice("danger", new T("apply.unreachable")).Write(ref h);
             if (live.LiveEmpty) new Notice("warn", new T("apply.empty")).Write(ref h);
@@ -49,7 +48,7 @@ public sealed class ApplyLivePart(ReadApplyLive read) : Part
             }
             var lines = 0;
             foreach (var l in live.Diff) if (l.Op != DiffOp.Same) lines++;
-            if (lines == 0) { h.Open(Tag.P); h.Class("muted"u8); h.T("apply.no_json"); h.Close(Tag.P); }
+            if (lines == 0) new Muted("apply.no_json").Write(ref h);
             else
             {
                 // the base's folding card (its chevron and its touch target) holds the technical change
@@ -65,17 +64,15 @@ public sealed class ApplyLivePart(ReadApplyLive read) : Part
     {
         public void Write(ref Html h)
         {
-            h.Open(Tag.Pre); h.Class("diff"u8); h.Set(Attr.Tabindex, "0");
+            h.Open(Tag.Pre); h.Set(Attr.Tabindex, "0");
             var written = 0;
             foreach (var l in diff)
             {
                 if (written++ == MaxLines) break;
-                h.Open(Tag.Span); h.Class("diff-line"u8); h.Class(l.Op == DiffOp.Added ? "added" : l.Op == DiffOp.Removed ? "removed" : "same");
                 h.Text(l.Op == DiffOp.Added ? "+ " : l.Op == DiffOp.Removed ? "- " : "  "); h.Text(l.Text); h.Text("\n");
-                h.Close(Tag.Span);
             }
             h.Close(Tag.Pre);
-            if (diff.Count > MaxLines) { h.Open(Tag.P); h.Class("muted"u8); h.T("apply.json_more", ("n", diff.Count - MaxLines)); h.Close(Tag.P); }
+            if (diff.Count > MaxLines) new Muted(new Markup((ref Html w) => w.T("apply.json_more", ("n", diff.Count - MaxLines)))).Write(ref h);
         }
     }
 }

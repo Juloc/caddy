@@ -34,28 +34,17 @@ internal static class ChangeWords
     {
         public void Write(ref Html h)
         {
-            h.Use("p/ApplyPage.css");
-            if (changes.Count == 0) { h.Open(Tag.P); h.Class("muted"u8); h.T(emptyKey); h.Close(Tag.P); return; }
-            h.Open(Tag.Ul); h.Class("changes"u8);
-            var shown = 0;
-            foreach (var c in changes)
+            if (changes.Count == 0) { new Muted(emptyKey).Write(ref h); return; }
+            var rows = new List<IComponent>();
+            foreach (var change in changes)
             {
-                if (shown++ == max) break;
-                h.Open(Tag.Li); Icon.Write(ref h, Ic.Check);
-                h.Open(Tag.Span); ChangeWords.Write(ref h, c);
-                if (c.Before is not null || c.After is not null)
-                {
-                    h.Text(" "); h.Open(Tag.Span); h.Class("ba"u8); h.Class("mono"u8);
-                    if (c.Before is not null) h.Text(c.Before);
-                    if (c.Before is not null && c.After is not null) h.Text(" → ");
-                    if (c.After is not null) h.Text(c.After);
-                    h.Close(Tag.Span);
-                }
-                h.Close(Tag.Span);
-                h.Close(Tag.Li);
+                if (rows.Count == max) break;
+                var c = change;
+                IComponent? sub = c.Before is null && c.After is null ? null : new MonoText(string.Concat(c.Before ?? "", c.Before is not null && c.After is not null ? " → " : "", c.After ?? ""));
+                rows.Add(new ListRow(new Lead(Ic.Check), new Markup((ref Html w) => ChangeWords.Write(ref w, c)), sub));
             }
-            h.Close(Tag.Ul);
-            if (changes.Count > max) { h.Open(Tag.P); h.Class("muted"u8); h.Plural("apply.more_changes", changes.Count - max); h.Close(Tag.P); }
+            new RowList(rows).Write(ref h);
+            if (changes.Count > max) new Muted(new Markup((ref Html w) => w.Plural("apply.more_changes", changes.Count - max))).Write(ref h);
         }
     }
 
@@ -64,7 +53,7 @@ internal static class ChangeWords
     {
         public void Write(ref Html h)
         {
-            if (changes.Count == 0) { h.Open(Tag.P); h.Class("muted"u8); h.T(emptyKey); h.Close(Tag.P); return; }
+            if (changes.Count == 0) { new Muted(emptyKey).Write(ref h); return; }
             var order = new System.Collections.Generic.List<string>();
             var count = new System.Collections.Generic.Dictionary<string, int>();
             foreach (var c in changes)
@@ -95,19 +84,19 @@ internal static class ChangeWords
             var others = false;
             foreach (var w in warnings) if (w.Code != "cert.new") others = true;
             if (!others) return;
-            h.Open(Tag.Ul); h.Class("changes"u8);
-            var written = 0;
+            var rows = new List<IComponent>();
             foreach (var w in warnings)
             {
                 if (w.Code == "cert.new") continue;
-                if (written++ == 20) break;
-                h.Open(Tag.Li); Icon.Write(ref h, Ic.Alert);
-                h.Open(Tag.Span);
-                var key = "warning." + w.Code;
-                if (h.Texts.Has(key)) h.T(key, "subject", w.Subject); else { h.Text(w.Code); h.Text(" "); h.Text(w.Subject); }
-                h.Close(Tag.Span); h.Close(Tag.Li);
+                if (rows.Count == 20) break;
+                var warning = w;
+                rows.Add(new ListRow(new Lead(Ic.Alert), new Markup((ref Html x) =>
+                {
+                    var key = "warning." + warning.Code;
+                    if (x.Texts.Has(key)) x.T(key, "subject", warning.Subject); else { x.Text(warning.Code); x.Text(" "); x.Text(warning.Subject); }
+                }), null));
             }
-            h.Close(Tag.Ul);
+            new RowList(rows).Write(ref h);
         }
     }
 }
@@ -141,20 +130,9 @@ internal static class ApplyStepsView
     {
         public void Write(ref Html h)
         {
-            h.Use("p/ApplyPage.css");
-            h.Open(Tag.Ol); h.Class("ap-steps"u8); h.AttrT(Attr.AriaLabel, "apply.steps");
-            foreach (var s in shown)
-            {
-                h.Open(Tag.Li); h.Class("ap-step"u8); h.Class(s.State);
-                h.Open(Tag.Span); h.Class("ap-mark"u8);
-                Icon.Write(ref h, s.State switch { "ok" => Ic.CheckCircle, "failed" => Ic.XCircle, "run" => Ic.Refresh, "skipped" => "minus", _ => "circle" });
-                h.Close(Tag.Span);
-                h.Open(Tag.Span); h.T("apply.step." + s.Key); h.Close(Tag.Span);
-                // what went wrong or was left out is said in words; the rest has its mark (a screen reader gets all of them)
-                h.Open(Tag.Span); if (s.State is "ok" or "queued" or "run") h.Class("sr-only"u8); else h.Class("ap-step-note"u8); h.T("apply.state." + s.State); h.Close(Tag.Span);
-                h.Close(Tag.Li);
-            }
-            h.Close(Tag.Ol);
+            // what went wrong or was left out is said in words (the note); the rest has the mark and the state word of the base's list
+            var steps = shown.Select(s => new Base.Ui.ApplyStep("apply.step." + s.Key, s.State switch { "ok" => Base.Ui.ApplyState.Done, "run" => Base.Ui.ApplyState.Running, "failed" => Base.Ui.ApplyState.Failed, _ => Base.Ui.ApplyState.Waiting }, s.State == "skipped" ? "apply.state.skipped" : null)).ToList();
+            new ApplySteps("apply.steps", steps).Write(ref h);
         }
     }
 }

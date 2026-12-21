@@ -89,15 +89,15 @@ public sealed class ProtectionRulesPage(ReadRules read, ReadShield shield) : Pag
 
     private void Name(ref Html h, RuleDef r)
     {
-        h.Open(Tag.Span); h.Class("rt-host"u8);
-        h.Open(Tag.Span); h.Class("rt-icon"u8); Icon.Write(ref h, r.Icon); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("line"u8);
+        Icon.Write(ref h, r.Icon);
         h.Open(Tag.Strong); h.T("pr.name." + r.Key); h.Close(Tag.Strong);
         h.Close(Tag.Span);
     }
 
     private void When(ref Html h, RuleDef r)
     {
-        h.Open(Tag.Span); h.Class("pr-sentence"u8);
+        h.Open(Tag.Span);
         var values = new List<(string, string)>(r.Numbers.Length + 1);
         foreach (var n in r.Numbers) values.Add((n.Placeholder, ProtectionWords.Number(StoredRules.Int(_data.Stored, n.Key, n.Default))));
         if (r.IsLimiter)
@@ -122,10 +122,7 @@ public sealed class ProtectionRulesPage(ReadRules read, ReadShield shield) : Pag
 
     private void Buttons(ref Html h, RuleDef r)
     {
-        h.Open(Tag.A); h.Class("btn"u8); h.Class("sm"u8); h.Class("quiet"u8); h.Class("icon-only"u8);
-        h.Set(Attr.Href, "/protection/rules/" + r.Key); h.AttrT(Attr.AriaLabel, "rt.edit"); h.AttrT(Attr.Title, "rt.edit");
-        Icon.Write(ref h, Ic.Edit);
-        h.Close(Tag.A);
+        new LinkButton("/protection/rules/" + r.Key, "rt.edit", ButtonKind.Quiet) { IconName = Ic.Edit, IconOnly = true, Mini = true }.Write(ref h);
     }
 
     public override void Define(PageBody page)
@@ -148,14 +145,12 @@ public sealed class ProtectionRulesPage(ReadRules read, ReadShield shield) : Pag
         var proxies = StoredRules.List(_data.Stored, ProtectionSettings.GuardTrusted);
         var card = new List<IComponent>
         {
-            proxies.Length == 0 ? new El(Tag.P, new T("pr.proxies.none")).Class("muted") : new El(Tag.P, new Text(string.Join(", ", proxies))).Class("mono"),
-            new El(Tag.P, new T("pr.proxies.text")).Class("pr-note"),
+            proxies.Length == 0 ? new Muted("pr.proxies.none") : new MonoText(string.Join(", ", proxies)),
+            new Muted("pr.proxies.text"),
         };
-        if (_canWrite) card.Add(new El(Tag.Div, new LinkButton("/protection/proxies", "pr.proxies.edit", ButtonKind.Neutral) { IconName = Ic.Edit }).Class("form-actions"));
-        page.Add(new FoldCard("pr.proxies.title", [.. card]) { SubKey = proxies.Length == 0 ? "pr.proxies.sub_none" : null, SubText = proxies.Length == 0 ? null : string.Join(", ", proxies) });
+        page.Add(new FoldCard("pr.proxies.title", [.. card]) { Actions = _canWrite ? [new LinkButton("/protection/proxies", "pr.proxies.edit", ButtonKind.Neutral) { IconName = Ic.Edit, Mini = true }] : [], SubKey = proxies.Length == 0 ? "pr.proxies.sub_none" : null, SubText = proxies.Length == 0 ? null : string.Join(", ", proxies) });
         if (_shield is not { } view) return;
         var canShield = _canShield;
-        page.Add(new ShieldStyle());
         var lists = new List<IComponent>();
         if (view.ApplyBlocked) lists.Add(new Notice("warn", new T("sh.apply_blocked")));
         lists.Add(new ListsCard(view.Lists, Form, canShield));
@@ -237,7 +232,6 @@ public sealed class ProtectionRulePage(ReadRule read, SaveProtectionSettings sav
     public override void Define(PageBody page)
     {
         page.Title("pr.name." + _rule.Key).Back("/protection/rules");
-        page.Add(new ProtectionStyle());
         page.Layout("stack");
         var s = _data.Stored;
         var controls = new List<IComponent> { new FormSwitch("enabled", "pr.f.enabled", Form, StoredRules.On(s, _rule.On)) };
@@ -246,19 +240,19 @@ public sealed class ProtectionRulePage(ReadRule read, SaveProtectionSettings sav
         if (_rule.IsLimiter)
         {
             controls.Add(new FormSelect(RuleDef.WindowKey, "pr.f.window", Form, [.. RuleDef.Windows.Select(w => new Choice(w, "pr.win." + w))], StoredRules.Text(s, RuleDef.WindowKey, RuleDef.WindowDefault)));
-            controls.Add(new El(Tag.P, new T("pr.limiter.then")).Class("pr-note"));
+            controls.Add(new Muted("pr.limiter.then"));
         }
         else
         {
             if (_rule.Key == "scanner")
                 controls.Add(new FormControl(ProtectionSettings.ScannerExtra, "prot.extra_paths", Form, ControlKind.Multiline, start: string.Join('\n', StoredRules.List(s, ProtectionSettings.ScannerExtra))).Placeholder("pr.extra_paths.ph").Raw());
-            if (_rule.Key == "agent") controls.Add(new El(Tag.P, new T("pr.agent.tools")).Class("pr-note"));
+            if (_rule.Key == "agent") controls.Add(new Muted("pr.agent.tools"));
             controls.Add(new ChoiceTiles(_rule.ActionKey, "pr.col.then", Form, [new Tile("suggest", "pr.then.only", "pr.then.only_line"), new Tile("block", "pr.then.block_tile", "pr.then.block_line")], StoredRules.Blocks(s, _rule) ? "block" : "suggest"));
             var minutes = StoredRules.Int(s, _rule.MinutesKey, ProtectionSettings.DefaultAutoMinutes);
             controls.Add(new FormSelect(_rule.MinutesKey, "pr.duration", Form, [.. RuleDef.Minutes.Select(m => new Choice(ProtectionWords.Number(m), "pr.dur." + m))], RuleDef.Minutes.Contains(minutes) ? ProtectionWords.Number(minutes) : "60"));
         }
-        if (_canWrite) controls.Add(new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }, new LinkButton("/protection/rules", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }).Class("form-actions"));
-        page.Add(new Card(null, new Form("/protection/rules/" + _rule.Key, [.. controls])));
+        if (_canWrite) page.Action(new Button("common.save", ButtonKind.Primary) { FormId = "rule-form", IconName = Ic.Check });
+        page.Add(new Card(null, new Form("/protection/rules/" + _rule.Key, [.. controls]) { Id = "rule-form" }));
         page.Add(new RuleHits(_data.Hits));
     }
 }
@@ -268,18 +262,14 @@ internal sealed class RuleHits(IReadOnlyList<RuleHit1> hits) : IComponent
 {
     public void Write(ref Html h)
     {
-        h.Open(Tag.Section); h.Class("panel"u8); h.Class("pr-hits"u8);
-        h.Open(Tag.H3); h.Class("section-title"u8); h.T("pr.hit.title"); h.Close(Tag.H3);
-        if (hits.Count == 0) { h.Open(Tag.P); h.Class("pr-note"u8); h.T("pr.hit.none"); h.Close(Tag.P); h.Close(Tag.Section); return; }
-        h.Open(Tag.Ul); h.Class("pr-hit-list"u8);
+        if (hits.Count == 0) { new Card("pr.hit.title", new Muted("pr.hit.none")).Write(ref h); return; }
+        var rows = new List<IComponent>();
         foreach (var x in hits)
         {
-            h.Open(Tag.Li);
-            h.Open(Tag.Span); h.Class("mono"u8); h.Text(x.Address); h.Close(Tag.Span);
-            h.Open(Tag.Span); h.Class("muted"u8); h.T(x.What == "blocked" ? "pr.hit.blocked" : x.What == "suggested" ? "pr.hit.suggested" : "pr.hit.limited"); if (x.At is { } at) { h.Text(" · "); h.Ago(at); } h.Close(Tag.Span);
-            h.Close(Tag.Li);
+            var hit = x;
+            rows.Add(new Base.Ui.ListRow(null, new MonoText(hit.Address), null,
+                new Muted(new Markup((ref Html w) => { w.T(hit.What == "blocked" ? "pr.hit.blocked" : hit.What == "suggested" ? "pr.hit.suggested" : "pr.hit.limited"); if (hit.At is { } at) { w.Text(" · "); w.Ago(at); } }))));
         }
-        h.Close(Tag.Ul);
-        h.Close(Tag.Section);
+        new Card("pr.hit.title", new RowList(rows)).Write(ref h);
     }
 }
