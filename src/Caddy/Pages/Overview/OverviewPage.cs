@@ -36,15 +36,14 @@ public sealed class OverviewPage(ReadOverview overview, ReadTodayNumbers today, 
     public override void Define(PageBody page)
     {
         page.Title("nav.overview");
-        page.Add(new ActionBar(null, null, new LinkButton("/routes/history", "ov.recent.all", ButtonKind.Quiet) { IconName = Ic.Clock }));     // the whole history belongs to the page's head, not loose under the cards (UI-24)
         // ONE stream for the page: the three regions and the feed all name CaddyLive.OverviewPath, and the base opens one connection for that address
         page.Add(new El(Tag.Div,
             new LiveRegion(OverviewHead.Region, "/overview/head", CaddyLive.OverviewPath, _head is { } view ? new OverviewHead(view, _canApply, _down) : new Deferred("/overview/head", 80, 120)),
-            // the four tiles stand two by two on a computer, one under the other on a phone (a region takes no box of its own, so the cards are the grid's cells)
-            new El(Tag.Div,
-                new LiveRegion(RequestsTile.Region, "/overview/requests", CaddyLive.OverviewPath, new RequestsTile(_today)),
-                new LiveRegion(DataTiles.Region, "/overview/tiles", CaddyLive.OverviewPath, new DataTiles(_data))).Class("page").Class("columns"),
-            new RecentChanges(_data.Recent)).Class("stack").Class("l"));
+            new LiveRegion(OverviewNumbers.Region, "/overview/tiles", CaddyLive.OverviewPath, new OverviewNumbers(_data, _today)),
+            // the day at the left with the most room, what changed last at the right; on a phone one under the other
+            new PanelRow(
+                (3, new LiveRegion(TodayChart.Region, "/overview/requests", CaddyLive.OverviewPath, new TodayChart(_today))),
+                (2, new El(Tag.Div, new RecentChanges(_data.Recent), new LiveRegion(TodayChart.Region, "/overview/hosts", CaddyLive.OverviewPath, new TodayHosts(_today))).Class("stack")))).Class("stack").Class("l"));
     }
 }
 
@@ -82,24 +81,44 @@ public sealed class OverviewRequestsPart(ReadTodayNumbers read) : Part
     }
 
     public override string TitleKey => "nav.overview";
-    public override IComponent Define() => new RequestsTile(_numbers);
+    public override IComponent Define() => new TodayChart(_numbers);
 }
 
-/// <summary>The tiles of protection, certificates and DDNS: one read of the database, asked for when a write, the protection's numbers or the minute's look say they changed.</summary>
-[Part("/overview/tiles", "proxy.read")]
-public sealed class OverviewTilesPart(ReadOverview read) : Part
+/// <summary>The busiest hosts of the day, asked for with the chart (one signal, two places).</summary>
+[Part("/overview/hosts", "proxy.read")]
+public sealed class OverviewHostsPart(ReadTodayNumbers read) : Part
 {
-    private OverviewData _data = null!;
+    private TodayNumbers _numbers = null!;
 
     public override async ValueTask Load(PageContext c)
     {
         var result = await c.Run(read, default(None));
         if (!result.Ok) { c.Fail(result.Error!); return; }
-        _data = result.Value;
+        _numbers = result.Value;
     }
 
     public override string TitleKey => "nav.overview";
-    public override IComponent Define() => new DataTiles(_data);
+    public override IComponent Define() => new TodayHosts(_numbers);
+}
+
+/// <summary>The tiles of protection, certificates and DDNS: one read of the database, asked for when a write, the protection's numbers or the minute's look say they changed.</summary>
+[Part("/overview/tiles", "proxy.read")]
+public sealed class OverviewTilesPart(ReadOverview read, ReadTodayNumbers today) : Part
+{
+    private OverviewData _data = null!;
+    private TodayNumbers _today = null!;
+
+    public override async ValueTask Load(PageContext c)
+    {
+        var result = await c.Run(read, default(None));
+        if (!result.Ok) { c.Fail(result.Error!); return; }
+        var numbers = await c.Run(today, default(None));
+        if (!numbers.Ok) { c.Fail(numbers.Error!); return; }
+        _data = result.Value; _today = numbers.Value;
+    }
+
+    public override string TitleKey => "nav.overview";
+    public override IComponent Define() => new OverviewNumbers(_data, _today);
 }
 
 /// <summary>"Check again" of the head: the proxy's status is thrown away and asked for anew; the person comes back to the overview.</summary>

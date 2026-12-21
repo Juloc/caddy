@@ -32,8 +32,8 @@ internal sealed class OverviewHead(ProxyLiveView view, bool canApply, int down =
             w.Open(Tag.Strong); Title(ref w, s, expiring); w.Close(Tag.Strong);
             w.Open(Tag.Div); Sub(ref w, s, expiring); w.Close(Tag.Div);
         });
-        // the step stands under the words, as in every notice of the base
-        new Notice(kind, text, new Piece((ref Html w) => Actions(ref w, s, expiring))) { IconName = icon }.Write(ref h);
+        // one line: the words at the left, the one step at the right
+        new Notice(kind, new El(Tag.Div, new El(Tag.Div, text).Class("grow"), new Piece((ref Html w) => Actions(ref w, s, expiring))).Class("line")) { IconName = icon }.Write(ref h);
     }
 
     private void Title(ref Html h, ProxyStatus s, int expiring)
@@ -88,28 +88,29 @@ internal sealed class OverviewHead(ProxyLiveView view, bool canApply, int down =
     }
 }
 
-/// <summary>The tile "requests today": the number from memory, the share of errors, the curve of the hours so far and the three busiest hosts. One tile, one live region.</summary>
-internal sealed class RequestsTile(TodayNumbers today) : IComponent
+/// <summary>The day so far: the requests of every hour as a chart. From memory, one live region; the number of the day stands in the strip above.</summary>
+internal sealed class TodayChart(TodayNumbers today) : IComponent
 {
     public const string Region = "requests";
 
     public void Write(ref Html h)
     {
-        if (today.Requests == 0 && today.Hosts.Count == 0)
-        {
-            // without data the tile is one line: its title and the sentence that says so
-            new Card(null, Tiles.Head(Ic.Activity, "ov.req.title", "/statistics"), new Muted("ov.req.none")).Write(ref h);
-            return;
-        }
-        var number = new Piece((ref Html w) => w.Number((int)Math.Min(today.Requests, int.MaxValue)));
-        var label = new Piece((ref Html w) => { if (today.Requests > 0) w.T("ov.req.errors", "pct", Pct(w.Texts, today.ErrorRate)); else w.T("ov.req.none"); });
-        var parts = new List<IComponent> { Tiles.Head(Ic.Activity, "ov.req.title", "/statistics"), new NumberTrio(new TrioItem(number, label)) };
-        // no chart without data (UI-29): the sentence under the number says it
         var so = HoursSoFar(today.Hours, h.Context.Now);
-        if (so.Any(static v => v > 0)) parts.Add(new Spark(so) { Min = 0 });
-        if (today.Hosts.Count > 0)
-            parts.Add(new RowList([.. today.Hosts.Select(static host => (IComponent)new Base.Ui.ListRow(null, new MonoText(host.Host), null, new Piece((ref Html w) => w.Number((int)Math.Min(host.Requests, int.MaxValue)))))]));
-        new Card(null, [.. parts]).Write(ref h);
+        if (so.Length > 2) so = so[..^1];     // the hour that runs is not over: it would always look like a fall
+        // no chart without data (UI-29): the sentence says it; one hour alone is no curve
+        if (so.Length > 1 && so.Any(static v => v > 0))
+        {
+            var texts = h.Texts;
+            var day = new DateTimeOffset(h.Context.Now.UtcDateTime.Date, TimeSpan.Zero);
+            var points = new ChartPoint[so.Length];
+            for (var i = 0; i < so.Length; i++)
+            {
+                var label = TimeZoneInfo.ConvertTime(day.AddHours(i), h.Context.Zone).ToString("HH:mm", CultureInfo.InvariantCulture);
+                points[i] = new ChartPoint(label, [so[i]], label);
+            }
+            new Chart("ov-chart", [new ChartSeries(System.Text.Encoding.UTF8.GetString(texts.Get("ov.req.series")))], points) { TitleKey = "ov.req.title", Height = 400 }.Write(ref h);
+        }
+        else new Card("ov.req.title", new Muted("ov.req.none")).Write(ref h);
     }
 
     /// <summary>The share of errors as the number of a text ("3,5"): one decimal below ten percent, none above.</summary>
@@ -130,119 +131,34 @@ internal sealed class RequestsTile(TodayNumbers today) : IComponent
     }
 }
 
-/// <summary>The head of a tile, for all four: its icon and title, and the one link to the page it stands for.</summary>
-internal static class Tiles
+/// <summary>The busiest hosts of the day, short lines beside the chart: the same region and the same memory as the chart.</summary>
+internal sealed class TodayHosts(TodayNumbers today) : IComponent
 {
-    public static IComponent Head(string icon, string titleKey, string href) =>
-        new El(Tag.Div,
-            new El(Tag.Div, new Icon(icon), new BlockTitle(new T(titleKey))).Class("line"),
-            new LinkButton(href, titleKey, ButtonKind.Quiet) { IconName = Ic.Right, IconOnly = true }).Class("line").Class("between");
+    public void Write(ref Html h)
+    {
+        if (today.Hosts.Count == 0) return;
+        new El(Tag.Div, new BlockTitle(new T("ov.req.hosts")), new ValuesBox([.. today.Hosts.Select(static host => new ValueLine(new AddressText(host.Host), new Piece((ref Html w) => w.Number((int)Math.Min(host.Requests, int.MaxValue)))))])).Class("stack").Class("s").Write(ref h);
+    }
 }
 
-/// <summary>The three tiles that come from PostgreSQL: protection, certificates and DDNS. One live region (<c>tiles</c>); the grid of the page lays them out beside the tile of the requests.</summary>
-internal sealed class DataTiles(OverviewData data) : IComponent
+/// <summary>The four numbers of the day in one strip, each a link to its page: requests, refused, certificates, DDNS. What is wrong is the number and its words; the pages behind them have the rest.</summary>
+internal sealed class OverviewNumbers(OverviewData data, TodayNumbers today) : IComponent
 {
     public const string Region = "tiles";
 
     public void Write(ref Html h)
     {
-        Protection(ref h);
-        Certificates(ref h);
-        Ddns(ref h);
+        var t = h.Texts;
+        var certs = data.CertsDelivered + data.CertsMissing;
+        var certWords = certs == 0 ? Say(t, "ov.cert.none") : data.CertsExpiring > 0 ? Fill(t, "ov.cert.expiring", "n", data.CertsExpiring) : data.CertsMissing > 0 ? Fill(t, "ov.cert.missing", "n", data.CertsMissing) : Say(t, "ov.cert.all_valid");
+        var jobWords = data.Jobs.Count == 0 ? Say(t, "ov.ddns.setup") : data.JobsTrouble > 0 ? Fill(t, "ov.ddns.trouble", "n", data.JobsTrouble) : Say(t, "ov.ddns.ok");
+        new NumberStrip("ov.numbers",
+            new NumberBox(Ic.Activity, (int)Math.Min(today.Requests, int.MaxValue), "ov.req.title", "/statistics") { Sub = today.Requests > 0 ? Say(t, "ov.req.errors").Replace("{pct}", TodayChart.Pct(t, today.ErrorRate), StringComparison.Ordinal) : Say(t, "ov.req.none") },
+            new NumberBox(Ic.Shield, data.TurnedAway, "ov.prot.number", "/protection") { Sub = Fill(t, data.ActiveBlocks == 1 ? "ov.prot.active.one" : "ov.prot.active.other", "n", data.ActiveBlocks) },
+            new NumberBox(Ic.Lock, data.CertsDelivered, "ov.cert.title", "/certificates") { Sub = certWords },
+            new NumberBox(Ic.Refresh, data.JobsTotal, "ov.ddns.number", "/domains") { Sub = jobWords }).Write(ref h);
     }
 
-    private void Protection(ref Html h)
-    {
-        var number = new Piece((ref Html w) => w.Number(data.TurnedAway));
-        var label = new Piece((ref Html w) => { w.T("ov.prot.limited"); w.Text(" · "); w.Plural("ov.prot.active", data.ActiveBlocks); });
-        var parts = new List<IComponent> { Tiles.Head(Ic.Shield, "ov.prot.title", "/protection"), new NumberTrio(new TrioItem(number, label)) };
-        var turned = HoursSoFar(data.TurnedAwayHours, h.Context.Now);
-        if (turned.Any(static v => v > 0)) parts.Add(new Spark(turned) { Min = 0, Tone = "danger" });     // no chart without data (UI-29)
-        if (data.LastBlocks.Count == 0) parts.Add(new Muted("ov.prot.none"));
-        else parts.Add(new RowList([.. data.LastBlocks.Select(static b => (IComponent)new Base.Ui.ListRow(null, new MonoText(b.Address),
-            new Piece((ref Html w) => ProtectionWords.Why(ref w, b.Source, b.Rule, b.RuleNumbers ?? [], b.Reason)),
-            new Piece((ref Html w) => TimeLeft(ref w, b.ExpiresAt))))]));
-        new Card(null, [.. parts]).Write(ref h);
-    }
-
-    private static double[] HoursSoFar(IReadOnlyList<int> hours, DateTimeOffset now)
-    {
-        var n = Math.Min(hours.Count, now.UtcDateTime.Hour + 1);
-        var values = new double[n];
-        for (var i = 0; i < n; i++) values[i] = hours[i];
-        return values;
-    }
-
-    /// <summary>"23 min left": the time until the end of a block in the smallest unit that says it ("no end" for a block for ever).</summary>
-    private static void TimeLeft(ref Html h, DateTimeOffset until)
-    {
-        if (until.Year >= 9999) { h.T("pr.no_end"); return; }
-        var minutes = (int)Math.Max(0, Math.Round((until - h.Context.Now).TotalMinutes));
-        new LateText(null, Fill(h.Texts, "ov.left", "v", Duration(h.Texts, minutes))).Write(ref h);
-    }
-
-    /// <summary>The text of a key with one value put in (the words of a tag, which takes a ready text).</summary>
-    private static string Fill(TextSet texts, string key, string name, string value) =>
-        System.Text.Encoding.UTF8.GetString(texts.Get(key)).Replace("{" + name + "}", value, StringComparison.Ordinal);
-
-    private static string Duration(TextSet texts, int minutes)
-    {
-        var (key, n) = minutes < 60 ? ("dur.min", minutes) : minutes < 1440 ? ("dur.hour", (int)Math.Round(minutes / 60.0)) : ("dur.day", (int)Math.Round(minutes / 1440.0));
-        return System.Text.Encoding.UTF8.GetString(texts.Get(key)).Replace("{n}", n.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
-    }
-
-    private void Certificates(ref Html h)
-    {
-        var total = data.CertsDelivered + data.CertsMissing;
-        var soon = data.CertsExpiring > 0;
-        var number = new Piece((ref Html w) => w.Number(data.CertsDelivered));
-        var label = new Piece((ref Html w) =>
-        {
-            if (total == 0) w.T("ov.cert.none");
-            else if (soon) w.T("ov.cert.expiring", ("n", data.CertsExpiring));
-            else if (data.CertsMissing > 0) w.T("ov.cert.missing", ("n", data.CertsMissing));
-            else w.T("ov.cert.all_valid");
-        });
-        var parts = new List<IComponent> { Tiles.Head(Ic.Lock, "ov.cert.title", "/domains"), new NumberTrio(new TrioItem(number, label)) };
-        if (data.CertsNext.Count == 0) parts.Add(new Muted(total > 0 ? "ov.cert.waiting" : "ov.cert.none"));
-        else parts.Add(new RowList([.. data.CertsNext.Select(static c => (IComponent)new Base.Ui.ListRow(null, new MonoText(c.Subject), null,
-            new Piece((ref Html w) =>
-            {
-                // a certificate that runs out is a tag in the warm tone, one that has run out in the red one: the words say it, the colour only helps
-                var warn = c.State is CertificateRules.Warning or CertificateRules.Critical;
-                if (c.State == CertificateRules.Expired) Badge.Danger("ov.cert.expired").Write(ref w);
-                else if (c.NotAfter is { } until)
-                {
-                    var words = Fill(w.Texts, "ov.cert.until", "date", DateText(w.Texts, until));
-                    if (warn) Badge.OfText(words, BadgeKind.Gone).Write(ref w); else w.Text(words);
-                }
-            })))]));
-        new Card(null, [.. parts]).Write(ref h);
-    }
-
-    private static string DateText(TextSet texts, DateTimeOffset at)
-    {
-        Span<char> b = stackalloc char[Format.BufferSize];
-        return new string(b[..Format.Date(b, at, TimeZoneInfo.Utc, texts.Format)]);
-    }
-
-    private void Ddns(ref Html h)
-    {
-        var trouble = data.JobsTrouble > 0;
-        var number = new Piece((ref Html w) =>
-        {
-            var key = data.Jobs.Count == 0 ? "ov.ddns.none" : "ddns.state." + data.Jobs[0].State;
-            if (trouble) new LateText(key).Write(ref w); else w.T(key);
-        });
-        var label = new Piece((ref Html w) =>
-        {
-            if (data.Jobs.Count == 0) w.T("ov.ddns.setup");
-            else { w.Text(data.Jobs[0].FullName); if (data.Jobs[0].LastValue is { Length: > 0 } v) { w.Text(" · "); w.Text(v); } }
-        });
-        var parts = new List<IComponent> { Tiles.Head(Ic.Refresh, "ov.ddns.title", "/domains"), new NumberTrio(new TrioItem(number, label)) };
-        // the headline above is the state and the first job; the rest is behind the tile's own link, with the number of jobs
-        if (data.Jobs.Count == 0 || data.JobsTotal > 1)
-            parts.Add(new Muted(new Piece((ref Html w) => { if (data.Jobs.Count > 0) w.Plural("dp.jobs", data.JobsTotal); else w.T("ov.ddns.setup"); })));
-        new Card(null, [.. parts]).Write(ref h);
-    }
+    private static string Say(TextSet texts, string key) => System.Text.Encoding.UTF8.GetString(texts.Get(key));
+    private static string Fill(TextSet texts, string key, string name, int value) => Say(texts, key).Replace("{" + name + "}", value.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
 }
