@@ -141,12 +141,11 @@ internal static class DomainDnsSection
         if (after.Length > 0) parts.Add("after=" + Uri.EscapeDataString(after));
         if (refresh) parts.Add("refresh=1");
         var partAddress = $"/domains/{d.Id}/dns/records" + (parts.Count == 0 ? "" : "?" + string.Join('&', parts));
-        // the search, "History" and "Read again" are ONE bar
+        // the search is base's bar; "History" and "Read again" are in the page's action bar (DomainPage)
         var bar = new Toolbar("dn.search", $"/domains/{d.Id}")
         {
             SearchValue = query,
             SearchPlaceholderKey = "dn.search",
-            Filters = [new($"/domains/{d.Id}/dns/history", "dn.history", Ic.Clock), new($"/domains/{d.Id}?refresh=1", "dn.refresh", Ic.Refresh)],
         };
         var body = new List<IComponent> { bar };
         if (tab.Staged.Count > 0) body.Add(new StagedPanel(d.Id, d.Name, tab.Staged, canWrite));

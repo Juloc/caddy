@@ -49,7 +49,12 @@ public sealed class DomainPage(ReadDomainRoutes readRoutes, ReadDnsTab readDns, 
 
     public override void Define(PageBody page)
     {
-        DomainFrame.Add(page, _routes.Head, _canEdit);
+        // "History" and "Read again" belong to the records; the bar above them is hidden on a phone (base's Toolbar), so they stand in the page's one bar
+        var d = _routes.Head.Domain;
+        IComponent[] more = _dns is not null && d.DnsProviderId is not null && _dns.Head.Parent is null
+            ? [new LinkButton($"/domains/{d.Id}/dns/history", "dn.history", ButtonKind.Quiet) { IconName = Ic.Clock }, new LinkButton($"/domains/{d.Id}?refresh=1", "dn.refresh", ButtonKind.Quiet) { IconName = Ic.Refresh }]
+            : [];
+        DomainFrame.Add(page, _routes.Head, _canEdit, more);
         if (_dnsError is { } error) page.Add(new RefusedNotice(error));
         page.Add(DomainCertsSection.Build(_routes.Head));
         if (_ddns is not null) page.Add(DomainDdnsSection.Build(_ddns, _canWriteDns, _here));
