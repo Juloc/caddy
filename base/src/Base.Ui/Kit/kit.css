@@ -5762,3 +5762,38 @@ textarea.mf-input { padding: 12px var(--s4); resize: none; }
 
 /* a menu that a page writes into the actions of a row stands where the table's own "⋯" stands on a phone: at the right, before the switch */
 @container t-table (max-width: 639px) { .t-explorer .table.rich tr.t-row .t-acts > b-menu { display: block; grid-area: 1 / 5; } }
+
+/* a page of the main menu with its name only in the bar (PageBody.HeadInBarOnly): a wide screen shows no title at all (the marked place in the menu and the tabs say it), a phone shows the name beside the logo tile instead of the app's name */
+@media (min-width: 900px) {
+  .shell:not(.topbar, .in-desk):has(.page.bar-title-only) > .shell-body > .shell-head > .shell-title { display: none; }
+}
+@media (max-width: 899px) {
+  .shell:not(.topbar, .in-desk):has(.page.bar-title-only) > .shell-body > .shell-head:not(.has-back) > .head-brand { flex: none; }
+  .shell:not(.topbar, .in-desk):has(.page.bar-title-only) > .shell-body > .shell-head:not(.has-back) > .head-brand > b { display: none; }
+  .shell:not(.topbar, .in-desk):has(.page.bar-title-only) > .shell-body > .shell-head:not(.has-back) > .shell-title:not(:empty) { display: block; flex: 1 1 0; min-width: 0; font-size: 17px; font-weight: 600; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
+
+/* a cell with a small icon link beside its link (Column.Beside): one line, the icon right after the name */
+.t-beside { display: flex; align-items: center; gap: var(--s1); min-width: 0; }
+.t-beside > :first-child { flex: 0 1 auto; min-width: 0; }
+.t-beside > .btn.sm.icon-only { flex: none; width: 28px; height: 28px; min-height: 28px; padding: 0; }
+
+/* tiles with a tone (NumberBox.Tone): the colour says at a glance whether a number is good (ok), worth a look (warn) or bad (danger); info and accent only tell tiles apart. The icon stands in a round badge of the same colour. */
+.trio.many > .tone { position: relative; display: grid; grid-template-columns: 1fr auto; align-content: start; column-gap: var(--s2); padding: var(--s3); border-radius: var(--r-l); --tile-tone: var(--accent); background: color-mix(in oklab, var(--tile-tone) 13%, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--tile-tone) 22%, transparent); }
+.trio.many > .tone > :not(.number-icon) { grid-column: 1; }
+.trio.many > .tone > .number-icon { grid-column: 2; grid-row: 1 / span 3; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--r-full); background: var(--tile-tone); color: var(--surface); }
+.trio.many > .tone > .number-icon .icon { width: 18px; height: 18px; }
+.trio.many > .tone > b { color: color-mix(in oklab, var(--tile-tone) 70%, var(--text)); }
+.trio.many > .tone > .number-sub { color: color-mix(in oklab, var(--tile-tone) 55%, var(--text-2)); font-weight: 500; }
+.trio.many > .tone.ok { --tile-tone: var(--ok); }
+.trio.many > .tone.warn { --tile-tone: var(--amber); }
+.trio.many > .tone.danger { --tile-tone: var(--danger); }
+.trio.many > .tone.info { --tile-tone: var(--info); }
+.trio.many > .tone.accent { --tile-tone: var(--accent); }
+@media (min-width: 900px) { .trio.many:has(> .tone) { grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: var(--s3); } }
+
+/* a wide screen: a page with its name only in the bar has no head row at all when the row holds nothing else (no empty plate above the page) */
+@media (min-width: 900px) {
+  .shell:not(.topbar, .in-desk):has(.page.bar-title-only) > .shell-body > .shell-head:not(.has-back, :has(> .top-slot > *)) { display: none; }     /* its actions stand in the dock there */
+}
+.trio.many > .tone.accent { --tile-tone: var(--cat-6); }

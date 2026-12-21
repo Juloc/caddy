@@ -9,16 +9,18 @@ namespace Caddy.Pages;
 /// a longer list is more pages by cursor. A strip leads to the page of the domain, "Edit" to its form.
 /// </summary>
 [Page("/domains", "proxy.read")]
-public sealed class DomainsPage(ReadDomainList read) : Page
+public sealed class DomainsPage(ReadDomainList read, CountPending count) : Page
 {
     private const int RowsPerPage = 25;
 
     private Page<DomainRow> _list = new([], null);
     private bool _canWrite;
+    private int _pending;
 
     public override async ValueTask Load(PageContext c)
     {
         _canWrite = c.Allows("proxy.write");
+        _pending = await PendingAction.Count(c, count);
         var result = await c.Run(read, new PageIn(RowsPerPage, c.Query("after")));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _list = result.Value.Domains;
@@ -26,10 +28,9 @@ public sealed class DomainsPage(ReadDomainList read) : Page
 
     public override void Define(PageBody page)
     {
-        page.Title("nav.domains").Sub("dm.sub");
-        if (_canWrite) page.Add(new ActionBar(null, null, new LinkButton("/domains/new", "domains.new", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true }));
+        page.Title("nav.domains").HeadInBarOnly();
+        if (PendingAction.Bar(_canWrite ? new LinkButton("/domains/new", "domains.new", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true } : null, _pending) is { } bar) page.Add(bar);
         page.Add(new Tabs("dm.tabs", new NavLink("/domains", "nav.domains", true), new NavLink("/certificates", "cert.title")));
-        page.Add(RoutesPendingPart.Bar());   // what waits for an apply (the part of the routes page): a domain that was changed waits too
         if (_list.Items.Count == 0) page.Add(new EmptyState(Ic.Globe, "domains.empty.title", "domains.empty.text", _canWrite ? "/domains/new" : null, "domains.new"));
         else page.Add(new DomainStrips(_list.Items, _canWrite));
         page.Add(new Pager(_list.Next is { } next ? "/domains?after=" + next : null));

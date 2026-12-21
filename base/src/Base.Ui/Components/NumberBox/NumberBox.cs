@@ -45,13 +45,19 @@ public sealed class NumberBox : IComponent
     /// <summary>The box is the chosen one of a set (a filter by state): a <c>selected</c> class, and <c>aria-current="true"</c> when the box is a link, so it is not the colour alone.</summary>
     public bool Selected { get; init; }
 
+    /// <summary>The colour of a tile (<see cref="NumberStrip.Many"/>): "ok", "warn" and "danger" say whether the number is good or not, "info" and "accent" only tell the tiles apart. Empty (the default): the plain tile. A tile with a tone shows its icon in a round badge of the same colour.</summary>
+    public string Tone { get; init; } = "";
+
     public void Write(ref Html h)
     {
+        if (Tone is not ("" or "ok" or "warn" or "danger" or "info" or "accent")) throw new ArgumentException("A tile has no tone '" + Tone + "' (empty, ok, warn, danger, info or accent).", nameof(Tone));
         var tag = _href is null ? Tag.Div : Tag.A;
         h.Open(tag);
         if (Selected) h.Class("selected"u8);
+        if (Tone.Length > 0) { h.Class("tone"u8); h.Class(Tone); }
         if (_href is not null) { h.Set(Attr.Href, _href); if (Selected) h.Set(Attr.AriaCurrent, "true"); }
         if (Badge is { } badge) { h.Open(Tag.Span); h.Class("number-tag"u8); badge.Write(ref h); h.Close(Tag.Span); }
+        if (Tone.Length > 0 && _icon.Length > 0) { h.Open(Tag.Span); h.Class("number-icon"u8); Icon.Write(ref h, _icon); h.Close(Tag.Span); }
         h.Open(Tag.B);
         if (_text is not null) h.Text(_text); else h.Number(_value);
         if (Change is { } c)

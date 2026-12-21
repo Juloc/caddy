@@ -12,7 +12,7 @@ internal static class ProtectionFrame
 
     public static void Add(PageBody page, string tab)
     {
-        page.Title("nav.protection");
+        page.Title("nav.protection").HeadInBarOnly();
         page.Add(new Tabs("nav.protection",
             new NavLink("/protection", "pr.tab.blocks", tab == Blocks),
             new NavLink("/protection/events", "pr.tab.events", tab == Events),
@@ -86,11 +86,12 @@ internal static class ProtectionHeadView
 
     public static IComponent Spans(string path, string current) => new SpanChooser(path, BackSpans.FromQuery(current, BackSpan.Today, Offered), "stats.period") { Spans = Offered };
 
+    // tiles in colours (the owner): what the shield did is blue and violet; what waits for the person (suggestions) is amber, and green when nothing waits
     public static IComponent Numbers(ProtectionHead head) => new NumberStrip("pr.numbers",
-        new NumberBox("lock", head.ActiveBlocks, "pr.n.active"),
-        new NumberBox("x-circle", head.Blocked, "pr.n.blocked"),
-        new NumberBox("bolt", head.Limited, "pr.n.limited"),
-        new NumberBox("alert", head.Suggestions, "pr.n.suggest", "/protection#suggestions"));
+        new NumberBox("lock", head.ActiveBlocks, "pr.n.active") { Tone = "accent" },
+        new NumberBox("x-circle", head.Blocked, "pr.n.blocked") { Tone = "info" },
+        new NumberBox("bolt", head.Limited, "pr.n.limited") { Tone = head.Limited > 0 ? "warn" : "ok" },
+        new NumberBox("alert", head.Suggestions, "pr.n.suggest", "/protection#suggestions") { Tone = head.Suggestions > 0 ? "warn" : "ok" }) { Many = true };
 
     public static string ChartAddress(string span) => span == "today" ? "/protection/chart" : "/protection/chart?" + BackSpans.Param + "=" + span;
 

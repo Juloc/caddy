@@ -13,10 +13,11 @@ namespace Caddy.Pages;
 // Budget (PERF-04): the stores of the certificates and the routes open their own connections (docs/migration-1.0.md, Stopgaps), and base 1.0.2 counts every connection of a request.
 [Budget(Trips = 12)]
 [Page("/certificates", "proxy.read", MaxBody = 4096)]
-public sealed class CertificatesPage(ReadAllCertificates read, CheckCertificates check) : Page
+public sealed class CertificatesPage(ReadAllCertificates read, CheckCertificates check, CountPending count) : Page
 {
     private CertificateOverview _data = new([], false);
     private bool _canCheck;
+    private int _pending;
     private string[] _domains = [];
     private string _q = "", _sort = "expiry";
     private bool _down;
@@ -54,6 +55,7 @@ public sealed class CertificatesPage(ReadAllCertificates read, CheckCertificates
     public override async ValueTask Load(PageContext c)
     {
         _canCheck = c.Allows("proxy.apply");
+        _pending = await PendingAction.Count(c, count);
         (_sort, _down) = TableSort.Parse(c.Query("sort"), c.Query("dir"), ["expiry", "name", "checked"], "expiry", false);
         _q = (c.Query("q") ?? "").Trim();
         if (_q.Length > 100) _q = _q[..100];
@@ -85,11 +87,10 @@ public sealed class CertificatesPage(ReadAllCertificates read, CheckCertificates
 
     public override void Define(PageBody page)
     {
-        page.Title("nav.domains").Sub("dm.sub");
+        page.Title("nav.domains").HeadInBarOnly();
         // the one action of the page: a button with its words in the page's bar, sent by the form at the end
-        if (_canCheck) page.Add(new ActionBar(null, null, new Button("cert.check", ButtonKind.Primary) { FormId = "check-form", IconName = Ic.Refresh }));
+        if (PendingAction.Bar(_canCheck ? new Button("cert.check", ButtonKind.Primary) { FormId = "check-form", IconName = Ic.Refresh } : null, _pending) is { } bar) page.Add(bar);
         page.Add(new Tabs("dm.tabs", new NavLink("/domains", "nav.domains"), new NavLink("/certificates", "cert.title", true)));
-        page.Add(RoutesPendingPart.Bar());   // the same head as the tab Domains, so the page does not jump between the tabs
         FilterItem[] filters = _data.Domains is { Count: > 1 } names ? [FilterItem.Multi("domain", "cert.filter.label", [.. names.Select(n => new Choice(n, "stats.host", null, n))], _domains)] : [];
         page.Add(new Table<CertificateLine>(_data.Lines, Columns, "cert.none")
         {

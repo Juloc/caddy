@@ -495,6 +495,17 @@ public sealed class PageBody
         return this;
     }
 
+    /// <summary>A page of the main menu whose name stands only in the top bar: a wide screen shows no page head (the marked place in the menu and the tabs say where one is), a phone keeps the name in its top bar.</summary>
+    public PageBody HeadInBarOnly()
+    {
+        NoHead = true;
+        BarTitleOnly = true;
+        return this;
+    }
+
+    /// <summary>See <see cref="HeadInBarOnly"/>: the page is marked <c>bar-title-only</c> for the stylesheet.</summary>
+    internal bool BarTitleOnly { get; private set; }
+
     public PageBody Add(IComponent component)
     {
         Children.Add(component);

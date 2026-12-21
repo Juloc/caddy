@@ -19,7 +19,7 @@ internal sealed class OverviewHead(ProxyLiveView view, bool canApply, int down =
 
     public void Write(ref Html h)
     {
-        var s = view.Status;
+        var s = view.Status with { PendingChanges = 0 };     // what waits for an apply is the page's action "Review changes (n)", not the head's news (the owner)
         var expiring = s.Certificates.Warning + s.Certificates.Critical;
         string kind, icon;
         if (!s.Reachable || s.Banner is "failed" or "unknown") { kind = "danger"; icon = Ic.Alert; }
@@ -153,10 +153,10 @@ internal sealed class OverviewNumbers(OverviewData data, TodayNumbers today) : I
         var certWords = certs == 0 ? Say(t, "ov.cert.none") : data.CertsExpiring > 0 ? Fill(t, "ov.cert.expiring", "n", data.CertsExpiring) : data.CertsMissing > 0 ? Fill(t, "ov.cert.missing", "n", data.CertsMissing) : Say(t, "ov.cert.all_valid");
         var jobWords = data.Jobs.Count == 0 ? Say(t, "ov.ddns.setup") : data.JobsTrouble > 0 ? Fill(t, "ov.ddns.trouble", "n", data.JobsTrouble) : Say(t, "ov.ddns.ok");
         new NumberStrip("ov.numbers",
-            new NumberBox(Ic.Activity, (int)Math.Min(today.Requests, int.MaxValue), "ov.req.title", "/statistics") { Sub = today.Requests > 0 ? Say(t, "ov.req.errors").Replace("{pct}", TodayChart.Pct(t, today.ErrorRate), StringComparison.Ordinal) : Say(t, "ov.req.none") },
-            new NumberBox(Ic.Shield, data.TurnedAway, "ov.prot.number", "/protection") { Sub = Fill(t, data.ActiveBlocks == 1 ? "ov.prot.active.one" : "ov.prot.active.other", "n", data.ActiveBlocks) },
-            new NumberBox(Ic.Lock, data.CertsDelivered, "ov.cert.title", "/certificates") { Sub = certWords },
-            new NumberBox(Ic.Refresh, data.JobsTotal, "ov.ddns.number", "/domains") { Sub = jobWords }).Write(ref h);
+            new NumberBox(Ic.Activity, (int)Math.Min(today.Requests, int.MaxValue), "ov.req.title", "/statistics") { Tone = today.Requests == 0 || today.ErrorRate < 0.02 ? "info" : today.ErrorRate < 0.05 ? "warn" : "danger", Sub = today.Requests > 0 ? Say(t, "ov.req.errors").Replace("{pct}", TodayChart.Pct(t, today.ErrorRate), StringComparison.Ordinal) : Say(t, "ov.req.none") },
+            new NumberBox(Ic.Shield, data.TurnedAway, "ov.prot.number", "/protection") { Tone = "accent", Sub = Fill(t, data.ActiveBlocks == 1 ? "ov.prot.active.one" : "ov.prot.active.other", "n", data.ActiveBlocks) },
+            new NumberBox(Ic.Lock, data.CertsDelivered, "ov.cert.title", "/certificates") { Tone = data.CertsExpiring > 0 || data.CertsMissing > 0 ? "warn" : "ok", Sub = certWords },
+            new NumberBox(Ic.Refresh, data.JobsTotal, "ov.ddns.number", "/domains") { Tone = data.JobsTrouble > 0 ? "danger" : "ok", Sub = jobWords }) { Many = true }.Write(ref h);     // the same coloured tiles as the statistics and the protection (the owner)
     }
 
     private static string Say(TextSet texts, string key) => System.Text.Encoding.UTF8.GetString(texts.Get(key));

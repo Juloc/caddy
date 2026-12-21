@@ -43,11 +43,14 @@ internal sealed class StatsViewBody(StatsView v, ReaderLine? reader, StatsParams
         var t = v.Totals; var before = v.Previous;
         var x = h.Texts;
         // four numbers in plain words: how much, how much went wrong, how fast, how much data, each with what it was before in a sentence
+        // tiles in colours (the owner): green, amber or red say at once whether errors and answer time are good; the amount and the data are blue and violet, they are neither good nor bad
+        var errorTone = t.Requests == 0 ? "ok" : t.ErrorRate < 0.02 ? "ok" : t.ErrorRate < 0.05 ? "warn" : "danger";
+        var speedTone = t.P95Ms switch { null => "info", <= 500 => "ok", <= 1500 => "warn", _ => "danger" };
         new NumberStrip("stats.title",
-            new NumberBox("activity", Number(x, t.Requests), "stats.requests") { Sub = Against(x, StatChange.Of(t.Requests, before?.Requests)) },
-            new NumberBox("alert", Share(x, t.ErrorRate), "stats.errors_long") { Sub = Against(x, StatChange.OfShare(t.ErrorRate, before?.ErrorRate, badWhenUp: true)) },
-            new NumberBox("clock", t.P95Ms is { } ms ? Number(x, ms) + " ms" : "–", "stats.speed") { Sub = t.P95Ms is null ? null : Name(x, "stats.speed_sub") },
-            new NumberBox("download", Bytes(x, t.Bytes), "stats.traffic_long") { Sub = Against(x, StatChange.Of(t.Bytes, before?.Bytes)) }).Write(ref h);
+            new NumberBox("activity", Number(x, t.Requests), "stats.requests") { Tone = "info", Sub = Against(x, StatChange.Of(t.Requests, before?.Requests)) },
+            new NumberBox("alert", Share(x, t.ErrorRate), "stats.errors_long") { Tone = errorTone, Sub = Name(x, "stats.verdict.errors." + errorTone) },
+            new NumberBox("clock", t.P95Ms is { } ms ? Number(x, ms) + " ms" : "–", "stats.speed") { Tone = speedTone, Sub = t.P95Ms is null ? null : Name(x, "stats.verdict.speed." + speedTone) },
+            new NumberBox("download", Bytes(x, t.Bytes), "stats.traffic_long") { Tone = "accent", Sub = Against(x, StatChange.Of(t.Bytes, before?.Bytes)) }) { Many = true }.Write(ref h);
         Chart(ref h);
         h.Close(Tag.Div);
     }
@@ -88,7 +91,7 @@ internal sealed class StatsViewBody(StatsView v, ReaderLine? reader, StatsParams
         new Chart("st-chart", series, points) { TitleKey = v.Granularity == "day" ? "stats.per_day" : "stats.per_hour", Height = 260 }.Write(ref h);
     }
 
-    private static string Name(TextSet texts, string key) => System.Text.Encoding.UTF8.GetString(texts.Get(key));
+    internal static string Name(TextSet texts, string key) => System.Text.Encoding.UTF8.GetString(texts.Get(key));
     internal static string Words(TextSet texts, string key, string name, string value) => Name(texts, key).Replace("{" + name + "}", value, StringComparison.Ordinal);
 
     internal static string Number(TextSet texts, long value) { Span<char> b = stackalloc char[Format.BufferSize]; return new string(b[..Format.Number(b, value, 0, texts.Format)]); }
@@ -120,16 +123,19 @@ internal sealed class StatsList(StatsView? v, StatsParams p, IReadOnlyList<Refus
             _ => [.. v!.Hosts.Take(HostRows).Select(r => new Line(r.Host, r.Host, r.Requests, r.Bytes, r.Errors))],
         };
         var top = rows.Count == 0 ? 1 : Math.Max(1, rows.Max(static r => r.Count));
+        // a phone (or a narrow panel) shows the numbers in the row's second line without the heads of the columns: each says what it is ("228 requests · 2.6 % errors · 625 kB")
+        var tx = h.Texts;
+        var countWord = kind == StatsParams.Slowest ? "" : " " + StatsViewBody.Name(tx, "stats.requests");
         var columns = new List<Column<Line>>
         {
             new("stats.col." + kind, (ref Html w, Line l) => Title(ref w, l)) { Wrap = true, KeepWide = true, Link = kind is StatsParams.Clients or StatsParams.Refused ? null : (ref Html w, Line l) => { if (l.Host.Length > 0) w.Set(Attr.Href, p.Href(host: l.Host == p.Host ? null : l.Host) + "#list"); } },
             new(kind == StatsParams.Slowest ? "stats.col.time" : kind == StatsParams.Refused ? "sh.refused.col.requests" : "stats.requests", (ref Html w, Line l) =>
             {
                 w.Text(kind == StatsParams.Slowest ? StatsViewBody.Number(w.Texts, l.Count) + " ms" : StatsViewBody.Number(w.Texts, l.Count));
-            }) { Width = ColumnWidth.Narrow },
+            }) { Width = ColumnWidth.Narrow, PhoneText = l => (kind == StatsParams.Slowest ? StatsViewBody.Number(tx, l.Count) + " ms" : StatsViewBody.Number(tx, l.Count)) + countWord },
             new("stats.col.share", (ref Html w, Line l) => new Meter((int)(l.Count * 1000 / top), 1000) { Bare = true, LabelText = l.Name }.Write(ref w)) { PhoneHide = true, From = ColumnFrom.M },
         };
-        if (kind == StatsParams.Hosts) columns.Add(new("stats.errors_short", static (ref Html w, Line l) => w.Text(StatsViewBody.Share(w.Texts, l.Count == 0 ? 0 : (double)l.Errors / l.Count))) { Width = ColumnWidth.Narrow });
+        if (kind == StatsParams.Hosts) columns.Add(new("stats.errors_short", static (ref Html w, Line l) => w.Text(StatsViewBody.Share(w.Texts, l.Count == 0 ? 0 : (double)l.Errors / l.Count))) { Width = ColumnWidth.Narrow, PhoneText = l => StatsViewBody.Share(tx, l.Count == 0 ? 0 : (double)l.Errors / l.Count) + " " + StatsViewBody.Name(tx, "stats.errors_short") });
         if (kind != StatsParams.Refused) columns.Add(new("stats.traffic", static (ref Html w, Line l) => w.Bytes(l.Bytes)) { Width = ColumnWidth.Narrow });
         new Table<Line>(rows, [.. columns], "stats.no_data")
         {

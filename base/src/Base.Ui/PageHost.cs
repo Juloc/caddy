@@ -613,7 +613,7 @@ internal sealed class PageRunner(ObjectFactory make, string[] ownFiles, PageAttr
             var backIsList = listBack is not null && (body.BackHref is null || ShellFrame.WithoutFragment(body.BackHref) == listBack);
             if (!body.NoHead) new PageHead(body.TitleKey, body.TitleText, body.SubKey, body.SubText, body.BackHref ?? listBack, body.ActionList, null, body.KeepsTitle) { Acts = acts, BackIsList = backIsList }.Write(ref b);
             else if (acts is not null) { b.Open(Tag.Div); b.Class("page-head"u8); b.Class("acts-only"u8); acts.WriteButtons(ref b, ShellFrame.PageMorePage, "page-acts"); b.Close(Tag.Div); }
-            b.Open(Tag.Div); b.Class("page"u8); b.Class(body.LayoutClasses); if (ShellFrame.InSettings(shell, path)) b.Class("settings-page"u8);      // under the settings and the administration the content uses the width beside the side menu (decision 859)
+            b.Open(Tag.Div); b.Class("page"u8); b.Class(body.LayoutClasses); if (body.BarTitleOnly) b.Class("bar-title-only"u8); if (ShellFrame.InSettings(shell, path)) b.Class("settings-page"u8);      // under the settings and the administration the content uses the width beside the side menu (decision 859)
             foreach (var c in body.Children)
             {
                 if (c is ActionBar) continue;

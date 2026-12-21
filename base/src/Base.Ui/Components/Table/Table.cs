@@ -141,6 +141,9 @@ public readonly record struct Column<TRow>(string HeaderKey, Cell<TRow> Write)
 
     /// <summary>The link of <see cref="Link"/> opens in a new tab (<c>target="_blank"</c> with <c>rel="noopener noreferrer"</c>); a click on the row does the same.</summary>
     public bool NewTab { get; init; }
+
+    /// <summary>Written right after the cell's link, outside it (a small icon link "open in a new tab" behind a name whose link opens the row's page); null writes nothing.</summary>
+    public Cell<TRow>? Beside { get; init; }
     public ColumnFrom From { get; init; }
     public bool End { get; init; }
     public bool PhoneHide { get; init; }
@@ -793,8 +796,10 @@ public sealed class Table<TRow> : IComponent
 
     private static void WriteCell(ref Html h, Column<TRow> col, TRow row, bool withLink)
     {
+        if (col.Beside is not null) { h.Open(Tag.Div); h.Class("t-beside"u8); }
         if (withLink && col.Link is { } link) { h.Open(Tag.A); link(ref h, row); if (col.NewTab) h.NewTab(); col.Write(ref h, row); h.Close(Tag.A); }
         else col.Write(ref h, row);
+        if (col.Beside is { } beside) { beside(ref h, row); h.Close(Tag.Div); }
     }
 
     private static void WriteSecondCell(ref Html h, Column<TRow> col, TRow row)

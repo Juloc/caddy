@@ -9,7 +9,7 @@ namespace Caddy.Pages;
 /// address, <c>?cat=</c>), so the page works without script and each chip has a stream of its own (<see cref="CaddyLive.ProxyLogPath"/>). The first lines come from memory (the readers' rings); the rest follows the stream. The download is the same service as
 /// JSON (<c>/api/proxy/log</c>, the whole ring of the chip).
 /// </summary>
-[Page("/statistics/log", "stats.read")]
+[Page("/log", "stats.read")]
 public sealed class StatisticsLogPage(ReadProxyLog read) : Page
 {
     private string _cat = "all";
@@ -23,12 +23,11 @@ public sealed class StatisticsLogPage(ReadProxyLog read) : Page
         _rows = result.Value;
     }
 
-    private static string Href(string cat) => cat == "all" ? "/statistics/log" : "/statistics/log?cat=" + cat;
+    private static string Href(string cat) => cat == "all" ? "/log" : "/log?cat=" + cat;
 
     public override void Define(PageBody page)
     {
-        page.Title("nav.stats").Layout("stack l");
-        page.Add(StatisticsTabs.Bar(log: true));
+        page.Title("nav.log").HeadInBarOnly().Layout("stack l");     // a page of its own in the menu (the owner)
         page.Add(new Chips("st.log.chips",
             new Chip(Href("all"), "st.log.all", _cat == "all"),
             new Chip(Href("errors"), "st.log.errors", _cat == "errors"),
@@ -37,12 +36,6 @@ public sealed class StatisticsLogPage(ReadProxyLog read) : Page
             new Chip(Href("requests"), "st.log.requests", _cat == "requests")));
         page.Add(new ProxyLogBox(_cat, _rows));
     }
-}
-
-/// <summary>The two tabs of the statistics: the numbers and the log. Pages of their own, so the tabs are links.</summary>
-internal static class StatisticsTabs
-{
-    public static IComponent Bar(bool log) => new Tabs("st.tabs", new NavLink("/statistics", "st.tab.numbers", !log), new NavLink("/statistics/log", "st.tab.log", log));
 }
 
 /// <summary>The live log of the page: the lines as the server wrote them (times in the person's zone) and the stream of the chip. An empty log says so under the box.</summary>

@@ -101,7 +101,7 @@ public sealed class ProvidersPage(ReadProviderList read) : Page
 
     public override void Define(PageBody page)
     {
-        page.Title("nav.providers").Sub("pv.sub");
+        page.Title("nav.providers").HeadInBarOnly();
         if (_canWrite) page.Add(new ActionBar(null, null, new LinkButton("/providers/new", "pv.add", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true }));
         page.Add(new Table<ProviderRow>(_list.Items, Columns, "pv.empty.title")
         {

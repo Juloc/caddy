@@ -51,6 +51,7 @@ public static class CaddyHost
             new("/protection", "nav.protection", "shield", "protection.read"),
             // the phone's pill shows the first four places and "More" with the rest (base decision 477): Overview, Routes, Domains, Protection; More: Statistics, Apps, Providers
             new("/statistics", "nav.stats", "activity", "stats.read"),
+            new("/log", "nav.log", "terminal", "stats.read"),
             new("/apps", "nav.apps", "grid", "apps.manage"),
             new("/providers", "nav.providers", "key", "dns.read"),
             new("/settings", "settings.title", "sliders", Permissions.Session, Foot: true),

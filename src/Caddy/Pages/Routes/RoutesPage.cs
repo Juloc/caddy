@@ -39,20 +39,21 @@ internal sealed class RouteNode(string kind, RouteDomain domain, string label, R
 /// One trip to the database; twenty-five rows to a page by cursor, so a page stays small whatever the number of routes is: a domain with many routes goes on on the next page under its head again.
 /// </summary>
 [Page("/routes", "proxy.read")]
-public sealed class RoutesPage(ReadRoutes read) : Page
+public sealed class RoutesPage(ReadRoutes read, CountPending count) : Page
 {
     private RouteList _list = new([], null, 0, false, false, 21);
     private string _q = "", _here = "/routes";
     private string? _filter, _after;
     private string[] _chosen = [];
     private bool _canWrite;
+    private int _pending;
     private List<TableGroup<RouteNode>> _groups = [];
 
     // Three columns, so the name always has the room (measured with forty long hosts at 1280, 1440 and 375): who may reach the route, where it came from, a certificate that runs out and "waits for an apply" are said under the name, and only when there
     // is something to say; a column that is empty in most rows takes the room of the one that matters.
     internal static readonly Column<RouteNode>[] Columns =
     [
-        new("rt.col.host", static (ref Html h, RouteNode n) => Host(ref h, n)) { Link = static (ref Html h, RouteNode n) => EditLink(ref h, n), Wrap = true, KeepWide = true },
+        new("rt.col.host", static (ref Html h, RouteNode n) => Host(ref h, n)) { Link = static (ref Html h, RouteNode n) => EditLink(ref h, n), Beside = static (ref Html h, RouteNode n) => OpenSite(ref h, n), Wrap = true, KeepWide = true },
         new("rt.col.health", static (ref Html h, RouteNode n) => Health.Write(ref h, n.Target, h.Context.Now)) { State = true, Wrap = true },
         new("rt.col.target", static (ref Html h, RouteNode n) => Target(ref h, n)) { Width = ColumnWidth.Medium, OwnLine = true, Wrap = true },
     ];
@@ -60,6 +61,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
     public override async ValueTask Load(PageContext c)
     {
         _canWrite = c.Allows("proxy.write");
+        _pending = await PendingAction.Count(c, count);
         _q = (c.Query("q") ?? "").Trim();
         if (_q.Length > 100) _q = _q[..100];
         _chosen = [.. c.QueryAll("f").Where(f => f is "wait" or "login" or "apps" or "home" or "off" or "down").Distinct()];
@@ -171,14 +173,34 @@ public sealed class RoutesPage(ReadRoutes read) : Page
     internal static void Target(ref Html h, RouteNode n)
     {
         if (n.Route is not { } r) return;
+        h.Open(Tag.Span); h.Class("t-beside"u8);     // the target and its icon on one line
         switch (r.Kind)
         {
-            case RouteKinds.Proxy: new MonoText(r.UpstreamHost + ":" + r.UpstreamPort).Write(ref h); break;
-            case RouteKinds.Redirect: new MonoText(new AddressText((r.RedirectPermanent ? "301 → " : "302 → ") + (r.RedirectTarget ?? ""))).Write(ref h); break;
+            case RouteKinds.Proxy:
+                new MonoText(r.UpstreamHost + ":" + r.UpstreamPort).Write(ref h);
+                // a target a browser can reach (an address or a name with a dot); the name of a container (no dot) answers only inside the proxy's network
+                if (r.UpstreamHost is { Length: > 0 } up && (up.Contains('.') || up.Contains(':')) && r.UpstreamPort is { } port)
+                    Open(ref h, (r.UpstreamTls ? "https://" : "http://") + (up.Contains(':') ? "[" + up + "]" : up) + ":" + port.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/", "rt.open_target");
+                break;
+            case RouteKinds.Redirect:
+                new MonoText(new AddressText((r.RedirectPermanent ? "301 → " : "302 → ") + (r.RedirectTarget ?? ""))).Write(ref h);
+                if (r.RedirectTarget is { } to && (to.StartsWith("https://", StringComparison.Ordinal) || to.StartsWith("http://", StringComparison.Ordinal))) Open(ref h, to, "rt.open_target");
+                break;
             case RouteKinds.Answer: h.T("route.answer.short", "status", (r.AnswerStatus ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture)); break;
             default: h.T("route.custom.short"); break;
         }
+        h.Close(Tag.Span);
     }
+
+    /// <summary>The site of a route, opened in a new tab: a small icon behind its name (the name itself opens the route). A wildcard host has no one address: nothing.</summary>
+    private static void OpenSite(ref Html h, RouteNode n)
+    {
+        if (n.Route is not { } r || n.Host.Length == 0 || n.Host.Contains('*')) return;
+        Open(ref h, "https://" + n.Host + (r.PathPrefix is { Length: > 1 } path ? path : "/"), "rt.open_site");
+    }
+
+    private static void Open(ref Html h, string href, string labelKey) =>
+        new LinkButton(href, labelKey, ButtonKind.Quiet) { IconName = Ic.External, IconOnly = true, Mini = true, NewTab = true }.Write(ref h);
 
     /// <summary>The state in words (KIT-05, UI-08): off, waiting for an apply, or active. A tag with an icon, all of one width. The route's panel and page show all three.</summary>
     internal static void State(ref Html h, RouteNode n)
@@ -228,8 +250,8 @@ public sealed class RoutesPage(ReadRoutes read) : Page
 
     public override void Define(PageBody page)
     {
-        page.Title("nav.routes").WithoutHead();     // no heading: the marked place in the menu and the tab say it (the owner)
-        if (_canWrite && _list.AnyDomain) page.Add(new ActionBar(null, null, new LinkButton("/routes/new", "route.new", ButtonKind.Primary) { IconName = Ic.Plus }));
+        page.Title("nav.routes").HeadInBarOnly();     // a wide screen draws no heading (the marked place in the menu and the tab say it), a phone keeps the name in its top bar (the owner)
+        if (PendingAction.Bar(_canWrite && _list.AnyDomain ? new LinkButton("/routes/new", "route.new", ButtonKind.Primary) { IconName = Ic.Plus } : null, _pending) is { } bar) page.Add(bar);
         page.Add(new Tabs("rt.tabs", new NavLink("/routes", "nav.routes", true), new NavLink("/routes/history", "rt.history")));
         if (!_list.AnyDomain && _q.Length == 0 && _filter is null)
         {
@@ -253,7 +275,6 @@ public sealed class RoutesPage(ReadRoutes read) : Page
             Children = static n => n.Kids,
             Key = "routes-3",     // a new key with the new columns: widths a browser kept for the old ones would squeeze the name
             Head = head,
-            Status = new TableStatus(RoutesPendingStatusPart.Place(), TextCh: 40),
             Foot = new Pager(_list.Next is { } next ? Address(next) : null),
             // one "⋯" in every row (and a right click) holds edit and delete (UI-19)
             RowMenu = _canWrite ? RowMenu() : null,

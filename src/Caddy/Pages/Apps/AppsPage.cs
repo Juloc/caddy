@@ -118,12 +118,14 @@ public sealed class AppsPage(ReadAppList read) : Page
 
     public override void Define(PageBody page)
     {
-        page.Title("nav.apps").Sub("ap.sub");
+        page.Title("nav.apps").HeadInBarOnly();
         page.Add(new ActionBar(null, null, new LinkButton("/apps/new", "ap.add", ButtonKind.Primary) { IconName = Ic.Plus }));
         if (_list.Blocked) page.Add(new Notice("warn", new T("ap.blocked")));
         page.Add(new Table<GrantView>(_list.Apps.Items, Columns, "ap.empty.title")
         {
             LabelKey = "nav.apps",
+            Explorer = true,     // the table of the routes: its own panel with room at the edges (the owner: "viel zu nah am Rand")
+            Key = "apps",
             Detail = static (ref Html h, GrantView g) => Detail(ref h, g),
             Empty = new EmptyState(Ic.Globe, "ap.empty.title", "ap.empty.text", "/apps/new", "ap.add"),
             Off = static g => !g.Enabled,
