@@ -9,8 +9,12 @@ namespace Caddy.Pages;
 /// browser), so a link, a reload and a bookmark show the same. What is not valid is the default, never an error: a period the list does not know is the first one (24 hours), a host that is not a name (or too long) is no host.
 /// The defaults are left out of the addresses the page writes.
 /// </summary>
-public sealed record StatsParams(string Period, string? Host, bool ShowOwn, bool HideBlocked = false)
+public sealed record StatsParams(string Period, string? Host, bool ShowOwn, bool HideBlocked = false, string List = StatsParams.Hosts)
 {
+    /// <summary>The lists under the chart, one at a time (<c>list=paths</c>); the first is the default.</summary>
+    public const string Hosts = "hosts", Paths = "paths", Slowest = "slowest", Clients = "clients", Refused = "refused";
+    public static readonly string[] Lists = [Hosts, Paths, Slowest, Clients, Refused];
+
     /// <summary>The periods in the order the chips show them; the first is the default.</summary>
     public static readonly IReadOnlyList<string> Periods = StatsQuery.Periods;
 
@@ -18,8 +22,8 @@ public sealed record StatsParams(string Period, string? Host, bool ShowOwn, bool
     public const int MaxHost = 253;
 
     /// <summary>The period of the statistics file for the span of the address (<c>span=1y</c> is the file's <c>365d</c>); a value that is none is the default, 24 hours.</summary>
-    public static StatsParams From(string? span, string? host, string? own, string? hideBlocked = null) =>
-        new(BackSpans.Parse(span) is { } s ? PeriodOf(s) : DefaultPeriod, CleanHost(host), own == "1", hideBlocked == "1");
+    public static StatsParams From(string? span, string? host, string? own, string? hideBlocked = null, string? list = null) =>
+        new(BackSpans.Parse(span) is { } s ? PeriodOf(s) : DefaultPeriod, CleanHost(host), own == "1", hideBlocked == "1", Array.IndexOf(Lists, list) > 0 ? list! : Hosts);
 
     public static string PeriodOf(BackSpan span) => span switch { BackSpan.Day => "24h", BackSpan.Week => "7d", BackSpan.Month => "30d", BackSpan.Quarter => "90d", BackSpan.Year => "365d", _ => "all" };
 
@@ -45,7 +49,7 @@ public sealed record StatsParams(string Period, string? Host, bool ShowOwn, bool
     }
 
     /// <summary>The address of a page of this path that shows the state of this record, with the given changes; what is the default is not written.</summary>
-    public string Href(string path = "/statistics", string? period = null, string? host = "\0", bool? showOwn = null, bool? hideBlocked = null)
+    public string Href(string path = "/statistics", string? period = null, string? host = "\0", bool? showOwn = null, bool? hideBlocked = null, string? list = null)
     {
         var p = period ?? Period;
         var h = host == "\0" ? Host : host;
@@ -56,6 +60,7 @@ public sealed record StatsParams(string Period, string? Host, bool ShowOwn, bool
         if (h is { Length: > 0 }) pairs.Add("host=" + Uri.EscapeDataString(h));
         if (o) pairs.Add("own=1");
         if (b) pairs.Add("hideblocked=1");
+        if ((list ?? List) is var l && l != Hosts) pairs.Add("list=" + l);
         return pairs.Count == 0 ? path : path + "?" + string.Join('&', pairs);
     }
 }

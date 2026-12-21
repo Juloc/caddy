@@ -45,57 +45,6 @@ public sealed class ShieldListActivePage(SaveShieldSettings save) : Page
     }
 }
 
-/// <summary>
-/// "Abgewiesen" on the page of the numbers (Statistik): for each block list, and for each country that had a refusal, how many requests it turned away in the span the page has chosen (its own chooser decides, nothing is chosen here). Counted by the reader of the access log
-/// from the proxy's marker (<c>X-Caddy-Refused</c>), per hour, kept 90 days. A list shows even with none; a country only when it refused something. One closed card with the total as its summary.
-/// </summary>
-internal sealed class RefusedCard(RefusedByData lists, RefusedByData countries) : IComponent
-{
-    public void Write(ref Html h)
-    {
-        long total = 0;
-        foreach (var r in lists.Rows) total += r.Requests;
-        foreach (var r in countries.Rows) total += r.Requests;
-        var sub = System.Text.Encoding.UTF8.GetString(h.Texts.Get("stats.refused.sub")).Replace("{n}", StatsViewBody.Number(h.Texts, total), StringComparison.Ordinal);
-        new FoldCard("stats.refused.title",
-            new El(Tag.H3, new T("sh.lists.title")).Class("section-title"),
-            new Muted("sh.refused.lists_note"),
-            new RefusedTable(lists, Countries: false),
-            new El(Tag.H3, new T("sh.country.title")).Class("section-title"),
-            new Muted("sh.refused.countries_note"),
-            new RefusedTable(countries, Countries: true)) { SubText = sub }.Write(ref h);
-    }
-}
-
-/// <summary>The counts of one kind as a table: the list or the country, and how many requests it refused.</summary>
-internal sealed record RefusedTable(RefusedByData Data, bool Countries) : IComponent
-{
-    public void Write(ref Html h)
-    {
-        var rows = new List<RefusedCount>(Data.Rows.Count + ShieldService.Sources.Length);
-        if (Countries) rows.AddRange(Data.Rows);
-        else foreach (var s in ShieldService.Sources) rows.Add(new RefusedCount(s.Id, Data.Rows.FirstOrDefault(r => r.Key == s.Id)?.Requests ?? 0));
-        new Table<RefusedCount>(rows, [
-            new(Countries ? "sh.refused.col.country" : "sh.refused.col.list", Countries ? CountryCell : ListCell),
-            new("sh.refused.col.requests", static (ref Html h, RefusedCount r) => h.Number((int)Math.Min(r.Requests, int.MaxValue))) { End = true },
-        ], "sh.refused.none")
-        {
-            LabelKey = Countries ? "sh.country.title" : "sh.lists.title",
-            Empty = new EmptyState(Ic.Shield, "sh.refused.none", "sh.refused.none_text"),
-        }.Write(ref h);
-    }
-
-    private static void ListCell(ref Html h, RefusedCount r) { h.Open(Tag.Strong); h.T("sh.list." + r.Key); h.Close(Tag.Strong); }
-
-    private static void CountryCell(ref Html h, RefusedCount r)
-    {
-        h.Open(Tag.Span); h.Class("cluster"u8);
-        if (r.Key == RefusalCounter.Unknown) h.T("sh.refused.unknown");
-        else { ProtectionWords.Country(ref h, r.Key); if (h.Texts.Has("country." + r.Key.ToLowerInvariant())) { h.Text(" "); h.T("country." + r.Key.ToLowerInvariant()); } }
-        h.Close(Tag.Span);
-    }
-}
-
 /// <summary>The two free lists of networks that known abuse comes from (Spamhaus DROP, FireHOL Level 1) as a table: the name with what is wrong or what the source asks to say, its state, when it was fetched, the way to the source and a switch. The app fetches them once a day.</summary>
 internal sealed class ListsTable(IReadOnlyList<ShieldListView> lists, bool canWrite) : IComponent
 {

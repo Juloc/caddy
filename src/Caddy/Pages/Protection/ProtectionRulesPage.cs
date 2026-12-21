@@ -153,7 +153,7 @@ public sealed class ProtectionRulesPage(ReadRules read, ReadShield shield) : Pag
         if (_shield is not { } view) return;
         if (view.ApplyBlocked) page.Add(new Notice("warn", new T("sh.apply_blocked")));
         page.Add(new PageSection("lists", "sh.lists.title", _canShield ? new PostButton("/protection/lists/refresh", "sh.refresh") { Kind = ButtonKind.Tonal, Mini = false, IconName = Ic.Refresh } : null,
-            new Muted("sh.lists.short"), new ListsTable(view.Lists, _canShield), new MoreLink("/statistics", "pr.refused_link")));      // what the lists turned away is on the page of the numbers
+            new Muted("sh.lists.short"), new ListsTable(view.Lists, _canShield), new MoreLink("/statistics?list=refused", "pr.refused_link")));      // what the lists turned away is on the page of the numbers
     }
 }
 

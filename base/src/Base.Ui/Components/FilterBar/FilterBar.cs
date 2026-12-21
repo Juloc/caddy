@@ -90,6 +90,9 @@ public sealed class FilterBar(string labelKey, string path, FilterItem[] filters
     internal string Path => path;
     internal FilterItem[] Filters => filters;
 
+    /// <summary>False: a bar of filters alone, for a page of numbers that has nothing to search.</summary>
+    public bool HasSearch { get; init; } = true;
+
     public string SearchName { get; init; } = "q";
     public string SearchValue { get; init; } = "";
     public string? SearchPlaceholderKey { get; init; }
@@ -182,10 +185,13 @@ public sealed class FilterBar(string labelKey, string path, FilterItem[] filters
     private void OpenRow(ref Html h)
     {
         h.Open(Tag.Div); h.Class("fb-row"u8); h.Set(Attr.Role, "group"); h.AttrT(Attr.AriaLabel, "filterbar.title");
-        h.Open(Tag.Div); h.Class("fb-search"u8);
-        Toolbar.WriteSearch(ref h, SearchName, SearchValue, SearchPlaceholderKey, SearchLabelKey);
-        if (SearchValue.Length > 0) Clear(ref h, Address(noSearch: true), SearchLabelKey);
-        h.Close(Tag.Div);
+        if (HasSearch)
+        {
+            h.Open(Tag.Div); h.Class("fb-search"u8);
+            Toolbar.WriteSearch(ref h, SearchName, SearchValue, SearchPlaceholderKey, SearchLabelKey);
+            if (SearchValue.Length > 0) Clear(ref h, Address(noSearch: true), SearchLabelKey);
+            h.Close(Tag.Div);
+        }
         if (filters.Length == 0) { h.Close(Tag.Div); return; }     // only a search: Enter sends it, nothing to open or to apply
         OpenButton(ref h, "#" + SheetId);
         h.Open(Tag.Div); h.Class("fb-filters"u8);
@@ -214,7 +220,7 @@ public sealed class FilterBar(string labelKey, string path, FilterItem[] filters
         switch (f.Kind)
         {
             case FilterKind.Select:
-                new FormSelect(f.Name, f.LabelKey, FormState.Empty, f.Choices, f.Value.Length > 0 ? f.Value : f.Neutral) { Dropdown = true, Id = prefix + f.Name, LabelInside = inside }.Write(ref h);
+                new FormSelect(f.Name, f.LabelKey, FormState.Empty, f.Choices, f.Value.Length > 0 ? f.Value : f.Neutral) { Dropdown = true, Search = f.Choices.Length >= SearchFrom, Id = prefix + f.Name, LabelInside = inside }.Write(ref h);
                 break;
             case FilterKind.Range:
                 // ONE field with ONE calendar (DateRange): "Due" above "[any]"; it writes the two names of the address (due_from, due_to) as ISO days; without script two date fields
