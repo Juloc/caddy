@@ -5759,3 +5759,6 @@ textarea.mf-input { padding: 12px var(--s4); resize: none; }
 
 /* a table without a bar: the tray shows above the head as it does at the sides */
 @container t-table (min-width: 640px) { .t-explorer > .table-wrap:first-child { padding-top: var(--s1); border-top-left-radius: var(--r-m); border-top-right-radius: var(--r-m); } }
+
+/* a menu that a page writes into the actions of a row stands where the table's own "⋯" stands on a phone: at the right, before the switch */
+@container t-table (max-width: 639px) { .t-explorer .table.rich tr.t-row .t-acts > b-menu { display: block; grid-area: 1 / 5; } }

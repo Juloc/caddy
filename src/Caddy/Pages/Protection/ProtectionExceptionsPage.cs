@@ -55,8 +55,9 @@ public sealed class ProtectionExceptionsPage(ReadExceptions read, ReadSignIns si
     private void Buttons(ref Html h, ExRow r)
     {
         if (!_canWrite) return;
-        if (r.Kind == ExRow.Fixed) { PostButton.Write(ref h, "/protection/signins/unlist", "pr.ex.remove", ButtonKind.Neutral, Ic.Trash, false, ("address", r.Address)); return; }
-        PostButton.Write(ref h, "/protection/exceptions/remove", "pr.ex.remove", ButtonKind.Neutral, Ic.Trash, false, ("kind", r.Kind), ("address", r.Address));
+        new Menu("table.row_menu", r.Kind == ExRow.Fixed
+            ? MenuItem.Post("pr.ex.remove", "/protection/signins/unlist", Ic.Trash, true, ("address", r.Address))
+            : MenuItem.Post("pr.ex.remove", "/protection/exceptions/remove", Ic.Trash, true, ("kind", r.Kind), ("address", r.Address))).Write(ref h);
     }
 
     /// <summary>The gateways of the Docker networks (section 13): the ones the app found and the owner's own list, with the line that says what they are and the link to the page that changes the own list.</summary>
@@ -74,13 +75,13 @@ public sealed class ProtectionExceptionsPage(ReadExceptions read, ReadSignIns si
     public override void Define(PageBody page)
     {
         ProtectionFrame.Add(page, ProtectionFrame.Exceptions);
-        if (_canWrite) page.Add(new ActionBar(null, null, new LinkButton("/protection/exceptions/new", "pr.ex.add", ButtonKind.Primary) { IconName = Ic.Plus }, new LinkButton("/protection/exceptions/own", "pr.ex.add_own", ButtonKind.Quiet) { IconName = Ic.Plus }));
+        if (_canWrite) page.Add(new ActionBar(null, null, new LinkButton("/protection/exceptions/new", "pr.ex.add", ButtonKind.Primary) { IconName = Ic.Plus }, new LinkButton("/protection/signins/add", "pr.ex.add_own", ButtonKind.Quiet) { IconName = Ic.Plus }));
         page.Add(new Muted("prot.trusted_hint"));
         page.Add(new Table<ExRow>(_rows, [
-            new("prot.address", static (ref Html h, ExRow r) => Address(ref h, r)),
-            new("pr.col.what", static (ref Html h, ExRow r) => Note(ref h, r)) { OwnLine = true },
+            new("prot.address", static (ref Html h, ExRow r) => Address(ref h, r)) { Wrap = true, KeepWide = true },
+            new("pr.col.what", static (ref Html h, ExRow r) => Note(ref h, r)) { OwnLine = true, Wrap = true },
             new("pr.col.origin", static (ref Html h, ExRow r) => Origin(ref h, r)) { From = ColumnFrom.M, PhoneHide = true },
-        ], "pr.tab.exceptions") { LabelKey = "pr.tab.exceptions", Actions = Buttons });
+        ], "pr.tab.exceptions") { LabelKey = "pr.tab.exceptions", Explorer = true, Key = "exceptions", Actions = Buttons });
         page.Add(new Pager(_data.Next is { } next ? "/protection/exceptions?after=" + next : null));
         if (!_data.Continued) page.Add(new AutoLine());
         if (!_data.Continued && _data.Gateways is { } gateways) page.Add(GatewayCard(gateways));

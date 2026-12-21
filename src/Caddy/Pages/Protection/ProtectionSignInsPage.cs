@@ -39,22 +39,24 @@ internal sealed class SignInsSection(SignInsData data, bool canWrite)
     private void Buttons(ref Html h, SignInView s)
     {
         if (!canWrite) return;
-        PostButton.Write(ref h, "/protection/signins/mine", "pr.si.mine", ButtonKind.Neutral, Ic.Check, false, ("host", s.Host), ("key", s.Key));
-        PostButton.Write(ref h, "/protection/signins/block", "pr.si.block", ButtonKind.QuietDanger, Ic.Lock, false, ("host", s.Host), ("key", s.Key));
+        (string, string)[] key = [("host", s.Host), ("key", s.Key)];
+        new Menu("table.row_menu", MenuItem.Post("pr.si.mine", "/protection/signins/mine", Ic.Check, false, key), MenuItem.Separator(), MenuItem.Post("pr.si.block", "/protection/signins/block", Ic.Lock, true, key)).Write(ref h);
     }
 
     public IComponent Section() => new PageSection("signins", "pr.tab.signins",
-        canWrite ? new LinkButton("/protection/signins/add", "pr.si.add", ButtonKind.Neutral) { IconName = Ic.Plus } : null,
+        null,
         new Muted("pr.si.note"),
         new Table<SignInView>(data.Rows, [
-            new("prot.address", static (ref Html h, SignInView s) => ProtectionWords.Address(ref h, s.Address, s.Country)),
+            new("prot.address", static (ref Html h, SignInView s) => ProtectionWords.Address(ref h, s.Address, s.Country)) { Wrap = true, KeepWide = true },
             new("pr.si.where", static (ref Html h, SignInView s) => Where(ref h, s)) { From = ColumnFrom.M, PhoneHide = true },
-            new("pr.si.seen", static (ref Html h, SignInView s) => Times(ref h, s)) { From = ColumnFrom.M, PhoneHide = true },
-            new("pr.si.count", static (ref Html h, SignInView s) => h.Text(s.Count.ToString(System.Globalization.CultureInfo.InvariantCulture))) { From = ColumnFrom.M, PhoneHide = true },
-            new("pr.si.hint", static (ref Html h, SignInView s) => Hint(ref h, s)) { OwnLine = true },
+            new("pr.si.seen", static (ref Html h, SignInView s) => Times(ref h, s)) { From = ColumnFrom.M, PhoneHide = true, Wrap = true },
+            new("pr.si.count", static (ref Html h, SignInView s) => h.Text(s.Count.ToString(System.Globalization.CultureInfo.InvariantCulture))) { From = ColumnFrom.M, PhoneHide = true, Width = ColumnWidth.Narrow },
+            new("pr.si.hint", static (ref Html h, SignInView s) => Hint(ref h, s)) { OwnLine = true, Wrap = true, From = ColumnFrom.L },
         ], "pr.si.none")
         {
             LabelKey = "pr.tab.signins",
+            Explorer = true,
+            Key = "signins",
             Empty = new EmptyState(Ic.CheckCircle, "pr.si.none", "pr.si.none_text"),
             Actions = Buttons,
         });

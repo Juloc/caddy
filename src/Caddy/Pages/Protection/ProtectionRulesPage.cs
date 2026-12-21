@@ -81,7 +81,7 @@ public sealed class ProtectionRulesPage(ReadRules read, ReadShield shield) : Pag
         var result = await c.Run(read, default(None));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _data = result.Value;
-        // the block lists and the countries are sections of this page (user test C5); what they show is the shield's own read, and the numbers are a nicety
+        // the block lists are a section of this page; what they show is the shield's own read
         var held = await c.Run(shield, default(None));
         if (!held.Ok) return;
         _shield = held.Value;
@@ -122,22 +122,23 @@ public sealed class ProtectionRulesPage(ReadRules read, ReadShield shield) : Pag
 
     private void Buttons(ref Html h, RuleDef r)
     {
-        new LinkButton("/protection/rules/" + r.Key, "rt.edit", ButtonKind.Quiet) { IconName = Ic.Edit, IconOnly = true, Mini = true }.Write(ref h);
+        new Menu("table.row_menu", MenuItem.Link("rt.edit", "/protection/rules/" + r.Key, Ic.Edit)).Write(ref h);
     }
 
     public override void Define(PageBody page)
     {
         ProtectionFrame.Add(page, ProtectionFrame.Rules);
-        page.Add(new Deferred("/protection/guard", 40));
         var here = _here;
         page.Add(new Table<RuleDef>(RuleDef.All, [
-            new("pr.col.rule", Name) { Link = static (ref Html h, RuleDef r) => h.Set(Attr.Href, "/protection/rules/" + r.Key) },
-            new("pr.col.when", When) { OwnLine = true },
-            new("pr.col.then", Then),
-            new("pr.col.today", Today) { End = true, PhoneHide = true },
+            new("pr.col.rule", Name) { Link = static (ref Html h, RuleDef r) => h.Set(Attr.Href, "/protection/rules/" + r.Key), Width = ColumnWidth.Medium },
+            new("pr.col.when", When) { OwnLine = true, Wrap = true },
+            new("pr.col.then", Then) { State = true, Width = ColumnWidth.Medium },
+            new("pr.col.today", Today) { PhoneHide = true, Width = ColumnWidth.Narrow },
         ], "pr.tab.rules")
         {
             LabelKey = "pr.tab.rules",
+            Explorer = true,
+            Key = "rules",
             Actions = Buttons,
             Active = _canWrite ? TableActive<RuleDef>.ByKey("rt.active", r => StoredRules.On(_data.Stored, r.On), static r => r.Key, "/protection/rules/", "/active", here) : null,
         });
@@ -150,13 +151,9 @@ public sealed class ProtectionRulesPage(ReadRules read, ReadShield shield) : Pag
         };
         page.Add(new FoldCard("pr.proxies.title", [.. card]) { Actions = _canWrite ? [new LinkButton("/protection/proxies", "pr.proxies.edit", ButtonKind.Neutral) { IconName = Ic.Edit, Mini = true }] : [], SubKey = proxies.Length == 0 ? "pr.proxies.sub_none" : null, SubText = proxies.Length == 0 ? null : string.Join(", ", proxies) });
         if (_shield is not { } view) return;
-        var canShield = _canShield;
-        var lists = new List<IComponent>();
-        if (view.ApplyBlocked) lists.Add(new Notice("warn", new T("sh.apply_blocked")));
-        lists.Add(new ListsCard(view.Lists, Form, canShield));
-        page.Add(new PageSection("lists", null, null, [.. lists]));
-        page.Add(new PageSection("countries", null, null, new CountriesCard(view, Form, canShield)));
-        page.Add(new El(Tag.P, new LinkButton("/statistics", "pr.refused_link", ButtonKind.Quiet) { IconName = Ic.Activity }));      // what the lists and the countries turned away is on the page of the numbers
+        if (view.ApplyBlocked) page.Add(new Notice("warn", new T("sh.apply_blocked")));
+        page.Add(new PageSection("lists", "sh.lists.title", _canShield ? new PostButton("/protection/lists/refresh", "sh.refresh") { Kind = ButtonKind.Tonal, Mini = false, IconName = Ic.Refresh } : null,
+            new Muted("sh.lists.short"), new ListsTable(view.Lists, _canShield), new MoreLink("/statistics", "pr.refused_link")));      // what the lists turned away is on the page of the numbers
     }
 }
 

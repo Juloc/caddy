@@ -5,10 +5,10 @@ using Caddy.Services;
 
 namespace Caddy.Pages;
 
-/// <summary>What every protection page shares: the heading and the four tabs, one page for each (a tab is a link, so each costs its own read and works without script). Suggestions sit under the blocks, the block lists and the countries under the rules, the unknown sign-ins under the exceptions (user test C5); the old addresses lead there.</summary>
+/// <summary>What every protection page shares: the heading and the five tabs, one page for each (a tab is a link, so each costs its own read and works without script). Suggestions sit under the blocks, the block lists under the rules, the unknown sign-ins under the exceptions (user test C5); the old addresses lead there.</summary>
 internal static class ProtectionFrame
 {
-    public const string Blocks = "blocks", Events = "events", Rules = "rules", Exceptions = "exceptions";
+    public const string Blocks = "blocks", Events = "events", Rules = "rules", Countries = "countries", Exceptions = "exceptions";
 
     public static void Add(PageBody page, string tab)
     {
@@ -17,6 +17,7 @@ internal static class ProtectionFrame
             new NavLink("/protection", "pr.tab.blocks", tab == Blocks),
             new NavLink("/protection/events", "pr.tab.events", tab == Events),
             new NavLink("/protection/rules", "pr.tab.rules", tab == Rules),
+            new NavLink("/protection/countries", "sh.country.title", tab == Countries),
             new NavLink("/protection/exceptions", "pr.tab.exceptions", tab == Exceptions)));
     }
 }
