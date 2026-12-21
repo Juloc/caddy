@@ -22,9 +22,7 @@ internal static class DdnsForm
         List<IComponent> left = [];
         if (existing is { } held)
         {
-            left.Add(new El(Tag.Dl,
-                new El(Tag.Dt, new T("dn.name")), new El(Tag.Dd, new El(Tag.Span, new Text(held.FullName)).Class("mono")),
-                new El(Tag.Dt, new T("dn.col.type")), new El(Tag.Dd, new Text(held.Type))).Class("facts"));
+            left.Add(new Facts(("dn.name", new MonoText(held.FullName)), ("dn.col.type", new Text(held.Type))));
         }
         else
         {
@@ -36,9 +34,9 @@ internal static class DdnsForm
         List<IComponent> right = [new El(Tag.H3, new T("dd.first")).Class("section-title")];
         if (look is not null)
             right.Add(new Notice(look.Action is "create" or "keep" or "change" ? "info" : "warn", new Say("ddns.first." + look.Action, ("address", look.Address ?? ""), ("existing", look.Existing ?? ""))));
-        else right.Add(new El(Tag.P, new T(existing is null ? "dd.first.ask" : "dd.first.edit")).Class("muted"));
-        if (look?.Detail is { } detail) right.Add(new El(Tag.P, new Text(detail)).Class("muted"));
-        right.Add(new El(Tag.P, new T("ddns.hint")).Class("muted"));
+        else right.Add(new Muted(existing is null ? "dd.first.ask" : "dd.first.edit"));
+        if (look?.Detail is { } detail) right.Add(new Muted(new Text(detail)));
+        right.Add(new Muted("ddns.hint"));
         List<IComponent> body = [];
         if (notice is not null) body.Add(notice);
         body.Add(new DialogCols([.. left], [.. right]));

@@ -1,5 +1,4 @@
-/* The form of a route (a dialog page in two columns). What belongs to a type shows only for that type: :has() on the chosen type; a browser without it shows every group. Tokens only (COLOR-01). */
-.rt-form .rt-k { margin-top: var(--s3); }
+/* The form of a route (a dialog page in two columns). What belongs to a type shows only for that type: :has() on the chosen type; a browser without it shows every group. No part of the base chooses a group of fields by the option that is picked (told in the report). */
 .rt-form:has(input[name="kind"][value="proxy"]:checked) .rt-k:not(.rt-k-proxy),
 .rt-form:has(input[name="kind"][value="redirect"]:checked) .rt-k:not(.rt-k-redirect),
 .rt-form:has(input[name="kind"][value="answer"]:checked) .rt-k:not(.rt-k-answer),
@@ -9,7 +8,3 @@
 .rt-form:has(input[name="hostMode"][value="all"]:checked) .rt-sub { display: none; }
 /* "do not check the target's certificate" only makes sense with HTTPS to the target: with script it shows then only; without script it stays (the switch cannot show it) */
 @media (scripting: enabled) { .rt-form:has(input[type="checkbox"][name="upstreamTls"]:not(:checked)) .rt-skip { display: none; } }
-.rt-target-row { display: grid; grid-template-columns: minmax(0, 1fr) 110px; gap: var(--s3); }
-/* who gets in: apart from the address and the target */
-.rt-access { margin-top: var(--s5); padding-top: var(--s5); border-top: 1px solid var(--line); }
-.rt-form textarea.mono { min-height: 12em; }

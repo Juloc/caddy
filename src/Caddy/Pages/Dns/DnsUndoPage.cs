@@ -81,7 +81,7 @@ public sealed class DnsUndoPage(ReadDnsChange read, PreviewDnsUndo preview, Undo
         if (_error is not null) { page.Title("records.undo_title").AddDialog(new DialogCard("records.undo_title", back, [.. body], [], [new LinkButton(back, "common.back", ButtonKind.Primary) { IconName = Ic.Left }])); return; }
         // the question: what the change was, and a button that asks the provider what the undo would write
         body.Add(new ChangeList(_change.Changes, _change.DomainName));
-        body.Add(new El(Tag.P, new T("dn.undo.ask")).Class("muted"));
+        body.Add(new Muted("dn.undo.ask"));
         page.Title("records.undo_title").AddDialog(new DialogCard("records.undo_title", back,
             [.. body, new Form(action, new HiddenField("do", "preview")) { Id = "dialog-form", Layout = "" }], [],
             [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("dn.undo_look", ButtonKind.Primary) { FormId = "dialog-form", IconName = Ic.Refresh }]));

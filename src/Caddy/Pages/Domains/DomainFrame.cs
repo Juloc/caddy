@@ -45,13 +45,13 @@ internal sealed class DomainFacts(DomainHead head) : IComponent
     public void Write(ref Html h)
     {
         var d = head.Domain;
-        h.Use("p/DomainFacts.css");
-        h.Open(Tag.Div); h.Class("dm-head"u8);
-        h.Open(Tag.P); h.Class("muted"u8); h.Class("dm-line"u8);
-        if (head.ProviderLabel is { } provider) { h.Text(provider); h.Text(" · "); }
-        h.T(d.Challenge == "dns" ? "dp.proof.dns" : "dp.proof.http"); h.Text(" · "); h.T(d.CertPlan == "wildcard" ? "dp.plan.wildcard" : "dp.plan.single");
-        h.Close(Tag.P);
-        h.Open(Tag.Div); h.Class("dm-facts"u8);
+        h.Open(Tag.Div); h.Class("stack"u8); h.Class("s"u8);
+        new Muted(new Piece((ref Html w) =>
+        {
+            if (head.ProviderLabel is { } provider) { w.Text(provider); w.Text(" · "); }
+            w.T(d.Challenge == "dns" ? "dp.proof.dns" : "dp.proof.http"); w.Text(" · "); w.T(d.CertPlan == "wildcard" ? "dp.plan.wildcard" : "dp.plan.single");
+        })).Write(ref h);
+        h.Open(Tag.Div); h.Class("cluster"u8);
         if (head.Soonest is { NotAfter: { } until } soon)
         {
             BadgeText.Open(ref h, soon.State switch { CertificateRules.Ok => "ok", CertificateRules.Warning => "warn", _ => "danger" });

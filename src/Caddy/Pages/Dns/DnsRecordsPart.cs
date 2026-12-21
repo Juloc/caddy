@@ -48,26 +48,23 @@ public sealed class DnsRecordsPart(ReadDnsListed list, ReadDnsTabState state, Ti
 
     private void Name(ref Html h, DnsRow r)
     {
-        h.Open(Tag.Span); h.Class("dns-namecell"u8); if (r.Kind == DnsRow.Gone || r.Staged?.Kind == "delete") h.Class("dns-del"u8);
-        h.Open(Tag.Span); h.Class("mono"u8); h.Text(r.Full); h.Close(Tag.Span);
+        new MonoText(r.Full).Write(ref h);
+        h.Text(" ");
         Flag(ref h, r);
-        h.Close(Tag.Span);
     }
 
     private static void Flag(ref Html h, DnsRow r)
     {
-        if (r.Staged is { } s) { h.Open(Tag.Span); h.Class("badge"u8); h.Class("accent"u8); h.T("dp.pend." + (r.Kind == DnsRow.New ? "create" : s.Kind)); h.Close(Tag.Span); return; }
-        if (r.Kind == DnsRow.Gone && r.At is { } at) { h.Open(Tag.Span); h.Class("muted"u8); h.T("dn.gone"); h.Text(" "); h.Ago(at); h.Close(Tag.Span); return; }
-        if (r.Flag is { } flag) { h.Open(Tag.Span); h.Class("badge"u8); h.Class("warn"u8); h.T(flag == DnsRow.Elsewhere ? "dn.flag.elsewhere" : "dn.flag.unconfirmed"); h.Close(Tag.Span); }
+        if (r.Staged is { } s) { Badge.Write(ref h, "dp.pend." + (r.Kind == DnsRow.New ? "create" : s.Kind), "accent"); return; }
+        if (r.Kind == DnsRow.Gone && r.At is { } at) { h.T("dn.gone"); h.Text(" "); h.Ago(at); return; }
+        if (r.Flag is { } flag) Badge.Write(ref h, flag == DnsRow.Elsewhere ? "dn.flag.elsewhere" : "dn.flag.unconfirmed", "warn");
     }
 
     private static void Owner(ref Html h, DnsRow r)
     {
-        h.Open(Tag.Span); h.Class("dns-owns"u8);
         if (r.Kind == DnsRow.Rec && !r.Editable && !r.OwnedByJob) { Icon.Write(ref h, Ic.Eye); h.Text(" "); h.T("dp.readonly"); }
         else if (r.OwnedByJob) { Icon.Write(ref h, Ic.Refresh); h.Text(" "); h.T("dn.owner.ddns"); }
         else if (r.CarriesRoute) { Icon.Write(ref h, "bolt"); h.Text(" "); h.T("dn.owner.route"); }
-        h.Close(Tag.Span);
     }
 
     private void Actions(ref Html h, DnsRow r)
@@ -86,14 +83,7 @@ public sealed class DnsRecordsPart(ReadDnsListed list, ReadDnsTabState state, Ti
 
     private static void Link(ref Html h, string href, string labelKey, string icon, bool main, bool danger = false)
     {
-        h.Open(Tag.A); h.Class("btn"u8); h.Class("sm"u8);
-        if (!main) { h.Class("quiet"u8); h.Class("icon-only"u8); }
-        if (danger) h.Class("danger-ink"u8);
-        h.Set(Attr.Href, href);
-        if (!main) { h.AttrT(Attr.AriaLabel, labelKey); h.AttrT(Attr.Title, labelKey); }
-        Icon.Write(ref h, icon);
-        if (main) h.T(labelKey);
-        h.Close(Tag.A);
+        new LinkButton(href, labelKey, main ? ButtonKind.Tonal : danger ? ButtonKind.QuietDanger : ButtonKind.Quiet) { IconName = icon, IconOnly = !main, Mini = true }.Write(ref h);
     }
 
     private sealed class Notes(Error error, Guid domain) : IComponent
@@ -112,15 +102,14 @@ public sealed class DnsRecordsPart(ReadDnsListed list, ReadDnsTabState state, Ti
         public void Write(ref Html h)
         {
             var rows = part._table.Rows;
-            h.Use("p/DnsTabPage.css");
-            h.Open(Tag.Div); h.Class("dns-head"u8);
+            h.Open(Tag.Div); h.Class("cluster"u8);
             h.Open(Tag.Strong); h.T("dp.records", "n", part._table.Total.ToString(System.Globalization.CultureInfo.InvariantCulture)); h.Close(Tag.Strong);
-            h.Open(Tag.Span); h.Class("muted"u8); h.T("dn.read_at"); h.Text(" "); h.Ago(part._at); h.Close(Tag.Span);
+            h.Open(Tag.Span); h.T("dn.read_at"); h.Text(" "); h.Ago(part._at); h.Close(Tag.Span);
             h.Close(Tag.Div);
             new Table<DnsRow>(rows, [
                 new("dn.col.name", part.Name) { Link = part.EditLink },
-                new("dn.col.type", static (ref Html w, DnsRow r) => { w.Open(Tag.Span); if (r.Kind == DnsRow.Gone || r.Staged?.Kind == "delete") w.Class("dns-del"u8); w.Text(r.Type); w.Close(Tag.Span); }),
-                new("dn.col.value", static (ref Html w, DnsRow r) => { w.Open(Tag.Span); w.Class("mono"u8); if (r.Kind == DnsRow.Gone || r.Staged?.Kind == "delete") w.Class("dns-del"u8); w.Text(r.Value); w.Close(Tag.Span); }),
+                new("dn.col.type", static (ref Html w, DnsRow r) => w.Text(r.Type)),
+                new("dn.col.value", static (ref Html w, DnsRow r) => new MonoText(r.Value).Write(ref w)),
                 new("dn.col.owner", static (ref Html w, DnsRow r) => Owner(ref w, r)) { From = ColumnFrom.M },
             ], "dn.empty")
             { LabelKey = "dm.part.dns", Empty = new EmptyState(Ic.List, "dn.empty"), Actions = part._canWrite ? part.Actions : null }.Write(ref h);

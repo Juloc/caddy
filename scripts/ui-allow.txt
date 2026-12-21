@@ -59,134 +59,13 @@ class	src/Caddy/Pages/Certificates/CertificatesPage.cs	cert-error
 class	src/Caddy/Pages/Certificates/CertificatesPage.cs	cert-error
 class	src/Caddy/Pages/Certificates/CertificatesPage.cs	cert-filter
 class	src/Caddy/Pages/Certificates/CertificatesPage.cs	mono
-class	src/Caddy/Pages/Dns/DnsClearPage.cs	dns-choice
-class	src/Caddy/Pages/Dns/DnsClearPage.cs	main
-class	src/Caddy/Pages/Dns/DnsRecordDeletePage.cs	muted
-class	src/Caddy/Pages/Dns/DnsRecordDeletePage.cs	muted
-class	src/Caddy/Pages/Dns/DnsRecordDeletePage.cs	muted
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	accent
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	badge
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	badge
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	btn
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	danger-ink
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	dns-del
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	dns-del
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	dns-del
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	dns-head
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	dns-namecell
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	dns-owns
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	icon-only
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	mono
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	mono
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	muted
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	muted
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	quiet
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	sm
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	warn
-class	src/Caddy/Pages/Dns/DnsTabPage.cs	dns-pending-list
-class	src/Caddy/Pages/Dns/DnsUndoPage.cs	muted
-class	src/Caddy/Pages/Dns/DnsViews.cs	changes
-class	src/Caddy/Pages/Dns/DnsViews.cs	changes
-class	src/Caddy/Pages/Dns/DnsViews.cs	check
-class	src/Caddy/Pages/Dns/DnsViews.cs	danger
-class	src/Caddy/Pages/Dns/DnsViews.cs	muted
-class	src/Caddy/Pages/Dns/DnsViews.cs	muted
-class	src/Caddy/Pages/Dns/DnsViews.cs	notice
-class	src/Caddy/Pages/Dns/DnsViews.cs	notice-text
-class	src/Caddy/Pages/Domains/DdnsForm.cs	facts
-class	src/Caddy/Pages/Domains/DdnsForm.cs	mono
-class	src/Caddy/Pages/Domains/DdnsForm.cs	muted
-class	src/Caddy/Pages/Domains/DdnsForm.cs	muted
-class	src/Caddy/Pages/Domains/DdnsForm.cs	muted
-class	src/Caddy/Pages/Domains/DomainDeletePage.cs	muted
 class	src/Caddy/Pages/Domains/DomainFrame.cs	(expression)
 class	src/Caddy/Pages/Domains/DomainFrame.cs	badge
-class	src/Caddy/Pages/Domains/DomainFrame.cs	dm-facts
-class	src/Caddy/Pages/Domains/DomainFrame.cs	dm-head
-class	src/Caddy/Pages/Domains/DomainFrame.cs	dm-line
-class	src/Caddy/Pages/Domains/DomainFrame.cs	muted
-class	src/Caddy/Pages/Domains/DomainSections.cs	btn
-class	src/Caddy/Pages/Domains/DomainSections.cs	dm-lock
-class	src/Caddy/Pages/Domains/DomainSections.cs	dm-state
-class	src/Caddy/Pages/Domains/DomainSections.cs	dns-toolbar
-class	src/Caddy/Pages/Domains/DomainSections.cs	dp-state
-class	src/Caddy/Pages/Domains/DomainSections.cs	mono
-class	src/Caddy/Pages/Domains/DomainSections.cs	mono
-class	src/Caddy/Pages/Domains/DomainSections.cs	mono
-class	src/Caddy/Pages/Domains/DomainSections.cs	muted
-class	src/Caddy/Pages/Domains/DomainSections.cs	muted
-class	src/Caddy/Pages/Domains/DomainSections.cs	muted
-class	src/Caddy/Pages/Domains/DomainSections.cs	muted
-class	src/Caddy/Pages/Domains/DomainSections.cs	muted
-class	src/Caddy/Pages/Domains/DomainSections.cs	rt-target
-class	src/Caddy/Pages/Domains/DomainSections.cs	tonal
-class	src/Caddy/Pages/Domains/DomainStrips.cs	dm-strip
-class	src/Caddy/Pages/Domains/DomainStrips.cs	dm-strip-head
-class	src/Caddy/Pages/Domains/DomainStrips.cs	dm-strip-name
-class	src/Caddy/Pages/Domains/DomainStrips.cs	dm-strips
-class	src/Caddy/Pages/Domains/DomainStrips.cs	dm-sum
-class	src/Caddy/Pages/Domains/DomainStrips.cs	muted
-class	src/Caddy/Pages/Domains/DomainStrips.cs	off
 class	src/Caddy/Pages/Gate/GateDeniedPage.cs	auth-form
 class	src/Caddy/Pages/Gate/GatePage.cs	auth-form
 class	src/Caddy/Pages/Gate/GatePage.cs	btn
 class	src/Caddy/Pages/Gate/GatePage.cs	primary
 class	src/Caddy/Pages/Gate/GatePage.cs	wide
-class	src/Caddy/Pages/Overview/OverviewFeed.cs	(expression)
-class	src/Caddy/Pages/Overview/OverviewViews.cs	(expression)
-class	src/Caddy/Pages/Overview/OverviewViews.cs	(expression)
-class	src/Caddy/Pages/Overview/OverviewViews.cs	btn
-class	src/Caddy/Pages/Overview/OverviewViews.cs	dgo
-class	src/Caddy/Pages/Overview/OverviewViews.cs	left
-class	src/Caddy/Pages/Overview/OverviewViews.cs	mono
-class	src/Caddy/Pages/Overview/OverviewViews.cs	mono
-class	src/Caddy/Pages/Overview/OverviewViews.cs	mono
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-empty
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-empty
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-figure
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-figure
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-figure
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-figure
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-figure-text
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-figure-text
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-figure-text
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-figure-text
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-head
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-head-actions
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-head-mark
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-head-text
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-list
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-list
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-list
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-list
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-n
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-n
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-n
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-row
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-row
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-row
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-row-end
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-row-end
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-row-end
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-row-main
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-row-main
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-row-main
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-row-sub
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-state
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-sub
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-sub
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-sub
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-sub
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-sub
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-tile
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-title
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-title-icon
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-top
-class	src/Caddy/Pages/Overview/OverviewViews.cs	panel
-class	src/Caddy/Pages/Overview/OverviewViews.cs	turned
-class	src/Caddy/Pages/Overview/OverviewViews.cs	warn
-class	src/Caddy/Pages/PageSection.cs	pg-section
-class	src/Caddy/Pages/PageSection.cs	pg-section-head
 class	src/Caddy/Pages/Protection/BlockPages.cs	form-actions
 class	src/Caddy/Pages/Protection/BlockPages.cs	pr-note
 class	src/Caddy/Pages/Protection/BlockPages.cs	pr-note
@@ -288,28 +167,6 @@ class	src/Caddy/Pages/Providers/ProvidersPage.cs	pv-dot
 class	src/Caddy/Pages/Providers/ProvidersPage.cs	pv-k
 class	src/Caddy/Pages/Providers/ProvidersPage.cs	pv-line
 class	src/Caddy/Pages/Providers/ProvidersPage.cs	pv-state
-class	src/Caddy/Pages/Routes/Health.cs	(expression)
-class	src/Caddy/Pages/Routes/Health.cs	rt-dot
-class	src/Caddy/Pages/Routes/Health.cs	rt-health
-class	src/Caddy/Pages/Routes/Health.cs	rt-health-more
-class	src/Caddy/Pages/Routes/Health.cs	rt-health-text
-class	src/Caddy/Pages/Routes/Health.cs	rt-quiet
-class	src/Caddy/Pages/Routes/Health.cs	rt-quiet
-class	src/Caddy/Pages/Routes/RouteEditPage.cs	facts
-class	src/Caddy/Pages/Routes/RouteEditPage.cs	mono
-class	src/Caddy/Pages/Routes/RouteEditPage.cs	mono
-class	src/Caddy/Pages/Routes/RouteFactsView.cs	bad
-class	src/Caddy/Pages/Routes/RouteFactsView.cs	mono
-class	src/Caddy/Pages/Routes/RouteFactsView.cs	mono
-class	src/Caddy/Pages/Routes/RouteFactsView.cs	rt-facts
-class	src/Caddy/Pages/Routes/RouteFactsView.cs	rt-quiet
-class	src/Caddy/Pages/Routes/RouteFactsView.cs	rt-recent
-class	src/Caddy/Pages/Routes/RouteFactsView.cs	rt-recent-at
-class	src/Caddy/Pages/Routes/RouteFactsView.cs	rt-recent-m
-class	src/Caddy/Pages/Routes/RouteFactsView.cs	rt-recent-path
-class	src/Caddy/Pages/Routes/RouteFactsView.cs	rt-recent-s
-class	src/Caddy/Pages/Routes/RouteFactsView.cs	rt-recent-title
-class	src/Caddy/Pages/Routes/RouteForms.cs	rt-access
 class	src/Caddy/Pages/Routes/RouteForms.cs	rt-form
 class	src/Caddy/Pages/Routes/RouteForms.cs	rt-k
 class	src/Caddy/Pages/Routes/RouteForms.cs	rt-k
@@ -323,32 +180,6 @@ class	src/Caddy/Pages/Routes/RouteForms.cs	rt-k-proxy
 class	src/Caddy/Pages/Routes/RouteForms.cs	rt-k-redirect
 class	src/Caddy/Pages/Routes/RouteForms.cs	rt-skip
 class	src/Caddy/Pages/Routes/RouteForms.cs	rt-sub
-class	src/Caddy/Pages/Routes/RouteForms.cs	rt-target-row
-class	src/Caddy/Pages/Routes/RoutesHistoryPage.cs	mono
-class	src/Caddy/Pages/Routes/RoutesHistoryPage.cs	muted
-class	src/Caddy/Pages/Routes/RoutesHistoryPage.cs	rt-ba
-class	src/Caddy/Pages/Routes/RoutesHistoryPage.cs	rt-changes
-class	src/Caddy/Pages/Routes/RoutesHistoryPage.cs	rt-reason
-class	src/Caddy/Pages/Routes/RoutesHistoryPage.cs	rt-rev
-class	src/Caddy/Pages/Routes/RoutesPage.cs	mono
-class	src/Caddy/Pages/Routes/RoutesPage.cs	rt-dom
-class	src/Caddy/Pages/Routes/RoutesPage.cs	rt-host
-class	src/Caddy/Pages/Routes/RoutesPage.cs	rt-icon
-class	src/Caddy/Pages/Routes/RoutesPage.cs	rt-list
-class	src/Caddy/Pages/Routes/RoutesPage.cs	rt-name
-class	src/Caddy/Pages/Routes/RoutesPage.cs	rt-ph
-class	src/Caddy/Pages/Routes/RoutesPage.cs	rt-quiet
-class	src/Caddy/Pages/Routes/RoutesPage.cs	rt-quiet
-class	src/Caddy/Pages/Routes/RoutesPage.cs	rt-quiet
-class	src/Caddy/Pages/Routes/RoutesPage.cs	rt-seg
-class	src/Caddy/Pages/Routes/RoutesPage.cs	rt-seg
-class	src/Caddy/Pages/Routes/RoutesPage.cs	rt-target
-class	src/Caddy/Pages/Routes/RoutesPage.cs	table-bar-head
-class	src/Caddy/Pages/Routes/RoutesPendingPart.cs	rt-pending
-class	src/Caddy/Pages/Routes/RoutesPendingPart.cs	rt-status
-class	src/Caddy/Pages/Routes/RoutesPendingPart.cs	rt-status-text
-class	src/Caddy/Pages/Routes/RoutesPendingPart.cs	wait
-class	src/Caddy/Pages/Routes/RoutesPendingPart.cs	wait
 class	src/Caddy/Pages/Settings/ProxySettingsPage.cs	form-actions
 class	src/Caddy/Pages/Settings/ProxySettingsPage.cs	form-actions
 class	src/Caddy/Pages/Settings/SettingsPage.cs	muted
@@ -475,104 +306,6 @@ css	src/Caddy/Pages/Certificates/CertificatesPage.css	.cert-filter
 css	src/Caddy/Pages/Certificates/CertificatesPage.css	.cert-filter .field
 css	src/Caddy/Pages/Certificates/CertificatesPage.css	.cert-filter .field
 css	src/Caddy/Pages/Certificates/CertificatesPage.css	@media (max-width: 599px)
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-choice
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-choice span
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-choice.main
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-choice.main span
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-choice:focus-visible
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-choice:hover
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-del
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-head
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-namecell
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-owns
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-owns .icon
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-pending .ct
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-pending-list
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-pending-list li
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-pending-list li > span
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-pending-list li:first-child
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-toolbar
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-toolbar .grow
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-toolbar > form
-css	src/Caddy/Pages/Domains/DomainFacts.css	.dm-facts
-css	src/Caddy/Pages/Domains/DomainFacts.css	.dm-head
-css	src/Caddy/Pages/Domains/DomainFacts.css	.dm-line
-css	src/Caddy/Pages/Domains/DomainFacts.css	.dm-lock
-css	src/Caddy/Pages/Domains/DomainFacts.css	.dm-lock .icon
-css	src/Caddy/Pages/Domains/DomainFacts.css	.dm-state
-css	src/Caddy/Pages/Domains/DomainFacts.css	.dm-until
-css	src/Caddy/Pages/Domains/DomainFacts.css	.dp-state
-css	src/Caddy/Pages/Domains/DomainsPage.css	.dm-strip
-css	src/Caddy/Pages/Domains/DomainsPage.css	.dm-strip
-css	src/Caddy/Pages/Domains/DomainsPage.css	.dm-strip-head
-css	src/Caddy/Pages/Domains/DomainsPage.css	.dm-strip-head .btn
-css	src/Caddy/Pages/Domains/DomainsPage.css	.dm-strip-name
-css	src/Caddy/Pages/Domains/DomainsPage.css	.dm-strip-name
-css	src/Caddy/Pages/Domains/DomainsPage.css	.dm-strip-name > *
-css	src/Caddy/Pages/Domains/DomainsPage.css	.dm-strip-name strong
-css	src/Caddy/Pages/Domains/DomainsPage.css	.dm-strip.off
-css	src/Caddy/Pages/Domains/DomainsPage.css	.dm-strips
-css	src/Caddy/Pages/Domains/DomainsPage.css	.dm-strips
-css	src/Caddy/Pages/Domains/DomainsPage.css	.dm-sum
-css	src/Caddy/Pages/Domains/DomainsPage.css	@media (max-width: 599px)
-css	src/Caddy/Pages/Domains/DomainsPage.css	@media (min-width: 1100px)
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-empty
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-figure
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-figure .spark
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-figure-text
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-head
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-head
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-head .btn.go
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-head-actions
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-head-actions
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-head-actions .btn, .ov-head-actions form
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-head-actions form .btn
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-head-mark
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-head-mark .icon
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-head-text
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-head-text span
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-head-text span, .ov-sub
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-head-text strong
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-head.fault
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-head.fault .btn.tonal
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-head.new
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-head.wait
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-list
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-list
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-n
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-row
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-row-end
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-row-main
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-row-main.mono, .ov-row-main > .mono
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-row-sub
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-row.bad .ov-row-end, .ov-row.bad .ov-row-main
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-row.turned .ov-row-end
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-row.warn .ov-row-end
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-row:nth-child(even)
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-state
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-sub
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-tile
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-tile.bad .ov-top
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-tile.warn .ov-sub, .ov-tile.bad .ov-sub
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-tile.warn .ov-title, .ov-tile.bad .ov-title
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-tile.warn .ov-top
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-tiles
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-tiles
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-tiles
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-title
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-title > .icon:last-child
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-title-icon
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-title-icon .icon
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-top
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-top
-css	src/Caddy/Pages/Overview/OverviewPage.css	@media (max-width: 599px)
-css	src/Caddy/Pages/Overview/OverviewPage.css	@media (max-width: 599px)
-css	src/Caddy/Pages/Overview/OverviewPage.css	@media (max-width: 799px)
-css	src/Caddy/Pages/Overview/OverviewPage.css	@media (max-width: 799px)
-css	src/Caddy/Pages/Overview/OverviewPage.css	@media (min-width: 1800px)
-css	src/Caddy/Pages/PageSection.css	.pg-section
-css	src/Caddy/Pages/PageSection.css	.pg-section-head
-css	src/Caddy/Pages/PageSection.css	.pg-section-head .section-title
 css	src/Caddy/Pages/Protection/Protection.css	.pr-act-gap
 css	src/Caddy/Pages/Protection/Protection.css	.pr-addr
 css	src/Caddy/Pages/Protection/Protection.css	.pr-addr-cell
@@ -617,89 +350,10 @@ css	src/Caddy/Pages/Providers/ProvidersPage.css	.pv-line
 css	src/Caddy/Pages/Providers/ProvidersPage.css	.pv-state
 css	src/Caddy/Pages/Providers/ProvidersPage.css	@media (max-width: 799px)
 css	src/Caddy/Pages/Providers/ProvidersPage.css	@media (min-width: 800px)
-css	src/Caddy/Pages/Routes/RouteForm.css	.rt-access
-css	src/Caddy/Pages/Routes/RouteForm.css	.rt-form .rt-k
-css	src/Caddy/Pages/Routes/RouteForm.css	.rt-form textarea.mono
 css	src/Caddy/Pages/Routes/RouteForm.css	.rt-form:has(input[name="hostMode"][value="apex"]:checked) .rt-sub, .rt-form:has(input[name="hostMode"][value="all"]:checked) .rt-sub
 css	src/Caddy/Pages/Routes/RouteForm.css	.rt-form:has(input[name="kind"][value="proxy"]:checked) .rt-k:not(.rt-k-proxy), .rt-form:has(input[name="kind"][value="redirect"]:checked) .rt-k:not(.rt-k-redirect), .rt-form:has(input[name="kind"][value="answer"]:checked) .rt-k:not(.rt-k-answer), .rt-form:has(input[name="kind"][value="custom"]:checked) .rt-k:not(.rt-k-custom)
 css	src/Caddy/Pages/Routes/RouteForm.css	.rt-form:has(input[type="checkbox"][name="upstreamTls"]:not(:checked)) .rt-skip
-css	src/Caddy/Pages/Routes/RouteForm.css	.rt-target-row
 css	src/Caddy/Pages/Routes/RouteForm.css	@media (scripting: enabled)
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	.rt-ba
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	.rt-changes
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	.rt-changes li
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	.rt-changes li
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	.rt-reason
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	.rt-rev
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	.timeline-actions .btn
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	.timeline-card
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	.timeline-fold
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	.timeline-heading
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	.timeline-item
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	.timeline-item::before
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	.timeline-meta
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	.timeline-node
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	.timeline-node .icon
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	.timeline-time
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	.timeline-top
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	.timeline-top strong
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	@media (max-width: 599px)
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-dom
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-dot
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-dot.down
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-dot.ok
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-dot.warn
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-facts
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-facts dd
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-facts dt
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-health
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-health-more
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-health-text
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-host
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-icon
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-icon .icon
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-list .t-explorer .table.rich td.c-col
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-list .t-explorer .table.rich th.c-state, .rt-list .t-explorer .table.rich td.c-state
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-list .t-explorer .table.rich th.c-title
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-list .t-name .t-text > a
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-list .t-switch-btn
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-list .table.rich .t-sub-m
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-list .table.rich .t-sub-m .rt-health-text
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-list .table.rich .t-sub-m .rt-target
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-list .table.rich .t-sub-m > span
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-list .table.rich .t-sub-m > span::before
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-list .table.rich td .rt-dot
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-list .table.rich td .rt-health
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-list .table.rich td .rt-health-text
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-list .table.rich td .rt-health-text, .rt-list .table.rich td .rt-target
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-list .table.rich td .rt-target, .rt-list .table.rich .t-sub-m .rt-target
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-name
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-name strong
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-quiet
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-recent
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-recent li
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-recent-at, .rt-recent-m
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-recent-path
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-recent-s
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-recent-s.bad
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-recent-title
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-target
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-target .rt-ph
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-target .rt-seg
-css	src/Caddy/Pages/Routes/RoutesPage.css	@container t-table (max-width: 639px)
-css	src/Caddy/Pages/Routes/RoutesPage.css	@container t-table (min-width: 640px)
-css	src/Caddy/Pages/Routes/RoutesPage.css	@container t-table (min-width: 800px)
-css	src/Caddy/Pages/Routes/RoutesPage.css	@container t-table (min-width: 800px)
-css	src/Caddy/Pages/Routes/RoutesPage.css	body:has(.side-panel) .rt-list .table.rich :is(th, td):nth-child(n+3):nth-child(-n+8)
-css	src/Caddy/Pages/Routes/RoutesPage.css	body:has(.side-panel) .rt-list .table.rich th.c-w-m
-css	src/Caddy/Pages/Routes/RoutesPage.css	body:has(.side-panel) .rt-list:has(th.c-sel) .table.rich :is(th, td):nth-child(n+3):nth-child(-n+3)
-css	src/Caddy/Pages/Routes/RoutesPage.css	body:has(.side-panel) .rt-list:has(th.c-sel) .table.rich :is(th, td):nth-child(n+4):nth-child(-n+9)
-css	src/Caddy/Pages/Routes/RoutesPending.css	.rt-pending
-css	src/Caddy/Pages/Routes/RoutesPending.css	.rt-pending .btn
-css	src/Caddy/Pages/Routes/RoutesPending.css	.rt-pending .icon
-css	src/Caddy/Pages/Routes/RoutesPending.css	.rt-pending.wait
-css	src/Caddy/Pages/Routes/RoutesPending.css	.rt-status
-css	src/Caddy/Pages/Routes/RoutesPending.css	.rt-status.wait .rt-status-text
 css	src/Caddy/Pages/Settings/SettingsPage.css	.st-icon
 css	src/Caddy/Pages/Settings/SettingsPage.css	.st-icon .icon
 css	src/Caddy/Pages/Settings/SettingsPage.css	.st-links

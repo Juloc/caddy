@@ -38,10 +38,11 @@ public sealed class OverviewPage(ReadOverview overview, ReadTodayNumbers today, 
         page.Title("nav.overview");
         page.Action(new LinkButton("/routes/history", "ov.recent.all", ButtonKind.Quiet));     // the whole history belongs to the page's head, not loose under the cards (UI-24)
         // ONE stream for the page: the three regions and the feed all name CaddyLive.OverviewPath, and the base opens one connection for that address
-        page.Add(new Grid("stack l",
+        page.Add(new El(Tag.Div,
             new LiveRegion(OverviewHead.Region, "/overview/head", CaddyLive.OverviewPath, _head is { } view ? new OverviewHead(view, _canApply, _down) : new Deferred("/overview/head", 80, 120)),
-            new Grid("ov-tiles", new LiveRegion(RequestsTile.Region, "/overview/requests", CaddyLive.OverviewPath, new RequestsTile(_today)), new LiveRegion(DataTiles.Region, "/overview/tiles", CaddyLive.OverviewPath, new DataTiles(_data))),
-            new RecentChanges(_data.Recent)));
+            new LiveRegion(RequestsTile.Region, "/overview/requests", CaddyLive.OverviewPath, new RequestsTile(_today)),
+            new LiveRegion(DataTiles.Region, "/overview/tiles", CaddyLive.OverviewPath, new DataTiles(_data)),
+            new RecentChanges(_data.Recent)).Class("stack").Class("l"));
     }
 }
 

@@ -61,23 +61,23 @@ public sealed class RouteEditPage(ReadRouteForm read, ReadRouteFacts factsRead, 
         {
             var r = route.Route;
             var domain = domains.FirstOrDefault(d => d.Id == r.DomainId)?.Name ?? "";
+            var host = r.Label.Length == 0 ? domain : r.Label + "." + domain;
+            var node = new RouteNode(r.PathPrefix == "/" ? "host" : "path", new RouteDomain(r.DomainId, domain, true, 0), r.Label, r, null, false, null);
             h.Open(Tag.Div); h.Class("stack"u8);
             new Notice("", new Say("rt.app.note", ("name", route.MadeByLabel ?? ""))).Write(ref h);
-            h.Open(Tag.Dl); h.Class("facts"u8);
-            h.Open(Tag.Dt); h.T("rt.col.host"); h.Close(Tag.Dt);
-            h.Open(Tag.Dd); h.Class("mono"u8); h.Text(r.Label.Length == 0 ? domain : r.Label + "." + domain); if (r.PathPrefix != "/") h.Text(r.PathPrefix); h.Close(Tag.Dd);
-            h.Open(Tag.Dt); h.T("rt.col.target"); h.Close(Tag.Dt);
-            h.Open(Tag.Dd); h.Class("mono"u8);
-            RoutesPage.Target(ref h, new RouteNode(r.PathPrefix == "/" ? "host" : "path", new RouteDomain(r.DomainId, domain, true, 0), r.Label, r, null, false, null));
-            h.Close(Tag.Dd);
-            h.Open(Tag.Dt); h.T("rt.access"); h.Close(Tag.Dt);
-            h.Open(Tag.Dd); h.T(r.Protected ? "ap.mode.protected" : "ap.mode.public"); h.Close(Tag.Dd);
-            h.Open(Tag.Dt); h.T("rt.reach"); h.Close(Tag.Dt);
-            h.Open(Tag.Dd); h.T(r.HomeOnly ? "rt.reach.home" : "rt.reach.internet"); h.Close(Tag.Dd);
-            h.Open(Tag.Dt); h.T("rt.app.made_by"); h.Close(Tag.Dt);
-            h.Open(Tag.Dd); h.Text(route.MadeByLabel ?? ""); h.Close(Tag.Dd);
-            h.Close(Tag.Dl);
+            new Base.Ui.Facts(
+                ("rt.col.host", new MonoText(r.PathPrefix != "/" ? host + r.PathPrefix : host)),
+                ("rt.col.target", new TargetText(node)),
+                ("rt.access", new T(r.Protected ? "ap.mode.protected" : "ap.mode.public")),
+                ("rt.reach", new T(r.HomeOnly ? "rt.reach.home" : "rt.reach.internet")),
+                ("rt.app.made_by", new Text(route.MadeByLabel ?? ""))).Write(ref h);
             h.Close(Tag.Div);
         }
     }
+}
+
+/// <summary>What a route does, in one line (<see cref="RoutesPage.Target"/>) as a part.</summary>
+internal sealed class TargetText(RouteNode n) : IComponent
+{
+    public void Write(ref Html h) => RoutesPage.Target(ref h, n);
 }

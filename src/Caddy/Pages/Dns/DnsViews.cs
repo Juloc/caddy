@@ -44,10 +44,9 @@ internal sealed class ChangeList(IReadOnlyList<DnsChange> changes, string domain
 {
     public void Write(ref Html h)
     {
-        h.Use("p/ApplyPage.css");
-        h.Open(Tag.Ul); h.Class("changes"u8);
-        foreach (var c in changes) { h.Open(Tag.Li); h.Open(Tag.Span); DnsText.Change(ref h, c, domainName); h.Close(Tag.Span); h.Close(Tag.Li); }
-        h.Close(Tag.Ul);
+        h.Open(Tag.Div); h.Class("stack"u8); h.Class("s"u8);
+        foreach (var c in changes) { h.Open(Tag.P); DnsText.Change(ref h, c, domainName); h.Close(Tag.P); }
+        h.Close(Tag.Div);
     }
 }
 
@@ -62,21 +61,14 @@ internal sealed class PreviewBody(DnsPreview preview, string domainName) : IComp
         new ChangeList(preview.Changes, domainName).Write(ref h);
         if (preview.Warnings.Count > 0)
         {
-            h.Open(Tag.Div); h.Class("notice"u8); h.Class("danger"u8); h.Set(Attr.Role, "alert");
-            Icon.Write(ref h, Ic.Alert);
-            h.Open(Tag.Div); h.Class("notice-text"u8);
-            for (var i = 0; i < preview.Warnings.Count; i++) { if (i > 0) h.Text(" "); DnsText.Warning(ref h, preview.Warnings[i]); }
-            h.Close(Tag.Div); h.Close(Tag.Div);
+            Notice.Danger(new Piece((ref Html w) => { for (var i = 0; i < preview.Warnings.Count; i++) { if (i > 0) w.Text(" "); DnsText.Warning(ref w, preview.Warnings[i]); } })).Write(ref h);
         }
-        h.Open(Tag.P); h.Class("muted"u8); h.T("dn.what.readback"); h.Close(Tag.P);
-        h.Open(Tag.P); h.Class("muted"u8); h.T("dn.what.undo"); h.Close(Tag.P);
+        new Muted("dn.what.readback").Write(ref h);
+        new Muted("dn.what.undo").Write(ref h);
         foreach (var name in preview.ConfirmNames) new HiddenField("confirm", name).Write(ref h);
         if (preview.ConfirmNames.Count > 0)
         {
-            h.Open(Tag.Label); h.Class("check"u8);
-            h.Open(Tag.Input); h.Set(Attr.Type, "checkbox"); h.Set(Attr.NameOf, "ack"); h.Set(Attr.Value, "1");
-            h.Open(Tag.Span); h.T("dn.ack.names", "names", string.Join(", ", preview.ConfirmNames)); h.Close(Tag.Span);
-            h.Close(Tag.Label);
+            new FormSwitch("ack", "dn.ack.names", FormState.Empty) { Words = [("names", string.Join(", ", preview.ConfirmNames))] }.Write(ref h);
         }
     }
 }
@@ -88,9 +80,8 @@ internal sealed class ResultBody(DnsApplied applied) : IComponent
     {
         new Notice(applied.Result == "applied" ? "ok" : "danger", new T("records.result." + applied.Result)).Write(ref h);
         if (applied.Differing.Count == 0) return;
-        h.Use("p/ApplyPage.css");
-        h.Open(Tag.Ul); h.Class("changes"u8);
-        foreach (var d in applied.Differing) { h.Open(Tag.Li); h.Text(d); h.Close(Tag.Li); }
-        h.Close(Tag.Ul);
+        h.Open(Tag.Div); h.Class("stack"u8); h.Class("s"u8);
+        foreach (var d in applied.Differing) { h.Open(Tag.P); h.Text(d); h.Close(Tag.P); }
+        h.Close(Tag.Div);
     }
 }

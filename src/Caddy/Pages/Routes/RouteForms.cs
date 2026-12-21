@@ -45,9 +45,9 @@ internal static class RouteForm
         var domainChoices = new Choice[domains.Count];
         for (var i = 0; i < domainChoices.Length; i++) domainChoices[i] = new Choice(domains[i].Id.ToString(), "", Text: domains[i].Name);
         var proxy = new El(Tag.Div,
-            new El(Tag.Div,
+            new FieldPair(
                 new FormControl("upstreamHost", "rt.target", state, maxLength: 253, start: d.UpstreamHost).Placeholder("rt.target.ph").Hints("off").Raw(),
-                new FormControl("upstreamPort", "route.upstream_port", state, ControlKind.Number, start: d.UpstreamPort).Hints("off", "numeric").Range("1", "65535")).Class("rt-target-row")).Class("stack").Class("rt-k").Class("rt-k-proxy");
+                new FormControl("upstreamPort", "route.upstream_port", state, ControlKind.Number, start: d.UpstreamPort).Hints("off", "numeric").Range("1", "65535"))).Class("stack").Class("rt-k").Class("rt-k-proxy");
         // HTTPS to the target, the Host header and the certificate choice: seldom changed, so in a closed fold of the form (they stay in the form and are posted closed)
         var advanced = new FoldCard("rt.advanced",
             new El(Tag.Div,
@@ -86,8 +86,7 @@ internal static class RouteForm
             proxy, redirect, answer, custom,
         };
         // who reaches the route: a section of its own below the two columns, so it is not read as one more detail of the address (0.x, the owner's wish of 2026-11-28)
-        var access = new El(Tag.Div,
-            new ChoiceTiles("access", "rt.access", state, [new("open", "rt.access.open", "rt.access.open.line"), new("login", "rt.access.login", "rt.access.login.line")], d.Access)).Class("rt-access");
+        var access = new ChoiceTiles("access", "rt.access", state, [new("open", "rt.access.open", "rt.access.open.line"), new("login", "rt.access.login", "rt.access.login.line")], d.Access);
         var form = new Form(action, new DialogCols(left, right), access, advanced, new HiddenField("enabled", d.Enabled ? "1" : "0"), new HiddenField("position", d.Position.ToString(System.Globalization.CultureInfo.InvariantCulture)), new HiddenField("note", d.Note)) { Id = FormId };
         return new DialogCard(titleKey, closeHref, [.. top, new Styled(form), .. more], start,
             [new LinkButton(closeHref, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { FormId = FormId, IconName = Ic.Check }], 'l');

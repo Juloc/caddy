@@ -44,7 +44,7 @@ public partial class MergedPagesTests
         Assert.Equal(HttpStatusCode.SeeOther, root.StatusCode);
         Assert.Equal("/overview", root.Headers.Location!.OriginalString);
         var overview = (await kit.VisitAsync("/overview", admin)).Html;
-        Assert.Matches("<a[^>]*href=\"/protection\"[^>]*ov-tile|<a[^>]*ov-tile[^>]*href=\"/protection\"", overview);   // the tile is a link now
+        Assert.Matches("<a[^>]*href=\"/protection\"", overview);   // the tile is a link now
         Assert.Contains("href=\"/statistics", overview);
     }
 

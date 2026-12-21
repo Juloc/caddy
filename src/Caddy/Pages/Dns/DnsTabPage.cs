@@ -23,18 +23,18 @@ internal sealed class StagedPanel(Guid domain, string domainName, IReadOnlyList<
     {
         public void Write(ref Html h)
         {
-            h.Open(Tag.Ul); h.Class("dns-pending-list"u8);
+            h.Open(Tag.Div); h.Class("stack"u8); h.Class("s"u8);
             foreach (var item in items)
             {
-                h.Open(Tag.Li);
+                h.Open(Tag.Div); h.Class("cluster"u8); h.Class("between"u8);
                 h.Open(Tag.Span);
                 var changes = DnsRules.Describe(item.Ops);
                 for (var i = 0; i < changes.Count; i++) { if (i > 0) h.Text(" "); DnsText.Change(ref h, changes[i], domainName); }
                 h.Close(Tag.Span);
                 if (canWrite) PostButton.Write(ref h, "/domains/" + domain + "/dns/unstage", "dp.revert", ButtonKind.Quiet, Ic.X, false, ("item", item.Id.ToString()));
-                h.Close(Tag.Li);
+                h.Close(Tag.Div);
             }
-            h.Close(Tag.Ul);
+            h.Close(Tag.Div);
             if (canWrite)
             {
                 h.Open(Tag.Div); h.Class("cluster"u8);
@@ -46,7 +46,6 @@ internal sealed class StagedPanel(Guid domain, string domainName, IReadOnlyList<
 
     public void Write(ref Html h)
     {
-        h.Use("p/DnsTabPage.css");
         new FoldCard("dp.pending.other", new Changes(domain, domainName, items, canWrite))
         {
             TitleText = "",

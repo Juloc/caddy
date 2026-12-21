@@ -83,35 +83,22 @@ internal sealed class RevisionDetail(Revision r) : IComponent
 
     public void Write(ref Html h)
     {
-        h.Use("p/RoutesHistoryPage.css");
-        h.Open(Tag.Div); h.Class("rt-rev"u8);
+        h.Open(Tag.Div); h.Class("stack"u8);
         if (r.Changes is { Count: > 0 } changes)
         {
-            h.Open(Tag.Ul); h.Class("rt-changes"u8);
-            var shown = 0;
-            foreach (var c in changes)
+            // the page of the revision has the rest: a card of the timeline stays a card
+            var lines = new List<ValueLine>(MaxChanges);
+            foreach (var c in changes.Take(MaxChanges))
             {
-                if (shown++ == MaxChanges) break;          // the page of the revision has the rest: a card of the timeline stays a card
-                h.Open(Tag.Li); h.Open(Tag.Span); ChangeWords.Write(ref h, c); h.Close(Tag.Span);
-                if (c.Before is not null || c.After is not null)
-                {
-                    h.Open(Tag.Span); h.Class("rt-ba"u8); h.Class("mono"u8);
-                    if (c.Before is not null) h.Text(c.Before);
-                    if (c.Before is not null && c.After is not null) h.Text(" → ");
-                    if (c.After is not null) h.Text(c.After);
-                    h.Close(Tag.Span);
-                }
-                h.Close(Tag.Li);
+                var change = c;
+                var ba = (change.Before, change.After) switch { ({ } b, { } a) => b + " → " + a, ({ } b, null) => b, (null, { } a) => a, _ => "" };
+                lines.Add(new ValueLine(new Piece((ref Html w) => ChangeWords.Write(ref w, change)), ba.Length > 0 ? new MonoText(ba) : new Text("")));
             }
-            h.Close(Tag.Ul);
-            if (changes.Count > MaxChanges) { h.Open(Tag.P); h.Class("muted"u8); h.Plural("apply.more_changes", changes.Count - MaxChanges); h.Close(Tag.P); }
+            new ValuesBox([.. lines]).Write(ref h);
+            if (changes.Count > MaxChanges) new Muted(new Piece((ref Html w) => w.Plural("apply.more_changes", changes.Count - MaxChanges))).Write(ref h);
         }
         if (r.State != "applied" && (r.ErrorCode is not null || r.ErrorDetail is not null))
-        {
-            h.Open(Tag.P); h.Class("rt-reason"u8);
-            h.Text(RevisionWords.Failure(h.Texts, r));
-            h.Close(Tag.P);
-        }
+            new Muted(new Text(RevisionWords.Failure(h.Texts, r))).Write(ref h);
         h.Close(Tag.Div);
     }
 }

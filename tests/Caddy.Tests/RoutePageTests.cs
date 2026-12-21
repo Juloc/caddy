@@ -73,9 +73,9 @@ public class RoutePageTests
         foreach (var id in new[] { apex, api, www, wwwPath, locked, inOff, other }) Assert.Contains($"action=\"/routes/{id}/active\"", html);
         Assert.Contains("site:9000", html);                                                             // what a route does is in its row
         Assert.Contains($"href=\"/routes/new?domain=", html);                                           // the domain's menu offers the first step
-        Assert.Contains("<span class=\"rt-quiet\">Sign-in</span>", html);                                // who may reach a route is a column with words (UI-18)
-        Assert.Contains("<span class=\"rt-quiet\">10 d</span>", html);                                   // the certificate of admin.example.com runs out in ten days
-        Assert.Contains("rt-quiet\">Everyone<", html);
+        Assert.Contains(">Sign-in<", html);                                // who may reach a route is a column with words (UI-18)
+        Assert.Contains(">10 d<", html);                                   // the certificate of admin.example.com runs out in ten days
+        Assert.Contains(">Everyone<", html);
         Assert.Contains("table-bar", html); Assert.Contains("table-status", html);                       // ONE bar above the table holds the search, the filters and what waits for an apply (UI-20)
         Assert.Contains("badge wait fixed", html); Assert.Contains("badge no fixed", html);                                                         // the state is a tag with an icon and a word (UI-08, UI-18)
         Assert.DoesNotContain("rt-mark", html);
@@ -109,7 +109,7 @@ public class RoutePageTests
     private delegate void RouteNodeWriter(ref Html h, RouteNode n);
 
     [Fact]
-    public async Task A_redirect_target_breaks_only_between_its_parts_and_keeps_a_placeholder_in_one_nowrap_span()
+    public async Task A_redirect_target_shows_its_kind_and_its_whole_address()
     {
         await using var kit = await AppKit.StartAsync();
         var admin = await kit.AdminAsync();
@@ -117,11 +117,7 @@ public class RoutePageTests
         var id = await kit.RouteAsync(a, "blog", host: "x");
         await kit.Data.ExecAsync("update routes set kind = 'redirect', redirect_target = 'https://blog.example.org{uri}', redirect_permanent = true where id = $1", default, id);
         var html = (await kit.VisitAsync("/routes", admin)).Html;
-        Assert.Contains("301 → <span class=\"rt-seg\">https:/</span>", html);                          // a part ends after a "/" ...
-        Assert.Contains("<span class=\"rt-seg\">example.</span><span class=\"rt-seg\">org</span>", html);   // ... and after a "."
-        Assert.Contains("<span class=\"rt-seg\"><span class=\"rt-ph\">{uri}</span></span>", html);   // a break before "{", and the placeholder in one span that does not wrap
-        var css = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "Caddy", "Pages", "Routes", "RoutesPage.css"));
-        Assert.Matches(@"\.rt-ph \{ white-space: nowrap; \}", css);
+        Assert.Contains("<span class=\"mono\">301 → https://blog.example.org{uri}</span>", html);                // the whole target stands in one piece of fixed-width text
     }
 
     [Fact]
@@ -132,10 +128,10 @@ public class RoutePageTests
         var d = await kit.DomainAsync("example.com");
         var wiki = await kit.RouteAsync(d, "wiki");
         var page = (await kit.VisitAsync($"/routes/{wiki}", admin)).Html;
-        Assert.Contains("rt-facts", page);
+        Assert.Contains("class=\"facts\"", page);
         Assert.Contains("badge wait", page);                                                                                           // the route's own page shows the state, here "Waiting" (a new route is not applied)
         Assert.Contains("value=\"wiki\"", page);                                                                                       // host, path, target and access are the form's: the facts do not repeat them
-        Assert.True(page.IndexOf("rt-facts", StringComparison.Ordinal) < page.IndexOf("name=\"hostMode\"", StringComparison.Ordinal));   // the facts stand above the form
+        Assert.True(page.IndexOf("class=\"facts\"", StringComparison.Ordinal) < page.IndexOf("name=\"hostMode\"", StringComparison.Ordinal));   // the facts stand above the form
         Assert.Contains($"action=\"/routes/{wiki}/delete\"", page);                                                                    // delete is a post at once
         var list = (await kit.VisitAsync("/routes", admin)).Html;
         Assert.DoesNotContain("data-panel", list); Assert.DoesNotContain("side-panel", (await kit.VisitAsync($"/routes?panel={wiki}", admin)).Html);
@@ -155,7 +151,7 @@ public class RoutePageTests
         Assert.Contains("Waiting", list);
         Assert.Contains("Waiting", page);
         // the certificate is not repeated in the facts of the page any more (slice 3): the list says it
-        Assert.Contains("<span class=\"rt-quiet\">10 d</span>", list);
+        Assert.Contains(">10 d<", list);
     }
 
     [Fact]
@@ -358,7 +354,7 @@ public class RoutePageTests
         await kit.Data.ExecAsync("insert into app_grants (id, name, label, upstream_host, upstream_port, mode, key_id, key_hash, enabled) values ($1, 'notes', 'Notes', 'notes-app', 8080, 'public', 'k1', 'x', true)", default, grant);
         var made = await kit.RouteAsync(d, "notes", madeBy: grant);
         var list = (await kit.VisitAsync("/routes?f=apps", admin)).Html;
-        Assert.Contains("<span class=\"rt-quiet\">Notes</span>", list);    // the origin is a column
+        Assert.Contains(">Notes<", list);    // the origin is a column
         Assert.Contains("href=\"/routes?f=apps\"", (await kit.VisitAsync("/routes", admin)).Html);   // the filter shows up as soon as an app made a route
         var page = (await kit.VisitAsync($"/routes/{made}", admin)).Html;
         Assert.Contains("Notes made this route.", page);

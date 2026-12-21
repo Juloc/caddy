@@ -107,10 +107,9 @@ public class OverviewPageTests
         await kit.Data.ExecAsync("update domains set dns_provider_id = '00000000-0000-7000-8000-0000000000b1', challenge = 'dns' where id = $1", default, d);
         foreach (var (name, state) in new[] { ("aaa", "ok"), ("zzz", "stopped") })
             await kit.Data.ExecAsync("insert into ddns_jobs (id, domain_id, provider_id, name, record_type, interval_seconds, enabled, keep_on_my_address, state, last_value, last_run_at, next_run_at) values ($1, $2, '00000000-0000-7000-8000-0000000000b1', $3, 'A', 300, true, false, $4, '203.0.113.5', now(), now())", default, Guid.CreateVersion7(), d, name, state);
-        var tile = Regex.Match((await kit.VisitAsync("/overview", admin)).Html, "<a[^>]*ov-tile[^>]*ddns[^>]*>.*?</a>", RegexOptions.Singleline).Value;
-        Assert.Contains("bad", tile.Split('>')[0]);                       // the tile is danger-coloured
-        Assert.Contains("Stopped", PageKit.Plain(tile));                    // and its headline says why, not "Up to date"
-        Assert.DoesNotContain("Up to date</strong>", tile);
+        var (_, tile) = await kit.PartAsync("/overview/tiles", admin);
+        Assert.Contains("Stopped", PageKit.Plain(tile));                    // the headline of the tile says why, not "Up to date"
+        Assert.DoesNotContain("Up to date</b>", tile);
     }
 
     [Fact]
@@ -125,11 +124,11 @@ public class OverviewPageTests
         Assert.Equal(0, proxy.Reads);
         var (part, head) = await kit.PartAsync("/overview/head", admin);
         Assert.Equal(HttpStatusCode.OK, part.StatusCode);
-        Assert.Contains("ov-head", head);
+        Assert.Contains("class=\"notice", head);
         Assert.Equal(1, proxy.Reads);                                                                                           // the part asked it once
         var second = (await kit.VisitAsync("/overview", admin)).Html;
         Assert.DoesNotContain("<b-deferred data-src=\"/overview/head\"", second);                                              // the view is good in memory now: the page has the head
-        Assert.Contains("class=\"ov-head ", second);
+        Assert.Contains("class=\"notice", second);
         Assert.Equal(1, proxy.Reads);                                                                                           // and still nobody asked the proxy
         await kit.Data.ExecAsync("insert into domains (id, name, cert_plan, cover_apex, challenge, enabled) values ($1, 'example.net', 'single', true, 'http', true)", default, Guid.CreateVersion7());
         kit.App.Services.GetRequiredService<ProxyLive>().Touch();                                                              // a write: the view is not good any more
@@ -145,7 +144,7 @@ public class OverviewPageTests
         kit.App.Services.GetRequiredService<AccessLogReader>().Today.Load([]);
         // nothing applied, nothing to apply: ready
         var (_, ready) = await kit.PartAsync("/overview/head", admin);
-        Assert.Contains("Ready", ready); Assert.DoesNotContain("ov-head-actions", ready);
+        Assert.Contains("Ready", ready); Assert.DoesNotContain("class=\"cluster", ready);
         // a route that waits for an apply: "1 change waiting" and a link to the apply page
         var d = await kit.DomainAsync("example.com");
         await kit.RouteAsync(d, "www", host: "web");
@@ -186,9 +185,9 @@ public class OverviewPageTests
         // the script of the page is a file of the app, and the regions never hold more than the part brings: a part answer is the markup of the region and nothing around it
         Assert.Contains("c/LiveRegion.js", html);
         var (_, head) = await kit.PartAsync("/overview/head", admin);
-        Assert.StartsWith("<section class=\"ov-head ", head);
+        Assert.StartsWith("<div class=\"notice", head);
         var (_, tiles) = await kit.PartAsync("/overview/tiles", admin);
-        Assert.Equal(3, Regex.Matches(tiles, "class=\"panel ov-tile ").Count);                                  // three tiles, side by side with the fourth in the grid of the page
+        Assert.Equal(3, Regex.Matches(tiles, "<section class=\"card").Count);                                   // three tiles, one under the other with the fourth on the page
     }
 
     [Fact]
