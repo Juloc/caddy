@@ -44,6 +44,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
     private RouteList _list = new([], null, 0, false, false, 21);
     private string _q = "", _here = "/routes";
     private string? _filter, _after;
+    private string[] _chosen = [];
     private bool _canWrite;
     private List<TableGroup<RouteNode>> _groups = [];
 
@@ -61,7 +62,8 @@ public sealed class RoutesPage(ReadRoutes read) : Page
         _canWrite = c.Allows("proxy.write");
         _q = (c.Query("q") ?? "").Trim();
         if (_q.Length > 100) _q = _q[..100];
-        _filter = c.Query("f") is "wait" or "login" or "apps" or "home" or "off" or "down" ? c.Query("f") : null;
+        _chosen = [.. c.QueryAll("f").Where(f => f is "wait" or "login" or "apps" or "home" or "off" or "down").Distinct()];
+        _filter = _chosen.Length == 0 ? null : string.Join(',', _chosen);
         _after = c.Query("after");
         _here = c.Here;
         var result = await c.Run(read, new RouteListQuery(_q, _filter, _after));
@@ -206,11 +208,11 @@ public sealed class RoutesPage(ReadRoutes read) : Page
 
     // ---------- the page
 
-    private string Address(string? filter, string? after)
+    private string Address(string? after)
     {
         var parts = new List<string>(3);
         if (_q.Length > 0) parts.Add("q=" + Uri.EscapeDataString(_q));
-        if (filter is not null) parts.Add("f=" + filter);
+        foreach (var f in _chosen) parts.Add("f=" + f);
         if (after is not null) parts.Add("after=" + after);
         return parts.Count == 0 ? "/routes" : "/routes?" + string.Join('&', parts);
     }
@@ -226,14 +228,13 @@ public sealed class RoutesPage(ReadRoutes read) : Page
             return;
         }
         // ONE bar above the table (UI-20): the search and the filters at the left, "Select" on a phone, and at the right end what waits for an apply with its review
-        List<Chip> chips = [new(Address(null, null), "route.filter.all", _filter is null), new(Address("wait", null), "rt.filter.wait", _filter == "wait"), new(Address("login", null), "rt.filter.login", _filter == "login", IconName: Ic.Lock)];
-        if (_list.FromApps > 0 || _filter == "apps") chips.Add(new(Address("apps", null), "rt.filter.apps", _filter == "apps", IconName: "grid"));
-        if (_list.HomeOnly > 0 || _filter == "home") chips.Add(new(Address("home", null), "rt.filter.home", _filter == "home", IconName: "home"));
-        if (_list.Down > 0 || _filter == "down") chips.Add(new(Address("down", null), "rt.filter.down", _filter == "down", IconName: Ic.Alert, Count: _list.Down));
-        chips.Add(new(Address("off", null), "route.filter.off", _filter == "off"));
-        var head = new Both(
-            new Toolbar("rt.search", "/routes") { SearchValue = _q, SearchPlaceholderKey = "rt.search", Keep = _filter is null ? [] : [("f", _filter)] },
-            new Chips("route.filter", [.. chips]));
+        // one field with several choices (a route that fits any of them is shown); a choice that would find nothing for want of such routes is not offered
+        List<Choice> shows = [new("wait", "rt.filter.wait"), new("login", "rt.filter.login")];
+        if (_list.FromApps > 0 || _chosen.Contains("apps")) shows.Add(new("apps", "rt.filter.apps"));
+        if (_list.HomeOnly > 0 || _chosen.Contains("home")) shows.Add(new("home", "rt.filter.home"));
+        if (_list.Down > 0 || _chosen.Contains("down")) shows.Add(new("down", "rt.filter.down"));
+        shows.Add(new("off", "route.filter.off"));
+        var head = new FilterBar("rt.search", "/routes", [FilterItem.Multi("f", "route.filter", [.. shows], _chosen)]) { SearchValue = _q, SearchPlaceholderKey = "rt.search" };
         var filtered = _q.Length > 0 || _filter is not null;
         var here = _here;
         page.Add(new Table<RouteNode>(new TableGroups<RouteNode>(_groups), Columns, "routes.none.title")
@@ -244,10 +245,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
             Key = "routes-3",     // a new key with the new columns: widths a browser kept for the old ones would squeeze the name
             Head = head,
             Status = new TableStatus(RoutesPendingStatusPart.Place(), TextCh: 40),
-            Foot = new Pager(_list.Next is { } next ? Address(_filter, next) : null),
-            // a search or a filter that finds nothing keeps its bar, and says how to get back to all of them
-            KeepHeadWhenEmpty = true,
-            Empty = new EmptyState(Ic.Search, "routes.none.title", "routes.none.text", "/routes", "list.reset", Ic.X),
+            Foot = new Pager(_list.Next is { } next ? Address(next) : null),
             // one "⋯" in every row (and a right click) holds edit and delete (UI-19)
             RowMenu = _canWrite ? new TableMenu<RouteNode>(static n => n.Route!.Id,
                 MenuItem.Link("rt.edit", "/routes/" + TableMenu<RouteNode>.IdMark, Ic.Edit),

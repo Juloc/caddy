@@ -50,7 +50,7 @@ internal static class RouteRows
                  and ($1::text is null or strpos(lower({Host} || r.path_prefix), lower($1)) > 0
                       or strpos(lower(coalesce(r.upstream_host, '') || ':' || coalesce(r.upstream_port::text, '')), lower($1)) > 0
                       or strpos(lower(coalesce(r.redirect_target, '')), lower($1)) > 0)
-                 and ($2::text is null or ($2 = 'login' and r.protected) or ($2 = 'apps' and r.made_by is not null) or ($2 = 'home' and r.home_only) or ($2 = 'off' and (not r.enabled or not d.enabled)) or ($2 = 'wait' and r.id = any($3::uuid[]))))
+                 and ($2::text is null or ('login' = any(string_to_array($2, ',')) and r.protected) or ('apps' = any(string_to_array($2, ',')) and r.made_by is not null) or ('home' = any(string_to_array($2, ',')) and r.home_only) or ('off' = any(string_to_array($2, ',')) and (not r.enabled or not d.enabled)) or r.id = any($3::uuid[])))
         select {Cols}, d.id as d_id, d.name as d_name, d.enabled as d_on, coalesce(cnt.n, 0) as d_n, g.label as made_label,
                (r.id is not null and not r.removal_asked and (r.made_by is null or coalesce(g.enabled, false))) as eligible,
                {CertDaysSql} as cert_days,
@@ -103,10 +103,12 @@ public sealed class ReadRoutes(TargetView targets) : Service<RouteListQuery, Rou
     {
         var q = (c.In.Q ?? "").Trim();
         if (q.Length > 100) q = q[..100];
-        var filter = c.In.Filter is "wait" or "login" or "apps" or "home" or "off" or "down" ? c.In.Filter : null;
+        // one filter or several with a comma between: a route that fits ANY of them is shown
+        string[] chosen = [.. (c.In.Filter ?? "").Split(',').Where(f => f is "wait" or "login" or "apps" or "home" or "off" or "down").Distinct()];
+        var filter = chosen.Length == 0 ? null : string.Join(',', chosen);
         var down = targets.DownIds();   // memory: the routes whose target does not answer (the filter's set and its count)
         var waiting = new HashSet<Guid>();
-        if (filter == "wait")
+        if (chosen.Contains("wait"))
         {
             // what waits is a comparison of the saved routes with the live revision's: all of them are read for it (a second trip, only for this filter)
             var pre = c.Sql.Batch();
@@ -119,8 +121,9 @@ public sealed class ReadRoutes(TargetView targets) : Service<RouteListQuery, Rou
         // a cursor that is not one of ours (a number that is none) is no cursor: the first page, not a failure
         string?[] cursor = Cursor.TryDecode(c.In.After, 6, out var parts) && int.TryParse(parts[1], System.Globalization.CultureInfo.InvariantCulture, out _) && int.TryParse(parts[3], System.Globalization.CultureInfo.InvariantCulture, out _) ? parts : new string?[6];
         var batch = c.Sql.Batch();
-        // the filter "down" is the statement's "ids that are given" filter with the ids of the routes that do not answer
-        var window = batch.Add(RouteRows.Window, RouteRows.ReadRow, q.Length == 0 ? null : q, filter == "down" ? "wait" : filter, (object)(filter == "down" ? down : waiting).ToArray(),
+        // "wait" and "down" are known here, not in the statement: it gets the ids of their routes
+        var given = chosen.Contains("down") ? waiting.Union(down) : waiting;
+        var window = batch.Add(RouteRows.Window, RouteRows.ReadRow, q.Length == 0 ? null : q, filter, (object)given.ToArray(),
             cursor[0], cursor[1] is null ? null : int.Parse(cursor[1]!, System.Globalization.CultureInfo.InvariantCulture), cursor[2], cursor[3] is null ? null : int.Parse(cursor[3]!, System.Globalization.CultureInfo.InvariantCulture), cursor[4], cursor[5], RouteRows.PerPage + 1);
         var meta = batch.Add(RouteRows.Meta, r => (FromApps: r.GetInt32(0), AnyRoute: r.GetBoolean(1), AnyDomain: r.GetBoolean(2), Warn: r.TextOrNull(3), Home: r.GetInt32(4)));
         await batch.RunAsync(c.Ct);
@@ -129,7 +132,7 @@ public sealed class ReadRoutes(TargetView targets) : Service<RouteListQuery, Rou
         var kept = more ? window.Items.Take(RouteRows.PerPage).ToList() : window.Items;
         var next = more ? Cursor.Encode(kept[^1].Cursor) : null;
         // what waits for an apply, per row: the one rule (RoutePending.For) against the twin the route has in the live revision (it came with the rows); for the filter, the set that was read before already holds it
-        bool Waits(RouteRows.Row x) => x.Route is not null && (filter == "wait" ? waiting.Contains(x.Route.Id) : RoutePending.For(x.Route, x.Eligible, x.LiveJson, x.Domain.Id, x.Domain.Name));
+        bool Waits(RouteRows.Row x) => x.Route is not null && (chosen.Contains("wait") ? waiting.Contains(x.Route.Id) : RoutePending.For(x.Route, x.Eligible, x.LiveJson, x.Domain.Id, x.Domain.Name));
         var m = meta.Items[0];
         static string Host(RouteRows.Row x) => x.Route!.Label.Length == 0 ? x.Domain.Name : x.Route.Label + "." + x.Domain.Name;
         var warn = int.TryParse(m.Warn, out var days) ? days : ProxySettingRules.DefaultWarnDays;

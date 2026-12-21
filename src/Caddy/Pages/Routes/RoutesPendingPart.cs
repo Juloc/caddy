@@ -36,11 +36,11 @@ public sealed class RoutesPendingPart(CountPending count) : Part
     {
         public void Write(ref Html h)
         {
-            var text = new Piece((ref Html w) => { if (count > 0) w.Plural("apply.pending", count); else w.T("apply.nothing_waits"); });
+            if (count == 0) return;
+            var text = new Piece((ref Html w) => w.Plural("apply.pending", count));
             // something waits: a notice with its step at the right; nothing waits: one quiet line, no notice (G3)
-            if (count > 0 && canApply) Notice.Warn(new El(Tag.Div, new El(Tag.Div, text).Class("grow"), new LinkButton("/apply", "apply.review", ButtonKind.Primary)).Class("line")).Write(ref h);
-            else if (count > 0) Notice.Warn(text).Write(ref h);
-            else new QuietLine(Ic.CheckCircle, text).Write(ref h);
+            if (canApply) Notice.Warn(new El(Tag.Div, new El(Tag.Div, text).Class("grow"), new LinkButton("/apply", "apply.review", ButtonKind.Primary)).Class("line")).Write(ref h);
+            else Notice.Warn(text).Write(ref h);
         }
     }
 }
@@ -75,8 +75,9 @@ public sealed class RoutesPendingStatusPart(CountPending count) : Part
     {
         public void Write(ref Html h)
         {
-            if (count > 0) h.Plural("apply.pending", count); else h.T("rt.pending.none");
-            if (count > 0 && canApply) { h.Text(" "); new LinkButton("/apply", "rt.review", ButtonKind.Primary).Write(ref h); }
+            if (count == 0) return;     // nothing waits: the bar is for search and filters, it says nothing
+            h.Plural("apply.pending", count);
+            if (canApply) { h.Text(" "); new LinkButton("/apply", "rt.review", ButtonKind.Primary).Write(ref h); }
         }
     }
 }
