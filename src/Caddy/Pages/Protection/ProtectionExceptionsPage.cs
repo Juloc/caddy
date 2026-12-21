@@ -40,12 +40,12 @@ public sealed class ProtectionExceptionsPage(ReadExceptions read, ReadSignIns si
 
     private static void Address(ref Html h, ExRow r)
     {
-        h.Open(Tag.Span); h.Class("mono"u8); h.Class("pr-addr"u8); h.Text(r.Address); h.Close(Tag.Span);
+        new MonoText(r.Address).Write(ref h);
     }
 
     private static void Note(ref Html h, ExRow r)
     {
-        if (r.Ignored) { h.Open(Tag.Span); h.Class("muted"u8); h.T("pr.ex.ignored"); h.Close(Tag.Span); return; }
+        if (r.Ignored) { new Muted("pr.ex.ignored").Write(ref h); return; }
         if (r.Kind == ExRow.List) h.T("pr.ex.list");
         else h.Text(r.Note);
     }
@@ -65,18 +65,17 @@ public sealed class ProtectionExceptionsPage(ReadExceptions read, ReadSignIns si
         var all = gateways.Found.Concat(gateways.Own).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
         var card = new List<IComponent>
         {
-            all.Length == 0 ? new El(Tag.P, new T("pr.gw.none")).Class("muted") : new El(Tag.P, new Text(string.Join(", ", all))).Class("mono"),
-            new El(Tag.P, new T("pr.gw.text")).Class("pr-note"),
+            all.Length == 0 ? new Muted("pr.gw.none") : new MonoText(string.Join(", ", all)),
+            new Muted("pr.gw.text"),
         };
-        if (_canWrite) card.Add(new El(Tag.Div, new LinkButton("/protection/gateways", "pr.gw.edit", ButtonKind.Neutral) { IconName = Ic.Edit }).Class("form-actions"));
-        return new FoldCard("pr.gw.title", [.. card]) { SubKey = all.Length == 0 ? "pr.gw.sub_none" : null, SubText = all.Length == 0 ? null : string.Join(", ", all) };
+        return new FoldCard("pr.gw.title", [.. card]) { Actions = _canWrite ? [new LinkButton("/protection/gateways", "pr.gw.edit", ButtonKind.Neutral) { IconName = Ic.Edit, Mini = true }] : [], SubKey = all.Length == 0 ? "pr.gw.sub_none" : null, SubText = all.Length == 0 ? null : string.Join(", ", all) };
     }
 
     public override void Define(PageBody page)
     {
         ProtectionFrame.Add(page, ProtectionFrame.Exceptions);
         if (_canWrite) { page.Action(new LinkButton("/protection/exceptions/own", "pr.ex.add_own", ButtonKind.Neutral) { IconName = Ic.Plus }); page.Action(new LinkButton("/protection/exceptions/new", "pr.ex.add", ButtonKind.Primary) { IconName = Ic.Plus }); }
-        page.Add(new El(Tag.P, new T("prot.trusted_hint")).Class("pr-note"));
+        page.Add(new Muted("prot.trusted_hint"));
         page.Add(new Table<ExRow>(_rows, [
             new("prot.address", static (ref Html h, ExRow r) => Address(ref h, r)),
             new("pr.col.what", static (ref Html h, ExRow r) => Note(ref h, r)) { OwnLine = true },
@@ -94,11 +93,12 @@ internal sealed class AutoLine : IComponent
 {
     public void Write(ref Html h)
     {
-        h.Open(Tag.P); h.Class("muted"u8); h.Class("pr-auto"u8);
-        h.T("pr.ex.auto_line"); h.Text(" ");
-        string[] keys = ["pr.ex.server", "pr.ex.ddns", "pr.ex.devices"];
-        for (var i = 0; i < keys.Length; i++) { if (i > 0) h.Text(", "); h.T(keys[i]); }
-        h.Close(Tag.P);
+        new Muted(new Markup(static (ref Html w) =>
+        {
+            w.T("pr.ex.auto_line"); w.Text(" ");
+            string[] keys = ["pr.ex.server", "pr.ex.ddns", "pr.ex.devices"];
+            for (var i = 0; i < keys.Length; i++) { if (i > 0) w.Text(", "); w.T(keys[i]); }
+        })).Write(ref h);
     }
 }
 
@@ -118,12 +118,12 @@ public sealed class ExceptionNewPage(AddTrusted add) : Page
     {
         page.Title("pr.ex.add").Back("/protection/exceptions");
         page.Layout("narrow stack");
+        page.Action(new Button("common.save", ButtonKind.Primary) { FormId = "f-1", IconName = Ic.Check });
         page.Add(new Card(null,
             new Form("/protection/exceptions/new",
                 new FormControl("address", "prot.address", Form, ControlKind.Text, 100).Placeholder("pr.address.ph").Raw().Required(),
                 new FormControl("note", "prot.note", Form, ControlKind.Text, 100),
-                new El(Tag.P, new T("prot.trusted_hint")).Class("pr-note"),
-                new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }, new LinkButton("/protection/exceptions", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }).Class("form-actions"))));
+                new Muted("prot.trusted_hint")) { Id = "f-1" }));
     }
 }
 
@@ -143,11 +143,11 @@ public sealed class ExceptionOwnNewPage(AddAllowed add) : Page
     {
         page.Title("pr.ex.own_head").Back("/protection/exceptions");
         page.Layout("narrow stack");
+        page.Action(new Button("common.save", ButtonKind.Primary) { FormId = "f-2", IconName = Ic.Check });
         page.Add(new Card(null,
             new Form("/protection/exceptions/own",
                 new FormControl("address", "prot.address", Form, ControlKind.Text, 60).Placeholder("pr.address.ph").Raw().Required(),
-                new El(Tag.P, new T("pr.ex.own_hint")).Class("pr-note"),
-                new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }, new LinkButton("/protection/exceptions", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }).Class("form-actions"))));
+                new Muted("pr.ex.own_hint")) { Id = "f-2" }));
     }
 }
 

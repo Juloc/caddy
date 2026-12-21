@@ -23,9 +23,7 @@ internal sealed class SignInsSection(SignInsData data, bool canWrite)
 {
     private static void Where(ref Html h, SignInView s)
     {
-        h.Open(Tag.Span); h.Class("pr-addr-cell"u8);
-        h.Open(Tag.Span); h.Class("mono"u8); h.Class("pr-addr"u8); if (s.Host == SignIns.OwnHost) h.T("pr.si.own_host"); else h.Text(s.Host); h.Close(Tag.Span);
-        h.Close(Tag.Span);
+        new MonoText(s.Host == SignIns.OwnHost ? new T("pr.si.own_host") : new Text(s.Host)).Write(ref h);
     }
 
     private static void Hint(ref Html h, SignInView s)
@@ -47,7 +45,7 @@ internal sealed class SignInsSection(SignInsData data, bool canWrite)
 
     public IComponent Section() => new PageSection("signins", "pr.tab.signins",
         canWrite ? new LinkButton("/protection/signins/add", "pr.si.add", ButtonKind.Neutral) { IconName = Ic.Plus } : null,
-        new El(Tag.P, new T("pr.si.note")).Class("pr-note"),
+        new Muted("pr.si.note"),
         new Table<SignInView>(data.Rows, [
             new("prot.address", static (ref Html h, SignInView s) => ProtectionWords.Address(ref h, s.Address, s.Country)),
             new("pr.si.where", static (ref Html h, SignInView s) => Where(ref h, s)) { From = ColumnFrom.M, PhoneHide = true },
@@ -120,11 +118,11 @@ public sealed class SignInAddPage(AddFixedAddress add) : Page
     {
         page.Title("pr.si.add").Back("/protection/exceptions#signins");
         page.Layout("narrow stack");
+        page.Action(new Button("common.save", ButtonKind.Primary) { FormId = "f-1", IconName = Ic.Check });
         page.Add(new Card(null,
             new Form("/protection/signins/add",
                 new FormControl("address", "prot.address", Form, ControlKind.Text, 60).Placeholder("pr.address.ph").Raw().Required(),
                 new FormControl("note", "prot.note", Form, ControlKind.Text, 100),
-                new El(Tag.P, new T("pr.si.fixed_note")).Class("pr-note"),
-                new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }, new LinkButton("/protection/exceptions#signins", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }).Class("form-actions"))));
+                new Muted("pr.si.fixed_note")) { Id = "f-1" }));
     }
 }

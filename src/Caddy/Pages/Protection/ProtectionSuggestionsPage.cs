@@ -41,15 +41,15 @@ internal sealed class SuggestionsSection(SuggestionsData data, bool canWrite)
     private void Buttons(ref Html h, SuggestionView s)
     {
         if (!canWrite || s.Hits.Count == 0) return;
-        h.Open(Tag.A); h.Class("btn"u8); h.Class("sm"u8); h.Set(Attr.Href, BlockAddress(h.Texts, s)); h.T("prot.block"); h.Close(Tag.A);
+        new LinkButton(BlockAddress(h.Texts, s), "prot.block", ButtonKind.Neutral) { Mini = true }.Write(ref h);
     }
 
     public IComponent Section() => data.Items.Count == 0
-        ? new PageSection("suggestions", null, null, new El(Tag.P, new T("pr.sug.none")).Class("muted"))        // nothing to decide: one line, no note, no empty picture
+        ? new PageSection("suggestions", null, null, new Muted("pr.sug.none"))        // nothing to decide: one line, no note, no empty picture
         : Full();
 
     private IComponent Full() => new PageSection("suggestions", "pr.tab.suggest", null,
-        new El(Tag.P, new T("pr.sug.note")).Class("pr-note"),
+        new Muted("pr.sug.note"),
         new Table<SuggestionView>(data.Items, [
             new("prot.address", static (ref Html h, SuggestionView s) => ProtectionWords.Address(ref h, s.Address, s.Country)),
             new("pr.col.rule", static (ref Html h, SuggestionView s) => Rules(ref h, s)) { From = ColumnFrom.M, PhoneHide = true },

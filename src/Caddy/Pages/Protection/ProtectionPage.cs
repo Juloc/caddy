@@ -39,7 +39,7 @@ public sealed class ProtectionPage(ReadBlocksPage read, ReadSuggestions suggest,
 
     private static void From(ref Html h, BlockView b)
     {
-        h.Open(Tag.Span); h.Class("pr-from"u8);
+        h.Open(Tag.Span); h.Class("line"u8);
         if (b.Source == "auto") { Icon.Write(ref h, "shield"); if (b.Rule is not null && h.Texts.Has("pr.name." + b.Rule)) h.T("pr.name." + b.Rule); else h.T("pr.from.rule"); }
         else if (b.Source == "manual") { Icon.Write(ref h, "user"); h.T("pr.from.manual"); }
         else { Icon.Write(ref h, "download"); h.T("prot.source.import"); }
@@ -48,7 +48,7 @@ public sealed class ProtectionPage(ReadBlocksPage read, ReadSuggestions suggest,
 
     private void Ends(ref Html h, BlockView b)
     {
-        h.Open(Tag.Span); h.Class("pr-ends"u8);
+        h.Open(Tag.Span); h.Class("stack"u8); h.Class("s"u8);
         if (ProtectionWords.Forever(b.ExpiresAt)) { h.Open(Tag.Span); h.T("pr.no_end"); h.Close(Tag.Span); h.Close(Tag.Span); return; }
         var left = b.ExpiresAt - _now;
         h.Open(Tag.Span); if (left > TimeSpan.Zero) ProtectionWords.Span(ref h, left); else h.T("pr.ending"); h.Close(Tag.Span);
@@ -60,9 +60,8 @@ public sealed class ProtectionPage(ReadBlocksPage read, ReadSuggestions suggest,
     private void Buttons(ref Html h, BlockView b)
     {
         if (!_canWrite) return;
-        // "Never block again" first, and an invisible place of the same size where a row has none, so "Release" stands in one column in every row
+        // "Never block again" first, for a block the guard made itself
         if (b.Source == "auto") RowAction.Link(ref h, "/protection/blocks/", b.Id, "/never", "prot.never", "shield");
-        else { h.Open(Tag.Span); h.Class("btn"u8); h.Class("sm"u8); h.Class("quiet"u8); h.Class("icon-only"u8); h.Class("pr-act-gap"u8); h.Set(Attr.AriaHidden, "true"); Icon.Write(ref h, "shield"); h.Close(Tag.Span); }
         RowAction.Post(ref h, "/protection/blocks/", b.Id, "/release", "prot.release", "x", RowKind.Main, "go", "1", _here);       // the main action of a block row: it stays beside the row on a phone (an x: the block is taken away; a tick read as "done")
     }
 
@@ -100,7 +99,7 @@ public sealed class ProtectionPage(ReadBlocksPage read, ReadSuggestions suggest,
         new("prot.address", Address),
         new("prot.reason", static (ref Html h, BlockView b) => Why(ref h, b)) { OwnLine = true },
         new("pr.col.from", static (ref Html h, BlockView b) => From(ref h, b)) { From = ColumnFrom.L, PhoneHide = true },
-        new("pr.col.since", static (ref Html h, BlockView b) => { h.Open(Tag.Span); h.Class("muted"u8); h.Ago(b.CreatedAt); h.Close(Tag.Span); }) { From = ColumnFrom.Xl, PhoneHide = true },
+        new("pr.col.since", static (ref Html h, BlockView b) => { var at = b.CreatedAt; new Muted(new Markup((ref Html w) => w.Ago(at))).Write(ref h); }) { From = ColumnFrom.Xl, PhoneHide = true },
         new("pr.col.ends", Ends),
     ];
 }
@@ -110,21 +109,16 @@ internal sealed class LimiterCard(IReadOnlyList<LimiterBlock> items, DateTimeOff
 {
     public void Write(ref Html h)
     {
-        h.Open(Tag.Section); h.Class("panel"u8); h.Class("pr-limiter"u8);
-        h.Open(Tag.Div); h.Class("pr-limiter-head"u8);
-        h.Open(Tag.H3); h.Class("section-title"u8); h.T("pr.limiter_blocks"); h.Close(Tag.H3);
-        if (canWrite) new LinkButton("/protection/reload", "prot.reload", ButtonKind.Quiet) { IconName = Ic.Refresh }.Write(ref h);
-        h.Close(Tag.Div);
-        h.Open(Tag.P); h.Class("pr-note"u8); h.T("pr.limiter_blocks_note"); h.Close(Tag.P);
-        h.Open(Tag.Ul); h.Class("pr-limiter-list"u8);
+        var rows = new List<IComponent>();
         foreach (var l in items)
         {
-            h.Open(Tag.Li);
-            ProtectionWords.Address(ref h, l.Address, l.Country);
-            h.Open(Tag.Span); h.Class("muted"u8); h.T("pr.ends_in"); h.Text(" "); ProtectionWords.Span(ref h, l.Until - now); h.Close(Tag.Span);
-            h.Close(Tag.Li);
+            var address = l.Address; var country = l.Country; var until = l.Until;
+            rows.Add(new Base.Ui.ListRow(null, new Markup((ref Html w) => ProtectionWords.Address(ref w, address, country)), null,
+                new Muted(new Markup((ref Html w) => { w.T("pr.ends_in"); w.Text(" "); ProtectionWords.Span(ref w, until - now); }))));
         }
-        h.Close(Tag.Ul);
-        h.Close(Tag.Section);
+        new Card("pr.limiter_blocks", new Muted("pr.limiter_blocks_note"), new RowList(rows))
+        {
+            Action = canWrite ? new LinkButton("/protection/reload", "prot.reload", ButtonKind.Quiet) { IconName = Ic.Refresh } : null,
+        }.Write(ref h);
     }
 }

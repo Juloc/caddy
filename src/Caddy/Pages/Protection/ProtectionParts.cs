@@ -73,11 +73,9 @@ public sealed class GuardStatePart(ReadGuardState read) : Part
     {
         public void Write(ref Html h)
         {
-            h.Use("p/Protection.css");
-            h.Open(Tag.Div); h.Class("pr-guard"u8); if (live == false || fileError) h.Class("bad"u8);
-            Icon.Write(ref h, live == false || fileError ? Ic.Alert : live == true ? Ic.CheckCircle : Ic.Info);
-            h.Open(Tag.Span); h.T(live == false ? "prot.no_guard" : live == true ? "pr.guard_on" : "pr.guard_unknown"); if (fileError) { h.Text(" "); h.T("prot.file_error"); } h.Close(Tag.Span);
-            h.Close(Tag.Div);
+            var words = new Markup((ref Html w) => { w.T(live == false ? "prot.no_guard" : live == true ? "pr.guard_on" : "pr.guard_unknown"); if (fileError) { w.Text(" "); w.T("prot.file_error"); } });
+            var bad = live == false || fileError;
+            (bad ? Notice.Danger(words) : live == true ? Notice.Ok(words) : Notice.Info(words)).Write(ref h);
         }
     }
 }
