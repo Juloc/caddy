@@ -142,10 +142,16 @@ public sealed class Badge : IComponent
     /// <summary>Straight into the writer, for a cell of a row; the kind as text (the names of 0.x too). Stays: a cell often picks its kind from a value.</summary>
     public static void Write(ref Html h, string textKey, string kind, string? icon = null, bool fixedWidth = false) => Write(ref h, textKey, null, kind, icon, fixedWidth);
 
-    private static void Write(ref Html h, string? textKey, string? text, string kind, string? icon, bool fixedWidth)
+    /// <summary>Straight into the writer, for a cell of a row: a badge with a ready text (data of the page, encoded when written) instead of a text key.</summary>
+    public static void Text(ref Html h, string text, string kind, string? icon = null) => Write(ref h, null, text ?? throw new ArgumentNullException(nameof(text)), kind, icon, false);
+
+    /// <summary>A category badge with a ready text in the soft tint of its colour (<c>cat-soft</c>, no dot); <paramref name="cat"/> is any whole number (taken modulo ten); a guessed category is italic.</summary>
+    public static void CategoryText(ref Html h, string text, int cat, bool guess = false) => Write(ref h, null, text ?? throw new ArgumentNullException(nameof(text)), PartWords.Category(cat), null, false, guess, true);
+
+    private static void Write(ref Html h, string? textKey, string? text, string kind, string? icon, bool fixedWidth, bool guess = false, bool soft = false)
     {
         h.Gap();
-        h.Open(Tag.Span); h.Class("badge"u8); h.Class(ClassOf(kind)); if (fixedWidth) h.Class("fixed"u8);
+        h.Open(Tag.Span); h.Class("badge"u8); h.Class(ClassOf(kind)); if (soft) h.Class("cat-soft"u8); if (fixedWidth) h.Class("fixed"u8); if (guess) h.Class("guess"u8);
         var name = icon ?? IconOf(kind);
         if (!string.IsNullOrEmpty(name)) Icon.Write(ref h, name);
         PartWords.Put(ref h, textKey, text);
@@ -271,12 +277,16 @@ public sealed class Card(string? titleKey, params IComponent[] children) : IComp
     /// <summary>The id of the card, so a link inside the page (<c>#new-link</c>) can lead to it. Written escaped like every value.</summary>
     public string? Id { get; init; }
 
+    /// <summary>Extra data attributes on the card for an app's script (<c>("data-x", "v")</c>; each name must start with <c>data-</c>); values are escaped. Null writes nothing.</summary>
+    public (string Name, string Value)[]? Data { get; init; }
+
     public void Write(ref Html h)
     {
         h.Open(Tag.Section); if (Id is { } id) h.Set(Attr.Id, id); h.Class("card"u8); if (!Flush) h.Class("pad"u8); h.Class(Flush ? "flush"u8 : "stack"u8);
         if (Wide) h.Class("wide"u8);
         if (Tall) h.Class("tall"u8);
         if (Variant is { } v) h.Class(Look.CardClasses[(int)v]);
+        PartWords.Data(ref h, Data);
         if (titleKey is not null)
         {
             if (Action is not null) { h.Open(Tag.Div); h.Class("card-head"u8); }
@@ -471,6 +481,12 @@ public sealed class LinkButton(string href, string labelKey, ButtonKind kind) : 
     /// <summary>The address is a dialog page (a <see cref="DialogCard"/>): with script the link opens that card as a dialog over the page the person is on (<c>DialogHost.js</c>, decision 483); without script it is a page of the shell.</summary>
     public bool Dialog { get; init; }
 
+    /// <summary>Extra data attributes on the link for an app's script (<c>("data-x", "v")</c>; each name must start with <c>data-</c>); values are escaped. Null writes nothing.</summary>
+    public (string Name, string Value)[]? Data { get; init; }
+
+    /// <summary>The <c>rel</c> of the link (<c>next</c> for a "more" link an app's script loads in place), written escaped. Ignored with <see cref="NewTab"/>, which writes its own <c>rel</c>. Null writes nothing.</summary>
+    public string? Rel { get; init; }
+
     /// <summary>Words of the page for the places of the label (<c>{host}</c> in the text), like <see cref="Button.Words"/>; null: the label has none.</summary>
     public (string Name, string Value)[]? Words { get; init; }
 
@@ -481,6 +497,8 @@ public sealed class LinkButton(string href, string labelKey, ButtonKind kind) : 
     internal void WriteSlot(ref Html h, bool iconOnly, string? extra, bool slot = false)
     {
         h.Open(Tag.A); if (Id is not null) h.Set(Attr.Id, Id); ButtonLook.Classes(ref h, kind, iconOnly, Wide); if (extra is not null) h.Class(extra); if (Mini) h.Class("sm"u8); if (NativeApp) h.SetHandBack(Attr.Href, href); else h.Set(Attr.Href, href); if (NewTab) h.NewTab();
+        if (Rel is { } rel && !NewTab) h.Set(Attr.Rel, rel);
+        PartWords.Data(ref h, Data);
         if (Dialog) { h.Use("c/DialogHost.js"); h.Flag(Attr.DataDialog); }
         ButtonLook.Content(ref h, labelKey, IconName, iconOnly);
         ButtonLook.Inside(ref h, labelKey, IconName, iconOnly, Words, slot);

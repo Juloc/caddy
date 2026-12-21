@@ -183,6 +183,17 @@ internal static partial class CatalogueExamples
         // end
     }
 
+    [Example("Forms", "Code field", "ControlKind.Code (decision 840) is a multi-line field for code, a config file or a command: a textarea like Multiline, in the fixed-width face, 8 rows, with spellcheck, autocapitalize, autocorrect and autocomplete off and no soft wrapping (the field scrolls sideways, so a line stays a line).", typeof(ControlKind))]
+    private static IComponent CodeFieldExample()
+    {
+        // show
+        var state = FormState.Empty;
+        return new Form(Here,
+            new FormControl("conf", "catalog.field.code", state, ControlKind.Code, start: "server {\n    listen 8080;\n}").Hint("catalog.field.code_hint"),
+            Button.Primary("common.save"));
+        // end
+    }
+
     [Example("Forms", "Field, help and button in one line", "A form with Layout = \"line\": the field takes the room and its button is exactly as high, top and bottom level (UI-RULES D7). The example goes into the placeholder; a longer explanation is not a line under the field but the (i) beside it, whose text opens as a popover (InfoTip; also without script).", typeof(InfoTip))]
     private static IComponent LineFormExample()
     {

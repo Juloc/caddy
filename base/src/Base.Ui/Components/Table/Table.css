@@ -5,6 +5,9 @@
 /* A table with script (Table.js): a click anywhere on a row opens its link, and rows can be chosen together. <b-table> is the panel itself (class panel table-panel), so it adds no box.
  * What exists only with script shows through (scripting: enabled) from the first paint and holds its room (SHELL-02); without script every row has its check box and the actions stand under the table. */
 b-table { display: block; }
+/* the notice "list changed" of a live table (decision 838): written hidden, Table.js shows it; one line in the card, above the rows */
+.t-changed { padding: var(--s2) var(--s4); font-size: var(--text-s); color: var(--text-2); border-bottom: 1px solid var(--hair); }
+.t-changed a { font-weight: 600; }
 /* defaults first (without script), then what script changes: a later rule of the same weight wins, so the order matters */
 .bulk-tools { display: none; }
 .bulk-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s2); padding: var(--s3) var(--s4); border-top: 1px solid var(--hair); }

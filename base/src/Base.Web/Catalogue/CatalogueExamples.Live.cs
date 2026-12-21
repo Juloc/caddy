@@ -151,6 +151,7 @@ internal static partial class CatalogueExamples
                 h.Text(Money(sum));
             },
             Link = static (ref Html h, Spend r) => h.SetUrl(Attr.Href, "/base/catalog?spend=", r.Id),
+            Dense = true, Columns = [new("catalog.live.days.label", static (ref Html h, Spend r) => h.Text(r.Day.DayOfWeek.ToString()[..3]), DayColumnWidth.Narrow)],      // from 1100 px: one line per row, the column before the amount
             Today = Today,
             Earlier = new DayMore("/base/catalog/days", Part: "/base/catalog/days"),
             Selectable = static r => r.Place != "Landlord",      // the rent is only expected: a line with a link and no box
@@ -248,6 +249,7 @@ internal sealed class CatalogueDaysPart : Part
         return new DayList<(DateOnly Day, string Name, decimal Amount)>(rows, static r => r.Day, "catalog.live.days.label", static (ref Html h, (DateOnly Day, string Name, decimal Amount) r) => h.Text(r.Name))
         {
             Amount = static (ref Html h, (DateOnly Day, string Name, decimal Amount) r) => h.Text(r.Amount.ToString("0.00", CultureInfo.InvariantCulture)),
+            Dense = true, Columns = [new("catalog.live.days.label", static (ref Html h, (DateOnly Day, string Name, decimal Amount) r) => h.Text(r.Day.DayOfWeek.ToString()[..3]), DayColumnWidth.Narrow)],
             Today = CatalogueExamples.Today,
             Fragment = true,
         };

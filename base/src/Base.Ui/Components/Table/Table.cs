@@ -179,7 +179,42 @@ public readonly record struct Column<TRow>(string HeaderKey, Cell<TRow> Write)
 /// The live stream of a table (decision 446, from the Docker app; the owner's choice for its lists: values change, ticks, search, sort, open groups and the scroll stay). <paramref name="Stream"/> is the app's stream address (the same as a
 /// <see cref="LiveRegion"/> or <see cref="LiveFeed"/> of the page: one connection per address); <paramref name="Id"/> names a row (written as <c>data-id</c>). The server sends <c>LiveHub.PublishCell(topic, row, col, text, state)</c>.
 /// </summary>
-public sealed record TableLive<TRow>(string Stream, Func<TRow, string> Id);
+public sealed record TableLive<TRow>(string Stream, Func<TRow, string> Id)
+{
+    /// <summary>The address of the "Show" link of the list-changed notice (decision 838); null: the current address, so the link reloads this page.</summary>
+    public string? Reload { get; init; }
+
+    /// <summary>
+    /// The ids of the whole list this table is a part of, before paging, search and filter (decision 838). The page writes <see cref="TableRows.Mark"/> of them as <c>data-rows</c> of the notice, and the server publishes the mark of the same list
+    /// with <c>LiveHub.PublishRows</c>; publish with the same list the page counts. Null: the ids of the rows given to the table.
+    /// </summary>
+    public IEnumerable<string>? AllIds { get; init; }
+}
+
+/// <summary>
+/// The mark of a set of row ids (decision 838): 16 hex characters of SHA-256 over the sorted, distinct ids, each written as its length in bytes (4 bytes) and its UTF-8 bytes, so ["a","bc"] and ["ab","c"] differ, the order does not matter, a
+/// repeated id counts once, and an empty list has a mark too. The page and the stream carry only this mark, never an id.
+/// </summary>
+public static class TableRows
+{
+    public static string Mark(IEnumerable<string> ids)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        var sorted = ids.Distinct(StringComparer.Ordinal).OrderBy(static x => x, StringComparer.Ordinal).ToArray();
+        using var sha = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        Span<byte> len = stackalloc byte[4];
+        foreach (var id in sorted)
+        {
+            var bytes = System.Text.Encoding.UTF8.GetBytes(id);
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(len, bytes.Length);
+            sha.AppendData(len); sha.AppendData(bytes);
+        }
+        return Convert.ToHexStringLower(sha.GetHashAndReset().AsSpan(0, 8));
+    }
+
+    /// <summary>True for a mark as <see cref="Mark"/> writes it: 16 lower-case hex characters.</summary>
+    public static bool IsMark(string? value) => value is { Length: 16 } && value.All(static c => c is (>= '0' and <= '9') or (>= 'a' and <= 'f'));
+}
 
 /// <summary>Writes a piece of a group's head (the buttons at its right: add, a menu) straight into the writer.</summary>
 public delegate void GroupCell(ref Html h);
@@ -414,6 +449,14 @@ public sealed class Table<TRow> : IComponent
             h.Open(Tag.Button); h.Class("btn"u8); h.Class("sm"u8); h.Set(Attr.Type, "button"); h.Set(Attr.AriaPressed, "false"); h.Flag(DataSelect); h.T("table.select"); h.Close(Tag.Button);
             h.Close(Tag.Div);
         }
+        if (Live is not null)
+        {
+            // decision 838: the notice that the set of rows changed; written hidden, the script of the table shows it when the event "rows" carries another mark than data-rows; a plain link, so it works as a reload
+            h.Open(Tag.Div); h.Class("t-changed"u8); h.Set(Attr.Role, "status"); h.Set(Attr.AriaLive, "polite"); h.Set(DataRows, TableRows.Mark(Live.AllIds ?? (_groups is null ? _rows : _groups.SelectMany(static g => g.Rows)).Select(Live.Id))); h.Flag(Attr.Hidden);
+            h.Open(Tag.Span); h.T("table.changed"); h.Close(Tag.Span); h.Text(" ");
+            h.Open(Tag.A); h.Set(Attr.Href, Live.Reload ?? ""); h.T("table.changed_show"); h.Close(Tag.A);
+            h.Close(Tag.Div);
+        }
         h.Open(Tag.Div); h.Class("table-wrap"u8);
         h.Open(Tag.Table); h.Class("table"u8); h.Class("rich"u8);
         if (LabelKey is not null) h.AttrT(Attr.AriaLabel, LabelKey);
@@ -530,7 +573,7 @@ public sealed class Table<TRow> : IComponent
         h.Close(Tag.Div);
     }
 
-    private static readonly Attr AriaSort = Attr.Of("aria-sort"), DataKey = Attr.Data("key"), DataResize = Attr.Data("resize"), DataPanel = Attr.UrlOf("data-panel"), DataId = Attr.Data("id"), DataCols = Attr.Data("cols"), DataCol = Attr.Data("col"), DataLive = Attr.Data("live"), DataStream = Attr.UrlOf("data-stream");
+    private static readonly Attr AriaSort = Attr.Of("aria-sort"), DataKey = Attr.Data("key"), DataResize = Attr.Data("resize"), DataPanel = Attr.UrlOf("data-panel"), DataId = Attr.Data("id"), DataCols = Attr.Data("cols"), DataCol = Attr.Data("col"), DataLive = Attr.Data("live"), DataRows = Attr.Data("rows"), DataStream = Attr.UrlOf("data-stream");
 
     private static string SortHref(TableSort sort, string key, string dir) =>
         sort.Base + (sort.Base.Contains('?') ? "&" : "?") + TableSort.SortField + "=" + key + "&" + TableSort.DirField + "=" + dir;

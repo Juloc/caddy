@@ -82,8 +82,11 @@ public sealed class Form(string action, params IComponent[] children) : ICompone
     }
 }
 
-/// <summary>The kind of control of a <see cref="FormControl"/>.</summary>
-public enum ControlKind { Text, Multiline, Password, Number, Date, Search, Month, Time }
+/// <summary>
+/// The kind of control of a <see cref="FormControl"/>. <c>Code</c> (decision 840) is a multi-line field for code, a config file or a command: a textarea like <c>Multiline</c> in the fixed-width face (<c>mono</c>),
+/// 8 rows, with the browser's helpers off (spellcheck, autocapitalize, autocorrect, autocomplete) and no soft wrapping (<c>wrap="off"</c>, the field scrolls sideways). New kinds are appended so the numbers stay.
+/// </summary>
+public enum ControlKind { Text, Multiline, Password, Number, Date, Search, Month, Time, Code }
 
 /// <summary>
 /// A field of a form, named FormControl because the rule test of the error codes reads every call of a method ending in Field as an error code: the label ABOVE its control (FORM-01), the control, a hint line and under it the error in words (FORM-02). The value is what the person entered when the
@@ -217,9 +220,17 @@ public sealed class FormControl : IComponent
         FieldFrame.Begin(ref h, error);
         h.Open(Tag.Label); if (_labelHidden) h.Class("sr-only"u8); h.Set(Attr.For, _id); h.T(_labelKey); h.Close(Tag.Label);
         var focus = _autofocus || (error is not null && _state.ClaimFocus());
-        if (_kind == ControlKind.Multiline)
+        if (_kind is ControlKind.Multiline or ControlKind.Code)
         {
-            h.Open(Tag.Textarea); h.Class("textarea"u8); h.Set(Attr.Id, _id); h.Set(Attr.NameOf, _name); h.Set(Attr.Rows, "4");
+            var code = _kind == ControlKind.Code;
+            h.Open(Tag.Textarea); h.Class("textarea"u8); if (code) h.Class("mono"u8); h.Set(Attr.Id, _id); h.Set(Attr.NameOf, _name); h.Set(Attr.Rows, code ? "8" : "4");
+            if (code)
+            {
+                // the helpers of the browser change code (quotes, capitals, words): off; one line stays one line (wrap off)
+                if (!_raw) { h.Set(Attr.Autocapitalize, "off"); h.Set(Attr.Spellcheck, "false"); }
+                h.Set(Attr.Autocorrect, "off"); h.Set(Attr.Wrap, "off");
+                if (_autocomplete is null) h.Set(Attr.Autocomplete, "off");
+            }
             Common(ref h, error, focus);
             h.Text("\n"); // a browser drops the first line break of a textarea, so one is written that it may drop
             h.Text(value);

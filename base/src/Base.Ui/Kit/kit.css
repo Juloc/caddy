@@ -474,8 +474,8 @@ b-speak { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(-
 .card .list, .list.lines { gap: 0; }
 .row-end { display: flex; align-items: center; gap: var(--s1); flex: none; color: var(--text-2); }
 /* a row of a settings card: its text wraps instead of being cut, and where the button leaves too little room it moves to a line of its own */
-.row.wrap { flex-wrap: wrap; }
-.row.wrap .g { flex-basis: 10rem; }
+.row.wrap:not(:has(> .row-end)) { flex-wrap: wrap; }     /* a row with an end (an amount) stays in one line: its text shrinks and wraps instead */
+.row.wrap:not(:has(> .row-end)) .g { flex-basis: 10rem; }
 .row.wrap .rn, .row.wrap .rm { white-space: normal; overflow-wrap: break-word; }
 .row.wrap > .btn { margin-left: auto; }
 .row.wrap > .row-end { flex-wrap: wrap; justify-content: flex-end; max-width: 100%; margin-left: auto; }     /* its buttons wrap too when there are more than the row holds (0.5.1) */
@@ -526,7 +526,7 @@ html:has(.sheet.blocking[open]) { overflow: hidden; }
 .sheet-foot .btn-split > .split-more { flex: none; padding: 0; }
 /* the phone (0.4.7, the owner's wish): the start-side buttons keep symbol and name and stand side by side in a row of their own above cancel and the main action */
 @media (max-width: 599px) {
-  .sheet-foot-start .btn { flex: 1 1 0; min-width: 0; }
+  .sheet-foot-start .btn { flex: 1 1 auto; min-width: 0; }
 }
 .sheet-foot-start { display: flex; align-items: center; gap: var(--s2); }
 /* it wraps: a third button (a secondary step with its own address) goes to a second row on a phone instead of widening the page */
@@ -835,16 +835,20 @@ a.chip.danger:hover { background: color-mix(in oklab, var(--danger-soft) 88%, va
 .fold-head { display: flex; align-items: center; gap: var(--s2); padding-right: var(--s3); }
 /* the chevron stands before the name (0.4.7): right while closed, down while open, as the fold button of a table row */
 .fold-toggle { display: flex; align-items: center; flex: 1 1 auto; gap: var(--s3); min-width: 0; min-height: 64px; padding: var(--s2) var(--s2) var(--s2) var(--s3); border: 0; background: none; color: var(--text); text-align: left; cursor: pointer; }
-.fold-text { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; }
+.fold-text { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
 .fold-text b { font: 700 var(--text-m)/1.3 var(--font); }
 .fold-text span { font-size: var(--text-xs); color: var(--text-2); }
 .fold-toggle > .fold-chevron { flex: none; width: 20px; height: 20px; color: var(--text-2); transform: rotate(-90deg); transition: transform var(--dur) var(--ease); }
 .fold-toggle[aria-expanded="true"] > .fold-chevron { transform: none; }
 .fold-toggle:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; border-radius: calc(22px * var(--r-k)); }
-.fold-values { flex: 0 1 auto; max-width: 50%; margin-left: auto; text-align: right; font-size: var(--text-s); font-variant-numeric: tabular-nums; color: var(--text-2); overflow-wrap: anywhere; }
-.fold-card > summary.fold-toggle.has-values { flex-wrap: wrap; }     /* only a head with figures may wrap them under the name */
-@media (max-width: 599px) { .fold-values { flex: 1 0 100%; max-width: none; margin-left: 0; padding-left: var(--s6); text-align: left; } }     /* on a phone the figures take a line under the name instead of squeezing it */
+.fold-values { flex: 0 0 auto; white-space: nowrap; margin-left: auto; text-align: right; font-size: var(--text-s); font-variant-numeric: tabular-nums; color: var(--text-2); }
 .fold-extra { display: flex; align-items: center; gap: var(--s2); flex: none; }
+@media (max-width: 599px) {     /* on a phone the head is two rows: chevron, lead, name and actions, then the sums on a line of their own at the right */
+  .fold-toggle { gap: var(--s2); flex-wrap: wrap; row-gap: var(--s1); }
+  .fold-text { flex: 1 1 0; overflow-wrap: normal; word-break: normal; }
+  .fold-extra { order: 2; }
+  .fold-values { order: 3; flex: 1 0 100%; white-space: normal; max-width: none; margin-left: 0; text-align: right; }
+}
 .fold-body { padding: var(--s3) var(--s4) var(--s4); background: var(--surface-1); border-top: 1px solid var(--hair); }
 
 /* timeline */
@@ -938,7 +942,7 @@ a.chip.danger:hover { background: color-mix(in oklab, var(--danger-soft) 88%, va
 /* the name takes all the room the controls leave and is cut with an ellipsis; the fold button, the count, the page's buttons, the menu and the switch never shrink or leave the row (found by caddy, CODE-07) */
 .t-ghead > * { flex: none; }
 .t-ghead > .t-gname { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.t-ghead > .grow { flex: 1 1 0; min-width: 0; }
+.t-ghead > .grow { flex: 1 1 auto; min-width: 0; }
 .t-gname { font: 700 var(--text-m)/1.2 var(--font); }
 .t-gcount { margin-left: 2px; font: 600 var(--text-xs)/1 var(--font); color: var(--text-2); }
 .t-name { display: flex; align-items: center; min-height: 50px; }
@@ -1676,6 +1680,31 @@ a.day-row:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 
 /* an action bar that holds nothing but the select button is of no use without script */
 /* rows without a day: the label is a quiet word, there is no date to be "today" */
 .day.undated .day-label { color: var(--text-2); }
+
+/* dense on a wide screen (DayList.Dense): from 1100 px the days are ONE card, a day head is slim and a row is one line: mark, title, sub, the extra columns (fixed widths, so they line up), the amount at the end.
+ * Below that the extra cells are not shown. The columns are fixed classes (dc-n, dc-m, dc-w), no style attribute. */
+.day-dense .day-col { display: none; }
+@media (min-width: 1100px) {
+  .day-dense .day-days { gap: 0; background: var(--surface); border-radius: var(--r-card); box-shadow: var(--sh); overflow: clip; }
+  .day-dense .day { background: none; box-shadow: none; border-radius: 0; }
+  .day-dense .day-head { min-height: 32px; padding: var(--s1) var(--s4); background: var(--surface-1); }
+  .day-dense .day-rows { padding: 0; }
+  .day-dense .day-item + .day-item::before { left: var(--s4); right: var(--s4); }
+  .day-dense .day-row { gap: var(--s3); min-height: 40px; padding: var(--s1) var(--s4); }
+  .day-dense .day-lead.has-mark { width: 28px; height: 28px; }
+  .day-dense .day-lead .avatar.av-row { width: 28px; height: 28px; font-size: var(--text-xs); }
+  .day-dense .day-lead .avatar.av-row .icon { width: 16px; height: 16px; }
+  .day-dense .day-text { display: contents; }
+  .day-dense .day-title { flex: 1.1 1 0; min-width: 0; }
+  .day-dense .day-sub { flex: 1.6 1 0; min-width: 0; }
+  .day-dense .day-sub-low { display: none; }
+  .day-dense .day-col { display: flex; align-items: center; flex: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font-size: var(--text-s); }
+  .day-dense .day-col > .badge { display: block; min-width: 0; max-width: 100%; line-height: 24px; overflow: hidden; text-overflow: ellipsis; }     /* a long name ends in an ellipsis, the pill stays whole */
+  .day-dense .day-col.dc-n { width: 6em; }
+  .day-dense .day-col.dc-m { width: 7.5em; }
+  .day-dense .day-col.dc-w { width: 10em; }
+  .day-dense .day-amount { width: 8.5em; display: flex; justify-content: flex-end; }
+}
 /* ---- part: Components/Deferred/Deferred.css ---- */
 
 
@@ -2365,6 +2394,9 @@ form:has(:checked[data-on~="p"]) [data-unless~="p"] { display: none; }
 /* A table with script (Table.js): a click anywhere on a row opens its link, and rows can be chosen together. <b-table> is the panel itself (class panel table-panel), so it adds no box.
  * What exists only with script shows through (scripting: enabled) from the first paint and holds its room (SHELL-02); without script every row has its check box and the actions stand under the table. */
 b-table { display: block; }
+/* the notice "list changed" of a live table (decision 838): written hidden, Table.js shows it; one line in the card, above the rows */
+.t-changed { padding: var(--s2) var(--s4); font-size: var(--text-s); color: var(--text-2); border-bottom: 1px solid var(--hair); }
+.t-changed a { font-weight: 600; }
 /* defaults first (without script), then what script changes: a later rule of the same weight wins, so the order matters */
 .bulk-tools { display: none; }
 .bulk-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s2); padding: var(--s3) var(--s4); border-top: 1px solid var(--hair); }
@@ -5216,6 +5248,22 @@ a.chip.ok:hover { background: color-mix(in oklab, var(--ok-soft) 88%, var(--on-o
 .badge.danger, .badge.countdown.danger { color: var(--on-danger-soft); }
 .t-sub-m .badge.danger { background-color: transparent; color: var(--on-danger-soft); }
 .badge.info { background: var(--info-soft); color: var(--on-info-soft); }
+/* ---- part: Components/Badge/QuietMark.css ---- */
+/* QuietMark: a small mark in the quiet text colour, no pill; cut with an ellipsis when the column is narrow. A guessed category badge is italic. */
+.quiet-mark { display: inline-block; max-width: 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; color: var(--text-2); font-size: var(--text-s); }
+.badge.guess { font-style: italic; }
+/* ---- part: Components/Money/Money.css ---- */
+/* Money: an amount an app has formatted. Tokens only. */
+.money { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.money.in { color: var(--income); font-weight: 600; }
+.money.zero { color: var(--text-2); }
+.money-sub { display: block; text-align: end; }
+
+/* ---- part: Components/Money/DayEndAmount.css ---- */
+/* DayEndAmount: the balance at the end of a day. Tokens only. */
+.day-end-amount { display: inline-flex; align-items: center; gap: var(--s1); font-weight: 500; }
+.day-end-amount.expected, .day-end-amount.expected .money { color: var(--text-2); font-weight: 400; }
+.day-end-amount-alert { display: inline-flex; color: var(--warn); }
 /* ---- part: Components/Tabs/Tabs.css ---- */
 /* Tabs.Wrap: the tabs wrap onto a second line on a phone instead of swiping sideways; a tab is as wide as its words, never wider than the row. Structure only, no colour or size. */
 .tabbar.wraps { flex-wrap: wrap; overflow: visible; min-width: 0; }
@@ -5409,6 +5457,27 @@ a.gal-item:hover .gal-cap { text-decoration: underline; }
 /* in a row (the head of an item) the field keeps its place at the right, as a badge does: the text column gives way and wraps its words */
 .row.wrap:has(> .head-field) { flex-wrap: nowrap; }
 .row.wrap:has(> .head-field) > .g { flex: 1 1 0; min-width: 0; }
+/* ---- part: Components/WidgetGrid/WidgetGrid.css ---- */
+/* WidgetGrid: the widgets of a start page, one column on a phone, two from 900 px; Span 2 spans both; an item that wrote nothing takes no room */
+.widget-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); align-items: start; }
+.widget-grid-item { min-width: 0; }
+.widget-grid-item:empty { display: none; }
+@media (min-width: 900px) {
+  .widget-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .widget-grid-item.w2 { grid-column: 1 / -1; }
+}
+/* ---- part: Components/MoreLink/MoreLink.css ---- */
+/* MoreLink: a quiet small link with a trailing icon under a widget. Tokens only. */
+.more-link { margin: var(--s2) 0 0; }
+.more-link a { display: inline-flex; align-items: center; gap: var(--s1); font: 600 var(--text-s) var(--font); color: var(--text-2); text-decoration: none; }
+.more-link a:hover { color: var(--text); }
+.more-link .icon { width: 1.1em; height: 1.1em; }
+/* ArrowLink: an inline underlined link with an arrow inside a sentence */
+.arrow-link { display: inline-flex; align-items: center; gap: 2px; font-weight: 600; color: var(--accent-text, inherit); text-decoration: underline; text-underline-offset: 2px; }
+.arrow-link .icon { width: 1em; height: 1em; }
+/* ---- part: Components/DayList/DayLead.css ---- */
+/* DayLead: a short day label at the start of a row, a fixed least width so the texts after it line up */
+.day-word { display: inline-block; min-width: 2.6rem; font-size: 12px; color: var(--text-2); }
 /* ---- part: Components/FormRange/FormRange.css ---- */
 /* FormRange: a range with two ends ("meter look", owner 20 Dec): a set-in groove, the chosen span filled in the accent colour, two white raised knobs, and under it two number fields "From" and "To".
    The groove is written by the server in a slot of 44 px (the height of a finger), so FormRange.js only paints into it: the fill and the knobs are absolute, nothing moves when the script starts.
