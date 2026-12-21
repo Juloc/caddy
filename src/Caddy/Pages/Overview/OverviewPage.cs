@@ -36,12 +36,14 @@ public sealed class OverviewPage(ReadOverview overview, ReadTodayNumbers today, 
     public override void Define(PageBody page)
     {
         page.Title("nav.overview");
-        page.Action(new LinkButton("/routes/history", "ov.recent.all", ButtonKind.Quiet));     // the whole history belongs to the page's head, not loose under the cards (UI-24)
+        page.Add(new ActionBar(null, null, new LinkButton("/routes/history", "ov.recent.all", ButtonKind.Quiet) { IconName = Ic.Clock }));     // the whole history belongs to the page's head, not loose under the cards (UI-24)
         // ONE stream for the page: the three regions and the feed all name CaddyLive.OverviewPath, and the base opens one connection for that address
         page.Add(new El(Tag.Div,
             new LiveRegion(OverviewHead.Region, "/overview/head", CaddyLive.OverviewPath, _head is { } view ? new OverviewHead(view, _canApply, _down) : new Deferred("/overview/head", 80, 120)),
-            new LiveRegion(RequestsTile.Region, "/overview/requests", CaddyLive.OverviewPath, new RequestsTile(_today)),
-            new LiveRegion(DataTiles.Region, "/overview/tiles", CaddyLive.OverviewPath, new DataTiles(_data)),
+            // the four tiles stand two by two on a computer, one under the other on a phone (a region takes no box of its own, so the cards are the grid's cells)
+            new El(Tag.Div,
+                new LiveRegion(RequestsTile.Region, "/overview/requests", CaddyLive.OverviewPath, new RequestsTile(_today)),
+                new LiveRegion(DataTiles.Region, "/overview/tiles", CaddyLive.OverviewPath, new DataTiles(_data))).Class("page").Class("columns"),
             new RecentChanges(_data.Recent)).Class("stack").Class("l"));
     }
 }

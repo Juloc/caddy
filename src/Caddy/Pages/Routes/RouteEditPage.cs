@@ -64,7 +64,7 @@ public sealed class RouteEditPage(ReadRouteForm read, ReadRouteFacts factsRead, 
             var host = r.Label.Length == 0 ? domain : r.Label + "." + domain;
             var node = new RouteNode(r.PathPrefix == "/" ? "host" : "path", new RouteDomain(r.DomainId, domain, true, 0), r.Label, r, null, false, null);
             h.Open(Tag.Div); h.Class("stack"u8);
-            new Notice("", new Say("rt.app.note", ("name", route.MadeByLabel ?? ""))).Write(ref h);
+            new Muted(new Say("rt.app.note", ("name", route.MadeByLabel ?? ""))).Write(ref h);
             new Base.Ui.Facts(
                 ("rt.col.host", new MonoText(r.PathPrefix != "/" ? host + r.PathPrefix : host)),
                 ("rt.col.target", new TargetText(node)),

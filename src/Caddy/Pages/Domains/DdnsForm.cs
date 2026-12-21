@@ -33,7 +33,11 @@ internal static class DdnsForm
         left.Add(new FormSwitch("keepOnMyAddress", "dd.keep", state, keep, "dd.keep.hint"));
         List<IComponent> right = [new El(Tag.H3, new T("dd.first")).Class("section-title")];
         if (look is not null)
-            right.Add(new Notice(look.Action is "create" or "keep" or "change" ? "info" : "warn", new Say("ddns.first." + look.Action, ("address", look.Address ?? ""), ("existing", look.Existing ?? ""))));
+            {
+            // what is found is said quietly; only a state that needs the person's care is a notice
+            var found = new Say("ddns.first." + look.Action, ("address", look.Address ?? ""), ("existing", look.Existing ?? ""));
+            if (look.Action is "create" or "keep" or "change") right.Add(new Muted(found)); else right.Add(Notice.Warn(found));
+        }
         else right.Add(new Muted(existing is null ? "dd.first.ask" : "dd.first.edit"));
         if (look?.Detail is { } detail) right.Add(new Muted(new Text(detail)));
         right.Add(new Muted("ddns.hint"));

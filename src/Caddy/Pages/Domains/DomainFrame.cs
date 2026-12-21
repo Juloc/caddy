@@ -7,11 +7,15 @@ namespace Caddy.Pages;
 /// <summary>What the page of a domain shows at its top: the heading (the name, the way back, one "Edit" that never changes) and the facts under it (provider, proof and plan, the certificate that runs out first, the extra wildcards, the routes, the DDNS address). The rest of the page is sections (user test C11).</summary>
 internal static class DomainFrame
 {
-    public static void Add(PageBody page, DomainHead head, bool canEdit)
+    public static void Add(PageBody page, DomainHead head, bool canEdit, params IComponent[] more)
     {
         var id = head.Domain.Id;
-        page.TitleOf(head.Domain.Name).Back("/domains").Layout("stack cx-title");
-        if (canEdit) page.Action(new LinkButton($"/domains/{id}/edit", "dp.edit", ButtonKind.Tonal) { IconName = Ic.Edit, IconOnly = true });
+        page.TitleOf(head.Domain.Name).Back("/domains").Layout("stack l");
+        // all actions of the page in ONE bar: the one main step (Edit), then the others
+        List<IComponent> actions = [];
+        if (canEdit) actions.Add(new LinkButton($"/domains/{id}/edit", "dp.edit", ButtonKind.Primary) { IconName = Ic.Edit });
+        actions.AddRange(more);
+        if (actions.Count > 0) page.Add(new ActionBar(null, null, [.. actions]));
         page.Add(new DomainFacts(head));
     }
 }

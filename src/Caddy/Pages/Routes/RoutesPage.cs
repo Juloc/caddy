@@ -39,7 +39,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
     // UI-17, UI-18: every important property of a route is a column with text: the name, the target, who may reach it, where it came from, the certificate and the state (a tag with icon and word).
     private static readonly Column<RouteNode>[] Columns =
     [
-        new("rt.col.host", static (ref Html h, RouteNode n) => Host(ref h, n)) { Link = static (ref Html h, RouteNode n) => EditLink(ref h, n) },
+        new("rt.col.host", static (ref Html h, RouteNode n) => Host(ref h, n)) { Link = static (ref Html h, RouteNode n) => EditLink(ref h, n), Wrap = true },
         new("rt.col.health", static (ref Html h, RouteNode n) => Health.Write(ref h, n.Target, h.Context.Now, false)) { Width = ColumnWidth.Medium, From = ColumnFrom.M, State = true },
         new("rt.col.target", static (ref Html h, RouteNode n) => Target(ref h, n)) { Width = ColumnWidth.Medium },
         new("rt.col.state", static (ref Html h, RouteNode n) => ListState(ref h, n)) { State = true, From = ColumnFrom.L },
@@ -104,9 +104,14 @@ public sealed class RoutesPage(ReadRoutes read) : Page
     private static void Host(ref Html h, RouteNode n)
     {
         var r = n.Route!;
-        Icon.Write(ref h, KindIcon(r.Kind)); h.Text(" ");
+        // the icon and the name are one line; a long name wraps beside the icon, not under it
+        h.Open(Tag.Span); h.Class("line"u8);
+        Icon.Write(ref h, KindIcon(r.Kind));
+        h.Open(Tag.Span);
         h.Open(Tag.Strong); h.Text(n.Host); h.Close(Tag.Strong);
         if (r.PathPrefix != "/") { h.Text(" "); new MonoText(r.PathPrefix).Write(ref h); }
+        h.Close(Tag.Span);
+        h.Close(Tag.Span);
     }
 
     internal static string KindIcon(string kind) => kind switch { RouteKinds.Proxy => "bolt", RouteKinds.Redirect => "external", RouteKinds.Answer => "file", _ => "sliders" };
@@ -182,7 +187,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
     public override void Define(PageBody page)
     {
         page.Title("nav.routes");
-        if (_canWrite && _list.AnyDomain) page.Action(new LinkButton("/routes/new", "route.new", ButtonKind.Primary) { IconName = Ic.Plus });
+        if (_canWrite && _list.AnyDomain) page.Add(new ActionBar(null, null, new LinkButton("/routes/new", "route.new", ButtonKind.Primary) { IconName = Ic.Plus }));
         page.Add(new Tabs("rt.tabs", new NavLink("/routes", "nav.routes", true), new NavLink("/routes/history", "rt.history")));
         if (!_list.AnyDomain && _q.Length == 0 && _filter is null)
         {
