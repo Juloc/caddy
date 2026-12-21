@@ -329,7 +329,7 @@ public sealed partial class DnsPageTests
         await kit.SendAsync($"{tab}/review", admin, ("do", "apply"), ("expect", Expect().Match(preview).Groups[1].Value));
         var change = await kit.ScalarAsync<Guid>("select id from dns_changes order by id desc limit 1");
         var part = await Part(kit, tab + "/records", admin);
-        Assert.Contains("dns-del", part);                                                       // struck through
+        Assert.Contains("deleted", part);                                                      // a deleted record says so beside its name
         Assert.Contains($"href=\"{tab}/undo/{change}\"", part);
         await kit.ExecAsync("update dns_changes set at = now() - interval '25 hours'");
         Assert.DoesNotContain($"/undo/{change}", await Part(kit, tab + "/records", admin));      // after a day it is only in the history
