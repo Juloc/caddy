@@ -37,7 +37,7 @@ internal static class Health
     /// <summary>The time of the answer, or how long it has not answered: after the words, with a dot between when <paramref name="lead"/>.</summary>
     private static void Detail(ref Html h, TargetStatus t, DateTimeOffset now, bool lead)
     {
-        if (t.State is TargetState.Answers or TargetState.Errors && t.Ms is { } ms) { if (lead) h.Text(" · "); h.Text(ms.ToString(System.Globalization.CultureInfo.InvariantCulture) + " ms"); }
+        if (t.State is TargetState.Answers or TargetState.Errors && t.Ms is { } ms) { if (lead) h.Text(" · "); h.Text(ms.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\u00a0ms"); }
         else if (t.State == TargetState.Down && t.Since is { } since)
         {
             if (lead) h.Text(" · ");
