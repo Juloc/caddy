@@ -62,9 +62,13 @@ public sealed class DnsRecordsPart(ReadDnsListed list, ReadDnsTabState state, Ti
 
     private static void Owner(ref Html h, DnsRow r)
     {
-        if (r.Kind == DnsRow.Rec && !r.Editable && !r.OwnedByJob) { Icon.Write(ref h, Ic.Eye); h.Text(" "); h.T("dp.readonly"); }
-        else if (r.OwnedByJob) { Icon.Write(ref h, Ic.Refresh); h.Text(" "); h.T("dn.owner.ddns"); }
-        else if (r.CarriesRoute) { Icon.Write(ref h, "bolt"); h.Text(" "); h.T("dn.owner.route"); }
+        // the icon and its word are one line, also in a phone row
+        string? icon = null, key = null;
+        if (r.Kind == DnsRow.Rec && !r.Editable && !r.OwnedByJob) { icon = Ic.Eye; key = "dp.readonly"; }
+        else if (r.OwnedByJob) { icon = Ic.Refresh; key = "dn.owner.ddns"; }
+        else if (r.CarriesRoute) { icon = "bolt"; key = "dn.owner.route"; }
+        if (icon is null) return;
+        h.Open(Tag.Span); h.Class("line"u8); Icon.Write(ref h, icon); h.Open(Tag.Span); h.T(key!); h.Close(Tag.Span); h.Close(Tag.Span);
     }
 
     private void Actions(ref Html h, DnsRow r)

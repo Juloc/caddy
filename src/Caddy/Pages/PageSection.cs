@@ -13,7 +13,7 @@ internal sealed class PageSection(string id, string? titleKey, IComponent? actio
         if (titleKey is not null)
         {
             h.Open(Tag.Div); h.Class("cluster"u8); h.Class("between"u8);
-            h.Open(Tag.H2); h.Class("section-title"u8); h.T(titleKey); h.Close(Tag.H2);
+            new BlockTitle(new T(titleKey)).Write(ref h);
             action?.Write(ref h);
             h.Close(Tag.Div);
         }

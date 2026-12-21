@@ -33,8 +33,11 @@ internal static class DomainRoutesSection
 
     private static void State(ref Html h, RouteData r)
     {
+        // the badge and the lock beside it are one line
+        h.Open(Tag.Span); h.Class("line"u8);
         Badge.Write(ref h, r.Enabled ? "rt.active" : "route.filter.off", r.Enabled ? "ok" : "");
-        if (r.Protected) { h.Text(" "); h.Open(Tag.Span); h.AttrT(Attr.Title, "rt.mark.login"); h.AttrT(Attr.AriaLabel, "rt.mark.login"); h.Set(Attr.Role, "img"); Icon.Write(ref h, Ic.Lock); h.Close(Tag.Span); }
+        if (r.Protected) { h.Open(Tag.Span); h.AttrT(Attr.Title, "rt.mark.login"); h.AttrT(Attr.AriaLabel, "rt.mark.login"); h.Set(Attr.Role, "img"); Icon.Write(ref h, Ic.Lock); h.Close(Tag.Span); }
+        h.Close(Tag.Span);
     }
 
     public static IComponent Build(DomainRoutes data, bool canRoute)
@@ -138,9 +141,14 @@ internal static class DomainDnsSection
         if (after.Length > 0) parts.Add("after=" + Uri.EscapeDataString(after));
         if (refresh) parts.Add("refresh=1");
         var partAddress = $"/domains/{d.Id}/dns/records" + (parts.Count == 0 ? "" : "?" + string.Join('&', parts));
-        var search = new Form($"/domains/{d.Id}", new FormControl("q", "common.search", form, ControlKind.Search, maxLength: 100, start: query).LabelHidden("dn.search").Hints("off")) { Get = true, Layout = "" };
-        List<IComponent> bar = [search, new LinkButton($"/domains/{d.Id}/dns/history", "dn.history", ButtonKind.Quiet) { IconName = Ic.Clock }, new LinkButton($"/domains/{d.Id}?refresh=1", "dn.refresh", ButtonKind.Quiet) { IconName = Ic.Refresh }];
-        var body = new List<IComponent> { new El(Tag.Div, [.. bar]).Class("cluster") };
+        // the search, "History" and "Read again" are ONE bar
+        var bar = new Toolbar("dn.search", $"/domains/{d.Id}")
+        {
+            SearchValue = query,
+            SearchPlaceholderKey = "dn.search",
+            Filters = [new($"/domains/{d.Id}/dns/history", "dn.history", Ic.Clock), new($"/domains/{d.Id}?refresh=1", "dn.refresh", Ic.Refresh)],
+        };
+        var body = new List<IComponent> { bar };
         if (tab.Staged.Count > 0) body.Add(new StagedPanel(d.Id, d.Name, tab.Staged, canWrite));
         body.Add(new Deferred(partAddress, 400, 400));
         return new PageSection("dns", "dm.part.dns", canWrite ? new LinkButton($"/domains/{d.Id}/dns/new", "dp.add_record", ButtonKind.Tonal) { IconName = Ic.Plus, Dialog = true } : null, [.. body]);

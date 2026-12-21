@@ -22,7 +22,7 @@ internal sealed class DomainStrips(IReadOnlyList<DomainRow> rows, bool canEdit) 
     {
         var d = r.Domain;
         var lead = new Piece((ref Html h) => CertBadge.Ring(ref h, r.Soonest));
-        var name = new Piece((ref Html h) => { h.Open(Tag.A); h.SetUrl(Attr.Href, "/domains/", d.Id); h.Open(Tag.Strong); h.Text(d.Name); h.Close(Tag.Strong); h.Close(Tag.A); });
+        var name = new Piece((ref Html h) => { h.Open(Tag.A); h.SetUrl(Attr.Href, "/domains/", d.Id); h.Text(d.Name); h.Close(Tag.A); });
         // one summary line: plan, proof, the days of the certificate, the routes and the DDNS jobs, each the link to its place
         var sub = new Piece((ref Html h) =>
         {

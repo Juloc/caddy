@@ -25,7 +25,7 @@ internal static class DomainForm
             new FormSelect("dnsProviderId", "domain.provider", state, [.. choices], d.DnsProviderId?.ToString() ?? "") { Dropdown = true }.Hint("domain.provider.hint"),
             new El(Tag.Div, new LinkButton("/providers/new", "domain.provider.new", ButtonKind.Quiet) { IconName = Ic.Plus }).Class("cluster"),
             new FormControl("extraWildcards", "domain.extra", state, maxLength: 400, start: string.Join(", ", d.Extra)).Placeholder("domain.extra.ph").Hint("domain.extra.hint_static").Hints("off").Raw(),
-            new Notice("", new T("domain.form.note")),
+            new Muted("domain.form.note"),
         ];
         List<IComponent> start = [];
         if (existing)

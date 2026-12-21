@@ -10,8 +10,8 @@ internal static class DomainFrame
     public static void Add(PageBody page, DomainHead head, bool canEdit)
     {
         var id = head.Domain.Id;
-        page.TitleOf(head.Domain.Name).Back("/domains").Layout("stack cx-title");
-        if (canEdit) page.Action(new LinkButton($"/domains/{id}/edit", "dp.edit", ButtonKind.Tonal) { IconName = Ic.Edit, IconOnly = true });
+        page.TitleOf(head.Domain.Name).Back("/domains").Layout("stack l");
+        if (canEdit) page.Add(new ActionBar(null, null, new LinkButton($"/domains/{id}/edit", "dp.edit", ButtonKind.Primary) { IconName = Ic.Edit }));
         page.Add(new DomainFacts(head));
     }
 }
