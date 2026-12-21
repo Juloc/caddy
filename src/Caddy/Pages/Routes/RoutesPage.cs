@@ -50,7 +50,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
 
     // Three columns, so the name always has the room (measured with forty long hosts at 1280, 1440 and 375): who may reach the route, where it came from, a certificate that runs out and "waits for an apply" are said under the name, and only when there
     // is something to say; a column that is empty in most rows takes the room of the one that matters.
-    private static readonly Column<RouteNode>[] Columns =
+    internal static readonly Column<RouteNode>[] Columns =
     [
         new("rt.col.host", static (ref Html h, RouteNode n) => Host(ref h, n)) { Link = static (ref Html h, RouteNode n) => EditLink(ref h, n), Wrap = true, KeepWide = true },
         new("rt.col.health", static (ref Html h, RouteNode n) => Health.Write(ref h, n.Target, h.Context.Now)) { State = true, Wrap = true },
@@ -194,6 +194,15 @@ public sealed class RoutesPage(ReadRoutes read) : Page
         if (days < 0) h.T("rt.mark.expired"); else if (days < 1) h.T("rt.mark.less_day"); else h.T("rt.mark.days", ("n", days));
     }
 
+    /// <summary>The menu of a row (edit, delete) and its switch: the same on the routes page and on the page of a domain.</summary>
+    internal static TableMenu<RouteNode> RowMenu() => new(static n => n.Route!.Id,
+        MenuItem.Link("rt.edit", "/routes/" + TableMenu<RouteNode>.IdMark, Ic.Edit),
+        MenuItem.Separator(),
+        MenuItem.Post("common.delete", "/routes/" + TableMenu<RouteNode>.IdMark + "/delete", Ic.Trash, true, ("next", TableMenu<RouteNode>.HereMark)));
+
+    internal static TableActive<RouteNode> Active(string here) =>
+        new("rt.active", static n => n.Route?.Enabled ?? true, static n => n.Route?.Id ?? Guid.Empty, "/routes/", "/active", here) { Has = static n => n.Route is not null };
+
     /// <summary>The one menu of a domain's head: add a route, open and edit the domain, delete it (UI-19: no row of icons).</summary>
     private static void GroupButtons(ref Html h, RouteDomain domain, bool canWrite)
     {
@@ -247,11 +256,8 @@ public sealed class RoutesPage(ReadRoutes read) : Page
             Status = new TableStatus(RoutesPendingStatusPart.Place(), TextCh: 40),
             Foot = new Pager(_list.Next is { } next ? Address(next) : null),
             // one "⋯" in every row (and a right click) holds edit and delete (UI-19)
-            RowMenu = _canWrite ? new TableMenu<RouteNode>(static n => n.Route!.Id,
-                MenuItem.Link("rt.edit", "/routes/" + TableMenu<RouteNode>.IdMark, Ic.Edit),
-                MenuItem.Separator(),
-                MenuItem.Post("common.delete", "/routes/" + TableMenu<RouteNode>.IdMark + "/delete", Ic.Trash, true, ("next", TableMenu<RouteNode>.HereMark))) : null,
-            Active = _canWrite ? new TableActive<RouteNode>("rt.active", static n => n.Route?.Enabled ?? true, static n => n.Route?.Id ?? Guid.Empty, "/routes/", "/active", here) { Has = static n => n.Route is not null } : null,
+            RowMenu = _canWrite ? RowMenu() : null,
+            Active = _canWrite ? Active(here) : null,
             Selection = _canWrite ? new TableSelection<RouteNode>("/routes/bulk", "id", static (ref Html h, RouteNode n) => h.SetValue(Attr.Value, n.Route?.Id ?? Guid.Empty),
                 new BulkAction("rt.enable", "enable", Ic.Check), new BulkAction("rt.disable", "disable", "power"), new BulkAction("common.delete", "delete", Ic.Trash, ButtonKind.QuietDanger)) { Choosable = static n => n.Route is not null } : null,
         });

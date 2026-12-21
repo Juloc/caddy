@@ -48,7 +48,7 @@ public sealed class DnsRecordsPart(ReadDnsListed list, ReadDnsTabState state, Ti
 
     private void Name(ref Html h, DnsRow r)
     {
-        new MonoText(r.Full).Write(ref h);
+        h.Open(Tag.Strong); new AddressText(r.Full).Write(ref h); h.Close(Tag.Strong);
         h.Text(" ");
         Flag(ref h, r);
     }
@@ -78,10 +78,12 @@ public sealed class DnsRecordsPart(ReadDnsListed list, ReadDnsTabState state, Ti
         if (r.Flag == DnsRow.Elsewhere && r.FlagJob is { } job) { Link(ref h, "/ddns/" + job, "dn.clear", Ic.Check, true); return; }
         if (r.Flag == DnsRow.Unconfirmed && r.FlagChange is { } change) { Link(ref h, Base() + "/clear/" + change, "dn.clear", Ic.Check, true); return; }
         if (r.Kind != DnsRow.Rec || !r.Editable || r.RecordId is not { } rid) return;
-        Link(ref h, Base() + "/records/" + Uri.EscapeDataString(rid) + "/edit", "rt.edit", Ic.Edit, false);
-        // a record without a route is put on the list of changes at once ("Rückgängig" in the message); one a route answers on keeps its page with the warning and the tick
-        if (r.CarriesRoute) Link(ref h, Base() + "/records/" + Uri.EscapeDataString(rid) + "/delete", "common.delete", Ic.Trash, false, danger: true);
-        else new Form(Base() + "/records/" + Uri.EscapeDataString(rid) + "/delete", new Button("common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, IconOnly = true }) { Layout = "" }.Write(ref h);
+        // the same "⋯" as in the rows of the routes; a record without a route is put on the list of changes at once ("Undo" in the message), one a route answers on keeps its page with the warning and the tick
+        var record = Base() + "/records/" + Uri.EscapeDataString(rid);
+        new Menu("table.row_menu",
+            MenuItem.Link("rt.edit", record + "/edit", Ic.Edit),
+            MenuItem.Separator(),
+            r.CarriesRoute ? MenuItem.Link("common.delete", record + "/delete", Ic.Trash, danger: true) : MenuItem.Post("common.delete", record + "/delete", Ic.Trash, true)).Write(ref h);
     }
 
     private static void Link(ref Html h, string href, string labelKey, string icon, bool main, bool danger = false)
@@ -105,17 +107,21 @@ public sealed class DnsRecordsPart(ReadDnsListed list, ReadDnsTabState state, Ti
         public void Write(ref Html h)
         {
             var rows = part._table.Rows;
-            h.Open(Tag.Div); h.Class("cluster"u8);
-            h.Open(Tag.Strong); h.T("dp.records", "n", part._table.Total.ToString(System.Globalization.CultureInfo.InvariantCulture)); h.Close(Tag.Strong);
-            h.Open(Tag.Span); h.T("dn.read_at"); h.Text(" "); h.Ago(part._at); h.Close(Tag.Span);
-            h.Close(Tag.Div);
             new Table<DnsRow>(rows, [
-                new("dn.col.name", part.Name) { Link = part.EditLink },
-                new("dn.col.type", static (ref Html w, DnsRow r) => w.Text(r.Type)),
-                new("dn.col.value", static (ref Html w, DnsRow r) => new MonoText(r.Value).Write(ref w)),
-                new("dn.col.owner", static (ref Html w, DnsRow r) => Owner(ref w, r)) { From = ColumnFrom.M },
+                new("dn.col.name", part.Name) { Link = part.EditLink, Wrap = true, KeepWide = true },
+                new("dn.col.type", static (ref Html w, DnsRow r) => w.Text(r.Type)) { Width = ColumnWidth.Narrow },
+                new("dn.col.value", static (ref Html w, DnsRow r) => new MonoText(new AddressText(r.Value)).Write(ref w)) { Width = ColumnWidth.Medium, OwnLine = true, Wrap = true },
+                new("dn.col.owner", static (ref Html w, DnsRow r) => Owner(ref w, r)) { From = ColumnFrom.M, State = true },
             ], "dn.empty")
-            { LabelKey = "dm.part.dns", Empty = part._query.Length > 0 ? new EmptyState(Ic.Search, "routes.none.title", "dn.none.text", $"/domains/{part._domain}#dns", "list.reset", Ic.X) : new EmptyState(Ic.List, "dn.empty"), Actions = part._canWrite ? part.Actions : null }.Write(ref h);
+            {
+                LabelKey = "dm.part.dns",
+                Explorer = true,
+                Key = "domain-dns",
+                Head = new Toolbar("dn.search", $"/domains/{part._domain}") { SearchValue = part._query, SearchPlaceholderKey = "dn.search" },
+                Status = new TableStatus(new Piece((ref Html w) => { w.T("dp.records", "n", part._table.Total.ToString(System.Globalization.CultureInfo.InvariantCulture)); w.Text(" "); w.T("dn.read_at"); w.Text(" "); w.Ago(part._at); })),
+                Empty = new EmptyState(Ic.List, "dn.empty"),
+                Actions = part._canWrite ? part.Actions : null,
+            }.Write(ref h);
             new Pager(part._table.Next is { } next ? $"/domains/{part._domain}?after={next}" + (part._query.Length > 0 ? "&q=" + Uri.EscapeDataString(part._query) : "") : null).Write(ref h);
         }
     }

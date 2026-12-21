@@ -1052,6 +1052,7 @@ dp.proof.http = HTTP proof
 dp.plan.wildcard = Wildcard certificate
 dp.plan.single = Single certificates
 dp.cert.none = No certificate yet
+dp.certs.short = Certificates
 dp.ddns.none_short = None
 dp.jobs.one = 1 job
 dp.jobs.other = {n} jobs

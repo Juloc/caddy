@@ -52,31 +52,30 @@ internal static class CertBadge
     }
 }
 
-/// <summary>Under the name of a domain: how it is proved and what its certificates cover in one line, its states as tags, and its numbers, each the way to its place. A number is a number, never a tag.</summary>
+/// <summary>Under the name of a domain, in one flat card as in the list of domains: how it is proved and what its certificates cover with the state of the certificate (the way to its certificates) at the left, the numbers at the right, each the way to its place.</summary>
 internal sealed class DomainFacts(DomainHead head) : IComponent
 {
     public void Write(ref Html h)
     {
         var d = head.Domain;
-        h.Open(Tag.Div); h.Class("stack"u8);
-        new Muted(new Piece((ref Html w) =>
+        var facts = new Piece((ref Html w) =>
         {
-            if (head.ProviderLabel is { } provider) { w.Text(provider); w.Text(" · "); }
-            w.T(d.Challenge == "dns" ? "dp.proof.dns" : "dp.proof.http"); w.Text(" · "); w.T(d.CertPlan == "wildcard" ? "dp.plan.wildcard" : "dp.plan.single");
-            foreach (var label in d.Extra) { w.Text(" · "); new AddressText($"*.{label}.{d.Name}").Write(ref w); }
-        })).Write(ref h);
-        h.Open(Tag.Div); h.Class("cluster"u8);
-        CertBadge.Until(ref h, head.Soonest);
-        if (head.DdnsValue is { } ddns) Badge.OfText("DDNS " + ddns, BadgeKind.Ok).Write(ref h);
-        if (!d.Enabled) Badge.Write(ref h, "route.filter.off", BadgeKind.No, "power");
-        h.Close(Tag.Div);
-        var numbers = new List<NumberBox>
-        {
-            new("list", head.Routes, "dm.n.routes", "#routes"),
-            new("lock", head.Soonest?.DaysLeft is { } days ? Math.Max(0, days).ToString(System.Globalization.CultureInfo.InvariantCulture) : "–", "dm.n.cert_days", "/certificates?domain=" + Uri.EscapeDataString(d.Name)),
-        };
-        if (d.Challenge == "dns" || head.Jobs > 0) numbers.Add(new("refresh", head.Jobs, "dm.n.jobs", "#ddns"));
-        new NumberStrip("dm.numbers", [.. numbers]).Write(ref h);
-        h.Close(Tag.Div);
+            w.Open(Tag.Div); w.Class("stack"u8); w.Class("s"u8);
+            w.Open(Tag.Div); w.Class("cluster"u8);
+            CertBadge.Until(ref w, head.Soonest);
+            if (!d.Enabled) Badge.Write(ref w, "route.filter.off", BadgeKind.No, "power");
+            new MoreLink("/certificates?domain=" + Uri.EscapeDataString(d.Name), "dp.certs.short").Write(ref w);
+            w.Close(Tag.Div);
+            new Muted(new Piece((ref Html m) =>
+            {
+                if (head.ProviderLabel is { } provider) { m.Text(provider); m.Text(" · "); }
+                m.T(d.Challenge == "dns" ? "dp.proof.dns" : "dp.proof.http"); m.Text(" · "); m.T(d.CertPlan == "wildcard" ? "dp.plan.wildcard" : "dp.plan.single");
+                foreach (var label in d.Extra) { m.Text(" · "); new AddressText($"*.{label}.{d.Name}").Write(ref m); }
+            })).Write(ref w);
+            w.Close(Tag.Div);
+        });
+        static Text Number(int n) => new(n.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        var numbers = new NumberTrio(new TrioItem(Number(head.Routes), new T("dm.n.routes"), "#routes"), new TrioItem(Number(head.Jobs), new T("dm.n.jobs"), "#ddns"));
+        new Card(null, new PanelRow((1, facts), (1, numbers))).Write(ref h);
     }
 }

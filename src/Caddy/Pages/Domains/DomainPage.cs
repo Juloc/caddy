@@ -5,7 +5,7 @@ using Caddy.Services;
 namespace Caddy.Pages;
 
 /// <summary>
-/// A domain on one page (user test C11): its name and facts on top, then the sections DNS records, Certificates (a line and the way to the list of all certificates, filtered to this domain), DDNS and Routes, each with its own add button at its end; editing the domain is the one pencil in the head. The old tab addresses
+/// A domain on one page (user test C11): its name and facts on top, then the sections Routes, DDNS and DNS records, each with its own add button at its end; editing the domain is the one pencil in the head. The old tab addresses
 /// (<c>/domains/{id}/dns</c>, <c>/certs</c>, <c>/ddns</c>, <c>/routes</c>) lead to the section. The records are a part that arrives after the page (reading them is a login at the provider); a person without the DNS right sees no DNS and DDNS section.
 /// </summary>
 // Budget (PERF-04, 150 kB: the section of the records, the DDNS jobs and fifty routes are one page): three reads of the domain's head (routes, DNS tab, DDNS) on the request's connection.
@@ -13,8 +13,8 @@ namespace Caddy.Pages;
 [Page("/domains/{id:guid}", "proxy.read")]
 public sealed class DomainPage(ReadDomainRoutes readRoutes, ReadDnsTab readDns, ReadDomainDdns readDdns) : Page
 {
-    /// <summary>The routes the page shows: five, then "All N in Routes" (the list is the place for the rest).</summary>
-    internal const int RoutesShown = 5;
+    /// <summary>The routes the page shows: ten, then "All N in Routes" (the list is the place for the rest).</summary>
+    internal const int RoutesShown = 10;
 
     private DomainRoutes _routes = null!;
     private Error? _dnsError;
@@ -56,9 +56,8 @@ public sealed class DomainPage(ReadDomainRoutes readRoutes, ReadDnsTab readDns, 
             : [];
         DomainFrame.Add(page, _routes.Head, _canEdit, more);
         if (_dnsError is { } error) page.Add(new RefusedNotice(error));
-        page.Add(DomainCertsSection.Build(_routes.Head));
+        page.Add(DomainRoutesSection.Build(_routes, _canEdit, _here));
         if (_ddns is not null) page.Add(DomainDdnsSection.Build(_ddns, _canWriteDns, _here));
-        page.Add(DomainRoutesSection.Build(_routes, _canEdit));
         // the records come last: they arrive after the page in a box of fixed height that is seldom their real height, and nothing may lie below them to move (SHELL-02)
         if (_dns is not null) page.Add(DomainDnsSection.Build(_dns, _canWriteDns, _canEdit, Form, _query, _after, _refresh));
     }

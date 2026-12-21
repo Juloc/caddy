@@ -13,7 +13,7 @@ public sealed class DdnsJobEnabledPage(UpdateDdnsJob update) : Page
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        var enable = form.Get("enabled") == "1";
+        var enable = (form.Get("active") ?? form.Get("enabled")) == "1";
         var next = RequestChecks.LocalOrNull(form.Get("next")) ?? "/domains";
         var result = await c.Run(update, new DdnsJobBody(c.RouteGuid("id") ?? Guid.Empty, null, null, null, null, null, enable, false));
         return result.Ok ? PageResult.Redirect(next, enable ? "ddns.resumed" : "dp.ddns.paused") : PageResult.From(result.Error!);

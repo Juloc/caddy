@@ -7,53 +7,27 @@ using RouteData = Caddy.Proxy.RouteData;
 
 namespace Caddy.Pages;
 
-/// <summary>The routes of a domain as a section of its page: the host (with its path), what the route does and whether it is active, fifty to a page. The routes themselves are made and changed on the pages of Routes; this only shows them next to the DNS and the certificates of the same domain and leads there.</summary>
+/// <summary>The first routes of a domain as a section of its page: the table of the routes page (the same columns, levels, menu and switch), so a route looks and works the same in both places; the rest is behind "All in Routes".</summary>
 internal static class DomainRoutesSection
 {
-    private static readonly Column<RouteData>[] Columns =
-    [
-        new("rt.col.host", static (ref Html h, RouteData r) => Host(ref h, r)) { Link = static (ref Html h, RouteData r) => h.SetUrl(Attr.Href, "/routes/", r.Id) },
-        new("rt.col.target", static (ref Html h, RouteData r) => Target(ref h, r)),
-        new("dp.col.state", static (ref Html h, RouteData r) => State(ref h, r)) { OwnLine = true },
-    ];
-
-    private static void Host(ref Html h, RouteData r) { h.Open(Tag.Strong); h.Text(r.Label.Length == 0 ? "@" : r.Label); h.Close(Tag.Strong); if (r.PathPrefix != "/") { h.Text(" "); new MonoText(r.PathPrefix).Write(ref h); } }
-
-    /// <summary>What a route does in one line: where it passes on to, where it redirects, or that it answers itself.</summary>
-    private static void Target(ref Html h, RouteData r)
-    {
-        switch (r.Kind)
-        {
-            case RouteKinds.Proxy: new MonoText((r.UpstreamHost ?? "") + ":" + (r.UpstreamPort ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture)).Write(ref h); break;
-            case RouteKinds.Redirect: new MonoText((r.RedirectPermanent ? "301 → " : "302 → ") + (r.RedirectTarget ?? "")).Write(ref h); break;
-            case RouteKinds.Answer: h.T("route.answer.short", "status", (r.AnswerStatus ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture)); break;
-            default: h.T("route.custom.short"); break;
-        }
-    }
-
-    private static void State(ref Html h, RouteData r)
-    {
-        // the badge and the lock beside it are one line
-        h.Open(Tag.Span); h.Class("line"u8);
-        Badge.Write(ref h, r.Enabled ? "rt.active" : "route.filter.off", r.Enabled ? "ok" : "");
-        if (r.Protected) { h.Open(Tag.Span); h.AttrT(Attr.Title, "rt.mark.login"); h.AttrT(Attr.AriaLabel, "rt.mark.login"); h.Set(Attr.Role, "img"); Icon.Write(ref h, Ic.Lock); h.Close(Tag.Span); }
-        h.Close(Tag.Span);
-    }
-
-    public static IComponent Build(DomainRoutes data, bool canRoute)
+    public static IComponent Build(DomainRoutes data, bool canRoute, string here)
     {
         var d = data.Head.Domain;
         var add = canRoute && data.Routes.Items.Count > 0 ? new LinkButton("/routes/new?domain=" + d.Id, "bar.route", ButtonKind.Tonal) { IconName = Ic.Plus } : null;
+        var domain = new RouteDomain(d.Id, d.Name, d.Enabled, data.Head.Routes);
+        var rows = data.Routes.Items.Select((r, i) => new RouteListRow(domain, r, null, false, null, data.Targets?[i])).ToList();
         return new PageSection("routes", "nav.routes", add,
-            new Table<RouteData>(data.Routes.Items, Columns, "dp.routes.empty")
+            new Table<RouteNode>(RoutesPage.Tree(domain, rows, 0), RoutesPage.Columns, "dp.routes.empty")
             {
                 LabelKey = "nav.routes",
-                Off = static r => !r.Enabled,
+                Explorer = true,
+                Key = "domain-routes",
+                Children = static n => n.Kids,
                 Empty = new EmptyState(Ic.List, "dp.routes.empty", null, canRoute ? "/routes/new?domain=" + d.Id : null, "bar.route"),
+                RowMenu = canRoute ? RoutesPage.RowMenu() : null,
+                Active = canRoute ? RoutesPage.Active(here) : null,
             },
-            new El(Tag.Div, data.Head.Routes > data.Routes.Items.Count
-                ? new LinkButton("/routes", "dp.routes.all")
-                : new LinkButton("/routes", "dp.routes.open", ButtonKind.Quiet) { IconName = Ic.Right }).Class("cluster"));
+            data.Head.Routes > data.Routes.Items.Count ? new MoreLink("/routes?q=" + Uri.EscapeDataString(d.Name), "dm.all_routes") : new Text(""));
     }
 }
 
@@ -62,11 +36,11 @@ internal static class DomainDdnsSection
 {
     private static readonly Column<DdnsJob>[] Columns =
     [
-        new("dn.name", static (ref Html h, DdnsJob j) => new MonoText(j.FullName).Write(ref h)) { Link = static (ref Html h, DdnsJob j) => h.SetUrl(Attr.Href, "/ddns/", j.Id) },
-        new("dn.col.type", static (ref Html h, DdnsJob j) => h.Text(j.RecordType)) { From = ColumnFrom.M },
-        new("dp.col.address", static (ref Html h, DdnsJob j) => { if (j.LastValue is { } v) new MonoText(v).Write(ref h); else h.T("ddns.no_value"); }),
-        new("dp.col.state", static (ref Html h, DdnsJob j) => State(ref h, j)) { OwnLine = true },
-        new("dp.col.checked", static (ref Html h, DdnsJob j) => Ran(ref h, j)) { From = ColumnFrom.L, OwnLine = true },
+        new("dn.name", static (ref Html h, DdnsJob j) => { h.Open(Tag.Strong); new AddressText(j.FullName).Write(ref h); h.Close(Tag.Strong); }) { Link = static (ref Html h, DdnsJob j) => h.SetUrl(Attr.Href, "/ddns/", j.Id), Wrap = true, KeepWide = true },
+        new("dn.col.type", static (ref Html h, DdnsJob j) => h.Text(j.RecordType)) { From = ColumnFrom.M, Width = ColumnWidth.Narrow },
+        new("dp.col.address", static (ref Html h, DdnsJob j) => { if (j.LastValue is { } v) new MonoText(v).Write(ref h); else h.T("ddns.no_value"); }) { OwnLine = true, Wrap = true },
+        new("dp.col.state", static (ref Html h, DdnsJob j) => State(ref h, j)) { State = true, Wrap = true },
+        new("dp.col.checked", static (ref Html h, DdnsJob j) => Ran(ref h, j)) { From = ColumnFrom.L, OwnLine = true, Wrap = true },
     ];
 
     internal static void State(ref Html h, DdnsJob j)
@@ -103,24 +77,17 @@ internal static class DomainDdnsSection
             new Table<DdnsJob>(data.Jobs.Items, Columns, "dp.ddns.empty.title")
             {
                 LabelKey = "dm.part.ddns",
-                Off = static j => !j.Enabled,
+                Explorer = true,
+                Key = "domain-ddns",
                 Empty = new EmptyState(Ic.Refresh, "dp.ddns.empty.title", "ddns.hint", canWrite && d.Enabled ? $"/domains/{d.Id}/ddns/new" : null, "ddns.new"),
-                Actions = canWrite ? (ref Html h, DdnsJob j) =>
-                {
-                    RowAction.Post(ref h, "/ddns/", j.Id, "/enabled", j.Enabled ? "dd.pause" : "dd.resume", j.Enabled ? "pause" : "play", RowKind.Quiet, "enabled", j.Enabled ? "0" : "1", here);
-                    RowAction.Link(ref h, "/ddns/", j.Id, "", "rt.edit", Ic.Edit);
-                    RowAction.Link(ref h, "/ddns/", j.Id, "/delete", "common.delete", Ic.Trash, RowKind.Danger);
-                } : null,
+                RowMenu = canWrite ? new TableMenu<DdnsJob>(static j => j.Id,
+                    MenuItem.Link("rt.edit", "/ddns/" + TableMenu<DdnsJob>.IdMark, Ic.Edit),
+                    MenuItem.Separator(),
+                    MenuItem.Link("common.delete", "/ddns/" + TableMenu<DdnsJob>.IdMark + "/delete", Ic.Trash, danger: true)) : null,
+                Active = canWrite ? new TableActive<DdnsJob>("rt.active", static j => j.Enabled, static j => j.Id, "/ddns/", "/enabled", here) : null,
             },
             new Pager(data.Jobs.Next is { } next ? $"/domains/{d.Id}?ddns_after={next}#ddns" : null));
     }
-}
-
-/// <summary>The certificates of a domain are not shown a second time (user test C2): the head says how the one that runs out first stands, the section only leads to the list of all certificates, filtered to this domain.</summary>
-internal static class DomainCertsSection
-{
-    public static IComponent Build(DomainHead head) =>
-        new PageSection("certs", "dm.part.certs", new LinkButton("/certificates?domain=" + Uri.EscapeDataString(head.Domain.Name), "dp.certs.open", ButtonKind.Tonal) { IconName = Ic.Lock });
 }
 
 /// <summary>The DNS records of a domain as a section of its page. The section itself is fast and holds no call to the provider: the search, the changes that wait and, in its place at a fixed height, the records, which are a part (DnsRecordsPart) because reading them is a login at the provider. Without script the place is a link to the part. A domain without a provider, or one that lives in the zone of another domain, says so and leads to what to do.</summary>
@@ -139,13 +106,7 @@ internal static class DomainDnsSection
         if (after.Length > 0) parts.Add("after=" + Uri.EscapeDataString(after));
         if (refresh) parts.Add("refresh=1");
         var partAddress = $"/domains/{d.Id}/dns/records" + (parts.Count == 0 ? "" : "?" + string.Join('&', parts));
-        // the search is base's bar; "History" and "Read again" are in the page's action bar (DomainPage)
-        var bar = new Toolbar("dn.search", $"/domains/{d.Id}")
-        {
-            SearchValue = query,
-            SearchPlaceholderKey = "dn.search",
-        };
-        var body = new List<IComponent> { bar };
+        var body = new List<IComponent>();
         if (tab.Staged.Count > 0) body.Add(new StagedPanel(d.Id, d.Name, tab.Staged, canWrite));
         body.Add(new Deferred(partAddress, 400, 400));
         return new PageSection("dns", "dm.part.dns", canWrite ? new LinkButton($"/domains/{d.Id}/dns/new", "dp.add_record", ButtonKind.Tonal) { IconName = Ic.Plus, Dialog = true } : null, [.. body]);

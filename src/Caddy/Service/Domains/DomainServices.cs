@@ -190,11 +190,11 @@ public sealed class ReadDomainCerts(TimeProvider clock) : Service<ById, DomainCe
     }
 }
 
-public sealed record DomainRoutes(DomainHead Head, Page<RouteData> Routes);
+public sealed record DomainRoutes(DomainHead Head, Page<RouteData> Routes, IReadOnlyList<TargetStatus?>? Targets = null);
 
 /// <summary>The routes of one domain by label and path, fifty to a page (the tab "Routes" of the domain page; the routes themselves are edited on their own pages).</summary>
 [Tool]
-public sealed class ReadDomainRoutes(TimeProvider clock) : Service<DomainPageIn, DomainRoutes>
+public sealed class ReadDomainRoutes(TimeProvider clock, TargetView targets) : Service<DomainPageIn, DomainRoutes>
 {
     public override ServiceInfo Info => new(Op.Read, "proxy.read");
 
@@ -207,9 +207,13 @@ public sealed class ReadDomainRoutes(TimeProvider clock) : Service<DomainPageIn,
         var routes = batch.Add($"select {ProxyStore.RouteColumns} from routes where domain_id = $1 and ($2::text is null or (label, path_prefix, id) > ($2, $3, $4)) order by label, path_prefix, id limit $5", ProxyStore.ReadRoute, c.In.Id, key.Label, key.Path, key.Id, page.Limit + 1);
         await batch.RunAsync(c.Ct);
         return head.Build(clock.GetUtcNow()) is { } built
-            ? new DomainRoutes(built, Page<RouteData>.From(routes.Items, page.Limit, r => Cursor.Encode(r.Label, r.PathPrefix, r.Id.ToString())))
+            ? With(built, Page<RouteData>.From(routes.Items, page.Limit, r => Cursor.Encode(r.Label, r.PathPrefix, r.Id.ToString())))
             : Error.NotFound();
     }
+
+    /// <summary>The routes with what is known of their targets (memory, no call).</summary>
+    private DomainRoutes With(DomainHead head, Page<RouteData> routes) =>
+        new(head, routes, [.. routes.Items.Select(r => targets.Of(r, r.Label.Length == 0 ? head.Domain.Name : r.Label + "." + head.Domain.Name, head.Domain.Enabled))]);
 }
 
 // ---------- changes

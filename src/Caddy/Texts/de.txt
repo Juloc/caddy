@@ -1052,6 +1052,7 @@ dp.proof.http = HTTP-Prüfung
 dp.plan.wildcard = Wildcard-Zertifikat
 dp.plan.single = Einzelne Zertifikate
 dp.cert.none = Noch kein Zertifikat
+dp.certs.short = Zertifikate
 dp.ddns.none_short = Keiner
 dp.jobs.one = 1 Auftrag
 dp.jobs.other = {n} Aufträge

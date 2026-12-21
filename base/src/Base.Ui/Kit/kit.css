@@ -5756,3 +5756,6 @@ textarea.mf-input { padding: 12px var(--s4); resize: none; }
 /* a notice of one line with its step at the right: the icon stands in the middle too */
 .notice:has(> .notice-text > .line) { align-items: center; }
 .notice:has(> .notice-text > .line) > .icon { margin-top: 0; }
+
+/* a table without a bar: the tray shows above the head as it does at the sides */
+@container t-table (min-width: 640px) { .t-explorer > .table-wrap:first-child { padding-top: var(--s1); border-top-left-radius: var(--r-m); border-top-right-radius: var(--r-m); } }
