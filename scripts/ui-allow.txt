@@ -59,74 +59,8 @@ class	src/Caddy/Pages/Certificates/CertificatesPage.cs	cert-error
 class	src/Caddy/Pages/Certificates/CertificatesPage.cs	cert-error
 class	src/Caddy/Pages/Certificates/CertificatesPage.cs	cert-filter
 class	src/Caddy/Pages/Certificates/CertificatesPage.cs	mono
-class	src/Caddy/Pages/Dns/DnsClearPage.cs	dns-choice
-class	src/Caddy/Pages/Dns/DnsClearPage.cs	main
-class	src/Caddy/Pages/Dns/DnsRecordDeletePage.cs	muted
-class	src/Caddy/Pages/Dns/DnsRecordDeletePage.cs	muted
-class	src/Caddy/Pages/Dns/DnsRecordDeletePage.cs	muted
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	accent
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	badge
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	badge
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	btn
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	danger-ink
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	dns-del
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	dns-del
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	dns-del
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	dns-head
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	dns-namecell
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	dns-owns
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	icon-only
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	mono
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	mono
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	muted
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	muted
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	quiet
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	sm
-class	src/Caddy/Pages/Dns/DnsRecordsPart.cs	warn
-class	src/Caddy/Pages/Dns/DnsTabPage.cs	dns-pending-list
-class	src/Caddy/Pages/Dns/DnsUndoPage.cs	muted
-class	src/Caddy/Pages/Dns/DnsViews.cs	changes
-class	src/Caddy/Pages/Dns/DnsViews.cs	changes
-class	src/Caddy/Pages/Dns/DnsViews.cs	check
-class	src/Caddy/Pages/Dns/DnsViews.cs	danger
-class	src/Caddy/Pages/Dns/DnsViews.cs	muted
-class	src/Caddy/Pages/Dns/DnsViews.cs	muted
-class	src/Caddy/Pages/Dns/DnsViews.cs	notice
-class	src/Caddy/Pages/Dns/DnsViews.cs	notice-text
-class	src/Caddy/Pages/Domains/DdnsForm.cs	facts
-class	src/Caddy/Pages/Domains/DdnsForm.cs	mono
-class	src/Caddy/Pages/Domains/DdnsForm.cs	muted
-class	src/Caddy/Pages/Domains/DdnsForm.cs	muted
-class	src/Caddy/Pages/Domains/DdnsForm.cs	muted
-class	src/Caddy/Pages/Domains/DomainDeletePage.cs	muted
 class	src/Caddy/Pages/Domains/DomainFrame.cs	(expression)
 class	src/Caddy/Pages/Domains/DomainFrame.cs	badge
-class	src/Caddy/Pages/Domains/DomainFrame.cs	dm-facts
-class	src/Caddy/Pages/Domains/DomainFrame.cs	dm-head
-class	src/Caddy/Pages/Domains/DomainFrame.cs	dm-line
-class	src/Caddy/Pages/Domains/DomainFrame.cs	muted
-class	src/Caddy/Pages/Domains/DomainSections.cs	btn
-class	src/Caddy/Pages/Domains/DomainSections.cs	dm-lock
-class	src/Caddy/Pages/Domains/DomainSections.cs	dm-state
-class	src/Caddy/Pages/Domains/DomainSections.cs	dns-toolbar
-class	src/Caddy/Pages/Domains/DomainSections.cs	dp-state
-class	src/Caddy/Pages/Domains/DomainSections.cs	mono
-class	src/Caddy/Pages/Domains/DomainSections.cs	mono
-class	src/Caddy/Pages/Domains/DomainSections.cs	mono
-class	src/Caddy/Pages/Domains/DomainSections.cs	muted
-class	src/Caddy/Pages/Domains/DomainSections.cs	muted
-class	src/Caddy/Pages/Domains/DomainSections.cs	muted
-class	src/Caddy/Pages/Domains/DomainSections.cs	muted
-class	src/Caddy/Pages/Domains/DomainSections.cs	muted
-class	src/Caddy/Pages/Domains/DomainSections.cs	rt-target
-class	src/Caddy/Pages/Domains/DomainSections.cs	tonal
-class	src/Caddy/Pages/Domains/DomainStrips.cs	dm-strip
-class	src/Caddy/Pages/Domains/DomainStrips.cs	dm-strip-head
-class	src/Caddy/Pages/Domains/DomainStrips.cs	dm-strip-name
-class	src/Caddy/Pages/Domains/DomainStrips.cs	dm-strips
-class	src/Caddy/Pages/Domains/DomainStrips.cs	dm-sum
-class	src/Caddy/Pages/Domains/DomainStrips.cs	muted
-class	src/Caddy/Pages/Domains/DomainStrips.cs	off
 class	src/Caddy/Pages/Gate/GateDeniedPage.cs	auth-form
 class	src/Caddy/Pages/Gate/GatePage.cs	auth-form
 class	src/Caddy/Pages/Gate/GatePage.cs	btn
@@ -425,47 +359,6 @@ css	src/Caddy/Pages/Certificates/CertificatesPage.css	.cert-filter
 css	src/Caddy/Pages/Certificates/CertificatesPage.css	.cert-filter .field
 css	src/Caddy/Pages/Certificates/CertificatesPage.css	.cert-filter .field
 css	src/Caddy/Pages/Certificates/CertificatesPage.css	@media (max-width: 599px)
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-choice
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-choice span
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-choice.main
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-choice.main span
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-choice:focus-visible
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-choice:hover
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-del
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-head
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-namecell
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-owns
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-owns .icon
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-pending .ct
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-pending-list
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-pending-list li
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-pending-list li > span
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-pending-list li:first-child
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-toolbar
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-toolbar .grow
-css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-toolbar > form
-css	src/Caddy/Pages/Domains/DomainFacts.css	.dm-facts
-css	src/Caddy/Pages/Domains/DomainFacts.css	.dm-head
-css	src/Caddy/Pages/Domains/DomainFacts.css	.dm-line
-css	src/Caddy/Pages/Domains/DomainFacts.css	.dm-lock
-css	src/Caddy/Pages/Domains/DomainFacts.css	.dm-lock .icon
-css	src/Caddy/Pages/Domains/DomainFacts.css	.dm-state
-css	src/Caddy/Pages/Domains/DomainFacts.css	.dm-until
-css	src/Caddy/Pages/Domains/DomainFacts.css	.dp-state
-css	src/Caddy/Pages/Domains/DomainsPage.css	.dm-strip
-css	src/Caddy/Pages/Domains/DomainsPage.css	.dm-strip
-css	src/Caddy/Pages/Domains/DomainsPage.css	.dm-strip-head
-css	src/Caddy/Pages/Domains/DomainsPage.css	.dm-strip-head .btn
-css	src/Caddy/Pages/Domains/DomainsPage.css	.dm-strip-name
-css	src/Caddy/Pages/Domains/DomainsPage.css	.dm-strip-name
-css	src/Caddy/Pages/Domains/DomainsPage.css	.dm-strip-name > *
-css	src/Caddy/Pages/Domains/DomainsPage.css	.dm-strip-name strong
-css	src/Caddy/Pages/Domains/DomainsPage.css	.dm-strip.off
-css	src/Caddy/Pages/Domains/DomainsPage.css	.dm-strips
-css	src/Caddy/Pages/Domains/DomainsPage.css	.dm-strips
-css	src/Caddy/Pages/Domains/DomainsPage.css	.dm-sum
-css	src/Caddy/Pages/Domains/DomainsPage.css	@media (max-width: 599px)
-css	src/Caddy/Pages/Domains/DomainsPage.css	@media (min-width: 1100px)
 css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-empty
 css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-figure
 css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-figure .spark

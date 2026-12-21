@@ -40,9 +40,9 @@ public sealed class DnsRecordDeletePage(ReadListedRecord listed, StageDnsDelete 
         List<IComponent> body =
         [
             new El(Tag.P, new Say("dn.delete.text", ("type", _record.Type), ("name", _record.FullName), ("value", _record.Destination))),
-            new El(Tag.P, new Say("dn.delete.gone", ("minutes", DnsText.Minutes(_ttl)))).Class("muted"),
-            new El(Tag.P, new T("dn.what.undo")).Class("muted"),
-            new El(Tag.P, new T("dp.what.queued")).Class("muted"),
+            new Muted(new Say("dn.delete.gone", ("minutes", DnsText.Minutes(_ttl)))),
+            new Muted("dn.what.undo"),
+            new Muted("dp.what.queued"),
         ];
         var fields = new List<IComponent>();
         if (_record.CarriesRoute)

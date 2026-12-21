@@ -50,11 +50,10 @@ public sealed class DnsClearPage(ReadDnsChange read, RestageDnsChange restage, D
     {
         public void Write(ref Html h)
         {
-            h.Use("p/DnsTabPage.css");
-            h.Open(Tag.Button); h.Class("dns-choice"u8); if (main) h.Class("main"u8); h.Set(Attr.Type, "submit"); h.Set(Attr.NameOf, "do"); h.Set(Attr.Value, value);
-            h.Open(Tag.Strong); h.T(labelKey); h.Close(Tag.Strong);
-            h.Open(Tag.Span); h.T(lineKey); h.Close(Tag.Span);
-            h.Close(Tag.Button);
+            h.Open(Tag.Div); h.Class("stack"u8); h.Class("s"u8);
+            new Button(labelKey, main ? ButtonKind.Primary : ButtonKind.Outline) { Name = "do", Value = value }.Write(ref h);
+            new Muted(lineKey).Write(ref h);
+            h.Close(Tag.Div);
         }
     }
 

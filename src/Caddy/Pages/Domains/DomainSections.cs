@@ -17,28 +17,24 @@ internal static class DomainRoutesSection
         new("dp.col.state", static (ref Html h, RouteData r) => State(ref h, r)),
     ];
 
-    private static void Host(ref Html h, RouteData r) { h.Open(Tag.Strong); h.Text(r.Label.Length == 0 ? "@" : r.Label); h.Close(Tag.Strong); if (r.PathPrefix != "/") { h.Text(" "); h.Open(Tag.Span); h.Class("mono"u8); h.Class("muted"u8); h.Text(r.PathPrefix); h.Close(Tag.Span); } }
+    private static void Host(ref Html h, RouteData r) { h.Open(Tag.Strong); h.Text(r.Label.Length == 0 ? "@" : r.Label); h.Close(Tag.Strong); if (r.PathPrefix != "/") { h.Text(" "); new MonoText(r.PathPrefix).Write(ref h); } }
 
     /// <summary>What a route does in one line: where it passes on to, where it redirects, or that it answers itself.</summary>
     private static void Target(ref Html h, RouteData r)
     {
-        h.Open(Tag.Span); h.Class("rt-target"u8);
         switch (r.Kind)
         {
-            case RouteKinds.Proxy: h.Text(r.UpstreamHost ?? ""); h.Text(":"); h.Text((r.UpstreamPort ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture)); break;
-            case RouteKinds.Redirect: h.Text(r.RedirectPermanent ? "301 → " : "302 → "); h.Text(r.RedirectTarget ?? ""); break;
+            case RouteKinds.Proxy: new MonoText((r.UpstreamHost ?? "") + ":" + (r.UpstreamPort ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture)).Write(ref h); break;
+            case RouteKinds.Redirect: new MonoText((r.RedirectPermanent ? "301 → " : "302 → ") + (r.RedirectTarget ?? "")).Write(ref h); break;
             case RouteKinds.Answer: h.T("route.answer.short", "status", (r.AnswerStatus ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture)); break;
             default: h.T("route.custom.short"); break;
         }
-        h.Close(Tag.Span);
     }
 
     private static void State(ref Html h, RouteData r)
     {
-        h.Open(Tag.Span); h.Class("dm-state"u8);     // the badge and the lock stay on one line
         Badge.Write(ref h, r.Enabled ? "rt.active" : "route.filter.off", r.Enabled ? "ok" : "");
-        if (r.Protected) { h.Open(Tag.Span); h.Class("dm-lock"u8); h.AttrT(Attr.Title, "rt.mark.login"); h.AttrT(Attr.AriaLabel, "rt.mark.login"); h.Set(Attr.Role, "img"); Icon.Write(ref h, Ic.Lock); h.Close(Tag.Span); }
-        h.Close(Tag.Span);
+        if (r.Protected) { h.Text(" "); h.Open(Tag.Span); h.AttrT(Attr.Title, "rt.mark.login"); h.AttrT(Attr.AriaLabel, "rt.mark.login"); h.Set(Attr.Role, "img"); Icon.Write(ref h, Ic.Lock); h.Close(Tag.Span); }
     }
 
     public static IComponent Build(DomainRoutes data, bool canRoute)
@@ -63,22 +59,20 @@ internal static class DomainDdnsSection
 {
     private static readonly Column<DdnsJob>[] Columns =
     [
-        new("dn.name", static (ref Html h, DdnsJob j) => { h.Open(Tag.Span); h.Class("mono"u8); h.Text(j.FullName); h.Close(Tag.Span); }) { Link = static (ref Html h, DdnsJob j) => h.SetUrl(Attr.Href, "/ddns/", j.Id) },
+        new("dn.name", static (ref Html h, DdnsJob j) => new MonoText(j.FullName).Write(ref h)) { Link = static (ref Html h, DdnsJob j) => h.SetUrl(Attr.Href, "/ddns/", j.Id) },
         new("dn.col.type", static (ref Html h, DdnsJob j) => h.Text(j.RecordType)) { From = ColumnFrom.M },
-        new("dp.col.address", static (ref Html h, DdnsJob j) => { h.Open(Tag.Span); h.Class("mono"u8); if (j.LastValue is { } v) h.Text(v); else h.T("ddns.no_value"); h.Close(Tag.Span); }),
+        new("dp.col.address", static (ref Html h, DdnsJob j) => { if (j.LastValue is { } v) new MonoText(v).Write(ref h); else h.T("ddns.no_value"); }),
         new("dp.col.state", static (ref Html h, DdnsJob j) => State(ref h, j)) { OwnLine = true },
         new("dp.col.checked", static (ref Html h, DdnsJob j) => Ran(ref h, j)) { From = ColumnFrom.L, OwnLine = true },
     ];
 
     internal static void State(ref Html h, DdnsJob j)
     {
-        h.Open(Tag.Span); h.Class("dp-state"u8);
         var kind = !j.Enabled ? "" : j.State switch { "ok" => "ok", "new" => "", "uncertain" or "error" => "warn", _ => "danger" };
         BadgeText.Open(ref h, kind);
         if (!j.Enabled) h.T("dd.paused"); else h.T("ddns.state." + j.State);
         BadgeText.Close(ref h);
-        if (j.Enabled && Detail(ref h, j)) { }
-        h.Close(Tag.Span);
+        if (j.Enabled) Detail(ref h, j);
     }
 
     /// <summary>Why a job is not fine, in words: its state detail is a code and a value ("ddns.found 192.0.2.7").</summary>
@@ -89,22 +83,20 @@ internal static class DomainDdnsSection
         var code = space < 0 ? detail : detail[..space];
         var key = "ddns.detail." + code;
         if (!h.Texts.Has(key)) return false;
-        h.Open(Tag.Span); h.Class("muted"u8); h.T(key, "value", space < 0 ? "" : detail[(space + 1)..]); h.Close(Tag.Span);
+        h.Text(" "); h.T(key, "value", space < 0 ? "" : detail[(space + 1)..]);
         return true;
     }
 
     private static void Ran(ref Html h, DdnsJob j)
     {
-        h.Open(Tag.Span); h.Class("muted"u8);
         if (j.LastRunAt is { } at) { h.T("ddns.ran_prefix"); h.Text(" "); h.Ago(at); h.Text(" · "); h.T("dp.every", "n", Math.Max(1, j.IntervalSeconds / 60).ToString(System.Globalization.CultureInfo.InvariantCulture)); }
         else h.T("ddns.not_run");
-        h.Close(Tag.Span);
     }
 
     public static IComponent Build(DomainDdns data, bool canWrite, string here)
     {
         var d = data.Head.Domain;
-        if (d.DnsProviderId is null) return new PageSection("ddns", "dm.part.ddns", null, new El(Tag.P, new T("dm.ddns.no_provider")).Class("muted"));
+        if (d.DnsProviderId is null) return new PageSection("ddns", "dm.part.ddns", null, new Muted("dm.ddns.no_provider"));
         var add = canWrite && d.Enabled && data.Jobs.Items.Count > 0 ? new LinkButton($"/domains/{d.Id}/ddns/new", "ddns.new", ButtonKind.Tonal) { IconName = Ic.Plus, Dialog = true } : null;
         return new PageSection("ddns", "dm.part.ddns", add,
             new Table<DdnsJob>(data.Jobs.Items, Columns, "dp.ddns.empty.title")
@@ -138,9 +130,9 @@ internal static class DomainDnsSection
         var head = tab.Head;
         var d = head.Domain;
         if (d.DnsProviderId is null)
-            return new PageSection("dns", "dm.part.dns", null, new El(Tag.P, new T("dm.dns.none")).Class("muted"), canEdit ? new El(Tag.Div, new LinkButton($"/domains/{d.Id}/edit", "dp.connect", ButtonKind.Tonal) { IconName = Ic.Plus }).Class("cluster") : new Text(""));
+            return new PageSection("dns", "dm.part.dns", null, new Muted("dm.dns.none"), canEdit ? new El(Tag.Div, new LinkButton($"/domains/{d.Id}/edit", "dp.connect", ButtonKind.Tonal) { IconName = Ic.Plus }).Class("cluster") : new Text(""));
         if (head.Parent is { } parent)
-            return new PageSection("dns", "dm.part.dns", null, new El(Tag.P, new T("err.dns.in_parent_zone")), new El(Tag.Div, new El(Tag.A, new Say("dp.open_parent", ("name", parent.Name))).Class("btn").Class("tonal").Set(Attr.Href, $"/domains/{parent.Id}")).Class("cluster"));
+            return new PageSection("dns", "dm.part.dns", null, new Muted("err.dns.in_parent_zone"), new El(Tag.Div, new El(Tag.A, new Say("dp.open_parent", ("name", parent.Name))).Set(Attr.Href, $"/domains/{parent.Id}")).Class("cluster"));
         var parts = new List<string>(3);
         if (query.Length > 0) parts.Add("q=" + Uri.EscapeDataString(query));
         if (after.Length > 0) parts.Add("after=" + Uri.EscapeDataString(after));
@@ -148,15 +140,9 @@ internal static class DomainDnsSection
         var partAddress = $"/domains/{d.Id}/dns/records" + (parts.Count == 0 ? "" : "?" + string.Join('&', parts));
         var search = new Form($"/domains/{d.Id}", new FormControl("q", "common.search", form, ControlKind.Search, maxLength: 100, start: query).LabelHidden("dn.search").Hints("off")) { Get = true, Layout = "" };
         List<IComponent> bar = [search, new LinkButton($"/domains/{d.Id}/dns/history", "dn.history", ButtonKind.Quiet) { IconName = Ic.Clock }, new LinkButton($"/domains/{d.Id}?refresh=1", "dn.refresh", ButtonKind.Quiet) { IconName = Ic.Refresh }];
-        var body = new List<IComponent> { new StyleLink("p/DnsTabPage.css"), new El(Tag.Div, [.. bar]).Class("dns-toolbar") };
+        var body = new List<IComponent> { new El(Tag.Div, [.. bar]).Class("cluster") };
         if (tab.Staged.Count > 0) body.Add(new StagedPanel(d.Id, d.Name, tab.Staged, canWrite));
-        body.Add(new Deferred(partAddress, 400, 400) { Uses = ["p/DnsTabPage.css"] });
+        body.Add(new Deferred(partAddress, 400, 400));
         return new PageSection("dns", "dm.part.dns", canWrite ? new LinkButton($"/domains/{d.Id}/dns/new", "dp.add_record", ButtonKind.Tonal) { IconName = Ic.Plus, Dialog = true } : null, [.. body]);
     }
-}
-
-/// <summary>Links a stylesheet of a page (a component that writes nothing else).</summary>
-internal sealed class StyleLink(string file) : IComponent
-{
-    public void Write(ref Html h) => h.Use(file);
 }
