@@ -1,31 +1,4 @@
-class	src/Caddy/Pages/Apply/ApplyLivePart.cs	(expression)
 class	src/Caddy/Pages/Apply/ApplyLivePart.cs	check
-class	src/Caddy/Pages/Apply/ApplyLivePart.cs	diff
-class	src/Caddy/Pages/Apply/ApplyLivePart.cs	diff-line
-class	src/Caddy/Pages/Apply/ApplyLivePart.cs	muted
-class	src/Caddy/Pages/Apply/ApplyLivePart.cs	muted
-class	src/Caddy/Pages/Apply/ApplyOutcomePage.cs	(expression)
-class	src/Caddy/Pages/Apply/ApplyOutcomePage.cs	ap-live
-class	src/Caddy/Pages/Apply/ApplyOutcomePage.cs	facts
-class	src/Caddy/Pages/Apply/ApplyOutcomePage.cs	muted
-class	src/Caddy/Pages/Apply/ApplyOutcomePage.cs	notice
-class	src/Caddy/Pages/Apply/ApplyOutcomePage.cs	notice-text
-class	src/Caddy/Pages/Apply/ApplyOutcomePage.cs	pre
-class	src/Caddy/Pages/Apply/ApplyPage.cs	changes
-class	src/Caddy/Pages/Apply/ApplyPage.cs	muted
-class	src/Caddy/Pages/Apply/ApplyViews.cs	(expression)
-class	src/Caddy/Pages/Apply/ApplyViews.cs	ap-mark
-class	src/Caddy/Pages/Apply/ApplyViews.cs	ap-step
-class	src/Caddy/Pages/Apply/ApplyViews.cs	ap-step-note
-class	src/Caddy/Pages/Apply/ApplyViews.cs	ap-steps
-class	src/Caddy/Pages/Apply/ApplyViews.cs	ba
-class	src/Caddy/Pages/Apply/ApplyViews.cs	changes
-class	src/Caddy/Pages/Apply/ApplyViews.cs	changes
-class	src/Caddy/Pages/Apply/ApplyViews.cs	mono
-class	src/Caddy/Pages/Apply/ApplyViews.cs	muted
-class	src/Caddy/Pages/Apply/ApplyViews.cs	muted
-class	src/Caddy/Pages/Apply/ApplyViews.cs	muted
-class	src/Caddy/Pages/Apply/ApplyViews.cs	sr-only
 class	src/Caddy/Pages/Certificates/CertificatesPage.cs	cert-error
 class	src/Caddy/Pages/Certificates/CertificatesPage.cs	cert-error
 class	src/Caddy/Pages/Certificates/CertificatesPage.cs	cert-filter
@@ -256,30 +229,6 @@ class	src/Caddy/Pages/Widgets/StatusWidget.cs	muted
 class	src/Caddy/Pages/Widgets/StatusWidget.cs	muted
 class	src/Caddy/Pages/Widgets/StatusWidget.cs	small
 class	src/Caddy/Pages/Widgets/StatusWidget.cs	small
-css	src/Caddy/Pages/Apply/ApplyPage.css	.ap-live
-css	src/Caddy/Pages/Apply/ApplyPage.css	.ap-mark
-css	src/Caddy/Pages/Apply/ApplyPage.css	.ap-mark .icon
-css	src/Caddy/Pages/Apply/ApplyPage.css	.ap-step
-css	src/Caddy/Pages/Apply/ApplyPage.css	.ap-step-note
-css	src/Caddy/Pages/Apply/ApplyPage.css	.ap-step.failed .ap-step-note
-css	src/Caddy/Pages/Apply/ApplyPage.css	.ap-step.failed .icon
-css	src/Caddy/Pages/Apply/ApplyPage.css	.ap-step.ok .icon
-css	src/Caddy/Pages/Apply/ApplyPage.css	.ap-step.queued, .ap-step.skipped
-css	src/Caddy/Pages/Apply/ApplyPage.css	.ap-step.run .icon
-css	src/Caddy/Pages/Apply/ApplyPage.css	.ap-step.run .icon
-css	src/Caddy/Pages/Apply/ApplyPage.css	.ap-steps
-css	src/Caddy/Pages/Apply/ApplyPage.css	.changes
-css	src/Caddy/Pages/Apply/ApplyPage.css	.changes .ba
-css	src/Caddy/Pages/Apply/ApplyPage.css	.changes .icon
-css	src/Caddy/Pages/Apply/ApplyPage.css	.changes li
-css	src/Caddy/Pages/Apply/ApplyPage.css	.changes li > span
-css	src/Caddy/Pages/Apply/ApplyPage.css	.diff
-css	src/Caddy/Pages/Apply/ApplyPage.css	.diff-line
-css	src/Caddy/Pages/Apply/ApplyPage.css	.diff-line.added
-css	src/Caddy/Pages/Apply/ApplyPage.css	.diff-line.removed
-css	src/Caddy/Pages/Apply/ApplyPage.css	@keyframes ap-spin
-css	src/Caddy/Pages/Apply/ApplyPage.css	@media (prefers-reduced-motion: reduce)
-css	src/Caddy/Pages/Apply/ApplyPage.css	to
 css	src/Caddy/Pages/Certificates/CertificatesPage.css	.cert-error
 css	src/Caddy/Pages/Certificates/CertificatesPage.css	.cert-filter
 css	src/Caddy/Pages/Certificates/CertificatesPage.css	.cert-filter

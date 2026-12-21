@@ -105,20 +105,19 @@ internal sealed class InvalidFields(IReadOnlyDictionary<string, string>? fields)
     public void Write(ref Html h)
     {
         if (fields is null) return;
-        h.Use("p/ApplyPage.css");
-        h.Open(Tag.Ul); h.Class("changes"u8);
-        var written = 0;
+        var rows = new List<IComponent>();
         foreach (var (field, code) in fields)
         {
-            if (written++ == 50) break;                    // a thousand wrong entries are not a page of a thousand lines (PERF-01)
-            h.Open(Tag.Li); Icon.Write(ref h, Ic.Alert);
-            h.Open(Tag.Span);
-            var name = field[(field.LastIndexOf('.') + 1)..];
-            h.Text(name); h.Text(": ");
-            if (!h.TryT("form.error." + code)) h.TryT("form.error.invalid");
-            h.Close(Tag.Span); h.Close(Tag.Li);
+            if (rows.Count == 50) break;                    // a thousand wrong entries are not a page of a thousand lines (PERF-01)
+            var name = field[(field.LastIndexOf('.') + 1)..]; var why = code;
+            rows.Add(new ListRow(new Lead(Ic.Alert), new Markup((ref Html w) =>
+            {
+                w.Text(name); w.Text(": ");
+                if (!w.TryT("form.error." + why)) w.TryT("form.error.invalid");
+            }), null));
         }
-        h.Close(Tag.Ul);
-        if (fields.Count > 50) { h.Open(Tag.P); h.Class("muted"u8); h.Plural("apply.more_fields", fields.Count - 50); h.Close(Tag.P); }
+        new RowList(rows).Write(ref h);
+        var more = fields.Count - 50;
+        if (more > 0) new Muted(new Markup((ref Html w) => w.Plural("apply.more_fields", more))).Write(ref h);
     }
 }
