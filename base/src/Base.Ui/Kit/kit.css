@@ -5763,13 +5763,12 @@ textarea.mf-input { padding: 12px var(--s4); resize: none; }
 /* a menu that a page writes into the actions of a row stands where the table's own "⋯" stands on a phone: at the right, before the switch */
 @container t-table (max-width: 639px) { .t-explorer .table.rich tr.t-row .t-acts > b-menu { display: block; grid-area: 1 / 5; } }
 
-/* a page of the main menu with its name only in the bar (PageBody.HeadInBarOnly): a wide screen shows no title at all (the marked place in the menu and the tabs say it), a phone shows the name beside the logo tile instead of the app's name */
+/* a page of the main menu with its name only in the bar (PageBody.HeadInBarOnly): a wide screen shows no title at all (the marked place in the menu and the tabs say it), a phone shows the page's name at the left, without logo or app name (top bar A) */
 @media (min-width: 900px) {
   .shell:not(.topbar, .in-desk):has(.page.bar-title-only) > .shell-body > .shell-head > .shell-title { display: none; }
 }
 @media (max-width: 899px) {
-  .shell:not(.topbar, .in-desk):has(.page.bar-title-only) > .shell-body > .shell-head:not(.has-back) > .head-brand { flex: none; }
-  .shell:not(.topbar, .in-desk):has(.page.bar-title-only) > .shell-body > .shell-head:not(.has-back) > .head-brand > b { display: none; }
+  .shell:not(.topbar, .in-desk):has(.page.bar-title-only) > .shell-body > .shell-head:not(.has-back) > .head-brand { display: none; }     /* top bar A (decided 21 Dec): the page's name at the left, no logo and no app name */
   .shell:not(.topbar, .in-desk):has(.page.bar-title-only) > .shell-body > .shell-head:not(.has-back) > .shell-title:not(:empty) { display: block; flex: 1 1 0; min-width: 0; font-size: 17px; font-weight: 600; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 
