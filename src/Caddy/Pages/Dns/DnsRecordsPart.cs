@@ -115,7 +115,7 @@ public sealed class DnsRecordsPart(ReadDnsListed list, ReadDnsTabState state, Ti
                 new("dn.col.value", static (ref Html w, DnsRow r) => new MonoText(r.Value).Write(ref w)),
                 new("dn.col.owner", static (ref Html w, DnsRow r) => Owner(ref w, r)) { From = ColumnFrom.M },
             ], "dn.empty")
-            { LabelKey = "dm.part.dns", Empty = new EmptyState(Ic.List, "dn.empty"), Actions = part._canWrite ? part.Actions : null }.Write(ref h);
+            { LabelKey = "dm.part.dns", Empty = part._query.Length > 0 ? new EmptyState(Ic.Search, "routes.none.title", "dn.none.text", $"/domains/{part._domain}#dns", "list.reset", Ic.X) : new EmptyState(Ic.List, "dn.empty"), Actions = part._canWrite ? part.Actions : null }.Write(ref h);
             new Pager(part._table.Next is { } next ? $"/domains/{part._domain}?after={next}" + (part._query.Length > 0 ? "&q=" + Uri.EscapeDataString(part._query) : "") : null).Write(ref h);
         }
     }

@@ -244,7 +244,9 @@ public sealed class RoutesPage(ReadRoutes read) : Page
             Head = head,
             Status = new TableStatus(RoutesPendingStatusPart.Place(), TextCh: 40),
             Foot = new Pager(_list.Next is { } next ? Address(_filter, next) : null),
-            Empty = new EmptyState(Ic.Search, "routes.none.title", "routes.none.text"),
+            // a search or a filter that finds nothing keeps its bar, and says how to get back to all of them
+            KeepHeadWhenEmpty = true,
+            Empty = new EmptyState(Ic.Search, "routes.none.title", "routes.none.text", "/routes", "list.reset", Ic.X),
             // one "⋯" in every row (and a right click) holds edit and delete (UI-19)
             RowMenu = _canWrite ? new TableMenu<RouteNode>(static n => n.Route!.Id,
                 MenuItem.Link("rt.edit", "/routes/" + TableMenu<RouteNode>.IdMark, Ic.Edit),

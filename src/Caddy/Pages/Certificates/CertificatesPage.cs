@@ -82,7 +82,7 @@ public sealed class CertificatesPage(ReadAllCertificates read, CheckCertificates
         page.Add(RoutesPendingPart.Bar());   // the same head as the tab Domains, so the page does not jump between the tabs
         if (_data.Domains is { Count: > 1 }) page.Add(new DomainFilter(_data.Domains, _domain));
         var keep = _domain is null ? "" : "&domain=" + Uri.EscapeDataString(_domain);
-        page.Add(new Table<CertificateLine>(_data.Lines, Columns(_data.AnyAttempt), "cert.none") { LabelKey = "cert.title", Empty = new EmptyState(Ic.Lock, "cert.none.title", "cert.none"), Foot = new Pager(_data.Next is { } next ? "/certificates?after=" + next + keep : null) });
+        page.Add(new Table<CertificateLine>(_data.Lines, Columns(_data.AnyAttempt), "cert.none") { LabelKey = "cert.title", Empty = _domain is null ? new EmptyState(Ic.Lock, "cert.none.title", "cert.none") : new EmptyState(Ic.Lock, "cert.none.title", "cert.none", "/certificates", "list.reset", Ic.X), Foot = new Pager(_data.Next is { } next ? "/certificates?after=" + next + keep : null) });
         if (_canCheck) page.Add(new Form(_domain is null ? "/certificates" : "/certificates?domain=" + Uri.EscapeDataString(_domain), new HiddenField("do", "check")) { Id = "check-form", Layout = "" });     // last on the page: it holds no field, so it takes no room above the list
     }
 }

@@ -121,6 +121,23 @@ public class RoutePageTests
         Assert.Contains("<span class=\"mono\">301 → https://blog.example.org{uri}</span>", html.Replace("<wbr>", ""));                // the whole target stands in one piece of fixed-width text; it may break at its dots and slashes
     }
 
+    /// <summary>A filter or a search that finds nothing keeps the bar with the search and every filter, says that nothing matches, and leads back to all of them.</summary>
+    [Theory]
+    [InlineData("/routes?f=wait")] [InlineData("/routes?f=off")] [InlineData("/routes?q=nothing-like-this")] [InlineData("/routes?q=nothing-like-this&f=login")]
+    public async Task A_filter_without_a_match_keeps_the_bar_and_offers_the_way_back(string address)
+    {
+        await using var kit = await AppKit.StartAsync();
+        var admin = await kit.AdminAsync();
+        var d = await kit.DomainAsync("example.com");
+        await kit.RouteAsync(d, "www", host: "web");
+        await kit.Data.ExecAsync("update routes set enabled = true", default);
+        if (address.EndsWith("wait", StringComparison.Ordinal)) await kit.Data.ExecAsync("delete from routes", default);
+        var html = (await kit.VisitAsync(address, admin)).Html;
+        Assert.Contains("No matches", html); Assert.Contains("Reset the filter", html);
+        Assert.Contains("method=\"get\" action=\"/routes\"", html);                                      // the search
+        foreach (var f in new[] { "wait", "login", "off" }) Assert.Matches($"href=\"/routes\\?[^\"]*f={f}\"", html);      // the filters
+    }
+
     /// <summary>The levels of a domain: a path stands under its host, a host under the nearest host above it that has a route; without one it stays at the first level with its whole label.</summary>
     [Fact]
     public void The_routes_of_a_domain_stand_in_levels()
