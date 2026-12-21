@@ -25,21 +25,21 @@ internal static class ProtectionWords
 {
     public static string Number(int n) => n.ToString(CultureInfo.InvariantCulture);
 
-    /// <summary>An address, monospace, with the flag and the code of its country when the data knows one (the name is its title).</summary>
+    /// <summary>An address, monospace, with the flag of its country before it when the data knows one (the name is its title and its words for a screen reader).</summary>
     public static void Address(ref Html h, string? address, string? country)
     {
         h.Open(Tag.Span); h.Class("cluster"u8);
-        new MonoText(address ?? "").Write(ref h);
         if (country is { Length: 2 }) Country(ref h, country);
+        new MonoText(address ?? "").Write(ref h);
         h.Close(Tag.Span);
     }
 
     public static void Country(ref Html h, string code)
     {
-        h.Open(Tag.Span);
         var key = "country." + code.ToLowerInvariant();
-        if (h.Texts.Has(key)) h.AttrT(Attr.Title, key);
-        Badge.OfText(code).Write(ref h);
+        var name = h.Texts.Has(key) ? System.Text.Encoding.UTF8.GetString(h.Texts.Get(key)) : null;
+        h.Open(Tag.Span); h.Set(Attr.Title, name ?? code);
+        new Flag(code) { Width = 20, Label = name }.Write(ref h);
         h.Close(Tag.Span);
     }
 

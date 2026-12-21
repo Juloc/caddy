@@ -29,7 +29,10 @@ public static class ProtectionSpan
 /// <summary>The numbers over the list: the blocks in force, the refused requests of the span (blocked: 403, over the rate limit: 429, counted like today's numbers of 0.x) and the open suggestions.</summary>
 public sealed record ProtectionHead(string Span, int ActiveBlocks, int Blocked, int Limited, int Suggestions, string? FileError);
 
-public sealed record BlocksQuery(string? Span, string? After);
+public sealed record BlocksQuery(string? Span, string? After, string? Q = null);
+
+/// <summary>A page of the events, of the addresses and hosts that hold <paramref name="Q"/>.</summary>
+public sealed record EventsQuery(string? Cursor = null, string? Q = null);
 public sealed record BlocksPageData(ProtectionHead Head, IReadOnlyList<BlockView> Rows, string? Next, IReadOnlyList<LimiterBlock> Limiter, bool Continued);
 
 internal static class ProtectionRows
@@ -56,6 +59,9 @@ internal static class ProtectionRows
 [NoTool("a page's own view; ReadBlocks gives the data")]
 public sealed class ReadBlocksPage(ProtectionService protection, BlockService blocks, TimeProvider clock) : Service<BlocksQuery, BlocksPageData>
 {
+    /// <summary>What a search field sent, or null for none.</summary>
+    internal static string? Search(string? q) => (q ?? "").Trim() is { Length: > 0 } t ? t[..Math.Min(t.Length, 100)] : null;
+
     public override ServiceInfo Info => new(Op.Read, "protection.read", Area.Admin);
 
     protected override async ValueTask<Result<BlocksPageData>> Run(Call<BlocksQuery> c)
@@ -65,8 +71,8 @@ public sealed class ReadBlocksPage(ProtectionService protection, BlockService bl
         DateTimeOffset? afterAt = null; Guid? afterId = null;
         if (Cursor.TryDecode(c.In.After, 2, out var parts) && DateTimeOffset.TryParse(parts[0], CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var when) && Guid.TryParse(parts[1], out var id)) { afterAt = when; afterId = id; }
         var batch = c.Sql.Batch();
-        var rows = batch.Add($"select {ProtectionRows.BlockColumns} from blocks where released_at is null and expires_at > $1 and ($2::timestamptz is null or (expires_at, id) > ($2, $3)) order by expires_at, id limit $4",
-            r => ProtectionRows.ReadBlock(r, now), now, afterAt, afterId, ProtectionRows.PerPage + 1);
+        var rows = batch.Add($"select {ProtectionRows.BlockColumns} from blocks where released_at is null and expires_at > $1 and ($2::timestamptz is null or (expires_at, id) > ($2, $3)) and ($5::text is null or strpos(lower(address::text || ' ' || coalesce(reason, '')), lower($5)) > 0) order by expires_at, id limit $4",
+            r => ProtectionRows.ReadBlock(r, now), now, afterAt, afterId, ProtectionRows.PerPage + 1, Search(c.In.Q));
         var active = batch.Add("select count(*)::int from blocks where released_at is null and expires_at > $1", r => r.GetInt32(0), now);
         var counts = batch.Add(ProtectionRows.CountsSql, r => (Limited: r.GetInt32(0), Blocked: r.GetInt32(1)), ProtectionSpan.From(span, now));
         var limiter = batch.Add(ProtectionRows.LimiterSql, ProtectionRows.ReadLimiter, now);
@@ -153,18 +159,18 @@ public sealed record EventsPageData(IReadOnlyList<EventRow> Rows, string? Next);
 
 /// <summary>What the guard refused, newest first, twenty-five to a page by cursor (the time and the number of the row).</summary>
 [Tool]
-public sealed class ReadEventsPage : Service<PageIn, EventsPageData>
+public sealed class ReadEventsPage : Service<EventsQuery, EventsPageData>
 {
-    public const int PerPage = 10;
+    public const int PerPage = 25;
 
     public override ServiceInfo Info => new(Op.Read, "protection.read", Area.Admin);
 
-    protected override async ValueTask<Result<EventsPageData>> Run(Call<PageIn> c)
+    protected override async ValueTask<Result<EventsPageData>> Run(Call<EventsQuery> c)
     {
         DateTimeOffset? at = null; long? id = null;
         if (Cursor.TryDecode(c.In.Cursor, 2, out var parts) && DateTimeOffset.TryParse(parts[0], CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var when) && long.TryParse(parts[1], CultureInfo.InvariantCulture, out var number)) { at = when; id = number; }
-        var rows = await c.Sql.QueryAsync("select id, at, kind, address::text, host from security_events where $1::timestamptz is null or (at, id) < ($1, $2) order by at desc, id desc limit $3",
-            r => new EventRow(r.GetInt64(0), r.Time(1), r.GetString(2), r.IsDBNull(3) ? null : ProtectionRows.Host(r.GetString(3)), r.TextOrNull(4), r.IsDBNull(3) ? null : CountryLookup.Of(r.GetString(3))), c.Ct, at, id, PerPage + 1);
+        var rows = await c.Sql.QueryAsync("select id, at, kind, address::text, host from security_events where ($1::timestamptz is null or (at, id) < ($1, $2)) and ($4::text is null or strpos(lower(coalesce(address::text, '') || ' ' || coalesce(host, '')), lower($4)) > 0) order by at desc, id desc limit $3",
+            r => new EventRow(r.GetInt64(0), r.Time(1), r.GetString(2), r.IsDBNull(3) ? null : ProtectionRows.Host(r.GetString(3)), r.TextOrNull(4), r.IsDBNull(3) ? null : CountryLookup.Of(r.GetString(3))), c.Ct, at, id, PerPage + 1, ReadBlocksPage.Search(c.In.Q));
         var more = rows.Count > PerPage;
         var kept = more ? rows.Take(PerPage).ToList() : rows;
         return new EventsPageData(kept, more ? Cursor.Encode(kept[^1].At.ToString("O", CultureInfo.InvariantCulture), kept[^1].Id.ToString(CultureInfo.InvariantCulture)) : null);

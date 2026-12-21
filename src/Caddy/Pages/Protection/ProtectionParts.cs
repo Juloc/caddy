@@ -83,8 +83,8 @@ public sealed class GuardStatePart(ReadGuardState read) : Part
         {
             var words = new Markup((ref Html w) => { w.T(live == false ? "prot.no_guard" : live == true ? "pr.guard_on" : "pr.guard_unknown"); if (fileError) { w.Text(" "); w.T("prot.file_error"); } });
             var bad = live == false || fileError;
-            if (!bad && live == true) new QuietLine(Ic.CheckCircle, words).Write(ref h);
-            else (bad ? Notice.Danger(words) : Notice.Info(words)).Write(ref h);
+            if (!bad && live == true) return;     // all is well: nothing to say
+            (bad ? Notice.Danger(words) : Notice.Info(words)).Write(ref h);
         }
     }
 }

@@ -16,7 +16,7 @@ public sealed class ProtectionPage(ReadBlocksPage read, ReadSuggestions suggest,
     private BlocksPageData _data = null!;
     private SuggestionsData _suggestions = new([], []);
     private bool _canWrite, _all;
-    private string _here = "/protection", _span = "today";
+    private string _here = "/protection", _span = "today", _q = "";
     private DateTimeOffset _now;
     private const int Brief = 5;
 
@@ -26,8 +26,10 @@ public sealed class ProtectionPage(ReadBlocksPage read, ReadSuggestions suggest,
         _all = c.Query("all") == "1";
         _here = c.Here;
         _now = clock.GetUtcNow();
+        _q = (c.Query("q") ?? "").Trim();
+        if (_q.Length > 100) _q = _q[..100];
         _span = ProtectionSpan.Clean(c.Query(BackSpans.Param));
-        var result = await c.Run(read, new BlocksQuery(_span, c.Query("after")));
+        var result = await c.Run(read, new BlocksQuery(_span, c.Query("after"), _q));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _data = result.Value;
         if (!_data.Continued && await c.Run(suggest, default(None)) is { Ok: true } found) _suggestions = found.Value;     // the section under the blocks (kept in memory, no trip)
@@ -60,9 +62,10 @@ public sealed class ProtectionPage(ReadBlocksPage read, ReadSuggestions suggest,
     private void Buttons(ref Html h, BlockView b)
     {
         if (!_canWrite) return;
-        // "Never block again" first, for a block the guard made itself
-        if (b.Source == "auto") RowAction.Link(ref h, "/protection/blocks/", b.Id, "/never", "prot.never", "shield");
-        RowAction.Post(ref h, "/protection/blocks/", b.Id, "/release", "prot.release", "x", RowKind.Main, "go", "1", _here);       // the main action of a block row: it stays beside the row on a phone (an x: the block is taken away; a tick read as "done")
+        // the same "⋯" as in the rows of the routes; "Never block again" is there for a block the guard made itself
+        var row = "/protection/blocks/" + b.Id.ToString("D");
+        var release = MenuItem.Post("prot.release", row + "/release", Ic.X, false, ("go", "1"), ("next", _here));
+        (b.Source == "auto" ? new Menu("table.row_menu", release, MenuItem.Link("prot.never", row + "/never", "shield")) : new Menu("table.row_menu", release)).Write(ref h);
     }
 
     public override void Define(PageBody page)
@@ -72,35 +75,37 @@ public sealed class ProtectionPage(ReadBlocksPage read, ReadSuggestions suggest,
         var head = _data.Head;
         if (!_data.Continued)
         {
-            page.Add(ProtectionHeadView.Spans("/protection", head.Span));
-            // one bar for what is wrong with the guard: a list that could not be written is said in the same bar as the state of the guard (the part reads it from the address)
-            page.Add(head.FileError is not null ? new Deferred("/protection/guard?file=1", 80) : new Deferred("/protection/guard", 40));
+            // what is wrong with the guard stands beside the spans, so nothing moves when it has nothing to say (the usual case); a list that could not be written is said in the same bar (the part reads it from the address)
+            page.Add(new El(Tag.Div, ProtectionHeadView.Spans("/protection", head.Span), new Deferred(head.FileError is not null ? "/protection/guard?file=1" : "/protection/guard", 40)).Class("cluster"));
             page.Add(ProtectionHeadView.Numbers(head));
-            page.Add(new FoldCard(head.Span == "today" ? "pr.chart" : "pr.chart.days", ProtectionHeadView.Chart(head.Span)));      // closed: the chart takes no room until it is asked for
+            page.Add(ProtectionHeadView.Chart(head.Span));
             if (_data.Limiter.Count > 0) page.Add(new LimiterCard(_data.Limiter, _now, _canWrite));
         }
         // the first page shows five rows and the way to all of them (twenty-five to a page by cursor); a page that was reached by a cursor, or asked for all, shows what it has
-        var brief = !_all && !_data.Continued;
+        var brief = !_all && !_data.Continued && _q.Length == 0;
         IReadOnlyList<BlockView> rows = brief ? _data.Rows.Take(Brief).ToList() : _data.Rows;
         page.Add(new Table<BlockView>(rows, Columns(), "prot.no_blocks")
         {
             LabelKey = "pr.tab.blocks",
+            Explorer = true,
+            Key = "blocks",
+            Head = new FilterBar("pr.search", "/protection", []) { SearchValue = _q, SearchPlaceholderKey = "pr.search", Keep = _span == "today" ? [] : [(BackSpans.Param, _span)] },
             Empty = new EmptyState(Ic.Shield, "prot.no_blocks", "prot.no_blocks_text"),
             Actions = _canWrite ? Buttons : null,
             Selection = _canWrite ? new TableSelection<BlockView>("/protection/blocks/bulk", "id", static (ref Html h, BlockView b) => h.SetValue(Attr.Value, b.Id), new BulkAction("prot.release", "release", "x")) : null,
         });
         if (brief && (_data.Rows.Count > Brief || _data.Next is not null)) page.Add(new El(Tag.Div, new LinkButton("/protection?" + (_span == "today" ? "" : BackSpans.Param + "=" + _span + "&") + "all=1", "pr.show_all", ButtonKind.Quiet) { Words = [("n", head.ActiveBlocks.ToString(System.Globalization.CultureInfo.InvariantCulture))] }).Class("cluster").Class("center"));
-        else page.Add(new Pager(_data.Next is { } next ? "/protection?" + (_span == "today" ? "" : BackSpans.Param + "=" + _span + "&") + "after=" + next : null));
-        if (!_data.Continued) page.Add(new SuggestionsSection(_suggestions, _canWrite).Section());
+        else page.Add(new Pager(_data.Next is { } next ? "/protection?" + (_span == "today" ? "" : BackSpans.Param + "=" + _span + "&") + (_q.Length > 0 ? "q=" + Uri.EscapeDataString(_q) + "&" : "") + "after=" + next : null));
+        if (!_data.Continued && _suggestions.Items.Count > 0) page.Add(new SuggestionsSection(_suggestions, _canWrite).Section());
     }
 
     private Column<BlockView>[] Columns() =>
     [
-        new("prot.address", Address),
-        new("prot.reason", static (ref Html h, BlockView b) => Why(ref h, b)) { OwnLine = true },
-        new("pr.col.from", static (ref Html h, BlockView b) => From(ref h, b)) { From = ColumnFrom.L, PhoneHide = true },
+        new("prot.address", Address) { Wrap = true, KeepWide = true },
+        new("prot.reason", static (ref Html h, BlockView b) => Why(ref h, b)) { OwnLine = true, Wrap = true },
+        new("pr.col.from", static (ref Html h, BlockView b) => From(ref h, b)) { From = ColumnFrom.L, PhoneHide = true, Width = ColumnWidth.Medium },
         new("pr.col.since", static (ref Html h, BlockView b) => { var at = b.CreatedAt; new Muted(new Markup((ref Html w) => w.Ago(at))).Write(ref h); }) { From = ColumnFrom.Xl, PhoneHide = true },
-        new("pr.col.ends", Ends),
+        new("pr.col.ends", Ends) { Width = ColumnWidth.Narrow },
     ];
 }
 

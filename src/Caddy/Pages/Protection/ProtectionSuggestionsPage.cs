@@ -44,19 +44,18 @@ internal sealed class SuggestionsSection(SuggestionsData data, bool canWrite)
         new LinkButton(BlockAddress(h.Texts, s), "prot.block", ButtonKind.Neutral) { Mini = true }.Write(ref h);
     }
 
-    public IComponent Section() => data.Items.Count == 0
-        ? new PageSection("suggestions", null, null, new Muted("pr.sug.none"))        // nothing to decide: one line, no note, no empty picture
-        : Full();
-
-    private IComponent Full() => new PageSection("suggestions", "pr.tab.suggest", null,
+    /// <summary>The section under the blocks; the page leaves it out while there is nothing to decide.</summary>
+    public IComponent Section() => new PageSection("suggestions", "pr.tab.suggest", null,
         new Muted("pr.sug.note"),
         new Table<SuggestionView>(data.Items, [
             new("prot.address", static (ref Html h, SuggestionView s) => ProtectionWords.Address(ref h, s.Address, s.Country)),
             new("pr.col.rule", static (ref Html h, SuggestionView s) => Rules(ref h, s)) { From = ColumnFrom.M, PhoneHide = true },
-            new("pr.col.what", static (ref Html h, SuggestionView s) => What(ref h, s)),
+            new("pr.col.what", static (ref Html h, SuggestionView s) => What(ref h, s)) { OwnLine = true, Wrap = true },
         ], "pr.sug.none")
         {
             LabelKey = "pr.tab.suggest",
+            Explorer = true,
+            Key = "suggestions",
             Empty = new EmptyState(Ic.CheckCircle, "pr.sug.none", "pr.sug.none_text"),
             Actions = Buttons,
         });
