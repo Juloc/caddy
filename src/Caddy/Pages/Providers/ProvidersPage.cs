@@ -37,82 +37,66 @@ public sealed class ProvidersPage(ReadProviderList read) : Page
     internal static void Account(ref Html h, ProviderRow r)
     {
         h.Open(Tag.Strong); h.Text(r.Provider.Label); h.Close(Tag.Strong);
-        h.Open(Tag.Span); h.Class("muted"u8); h.Class("pv-line"u8);
-        h.Text(ProviderForm.KindName(r.Provider.Kind));
-        if (r.Provider.Kind == DnsKinds.Netcup) { h.Text(" · "); h.T("provider.customer", "number", r.Provider.CustomerNumber); }
-        h.Close(Tag.Span);
+        new Muted(new Markup((ref Html w) =>
+        {
+            w.Text(ProviderForm.KindName(r.Provider.Kind));
+            if (r.Provider.Kind == DnsKinds.Netcup) { w.Text(" · "); w.T("provider.customer", "number", r.Provider.CustomerNumber); }
+        })).Write(ref h);
     }
 
     private static void Domains(ref Html h, ProviderRow r)
     {
-        if (r.Domains.Count == 0) { h.Open(Tag.Span); h.Class("muted"u8); h.T("pv.no_domains"); h.Close(Tag.Span); return; }
+        if (r.Domains.Count == 0) { new Muted("pv.no_domains").Write(ref h); return; }
         for (var i = 0; i < r.Domains.Count; i++) { if (i > 0) h.Text(", "); h.Text(r.Domains[i].Name); }
     }
 
-    /// <summary>
-    /// The state of one kind of call: never tried, fine and when, or what failed and when. On a phone the state stands in the second line of the row, where it needs its name (read or write); on a wide screen the column head says it.
-    /// </summary>
+    /// <summary>The state of one kind of call: never tried, fine and when, or what failed and when. It names the kind (read or write) before the badge, so a phone row says which state it shows.</summary>
     internal static void State(ref Html h, string nameKey, ProviderCallView? call)
     {
-        h.Open(Tag.Span); h.Class("pv-state"u8);
-        h.Open(Tag.Span); h.Class("pv-k"u8); h.T(nameKey); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("line"u8);
+        h.T(nameKey); h.Text(":");
         if (call is null) Badge.Write(ref h, "pv.never", "");
         else
         {
-            h.Open(Tag.Span); h.Class("badge"u8); h.Class(call.Ok ? "ok"u8 : "danger"u8);
-            if (!call.Ok) { Why(ref h, call); h.Text(" · "); }
+            Badge.Write(ref h, call.Ok ? "pv.test_ok" : WhyKey(ref h, call), call.Ok ? "ok" : "danger");
             h.Ago(call.At);
-            h.Close(Tag.Span);
         }
         h.Close(Tag.Span);
     }
 
-    private static void Why(ref Html h, ProviderCallView call)
+    private static string WhyKey(ref Html h, ProviderCallView call)
     {
-        if (call.What == "login.failed") { h.T("pv.login_refused"); return; }
-        if (call.ErrorCode is { } code && h.TryT("err." + code)) return;
-        h.T("pv.failed");
+        if (call.What == "login.failed") return "pv.login_refused";
+        if (call.ErrorCode is { } code && h.Texts.Has("err." + code)) return "err." + code;
+        return "pv.failed";
     }
 
     private static void Detail(ref Html h, ProviderRow r)
     {
-        h.Open(Tag.Div); h.Class("pv-detail"u8);
-        h.Open(Tag.Div); h.Class("pv-card"u8);
-        h.Open(Tag.Strong); h.T("pv.account"); h.Close(Tag.Strong);
-        h.Open(Tag.Dl); h.Class("facts"u8);
-        Fact(ref h, "pv.provider", static (ref Html w, ProviderRow x) => w.Text(ProviderForm.KindName(x.Provider.Kind)), r);
-        if (r.Provider.Kind == DnsKinds.Netcup) Fact(ref h, "provider.customer_number", static (ref Html w, ProviderRow x) => { w.Open(Tag.Code); w.Text(x.Provider.CustomerNumber); w.Close(Tag.Code); }, r);
-        Fact(ref h, r.Provider.Kind == DnsKinds.Netcup ? "pv.key" : "provider.api_token", static (ref Html w, ProviderRow x) => w.T(x.Provider.HasSecret ? "pv.key_stored" : "provider.no_secret"), r);
-        Fact(ref h, "pv.col.domains", static (ref Html w, ProviderRow x) => Domains(ref w, x), r);
-        h.Close(Tag.Dl);
-        h.Close(Tag.Div);
-        h.Open(Tag.Div); h.Class("pv-card"u8);
-        h.Open(Tag.Strong); h.T("pv.calls"); h.Close(Tag.Strong);
-        if (r.Calls.Count == 0) { h.Open(Tag.P); h.Class("muted"u8); h.T("pv.no_calls"); h.Close(Tag.P); }
+        var facts = new List<(string, IComponent)>
+        {
+            ("pv.provider", new Text(ProviderForm.KindName(r.Provider.Kind))),
+        };
+        if (r.Provider.Kind == DnsKinds.Netcup) facts.Add(("provider.customer_number", new El(Tag.Code, new Text(r.Provider.CustomerNumber))));
+        facts.Add((r.Provider.Kind == DnsKinds.Netcup ? "pv.key" : "provider.api_token", new T(r.Provider.HasSecret ? "pv.key_stored" : "provider.no_secret")));
+        facts.Add(("pv.col.domains", new Markup((ref Html w) => Domains(ref w, r))));
+        IComponent calls;
+        if (r.Calls.Count == 0) calls = new Muted("pv.no_calls");
         else
         {
-            h.Open(Tag.Ul); h.Class("pv-calls"u8);
-            foreach (var call in r.Calls)
+            var rows = new List<IComponent>();
+            foreach (var c in r.Calls)
             {
-                h.Open(Tag.Li);
-                h.Open(Tag.Span); h.Class("pv-dot"u8); h.Class(call.Ok ? "ok"u8 : "bad"u8); h.Close(Tag.Span);
-                h.Open(Tag.Span);
-                if (!h.TryT("pv.call." + call.What)) h.Text(call.What);
-                if (call.Domain is { } d) { h.Text(" · "); h.Text(d); }
-                h.Close(Tag.Span);
-                h.Open(Tag.Span); h.Class("muted"u8); h.Ago(call.At); h.Text(" · "); h.Text(call.DurationMs.ToString(System.Globalization.CultureInfo.InvariantCulture)); h.Text(" ms"); h.Close(Tag.Span);
-                h.Close(Tag.Li);
+                var call = c;
+                rows.Add(new ListRow(new Lead(call.Ok ? Ic.Check : Ic.X, call.Ok ? "c" : "d"), new Markup((ref Html w) =>
+                {
+                    if (!w.TryT("pv.call." + call.What)) w.Text(call.What);
+                    if (call.Domain is { } d) { w.Text(" · "); w.Text(d); }
+                }), null, new Muted(new Markup((ref Html w) => { w.Ago(call.At); w.Text(" · "); w.Text(call.DurationMs.ToString(System.Globalization.CultureInfo.InvariantCulture)); w.Text(" ms"); }))));
             }
-            h.Close(Tag.Ul);
+            calls = new RowList(rows);
         }
-        h.Close(Tag.Div);
-        h.Close(Tag.Div);
-    }
-
-    private static void Fact(ref Html h, string labelKey, Cell<ProviderRow> value, ProviderRow r)
-    {
-        h.Open(Tag.Dt); h.T(labelKey); h.Close(Tag.Dt);
-        h.Open(Tag.Dd); value(ref h, r); h.Close(Tag.Dd);
+        new PanelRow((5, new Card("pv.account", new Facts([.. facts]))), (7, new Card("pv.calls", calls))).Write(ref h);
     }
 
     public override void Define(PageBody page)

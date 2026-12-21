@@ -1,8 +1,4 @@
 class	src/Caddy/Pages/Apply/ApplyLivePart.cs	check
-class	src/Caddy/Pages/Certificates/CertificatesPage.cs	cert-error
-class	src/Caddy/Pages/Certificates/CertificatesPage.cs	cert-error
-class	src/Caddy/Pages/Certificates/CertificatesPage.cs	cert-filter
-class	src/Caddy/Pages/Certificates/CertificatesPage.cs	mono
 class	src/Caddy/Pages/Dns/DnsClearPage.cs	dns-choice
 class	src/Caddy/Pages/Dns/DnsClearPage.cs	main
 class	src/Caddy/Pages/Dns/DnsRecordDeletePage.cs	muted
@@ -71,8 +67,6 @@ class	src/Caddy/Pages/Domains/DomainStrips.cs	dm-strips
 class	src/Caddy/Pages/Domains/DomainStrips.cs	dm-sum
 class	src/Caddy/Pages/Domains/DomainStrips.cs	muted
 class	src/Caddy/Pages/Domains/DomainStrips.cs	off
-class	src/Caddy/Pages/Gate/GateDeniedPage.cs	auth-form
-class	src/Caddy/Pages/Gate/GatePage.cs	auth-form
 class	src/Caddy/Pages/Gate/GatePage.cs	btn
 class	src/Caddy/Pages/Gate/GatePage.cs	primary
 class	src/Caddy/Pages/Gate/GatePage.cs	wide
@@ -135,28 +129,6 @@ class	src/Caddy/Pages/Protection/ProtectionPage.cs	btn
 class	src/Caddy/Pages/Protection/ProtectionPage.cs	ghost
 class	src/Caddy/Pages/Protection/ProtectionPage.cs	pager
 class	src/Caddy/Pages/Protection/ProtectionPage.cs	wide
-class	src/Caddy/Pages/Providers/ProviderDeletePage.cs	muted
-class	src/Caddy/Pages/Providers/ProviderTestPage.cs	badge
-class	src/Caddy/Pages/Providers/ProviderTestPage.cs	badge
-class	src/Caddy/Pages/Providers/ProviderTestPage.cs	danger
-class	src/Caddy/Pages/Providers/ProviderTestPage.cs	danger
-class	src/Caddy/Pages/Providers/ProviderTestPage.cs	facts
-class	src/Caddy/Pages/Providers/ProvidersPage.cs	(expression)
-class	src/Caddy/Pages/Providers/ProvidersPage.cs	(expression)
-class	src/Caddy/Pages/Providers/ProvidersPage.cs	badge
-class	src/Caddy/Pages/Providers/ProvidersPage.cs	facts
-class	src/Caddy/Pages/Providers/ProvidersPage.cs	muted
-class	src/Caddy/Pages/Providers/ProvidersPage.cs	muted
-class	src/Caddy/Pages/Providers/ProvidersPage.cs	muted
-class	src/Caddy/Pages/Providers/ProvidersPage.cs	muted
-class	src/Caddy/Pages/Providers/ProvidersPage.cs	pv-calls
-class	src/Caddy/Pages/Providers/ProvidersPage.cs	pv-card
-class	src/Caddy/Pages/Providers/ProvidersPage.cs	pv-card
-class	src/Caddy/Pages/Providers/ProvidersPage.cs	pv-detail
-class	src/Caddy/Pages/Providers/ProvidersPage.cs	pv-dot
-class	src/Caddy/Pages/Providers/ProvidersPage.cs	pv-k
-class	src/Caddy/Pages/Providers/ProvidersPage.cs	pv-line
-class	src/Caddy/Pages/Providers/ProvidersPage.cs	pv-state
 class	src/Caddy/Pages/Routes/Health.cs	(expression)
 class	src/Caddy/Pages/Routes/Health.cs	rt-dot
 class	src/Caddy/Pages/Routes/Health.cs	rt-health
@@ -218,23 +190,7 @@ class	src/Caddy/Pages/Routes/RoutesPendingPart.cs	rt-status
 class	src/Caddy/Pages/Routes/RoutesPendingPart.cs	rt-status-text
 class	src/Caddy/Pages/Routes/RoutesPendingPart.cs	wait
 class	src/Caddy/Pages/Routes/RoutesPendingPart.cs	wait
-class	src/Caddy/Pages/Settings/ProxySettingsPage.cs	form-actions
-class	src/Caddy/Pages/Settings/ProxySettingsPage.cs	form-actions
-class	src/Caddy/Pages/Settings/SettingsPage.cs	muted
-class	src/Caddy/Pages/Settings/SettingsPage.cs	st-icon
-class	src/Caddy/Pages/Settings/SettingsPage.cs	st-links
-class	src/Caddy/Pages/Settings/SettingsPage.cs	st-text
 class	src/Caddy/Pages/Widgets/StatusWidget.cs	d-big
-class	src/Caddy/Pages/Widgets/StatusWidget.cs	muted
-class	src/Caddy/Pages/Widgets/StatusWidget.cs	muted
-class	src/Caddy/Pages/Widgets/StatusWidget.cs	small
-class	src/Caddy/Pages/Widgets/StatusWidget.cs	small
-css	src/Caddy/Pages/Certificates/CertificatesPage.css	.cert-error
-css	src/Caddy/Pages/Certificates/CertificatesPage.css	.cert-filter
-css	src/Caddy/Pages/Certificates/CertificatesPage.css	.cert-filter
-css	src/Caddy/Pages/Certificates/CertificatesPage.css	.cert-filter .field
-css	src/Caddy/Pages/Certificates/CertificatesPage.css	.cert-filter .field
-css	src/Caddy/Pages/Certificates/CertificatesPage.css	@media (max-width: 599px)
 css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-choice
 css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-choice span
 css	src/Caddy/Pages/Dns/DnsTabPage.css	.dns-choice.main
@@ -333,20 +289,6 @@ css	src/Caddy/Pages/Overview/OverviewPage.css	@media (min-width: 1800px)
 css	src/Caddy/Pages/PageSection.css	.pg-section
 css	src/Caddy/Pages/PageSection.css	.pg-section-head
 css	src/Caddy/Pages/PageSection.css	.pg-section-head .section-title
-css	src/Caddy/Pages/Providers/ProvidersPage.css	.pv-calls
-css	src/Caddy/Pages/Providers/ProvidersPage.css	.pv-calls li
-css	src/Caddy/Pages/Providers/ProvidersPage.css	.pv-calls li > span:nth-child(2)
-css	src/Caddy/Pages/Providers/ProvidersPage.css	.pv-card
-css	src/Caddy/Pages/Providers/ProvidersPage.css	.pv-detail
-css	src/Caddy/Pages/Providers/ProvidersPage.css	.pv-detail
-css	src/Caddy/Pages/Providers/ProvidersPage.css	.pv-dot
-css	src/Caddy/Pages/Providers/ProvidersPage.css	.pv-dot.bad
-css	src/Caddy/Pages/Providers/ProvidersPage.css	.pv-k
-css	src/Caddy/Pages/Providers/ProvidersPage.css	.pv-k
-css	src/Caddy/Pages/Providers/ProvidersPage.css	.pv-line
-css	src/Caddy/Pages/Providers/ProvidersPage.css	.pv-state
-css	src/Caddy/Pages/Providers/ProvidersPage.css	@media (max-width: 799px)
-css	src/Caddy/Pages/Providers/ProvidersPage.css	@media (min-width: 800px)
 css	src/Caddy/Pages/Routes/RouteForm.css	.rt-access
 css	src/Caddy/Pages/Routes/RouteForm.css	.rt-form .rt-k
 css	src/Caddy/Pages/Routes/RouteForm.css	.rt-form textarea.mono
@@ -430,12 +372,3 @@ css	src/Caddy/Pages/Routes/RoutesPending.css	.rt-pending .icon
 css	src/Caddy/Pages/Routes/RoutesPending.css	.rt-pending.wait
 css	src/Caddy/Pages/Routes/RoutesPending.css	.rt-status
 css	src/Caddy/Pages/Routes/RoutesPending.css	.rt-status.wait .rt-status-text
-css	src/Caddy/Pages/Settings/SettingsPage.css	.st-icon
-css	src/Caddy/Pages/Settings/SettingsPage.css	.st-icon .icon
-css	src/Caddy/Pages/Settings/SettingsPage.css	.st-links
-css	src/Caddy/Pages/Settings/SettingsPage.css	.st-links a
-css	src/Caddy/Pages/Settings/SettingsPage.css	.st-links a > .icon:last-child
-css	src/Caddy/Pages/Settings/SettingsPage.css	.st-links li
-css	src/Caddy/Pages/Settings/SettingsPage.css	.st-links li:first-child
-css	src/Caddy/Pages/Settings/SettingsPage.css	.st-text
-css	src/Caddy/Pages/Settings/SettingsPage.css	.st-text > .muted
