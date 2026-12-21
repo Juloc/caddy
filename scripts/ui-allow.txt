@@ -280,39 +280,6 @@ class	src/Caddy/Pages/Settings/SettingsPage.cs	muted
 class	src/Caddy/Pages/Settings/SettingsPage.cs	st-icon
 class	src/Caddy/Pages/Settings/SettingsPage.cs	st-links
 class	src/Caddy/Pages/Settings/SettingsPage.cs	st-text
-class	src/Caddy/Pages/Shield/ShieldPages.cs	btn
-class	src/Caddy/Pages/Shield/ShieldPages.cs	form-actions
-class	src/Caddy/Pages/Shield/ShieldPages.cs	form-actions
-class	src/Caddy/Pages/Shield/ShieldPages.cs	icon-only
-class	src/Caddy/Pages/Shield/ShieldPages.cs	over
-class	src/Caddy/Pages/Shield/ShieldPages.cs	panel
-class	src/Caddy/Pages/Shield/ShieldPages.cs	pr-addr-cell
-class	src/Caddy/Pages/Shield/ShieldPages.cs	pr-note
-class	src/Caddy/Pages/Shield/ShieldPages.cs	pr-note
-class	src/Caddy/Pages/Shield/ShieldPages.cs	pr-time
-class	src/Caddy/Pages/Shield/ShieldPages.cs	quiet
-class	src/Caddy/Pages/Shield/ShieldPages.cs	sh-card
-class	src/Caddy/Pages/Shield/ShieldPages.cs	sh-checks
-class	src/Caddy/Pages/Shield/ShieldPages.cs	sh-checks
-class	src/Caddy/Pages/Shield/ShieldPages.cs	sh-credit
-class	src/Caddy/Pages/Shield/ShieldPages.cs	sh-err
-class	src/Caddy/Pages/Shield/ShieldPages.cs	sh-err
-class	src/Caddy/Pages/Shield/ShieldPages.cs	sh-facts
-class	src/Caddy/Pages/Shield/ShieldPages.cs	sh-facts
-class	src/Caddy/Pages/Shield/ShieldPages.cs	sh-head
-class	src/Caddy/Pages/Shield/ShieldPages.cs	sh-note
-class	src/Caddy/Pages/Shield/ShieldPages.cs	sh-range
-class	src/Caddy/Pages/Shield/ShieldPages.cs	sh-row
-class	src/Caddy/Pages/Shield/ShieldPages.cs	sh-row-end
-class	src/Caddy/Pages/Shield/ShieldPages.cs	sh-row-main
-class	src/Caddy/Pages/Shield/ShieldPages.cs	sh-small
-class	src/Caddy/Pages/Shield/ShieldPages.cs	sh-small
-class	src/Caddy/Pages/Shield/ShieldPages.cs	sh-small
-class	src/Caddy/Pages/Shield/ShieldPages.cs	sh-small
-class	src/Caddy/Pages/Shield/ShieldPages.cs	sh-small
-class	src/Caddy/Pages/Shield/ShieldPages.cs	sh-small
-class	src/Caddy/Pages/Shield/ShieldPages.cs	sh-small
-class	src/Caddy/Pages/Shield/ShieldPages.cs	sm
 class	src/Caddy/Pages/Statistics/StatsViews.cs	(expression)
 class	src/Caddy/Pages/Statistics/StatsViews.cs	btn
 class	src/Caddy/Pages/Statistics/StatsViews.cs	chip
@@ -604,23 +571,6 @@ css	src/Caddy/Pages/Settings/SettingsPage.css	.st-links li
 css	src/Caddy/Pages/Settings/SettingsPage.css	.st-links li:first-child
 css	src/Caddy/Pages/Settings/SettingsPage.css	.st-text
 css	src/Caddy/Pages/Settings/SettingsPage.css	.st-text > .muted
-css	src/Caddy/Pages/Shield/Shield.css	.sh-card
-css	src/Caddy/Pages/Shield/Shield.css	.sh-card .choices
-css	src/Caddy/Pages/Shield/Shield.css	.sh-card .choices
-css	src/Caddy/Pages/Shield/Shield.css	.sh-card > .badge
-css	src/Caddy/Pages/Shield/Shield.css	.sh-checks [role=group]
-css	src/Caddy/Pages/Shield/Shield.css	.sh-err
-css	src/Caddy/Pages/Shield/Shield.css	.sh-err .icon
-css	src/Caddy/Pages/Shield/Shield.css	.sh-facts, .sh-note, .sh-small, .sh-credit
-css	src/Caddy/Pages/Shield/Shield.css	.sh-head
-css	src/Caddy/Pages/Shield/Shield.css	.sh-head .section-title, .sh-card > .section-title
-css	src/Caddy/Pages/Shield/Shield.css	.sh-note, .sh-credit
-css	src/Caddy/Pages/Shield/Shield.css	.sh-range
-css	src/Caddy/Pages/Shield/Shield.css	.sh-range.over
-css	src/Caddy/Pages/Shield/Shield.css	.sh-row
-css	src/Caddy/Pages/Shield/Shield.css	.sh-row-end
-css	src/Caddy/Pages/Shield/Shield.css	.sh-row-main
-css	src/Caddy/Pages/Shield/Shield.css	@media (max-width: 559px)
 css	src/Caddy/Pages/Statistics/StatisticsPage.css	.st-colbox
 css	src/Caddy/Pages/Statistics/StatisticsPage.css	.st-cols
 css	src/Caddy/Pages/Statistics/StatisticsPage.css	.st-coltitle

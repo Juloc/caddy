@@ -151,7 +151,6 @@ public sealed class ProtectionRulesPage(ReadRules read, ReadShield shield) : Pag
         page.Add(new FoldCard("pr.proxies.title", [.. card]) { Actions = _canWrite ? [new LinkButton("/protection/proxies", "pr.proxies.edit", ButtonKind.Neutral) { IconName = Ic.Edit, Mini = true }] : [], SubKey = proxies.Length == 0 ? "pr.proxies.sub_none" : null, SubText = proxies.Length == 0 ? null : string.Join(", ", proxies) });
         if (_shield is not { } view) return;
         var canShield = _canShield;
-        page.Add(new ShieldStyle());
         var lists = new List<IComponent>();
         if (view.ApplyBlocked) lists.Add(new Notice("warn", new T("sh.apply_blocked")));
         lists.Add(new ListsCard(view.Lists, Form, canShield));
