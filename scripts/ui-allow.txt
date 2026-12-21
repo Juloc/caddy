@@ -66,59 +66,6 @@ class	src/Caddy/Pages/Gate/GatePage.cs	auth-form
 class	src/Caddy/Pages/Gate/GatePage.cs	btn
 class	src/Caddy/Pages/Gate/GatePage.cs	primary
 class	src/Caddy/Pages/Gate/GatePage.cs	wide
-class	src/Caddy/Pages/Overview/OverviewFeed.cs	(expression)
-class	src/Caddy/Pages/Overview/OverviewViews.cs	(expression)
-class	src/Caddy/Pages/Overview/OverviewViews.cs	(expression)
-class	src/Caddy/Pages/Overview/OverviewViews.cs	btn
-class	src/Caddy/Pages/Overview/OverviewViews.cs	dgo
-class	src/Caddy/Pages/Overview/OverviewViews.cs	left
-class	src/Caddy/Pages/Overview/OverviewViews.cs	mono
-class	src/Caddy/Pages/Overview/OverviewViews.cs	mono
-class	src/Caddy/Pages/Overview/OverviewViews.cs	mono
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-empty
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-empty
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-figure
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-figure
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-figure
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-figure
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-figure-text
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-figure-text
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-figure-text
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-figure-text
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-head
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-head-actions
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-head-mark
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-head-text
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-list
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-list
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-list
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-list
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-n
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-n
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-n
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-row
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-row
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-row
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-row-end
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-row-end
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-row-end
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-row-main
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-row-main
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-row-main
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-row-sub
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-state
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-sub
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-sub
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-sub
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-sub
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-sub
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-tile
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-title
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-title-icon
-class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-top
-class	src/Caddy/Pages/Overview/OverviewViews.cs	panel
-class	src/Caddy/Pages/Overview/OverviewViews.cs	turned
-class	src/Caddy/Pages/Overview/OverviewViews.cs	warn
 class	src/Caddy/Pages/Protection/BlockPages.cs	form-actions
 class	src/Caddy/Pages/Protection/BlockPages.cs	pr-note
 class	src/Caddy/Pages/Protection/BlockPages.cs	pr-note
@@ -359,60 +306,6 @@ css	src/Caddy/Pages/Certificates/CertificatesPage.css	.cert-filter
 css	src/Caddy/Pages/Certificates/CertificatesPage.css	.cert-filter .field
 css	src/Caddy/Pages/Certificates/CertificatesPage.css	.cert-filter .field
 css	src/Caddy/Pages/Certificates/CertificatesPage.css	@media (max-width: 599px)
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-empty
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-figure
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-figure .spark
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-figure-text
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-head
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-head
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-head .btn.go
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-head-actions
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-head-actions
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-head-actions .btn, .ov-head-actions form
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-head-actions form .btn
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-head-mark
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-head-mark .icon
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-head-text
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-head-text span
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-head-text span, .ov-sub
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-head-text strong
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-head.fault
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-head.fault .btn.tonal
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-head.new
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-head.wait
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-list
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-list
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-n
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-row
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-row-end
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-row-main
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-row-main.mono, .ov-row-main > .mono
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-row-sub
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-row.bad .ov-row-end, .ov-row.bad .ov-row-main
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-row.turned .ov-row-end
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-row.warn .ov-row-end
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-row:nth-child(even)
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-state
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-sub
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-tile
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-tile.bad .ov-top
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-tile.warn .ov-sub, .ov-tile.bad .ov-sub
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-tile.warn .ov-title, .ov-tile.bad .ov-title
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-tile.warn .ov-top
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-tiles
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-tiles
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-tiles
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-title
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-title > .icon:last-child
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-title-icon
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-title-icon .icon
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-top
-css	src/Caddy/Pages/Overview/OverviewPage.css	.ov-top
-css	src/Caddy/Pages/Overview/OverviewPage.css	@media (max-width: 599px)
-css	src/Caddy/Pages/Overview/OverviewPage.css	@media (max-width: 599px)
-css	src/Caddy/Pages/Overview/OverviewPage.css	@media (max-width: 799px)
-css	src/Caddy/Pages/Overview/OverviewPage.css	@media (max-width: 799px)
-css	src/Caddy/Pages/Overview/OverviewPage.css	@media (min-width: 1800px)
 css	src/Caddy/Pages/Protection/Protection.css	.pr-act-gap
 css	src/Caddy/Pages/Protection/Protection.css	.pr-addr
 css	src/Caddy/Pages/Protection/Protection.css	.pr-addr-cell

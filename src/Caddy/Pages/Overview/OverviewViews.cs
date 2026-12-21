@@ -19,24 +19,21 @@ internal sealed class OverviewHead(ProxyLiveView view, bool canApply, int down =
 
     public void Write(ref Html h)
     {
-        h.Use("p/OverviewPage.css");
         var s = view.Status;
         var expiring = s.Certificates.Warning + s.Certificates.Critical;
         string kind, icon;
-        h.Open(Tag.Section); h.Class("ov-head"u8);
-        if (!s.Reachable || s.Banner is "failed" or "unknown") { kind = "fault"; icon = Ic.Alert; }
-        else if (s.Banner == "empty") { kind = "fault"; icon = Ic.Alert; }
-        else if (s.PendingChanges > 0 || s.Drift || s.ConfigBehind || expiring > 0 || down > 0) { kind = "wait"; var plain = s.PendingChanges == 0 && !s.Drift && !s.ConfigBehind; icon = plain && expiring > 0 ? Ic.Clock : plain && down > 0 ? Ic.Alert : Ic.Refresh; }
-        else if (s.LiveRevisionId is null && view.Routes == 0) { kind = "new"; icon = "spark"; }
+        if (!s.Reachable || s.Banner is "failed" or "unknown") { kind = "danger"; icon = Ic.Alert; }
+        else if (s.Banner == "empty") { kind = "danger"; icon = Ic.Alert; }
+        else if (s.PendingChanges > 0 || s.Drift || s.ConfigBehind || expiring > 0 || down > 0) { kind = "warn"; var plain = s.PendingChanges == 0 && !s.Drift && !s.ConfigBehind; icon = plain && expiring > 0 ? Ic.Clock : plain && down > 0 ? Ic.Alert : Ic.Refresh; }
+        else if (s.LiveRevisionId is null && view.Routes == 0) { kind = "accent"; icon = "spark"; }
         else { kind = "ok"; icon = Ic.CheckCircle; }
-        h.Class(kind); h.Set(Attr.AriaLive, "polite");
-        h.Open(Tag.Span); h.Class("ov-head-mark"u8); Icon.Write(ref h, icon); h.Close(Tag.Span);
-        h.Open(Tag.Div); h.Class("ov-head-text"u8);
-        h.Open(Tag.Strong); Title(ref h, s, expiring); h.Close(Tag.Strong);
-        h.Open(Tag.Span); Sub(ref h, s, expiring); h.Close(Tag.Span);
-        h.Close(Tag.Div);
-        Actions(ref h, s, expiring);
-        h.Close(Tag.Section);
+        var text = new Piece((ref Html w) =>
+        {
+            w.Open(Tag.Strong); Title(ref w, s, expiring); w.Close(Tag.Strong);
+            w.Open(Tag.Div); Sub(ref w, s, expiring); w.Close(Tag.Div);
+        });
+        var actions = new Piece((ref Html w) => Actions(ref w, s, expiring));
+        new Notice(kind, text, actions) { IconName = icon }.Write(ref h);
     }
 
     private void Title(ref Html h, ProxyStatus s, int expiring)
@@ -77,11 +74,11 @@ internal sealed class OverviewHead(ProxyLiveView view, bool canApply, int down =
     {
         var fault = !s.Reachable || s.Banner is "failed" or "unknown";
         if (!fault && s.Banner != "empty" && s.PendingChanges == 0 && !s.Drift && !s.ConfigBehind && expiring == 0 && down == 0) return;
-        h.Open(Tag.Div); h.Class("ov-head-actions"u8);
+        h.Open(Tag.Div); h.Class("cluster"u8);
         if (fault)
         {
             new PostButton("/overview/recheck", "ov.recheck") { Kind = ButtonKind.Tonal, Mini = false }.Write(ref h);
-            if (s.LiveRevisionId is { } live && canApply) { h.Open(Tag.A); h.Class("btn"u8); h.Class("dgo"u8); h.SetUrl(Attr.Href, "/apply/back/", live); h.T("ov.rollback"); h.Close(Tag.A); }
+            if (s.LiveRevisionId is { } live && canApply) new LinkButton("/apply/back/" + live.ToString("D"), "ov.rollback", ButtonKind.Quiet).Write(ref h);
         }
         else if (s.Banner == "empty") { if (canApply) new LinkButton("/apply", "ov.restore", ButtonKind.Primary) { IconName = Ic.Check }.Write(ref h); }
         else if (s.PendingChanges > 0 || s.Drift || s.ConfigBehind) { if (canApply) new LinkButton("/apply", "ov.apply", ButtonKind.Primary).Write(ref h); }
@@ -98,38 +95,21 @@ internal sealed class RequestsTile(TodayNumbers today) : IComponent
 
     public void Write(ref Html h)
     {
-        h.Use("p/OverviewPage.css");
-        OverviewTile.Begin(ref h, "req", "/statistics", "ov.req.title", "activity");
         if (today.Requests == 0 && today.Hosts.Count == 0)
         {
             // without data the tile is one line: its title and the sentence that says so
-            h.Open(Tag.Span); h.Class("ov-sub"u8); h.T("ov.req.none"); h.Close(Tag.Span);
-            OverviewTile.EndTop(ref h);
-            OverviewTile.End(ref h);
+            new Card("ov.req.title", new Muted("ov.req.none")).Write(ref h);
             return;
         }
-        h.Open(Tag.Div); h.Class("ov-figure"u8);
-        h.Open(Tag.Div); h.Class("ov-figure-text"u8);
-        h.Open(Tag.Strong); h.Class("ov-n"u8); h.Number((int)Math.Min(today.Requests, int.MaxValue)); h.Close(Tag.Strong);
-        h.Open(Tag.Span); h.Class("ov-sub"u8);
-        if (today.Requests > 0) h.T("ov.req.errors", "pct", Pct(h.Texts, today.ErrorRate)); else h.T("ov.req.none");
-        h.Close(Tag.Span);
-        h.Close(Tag.Div);
+        var number = new Piece((ref Html w) => w.Number((int)Math.Min(today.Requests, int.MaxValue)));
+        var label = new Piece((ref Html w) => { if (today.Requests > 0) w.T("ov.req.errors", "pct", Pct(w.Texts, today.ErrorRate)); else w.T("ov.req.none"); });
+        var parts = new List<IComponent> { new NumberTrio(new TrioItem(number, label, "/statistics")) };
         // no chart without data (UI-29): the sentence under the number says it
         var so = HoursSoFar(today.Hours, h.Context.Now);
-        if (so.Any(static v => v > 0)) new Spark(so) { Min = 0 }.Write(ref h);
-        h.Close(Tag.Div);
-        OverviewTile.EndTop(ref h);
-        h.Open(Tag.Ul); h.Class("ov-list"u8);
-        foreach (var host in today.Hosts)
-        {
-            h.Open(Tag.Li); h.Class("ov-row"u8);
-            h.Open(Tag.Span); h.Class("ov-row-main"u8); h.Class("mono"u8); h.Text(host.Host); h.Close(Tag.Span);
-            h.Open(Tag.Span); h.Class("ov-row-end"u8); h.Number((int)Math.Min(host.Requests, int.MaxValue)); h.Close(Tag.Span);
-            h.Close(Tag.Li);
-        }
-        h.Close(Tag.Ul);
-        OverviewTile.End(ref h);
+        if (so.Any(static v => v > 0)) parts.Add(new Spark(so) { Min = 0 });
+        if (today.Hosts.Count > 0)
+            parts.Add(new RowList([.. today.Hosts.Select(static host => (IComponent)new Base.Ui.ListRow(null, new MonoText(host.Host), null, new Piece((ref Html w) => w.Number((int)Math.Min(host.Requests, int.MaxValue)))))]));
+        new Card("ov.req.title", [.. parts]).Write(ref h);
     }
 
     /// <summary>The share of errors as the number of a text ("3,5"): one decimal below ten percent, none above.</summary>
@@ -157,7 +137,6 @@ internal sealed class DataTiles(OverviewData data) : IComponent
 
     public void Write(ref Html h)
     {
-        h.Use("p/OverviewPage.css");
         Protection(ref h);
         Certificates(ref h);
         Ddns(ref h);
@@ -165,30 +144,16 @@ internal sealed class DataTiles(OverviewData data) : IComponent
 
     private void Protection(ref Html h)
     {
-        OverviewTile.Begin(ref h, "prot", "/protection", "ov.prot.title", Ic.Shield);
-        h.Open(Tag.Div); h.Class("ov-figure"u8);
-        h.Open(Tag.Div); h.Class("ov-figure-text"u8);
-        h.Open(Tag.Strong); h.Class("ov-n"u8); h.Number(data.TurnedAway); h.Close(Tag.Strong);
-        h.Open(Tag.Span); h.Class("ov-sub"u8); h.T("ov.prot.limited"); h.Text(" · "); h.Plural("ov.prot.active", data.ActiveBlocks); h.Close(Tag.Span);
-        h.Close(Tag.Div);
+        var number = new Piece((ref Html w) => w.Number(data.TurnedAway));
+        var label = new Piece((ref Html w) => { w.T("ov.prot.limited"); w.Text(" · "); w.Plural("ov.prot.active", data.ActiveBlocks); });
+        var parts = new List<IComponent> { new NumberTrio(new TrioItem(number, label, "/protection")) };
         var turned = HoursSoFar(data.TurnedAwayHours, h.Context.Now);
-        if (turned.Any(static v => v > 0)) new Spark(turned) { Min = 0, Tone = "danger" }.Write(ref h);     // no chart without data (UI-29)
-        h.Close(Tag.Div);
-        OverviewTile.EndTop(ref h);
-        h.Open(Tag.Ul); h.Class("ov-list"u8);
-        if (data.LastBlocks.Count == 0) OverviewTile.Empty(ref h, "ov.prot.none");
-        foreach (var b in data.LastBlocks)
-        {
-            h.Open(Tag.Li); h.Class("ov-row"u8); h.Class("turned"u8);
-            h.Open(Tag.Span); h.Class("ov-row-main"u8);
-            h.Open(Tag.Span); h.Class("mono"u8); h.Text(b.Address); h.Close(Tag.Span);
-            h.Open(Tag.Span); h.Class("ov-row-sub"u8); ProtectionWords.Why(ref h, b.Source, b.Rule, b.RuleNumbers ?? [], b.Reason); h.Close(Tag.Span);
-            h.Close(Tag.Span);
-            h.Open(Tag.Span); h.Class("ov-row-end"u8); h.Class("left"u8); TimeLeft(ref h, b.ExpiresAt); h.Close(Tag.Span);
-            h.Close(Tag.Li);
-        }
-        h.Close(Tag.Ul);
-        OverviewTile.End(ref h, link: false);
+        if (turned.Any(static v => v > 0)) parts.Add(new Spark(turned) { Min = 0, Tone = "danger" });     // no chart without data (UI-29)
+        if (data.LastBlocks.Count == 0) parts.Add(new Muted("ov.prot.none"));
+        else parts.Add(new RowList([.. data.LastBlocks.Select(static b => (IComponent)new Base.Ui.ListRow(null, new MonoText(b.Address),
+            new Piece((ref Html w) => ProtectionWords.Why(ref w, b.Source, b.Rule, b.RuleNumbers ?? [], b.Reason)),
+            new Piece((ref Html w) => TimeLeft(ref w, b.ExpiresAt))))]));
+        new Card("ov.prot.title", [.. parts]).Write(ref h);
     }
 
     private static double[] HoursSoFar(IReadOnlyList<int> hours, DateTimeOffset now)
@@ -215,36 +180,25 @@ internal sealed class DataTiles(OverviewData data) : IComponent
 
     private void Certificates(ref Html h)
     {
-        var soon = data.CertsExpiring > 0;
-        OverviewTile.Begin(ref h, "cert" + (soon ? " warn" : ""), "/domains", "ov.cert.title", Ic.Lock);
-        h.Open(Tag.Div); h.Class("ov-figure"u8);
-        h.Open(Tag.Div); h.Class("ov-figure-text"u8);
-        h.Open(Tag.Strong); h.Class("ov-n"u8); h.Number(data.CertsDelivered); h.Close(Tag.Strong);
-        h.Open(Tag.Span); h.Class("ov-sub"u8);
         var total = data.CertsDelivered + data.CertsMissing;
-        if (total == 0) h.T("ov.cert.none");
-        else if (soon) h.T("ov.cert.expiring", ("n", data.CertsExpiring));
-        else if (data.CertsMissing > 0) h.T("ov.cert.missing", ("n", data.CertsMissing));
-        else h.T("ov.cert.all_valid");
-        h.Close(Tag.Span);
-        h.Close(Tag.Div);
-        h.Close(Tag.Div);
-        OverviewTile.EndTop(ref h);
-        h.Open(Tag.Ul); h.Class("ov-list"u8);
-        if (data.CertsNext.Count == 0) OverviewTile.Empty(ref h, total > 0 ? "ov.cert.waiting" : "ov.cert.none");
-        foreach (var c in data.CertsNext)
+        var soon = data.CertsExpiring > 0;
+        var number = new Piece((ref Html w) => w.Number(data.CertsDelivered));
+        var label = new Piece((ref Html w) =>
         {
-            var warn = c.State is CertificateRules.Warning or CertificateRules.Critical or CertificateRules.Expired;
-            h.Open(Tag.Li); h.Class("ov-row"u8); if (warn) h.Class("warn"u8);
-            h.Open(Tag.Span); h.Class("ov-row-main"u8); h.Class("mono"u8); h.Text(c.Subject); h.Close(Tag.Span);
-            h.Open(Tag.Span); h.Class("ov-row-end"u8);
-            if (c.State == CertificateRules.Expired) h.T("ov.cert.expired");
-            else if (c.NotAfter is { } until) h.T("ov.cert.until", "date", DateText(h.Texts, until));
-            h.Close(Tag.Span);
-            h.Close(Tag.Li);
-        }
-        h.Close(Tag.Ul);
-        OverviewTile.End(ref h);
+            if (total == 0) w.T("ov.cert.none");
+            else if (soon) w.T("ov.cert.expiring", ("n", data.CertsExpiring));
+            else if (data.CertsMissing > 0) w.T("ov.cert.missing", ("n", data.CertsMissing));
+            else w.T("ov.cert.all_valid");
+        });
+        var parts = new List<IComponent> { new NumberTrio(new TrioItem(number, label, "/domains")) };
+        if (data.CertsNext.Count == 0) parts.Add(new Muted(total > 0 ? "ov.cert.waiting" : "ov.cert.none"));
+        else parts.Add(new RowList([.. data.CertsNext.Select(static c => (IComponent)new Base.Ui.ListRow(null, new MonoText(c.Subject), null,
+            new Piece((ref Html w) =>
+            {
+                if (c.State == CertificateRules.Expired) w.T("ov.cert.expired");
+                else if (c.NotAfter is { } until) w.T("ov.cert.until", "date", DateText(w.Texts, until));
+            })))]));
+        new Card("ov.cert.title", [.. parts]).Write(ref h);
     }
 
     private static string DateText(TextSet texts, DateTimeOffset at)
@@ -255,52 +209,16 @@ internal sealed class DataTiles(OverviewData data) : IComponent
 
     private void Ddns(ref Html h)
     {
-        var bad = data.JobsTrouble > 0;
-        OverviewTile.Begin(ref h, "ddns" + (bad ? " bad" : ""), "/domains", "ov.ddns.title", Ic.Refresh);
-        h.Open(Tag.Div); h.Class("ov-figure"u8);
-        h.Open(Tag.Div); h.Class("ov-figure-text"u8);
-        h.Open(Tag.Strong); h.Class("ov-state"u8);
-        if (data.Jobs.Count == 0) h.T("ov.ddns.none"); else h.T("ddns.state." + data.Jobs[0].State);
-        h.Close(Tag.Strong);
-        h.Open(Tag.Span); h.Class("ov-sub"u8);
-        if (data.Jobs.Count == 0) h.T("ov.ddns.setup");
-        else { h.Text(data.Jobs[0].FullName); if (data.Jobs[0].LastValue is { Length: > 0 } v) { h.Text(" · "); h.Text(v); } }
-        h.Close(Tag.Span);
-        h.Close(Tag.Div);
-        h.Close(Tag.Div);
-        OverviewTile.EndTop(ref h);
+        var number = new Piece((ref Html w) => { if (data.Jobs.Count == 0) w.T("ov.ddns.none"); else w.T("ddns.state." + data.Jobs[0].State); });
+        var label = new Piece((ref Html w) =>
+        {
+            if (data.Jobs.Count == 0) w.T("ov.ddns.setup");
+            else { w.Text(data.Jobs[0].FullName); if (data.Jobs[0].LastValue is { Length: > 0 } v) { w.Text(" · "); w.Text(v); } }
+        });
+        var parts = new List<IComponent> { new NumberTrio(new TrioItem(number, label, "/domains")) };
         // the headline above is the state and the first job; the rest is behind the tile's own link, with the number of jobs
         if (data.Jobs.Count == 0 || data.JobsTotal > 1)
-        {
-            h.Open(Tag.Ul); h.Class("ov-list"u8);
-            h.Open(Tag.Li); h.Class("ov-empty"u8);
-            if (data.Jobs.Count > 0) h.Plural("dp.jobs", data.JobsTotal); else h.T("ov.ddns.setup");
-            h.Close(Tag.Li);
-            h.Close(Tag.Ul);
-        }
-        OverviewTile.End(ref h);
+            parts.Add(new Muted(new Piece((ref Html w) => { if (data.Jobs.Count > 0) w.Plural("dp.jobs", data.JobsTotal); else w.T("ov.ddns.setup"); })));
+        new Card("ov.ddns.title", [.. parts]).Write(ref h);
     }
-}
-
-/// <summary>The markup of a tile of the overview: the card, its top of one fixed height (so the lists start on one line in all four), and its list.</summary>
-internal static class OverviewTile
-{
-    public static void Begin(ref Html h, string classes, string href, string titleKey, string icon, bool link = true)
-    {
-        h.Open(link ? Tag.A : Tag.Section); h.Class("panel"u8); h.Class("ov-tile"u8);
-        foreach (var c in classes.Split(' ')) h.Class(c);
-        if (link) h.Set(Attr.Href, href);
-        h.Open(Tag.Div); h.Class("ov-top"u8);
-        h.Open(Tag.Div); h.Class("ov-title"u8);
-        h.Open(Tag.Span); h.Class("ov-title-icon"u8); Icon.Write(ref h, icon); h.Close(Tag.Span);
-        h.Open(Tag.Span); h.T(titleKey); h.Close(Tag.Span);
-        if (link) Icon.Write(ref h, Ic.Right);
-        h.Close(Tag.Div);
-    }
-
-    public static void EndTop(ref Html h) => h.Close(Tag.Div);
-
-    public static void End(ref Html h, bool link = true) => h.Close(link ? Tag.A : Tag.Section);
-
-    public static void Empty(ref Html h, string key) { h.Open(Tag.Li); h.Class("ov-empty"u8); h.T(key); h.Close(Tag.Li); }
 }
