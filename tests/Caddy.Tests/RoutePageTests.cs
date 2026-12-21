@@ -117,7 +117,7 @@ public class RoutePageTests
         var id = await kit.RouteAsync(a, "blog", host: "x");
         await kit.Data.ExecAsync("update routes set kind = 'redirect', redirect_target = 'https://blog.example.org{uri}', redirect_permanent = true where id = $1", default, id);
         var html = (await kit.VisitAsync("/routes", admin)).Html;
-        Assert.Contains("<span class=\"mono\">301 → https://blog.example.org{uri}</span>", html);                // the whole target stands in one piece of fixed-width text
+        Assert.Contains("<span class=\"mono\">301 → https://blog.example.org{uri}</span>", html.Replace("<wbr>", ""));                // the whole target stands in one piece of fixed-width text; it may break at its dots and slashes
     }
 
     [Fact]

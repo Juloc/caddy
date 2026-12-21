@@ -261,6 +261,18 @@ internal static partial class CatalogueExamples
         // end
     }
 
+    [Example("Forms", "Range with two ends", "A range from and to: a set-in track with the chosen span in the accent colour and two knobs, and under it two number fields (From, To) that post under their own names. Without script the two fields work alone; with script the knobs and the fields follow each other (arrow keys on a knob), from never goes above to. FormRange.Read gives the posted ends kept inside the range and swapped when crossed.", typeof(FormRange))]
+    private static IComponent FormRangeExample()
+    {
+        // show
+        var state = FormState.Empty;
+        return new Form(Here,
+            new FormRange("year_from", "year_to", "catalog.range.year", state, 1950, 2026, 1990, 2010),
+            new FormRange("rating_from", "rating_to", "catalog.range.rating", state, 0, 10, 0, 10) { HintKey = "catalog.range.hint" },
+            Button.Primary("common.save"));
+        // end
+    }
+
     [Example("Forms", "Choice tiles in error", "The same tiles after a failed post: the error stands under them in words with a mark, like every other control's (FORM-02).", typeof(ChoiceTiles))]
     private static IComponent ChoiceTilesErrorExample()
     {
@@ -305,6 +317,20 @@ internal static partial class CatalogueExamples
                 new Tile("weekly", "catalog.p7a.tiles.weekly", "catalog.p7a.tiles.weekly_line"),
                 new Tile("never", "catalog.p7a.tiles.never", "catalog.p7a.tiles.never_line"),
             ], start: "weekly");
+        // end
+    }
+
+    [Example("Forms", "Shown when", "A block of fields that shows only while a chosen radio, segmented, tile or select option (or a ticked box) is picked, with no script: the controls mark their options, static CSS hides the block. Nest two for AND, give several values for OR, `Not` for the other way. No required fields inside; a browser without :has shows every block, so the server ignores what does not apply.", typeof(ShownWhen))]
+    private static IComponent ShownWhenExample()
+    {
+        // show
+        var state = FormState.New();
+        var how = new[] { new Choice("home", "catalog.shown.home"), new Choice("domain", "catalog.shown.domain") };
+        return new Form(Here,
+            new FormSegmented("how", "catalog.shown.label", state, how, start: "home"),
+            new ShownWhen(state, "how", ["home"], new FormControl("folder", "catalog.shown.home_field", state)),
+            new ShownWhen(state, "how", ["domain"], new FormControl("domain", "catalog.shown.domain_field", state)),
+            new Button("catalog.sheet.send", ButtonKind.Primary));
         // end
     }
 

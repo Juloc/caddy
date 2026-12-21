@@ -26,12 +26,13 @@ internal static class CertBadge
     public static void Write(ref Html h, CertificateRow? c)
     {
         if (c is null || c.State == CertificateRules.Missing) { Badge.Write(ref h, "cert.state.missing", ""); return; }
-        var kind = c.State switch { CertificateRules.Ok => "ok", CertificateRules.Warning => "warn", _ => "danger" };
-        BadgeText.Open(ref h, kind);
-        if (c.State == CertificateRules.Expired || c.DaysLeft is < 0) h.T("cert.state.expired");
-        else if (c.DaysLeft is < 1) h.T("cert.last_day");
-        else h.Plural("cert.days_left", c.DaysLeft ?? 0);
-        BadgeText.Close(ref h);
+        var kind = c.State switch { CertificateRules.Ok => BadgeKind.Ok, CertificateRules.Warning => BadgeKind.Gone, _ => BadgeKind.Danger };
+        Badge.Of(new Piece((ref Html w) =>
+        {
+            if (c.State == CertificateRules.Expired || c.DaysLeft is < 0) w.T("cert.state.expired");
+            else if (c.DaysLeft is < 1) w.T("cert.last_day");
+            else w.Plural("cert.days_left", c.DaysLeft ?? 0);
+        }), kind).Write(ref h);
     }
 
     /// <summary>The ring of the list: the days until the certificate that runs out first, out of 90 (the span of a certificate), in the colour of its state; a dash while there is none.</summary>
@@ -58,32 +59,16 @@ internal sealed class DomainFacts(DomainHead head) : IComponent
         h.Open(Tag.Div); h.Class("cluster"u8);
         if (head.Soonest is { NotAfter: { } until } soon)
         {
-            BadgeText.Open(ref h, soon.State switch { CertificateRules.Ok => "ok", CertificateRules.Warning => "warn", _ => "danger" });
-            h.T(soon.DaysLeft is < 0 ? "dp.cert.expired_on" : "dp.cert.until_on"); h.Text(" "); h.On(until);
-            BadgeText.Close(ref h);
+            Badge.Of(new Piece((ref Html w) => { w.T(soon.DaysLeft is < 0 ? "dp.cert.expired_on" : "dp.cert.until_on"); w.Text(" "); w.On(until); }),
+                soon.State switch { CertificateRules.Ok => BadgeKind.Ok, CertificateRules.Warning => BadgeKind.Gone, _ => BadgeKind.Danger }).Write(ref h);
         }
         else Badge.Write(ref h, "dp.cert.none", "");
-        foreach (var label in d.Extra) { BadgeText.Open(ref h, "accent"); h.Text("*."); h.Text(label); h.Text("."); h.Text(d.Name); BadgeText.Close(ref h); }
-        BadgeText.Open(ref h, ""); h.Plural("dm.routes", head.Routes); BadgeText.Close(ref h);
-        if (head.DdnsValue is { } ddns) { BadgeText.Open(ref h, "ok"); h.Text("DDNS "); h.Text(ddns); BadgeText.Close(ref h); }
+        foreach (var label in d.Extra) Badge.OfText($"*.{label}.{d.Name}", BadgeKind.Neutral).Write(ref h);
+        Badge.Of(new Counted("dm.routes", head.Routes)).Write(ref h);
+        if (head.DdnsValue is { } ddns) Badge.OfText("DDNS " + ddns, BadgeKind.Ok).Write(ref h);
         else Badge.Write(ref h, "dp.ddns.none", "");
         if (!d.Enabled) Badge.Write(ref h, "route.filter.off", "");
         h.Close(Tag.Div);
         h.Close(Tag.Div);
     }
-}
-
-/// <summary>
-/// A badge whose text is not one fixed key (a plural, a date, a name): the same markup as base's <see cref="Badge"/> (its class and icon of the kind), around text the caller writes.
-/// </summary>
-// stopgap: belongs in base (CODE-07): Badge takes only a text key; a badge with a count, a date or a name needs a text or content form of it.
-internal static class BadgeText
-{
-    public static void Open(ref Html h, string kind)
-    {
-        h.Open(Tag.Span); h.Class("badge"u8); h.Class(Badge.ClassOf(kind));
-        if (Badge.IconOf(kind) is { Length: > 0 } icon) Icon.Write(ref h, icon);
-    }
-
-    public static void Close(ref Html h) => h.Close(Tag.Span);
 }

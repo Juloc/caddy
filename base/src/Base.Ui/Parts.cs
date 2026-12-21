@@ -75,6 +75,9 @@ public sealed class Badge : IComponent
     /// <summary>A badge with a ready text (a fact of the page such as "VPN · NL", encoded when written) instead of a text key; the kind keeps its tone and icon.</summary>
     public static Badge OfText(string text, BadgeKind kind = BadgeKind.Neutral) => new(null, text ?? throw new ArgumentNullException(nameof(text)), Name(kind));
 
+    /// <summary>A badge whose words are a part (a count with its noun, "valid until" with a <c>time</c>, a name in fixed width): the same tag, tone and icon of the kind around it.</summary>
+    public static Badge Of(IComponent content, BadgeKind kind = BadgeKind.Neutral) => new(null, null, Name(kind)) { Content = content ?? throw new ArgumentNullException(nameof(content)) };
+
     public static Badge Neutral(string textKey) => new(textKey, BadgeKind.Neutral);
     public static Badge Ok(string textKey) => new(textKey, BadgeKind.Ok);
     public static Badge Wait(string textKey) => new(textKey, BadgeKind.Wait);
@@ -103,7 +106,18 @@ public sealed class Badge : IComponent
     /// <summary>Every badge of this kind has the same width, so a column of badges is even (decision 422).</summary>
     public bool Fixed { get; init; }
 
-    public void Write(ref Html h) => Write(ref h, _textKey, _text, _kind, IconName, Fixed);
+    private IComponent? Content { get; init; }
+
+    public void Write(ref Html h)
+    {
+        if (Content is null) { Write(ref h, _textKey, _text, _kind, IconName, Fixed); return; }
+        h.Gap();
+        h.Open(Tag.Span); h.Class("badge"u8); h.Class(ClassOf(_kind)); if (Fixed) h.Class("fixed"u8);
+        if ((IconName ?? IconOf(_kind)) is { Length: > 0 } name) Icon.Write(ref h, name);
+        Content.Write(ref h);
+        h.Close(Tag.Span);
+        h.Gap();
+    }
 
     /// <summary>The class of a kind: the names of 0.x become those of the Family Design (accent is wait, warn is gone, none and tertiary are no).</summary>
     public static string ClassOf(string kind) => kind switch { "" or "tertiary" => "no", "accent" => "wait", "warn" => "gone", _ => kind };
@@ -457,13 +471,19 @@ public sealed class LinkButton(string href, string labelKey, ButtonKind kind) : 
     /// <summary>The address is a dialog page (a <see cref="DialogCard"/>): with script the link opens that card as a dialog over the page the person is on (<c>DialogHost.js</c>, decision 483); without script it is a page of the shell.</summary>
     public bool Dialog { get; init; }
 
+    /// <summary>Words of the page for the places of the label (<c>{host}</c> in the text), like <see cref="Button.Words"/>; null: the label has none.</summary>
+    public (string Name, string Value)[]? Words { get; init; }
+
+    /// <summary>The id of the link, for a script of the page that needs to find it; null: none.</summary>
+    public string? Id { get; init; }
+
     /// <summary>The link as the top bar writes it (<see cref="PageActions"/>); see <see cref="Button.WriteSlot"/>.</summary>
     internal void WriteSlot(ref Html h, bool iconOnly, string? extra, bool slot = false)
     {
-        h.Open(Tag.A); ButtonLook.Classes(ref h, kind, iconOnly, Wide); if (extra is not null) h.Class(extra); if (Mini) h.Class("sm"u8); if (NativeApp) h.SetHandBack(Attr.Href, href); else h.Set(Attr.Href, href); if (NewTab) h.NewTab();
+        h.Open(Tag.A); if (Id is not null) h.Set(Attr.Id, Id); ButtonLook.Classes(ref h, kind, iconOnly, Wide); if (extra is not null) h.Class(extra); if (Mini) h.Class("sm"u8); if (NativeApp) h.SetHandBack(Attr.Href, href); else h.Set(Attr.Href, href); if (NewTab) h.NewTab();
         if (Dialog) { h.Use("c/DialogHost.js"); h.Flag(Attr.DataDialog); }
         ButtonLook.Content(ref h, labelKey, IconName, iconOnly);
-        ButtonLook.Inside(ref h, labelKey, IconName, iconOnly, null, slot);
+        ButtonLook.Inside(ref h, labelKey, IconName, iconOnly, Words, slot);
         h.Close(Tag.A);
     }
 

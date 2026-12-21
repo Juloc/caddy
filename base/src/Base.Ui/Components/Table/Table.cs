@@ -154,8 +154,8 @@ public readonly record struct Column<TRow>(string HeaderKey, Cell<TRow> Write)
     public bool OwnLine { get; init; }
 
     /// <summary>
-    /// On a phone row the title (the first column) may break over several lines instead of ending in dots, anywhere in a word: for a first line that is content and cannot be short (an IPv6 address, a path, a host name) and that a cut would make unreadable. Only the
-    /// first column; the default is one line with an ellipsis, so a row keeps two lines.
+    /// On a phone row the title (the first column) may break over several lines instead of ending in dots, anywhere in a word: for a first line that is content and cannot be short (an IPv6 address, a path, a host name) and that a cut would make unreadable.
+    /// Another column that sets it breaks its cell on a wide screen the same way (<c>c-wrap</c>: the target of a redirect), so the row grows instead of cutting. The default is one line with an ellipsis.
     /// </summary>
     public bool Wrap { get; init; }
 
@@ -683,6 +683,7 @@ public sealed class Table<TRow> : IComponent
             if (c == 0) h.Class("c-title"u8); else h.Class("c-col"u8);
             if (col.End) h.Class("r"u8);
             if (c > 0 && col.State) h.Class("c-state"u8);
+            if (c > 0 && col.Wrap) h.Class("c-wrap"u8);
             // on a two-line row the other columns stand in the second line of the first cell, so their own cells are hidden there
             if (c > 0) h.Class("m-hide"u8);
             if (c > 0) { var from = FromClass(col.From); if (!from.IsEmpty) h.Class(from); var pri = PriorityClass(col.Priority); if (!pri.IsEmpty) h.Class(pri); }

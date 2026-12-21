@@ -144,7 +144,7 @@ public class OverviewPageTests
         kit.App.Services.GetRequiredService<AccessLogReader>().Today.Load([]);
         // nothing applied, nothing to apply: ready
         var (_, ready) = await kit.PartAsync("/overview/head", admin);
-        Assert.Contains("Ready", ready); Assert.DoesNotContain("class=\"cluster", ready);
+        Assert.Contains("Ready", ready); Assert.DoesNotContain("class=\"btn", ready);
         // a route that waits for an apply: "1 change waiting" and a link to the apply page
         var d = await kit.DomainAsync("example.com");
         await kit.RouteAsync(d, "www", host: "web");

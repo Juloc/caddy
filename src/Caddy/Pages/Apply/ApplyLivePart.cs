@@ -41,10 +41,7 @@ public sealed class ApplyLivePart(ReadApplyLive read) : Part
             {
                 // the box belongs to the form of the page (it stands outside it, in this part): the apply goes over a difference only when it is ticked
                 new Notice("warn", new T("apply.drift")).Write(ref h);
-                h.Open(Tag.Label); h.Class("check"u8);
-                h.Open(Tag.Input); h.Set(Attr.Type, "checkbox"); h.Set(Attr.NameOf, "acceptDrift"); h.Set(Attr.Value, "1"); h.Set(Attr.FormId, "apply-form");
-                h.Open(Tag.Span); h.T("apply.drift_accept"); h.Close(Tag.Span);
-                h.Close(Tag.Label);
+                new FormCheck("acceptDrift", "apply.drift_accept", FormState.Empty) { FormId = "apply-form" }.Write(ref h);
             }
             var lines = 0;
             foreach (var l in live.Diff) if (l.Op != DiffOp.Same) lines++;
@@ -64,14 +61,9 @@ public sealed class ApplyLivePart(ReadApplyLive read) : Part
     {
         public void Write(ref Html h)
         {
-            h.Open(Tag.Pre); h.Set(Attr.Tabindex, "0");
-            var written = 0;
-            foreach (var l in diff)
-            {
-                if (written++ == MaxLines) break;
-                h.Text(l.Op == DiffOp.Added ? "+ " : l.Op == DiffOp.Removed ? "- " : "  "); h.Text(l.Text); h.Text("\n");
-            }
-            h.Close(Tag.Pre);
+            // the difference is computed where the change is (Changes.LineDiff, an excerpt), so its lines have no numbers of the whole document
+            var rows = diff.Take(MaxLines).Select(static l => new DiffRow(l.Op switch { DiffOp.Added => DiffKind.Added, DiffOp.Removed => DiffKind.Removed, _ => DiffKind.Same }, l.Text, 0, 0)).ToList();
+            new DiffView(new TextDiffResult(rows, false, 0, 0, rows.Count(static r => r.Kind == DiffKind.Added), rows.Count(static r => r.Kind == DiffKind.Removed))) { Context = MaxLines }.Write(ref h);
             if (diff.Count > MaxLines) new Muted(new Markup((ref Html w) => w.T("apply.json_more", ("n", diff.Count - MaxLines)))).Write(ref h);
         }
     }

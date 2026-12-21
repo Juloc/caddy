@@ -14,7 +14,7 @@ internal static class DomainRoutesSection
     [
         new("rt.col.host", static (ref Html h, RouteData r) => Host(ref h, r)) { Link = static (ref Html h, RouteData r) => h.SetUrl(Attr.Href, "/routes/", r.Id) },
         new("rt.col.target", static (ref Html h, RouteData r) => Target(ref h, r)),
-        new("dp.col.state", static (ref Html h, RouteData r) => State(ref h, r)),
+        new("dp.col.state", static (ref Html h, RouteData r) => State(ref h, r)) { OwnLine = true },
     ];
 
     private static void Host(ref Html h, RouteData r) { h.Open(Tag.Strong); h.Text(r.Label.Length == 0 ? "@" : r.Label); h.Close(Tag.Strong); if (r.PathPrefix != "/") { h.Text(" "); new MonoText(r.PathPrefix).Write(ref h); } }
@@ -72,9 +72,7 @@ internal static class DomainDdnsSection
     internal static void State(ref Html h, DdnsJob j)
     {
         var kind = !j.Enabled ? "" : j.State switch { "ok" => "ok", "new" => "", "uncertain" or "error" => "warn", _ => "danger" };
-        BadgeText.Open(ref h, kind);
-        if (!j.Enabled) h.T("dd.paused"); else h.T("ddns.state." + j.State);
-        BadgeText.Close(ref h);
+        Badge.Write(ref h, j.Enabled ? "ddns.state." + j.State : "dd.paused", kind);
         if (j.Enabled) Detail(ref h, j);
     }
 

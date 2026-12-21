@@ -50,7 +50,7 @@ public class GatePageTests
         var url = Ticket(html);
         Assert.StartsWith("https://p.example.com/__gate/accept?t=", url);
         Assert.EndsWith("&return=%2Fdeep%3Fx%3D1", url);
-        Assert.Contains("data-gate-go", html);                               // the button is the way on; the script of the page only follows it
+        Assert.Contains("id=\"gate-go\"", html);                               // the button is the way on; the script of the page only follows it
         Assert.Contains("Continue to p.example.com", html);
         // the ticket is a real one: the protected host accepts it once with the nonce this browser holds
         var token = System.Web.HttpUtility.ParseQueryString(new Uri(url).Query)["t"]!;

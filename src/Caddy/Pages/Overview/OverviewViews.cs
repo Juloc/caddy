@@ -36,7 +36,7 @@ internal sealed class OverviewHead(ProxyLiveView view, bool canApply, int down =
             w.Close(Tag.Div);
             Actions(ref w, s, expiring);
         });
-        new Notice(kind, new El(Tag.Div, text).Class("line")) { IconName = icon }.Write(ref h);
+        new Notice(kind, new El(Tag.Div, text).Class("cluster")) { IconName = icon }.Write(ref h);
     }
 
     private void Title(ref Html h, ProxyStatus s, int expiring)

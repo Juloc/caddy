@@ -29,6 +29,28 @@ internal static partial class CatalogueExamples
         // end
     }
 
+    [Example("Building blocks", "Code view", "A text file shown read only with line numbers: every line goes through the Html builder (encoded), the numbers are drawn by a stylesheet counter so copying the text takes none along, and a long line scrolls sideways inside the box instead of widening the page. An optional title and a language word (only a class, nothing is coloured); an empty text shows a quiet line, and more than MaxLines (5000) lines end in a note of how many are left out.", typeof(CodeView))]
+    private static IComponent CodeViewExample()
+    {
+        // show
+        return new El(Tag.Div,
+            new CodeView("services:\n  web:\n    image: example.com/web:1.4\n    ports:\n      - \"8080:80\"\n    environment:\n      GREETING: \"a long value that scrolls sideways inside the box and never makes the page wider than the window\"\n") { Title = "compose.yaml", Language = "yaml" },
+            new CodeView("")).Class("stack");
+        // end
+    }
+
+    [Example("Building blocks", "Difference of two texts", "The difference of two texts by lines, computed on the server (TextDiff: Myers' algorithm with a cap on lines and on changes, over it the box says too large to compare and shows both sizes). Old and new line numbers and a + or - column say what changed (the tint only helps), a long run of unchanged lines folds into one row, and the numbers and signs cannot be selected, so copying takes only the text.", typeof(DiffView))]
+    private static IComponent DiffViewExample()
+    {
+        // show
+        var before = string.Join("\n", Enumerable.Range(1, 24).Select(i => "key" + i + ": value" + i));
+        var after = before.Replace("key12: value12", "key12: changed <12>", StringComparison.Ordinal) + "\nkey25: value25";
+        return new El(Tag.Div,
+            new DiffView(before, after) { Title = "settings.yaml" },
+            new DiffView(before, before)).Class("stack");
+        // end
+    }
+
     [Example("Forms", "Sortable list", "A list the person puts in order and switches on and off, inside the page's own form. Every row posts its key in the order it stands, its switch posts the key when on, and Up and Down are submit buttons that post key:up or key:down: so it works without script, and the page reads it with SortableList.Read (a pressed move is applied, a forged key is dropped). With script a row is also dragged by its grip, the arrow keys on the grip move it, and the buttons move it in place.", typeof(SortableList), typeof(SortItem))]
     private static IComponent SortableListExample()
     {

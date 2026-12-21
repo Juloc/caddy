@@ -41,7 +41,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
     [
         new("rt.col.host", static (ref Html h, RouteNode n) => Host(ref h, n)) { Link = static (ref Html h, RouteNode n) => EditLink(ref h, n), Wrap = true },
         new("rt.col.health", static (ref Html h, RouteNode n) => Health.Write(ref h, n.Target, h.Context.Now, false)) { Width = ColumnWidth.Medium, From = ColumnFrom.M, State = true },
-        new("rt.col.target", static (ref Html h, RouteNode n) => Target(ref h, n)) { Width = ColumnWidth.Medium },
+        new("rt.col.target", static (ref Html h, RouteNode n) => Target(ref h, n)) { Width = ColumnWidth.Medium, OwnLine = true, Wrap = true },
         new("rt.col.state", static (ref Html h, RouteNode n) => ListState(ref h, n)) { State = true, From = ColumnFrom.L },
         new("rt.col.protect", static (ref Html h, RouteNode n) => Protection(ref h, n)) { PhoneHide = true, From = ColumnFrom.Xl, Width = ColumnWidth.Narrow },
         new("rt.col.origin", static (ref Html h, RouteNode n) => Origin(ref h, n)) { PhoneHide = true, From = ColumnFrom.Xl, Width = ColumnWidth.Narrow },
@@ -108,7 +108,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
         h.Open(Tag.Span); h.Class("line"u8);
         Icon.Write(ref h, KindIcon(r.Kind));
         h.Open(Tag.Span);
-        h.Open(Tag.Strong); h.Text(n.Host); h.Close(Tag.Strong);
+        h.Open(Tag.Strong); new AddressText(n.Host).Write(ref h); h.Close(Tag.Strong);
         if (r.PathPrefix != "/") { h.Text(" "); new MonoText(r.PathPrefix).Write(ref h); }
         h.Close(Tag.Span);
         h.Close(Tag.Span);
@@ -123,7 +123,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
         switch (r.Kind)
         {
             case RouteKinds.Proxy: new MonoText(r.UpstreamHost + ":" + r.UpstreamPort).Write(ref h); break;
-            case RouteKinds.Redirect: new MonoText((r.RedirectPermanent ? "301 → " : "302 → ") + (r.RedirectTarget ?? "")).Write(ref h); break;
+            case RouteKinds.Redirect: new MonoText(new AddressText((r.RedirectPermanent ? "301 → " : "302 → ") + (r.RedirectTarget ?? ""))).Write(ref h); break;
             case RouteKinds.Answer: h.T("route.answer.short", "status", (r.AnswerStatus ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture)); break;
             default: h.T("route.custom.short"); break;
         }

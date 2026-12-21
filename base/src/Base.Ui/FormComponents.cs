@@ -401,6 +401,7 @@ public sealed class FormSelect(string name, string labelKey, FormState state, Ch
                 if (group is not null) { h.Open(Tag.Optgroup); h.Set(Attr.Label, group); }
             }
             h.Open(Tag.Option); h.Set(Attr.Value, c.Value); if (Multiple ? Chosen is not null && Chosen.Contains(c.Value) : c.Value == chosen) h.Flag(Attr.Selected);
+            state.WhenAttr(ref h, name, c.Value);
             if (c.Sub is not null) h.Set(DataSub, c.Sub);
             if (c.Badge is not null) h.Set(DataBadge, c.Badge);
             if (c.Text is not null) h.Text(c.Text); else h.T(c.TextKey);
@@ -421,12 +422,15 @@ public sealed class FormCheck(string name, string labelKey, FormState state, boo
     /// <summary>A label that is plain text (a name the app gives, not a text of a catalogue): written escaped instead of looking up <c>labelKey</c>. Never markup (SEC-05).</summary>
     public string? PlainLabel { get; init; }
 
+    /// <summary>The id of the form this box belongs to when it stands outside it (the <c>form</c> attribute), like <see cref="Button.FormId"/>; null: the form around it.</summary>
+    public string? FormId { get; init; }
+
     public void Write(ref Html h)
     {
-        var on = state.Owns(h.FormId) ? state.ValueIn(h.FormId, name) == "1" : start;
+        var on = state.Owns(FormId ?? h.FormId) ? state.ValueIn(FormId ?? h.FormId, name) == "1" : start;
         FieldFrame.Begin(ref h, state.Error(name));
         h.Open(Tag.Label); h.Class("check"u8);
-        h.Open(Tag.Input); h.Set(Attr.Type, "checkbox"); h.Set(Attr.NameOf, name); h.Set(Attr.Value, "1"); if (on) h.Flag(Attr.Checked);
+        h.Open(Tag.Input); h.Set(Attr.Type, "checkbox"); h.Set(Attr.NameOf, name); h.Set(Attr.Value, "1"); if (FormId is not null) h.Set(Attr.FormId, FormId); if (on) h.Flag(Attr.Checked); state.WhenAttr(ref h, name, "1");
         h.Open(Tag.Span); if (PlainLabel is null) h.T(labelKey); else h.Text(PlainLabel); h.Close(Tag.Span);
         h.Close(Tag.Label);
         FieldFrame.End(ref h, "f-" + name, null, state.Error(name));
@@ -489,7 +493,7 @@ public sealed class FormSegmented(string name, string labelKey, FormState state,
         foreach (var c in choices)
         {
             h.Open(Tag.Label);
-            h.Open(Tag.Input); h.Set(Attr.Type, "radio"); h.Set(Attr.NameOf, name); h.Set(Attr.Value, c.Value); if (c.Value == chosen) h.Flag(Attr.Checked);
+            h.Open(Tag.Input); h.Set(Attr.Type, "radio"); h.Set(Attr.NameOf, name); h.Set(Attr.Value, c.Value); if (c.Value == chosen) h.Flag(Attr.Checked); state.WhenAttr(ref h, name, c.Value);
             h.Open(Tag.Span);
             if (c.IconName is not null) Icon.Write(ref h, c.IconName);
             h.T(c.TextKey);

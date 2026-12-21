@@ -724,11 +724,11 @@ internal static partial class CatalogueExamples
         // end
     }
 
-    [Example("Building blocks", "MonoText", "Fixed-width text inside a line, such as a code, an address or a key: a span with the class mono (the font of code, a little smaller). A string is literal text and is written encoded; a component can be given too. It takes no colour or size of its own.", typeof(MonoText))]
+    [Example("Building blocks", "MonoText", "Fixed-width text inside a line, such as a code, an address or a key: a span with the class mono (the font of code, a little smaller). A string is literal text and is written encoded; a component can be given too. It takes no colour or size of its own.", typeof(MonoText), typeof(AddressText))]
     private static IComponent MonoExample()
     {
         // show
-        return new El(Tag.P, new Text("Reference "), new MonoText("INV-2026-0042"), new Text(" was sent to "), new MonoText("192.0.2.10"), new Text("."));
+        return new El(Tag.P, new Text("Reference "), new MonoText("INV-2026-0042"), new Text(" was sent to "), new MonoText(new AddressText("files.home.example.com/inbox")), new Muted(new Text(" (office)")) { Inline = true }, new Text("."));
         // end
     }
 

@@ -39,14 +39,8 @@ public sealed class StatusWidget(ReadStatusWidget read) : Widget
 
         private void Big(ref Html h)
         {
-            h.Open(Tag.Div); h.Class("d-big"u8);
-            h.Open(Tag.B); h.Text(data.Targets == 0 ? "–" : data.Down.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)); h.Close(Tag.B);
-            h.Open(Tag.Span);
-            if (data.Targets == 0) h.T("widget.no_targets");
-            else if (data.Down.Count == 0) h.T("widget.all_answer");
-            else h.Plural("widget.down", data.Down.Count);
-            h.Close(Tag.Span);
-            h.Close(Tag.Div);
+            new WidgetNumber(new Text(data.Targets == 0 ? "–" : data.Down.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                data.Targets == 0 ? new T("widget.no_targets") : data.Down.Count == 0 ? new T("widget.all_answer") : new Counted("widget.down", data.Down.Count)).Write(ref h);
         }
 
         private void Meter(ref Html h)

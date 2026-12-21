@@ -77,6 +77,7 @@ b-table { display: block; }
   .t-explorer .table.rich th { position: relative; height: var(--t-h); padding: 0 12px; background: none; font: 600 var(--text-m)/1.2 var(--font); letter-spacing: 0; text-transform: none; color: var(--text); white-space: nowrap; user-select: none; }
   .t-explorer .table.rich td { height: var(--t-h); padding: 0 12px; border-top: 0; }
   .t-explorer .table.rich td.c-col, .t-explorer .table.rich td.c-title .t-text { overflow: hidden; text-overflow: ellipsis; }
+  .t-explorer .table.rich td.c-col.c-wrap { padding-block: 6px; white-space: normal; overflow-wrap: anywhere; }     /* Column.Wrap on a column that is not the title: the cell breaks, the row grows */
   .t-explorer .table.rich th.c-title { width: 44%; }
   .t-explorer .table.rich :is(th, td).c-sel { box-sizing: border-box; width: calc(26px + 2 * var(--s3)); padding: 0; }     /* the 26 px box is centred in the cell (a step each side) */
   .t-explorer .table.rich :is(th, td).c-act { width: 92px; padding: 0 8px 0 0; }
@@ -225,6 +226,7 @@ b-table { display: block; }
   .t-explorer .t-sub-m > span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .t-explorer .t-sub-m > span.c-state { flex: none; }     /* the state of a phone row is never cut to dots; the other parts shrink first (decision 430) */
   .t-explorer .t-sub-m code, .t-explorer .t-sub-m .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .t-explorer .t-sub-m.t-own :is(code, .mono) { overflow: visible; white-space: normal; overflow-wrap: anywhere; }     /* a cell with a line of its own (Column.OwnLine) may wrap: fixed-width text in it too */
   .t-explorer .table.rich tr.t-group { display: flex; align-items: center; margin: var(--s4) var(--s2) 0; padding-inline: var(--s2); }
   .t-explorer .table.rich tr.t-group:first-child { margin-top: 0; }
   .t-explorer .table.rich tr.t-group > td { display: block; height: auto; min-height: 36px; padding: 0; border: 0; }

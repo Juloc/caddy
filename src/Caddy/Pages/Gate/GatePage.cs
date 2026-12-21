@@ -49,7 +49,7 @@ public sealed class GatePage(IssueGateTicket issue) : Page
         if (_go is not null)
         {
             page.Door().Title("gate.signed_in").Add(new AuthCard(AppMark.Of(CaddyHost.Options), "gate.signed_in", new Say("gate.going", ("host", _host ?? "")), null, 0, 0,
-                new El(Tag.Div, new El(Tag.A, new Say("gate.continue", ("host", _host ?? ""))).Class("btn").Class("primary").Class("wide").Set(Attr.Href, _go).Set(Attr.Data("gate-go"), "1")).Class("stack")));
+                new El(Tag.Div, new LinkButton(_go, "gate.continue", ButtonKind.Primary) { Wide = true, Id = "gate-go", Words = [("host", _host ?? "")] }).Class("stack")));
             return;
         }
         GateDeniedPage.Card(page, _code ?? "gate.bad_request", _host, signedIn: true);

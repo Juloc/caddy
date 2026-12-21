@@ -31,7 +31,7 @@ internal sealed record RouteDraft(
 
 /// <summary>
 /// The form of a route, shared by the page of a new one and the page of an existing one: the host (a subdomain, the domain itself, or all of them), the domain, the path and the certificate in the first column; the type, what it does and who may reach it in the second.
-/// What belongs to a type shows only for that type (the stylesheet, not script: a page without script shows them all). The state the route is in (on or off, its order, its note) travels as hidden fields: a save does not change what the form does not show.
+/// What belongs to a type shows only for that type (base's ShownWhen, no script). The state the route is in (on or off, its order, its note) travels as hidden fields: a save does not change what the form does not show.
 /// </summary>
 internal static class RouteForm
 {
@@ -44,16 +44,16 @@ internal static class RouteForm
     {
         var domainChoices = new Choice[domains.Count];
         for (var i = 0; i < domainChoices.Length; i++) domainChoices[i] = new Choice(domains[i].Id.ToString(), "", Text: domains[i].Name);
-        var proxy = new El(Tag.Div,
+        var proxy = new ShownWhen(state, "kind", ["proxy"],
             new FieldPair(
                 new FormControl("upstreamHost", "rt.target", state, maxLength: 253, start: d.UpstreamHost).Placeholder("rt.target.ph").Hints("off").Raw(),
-                new FormControl("upstreamPort", "route.upstream_port", state, ControlKind.Number, start: d.UpstreamPort).Hints("off", "numeric").Range("1", "65535"))).Class("stack").Class("rt-k").Class("rt-k-proxy");
+                new FormControl("upstreamPort", "route.upstream_port", state, ControlKind.Number, start: d.UpstreamPort).Hints("off", "numeric").Range("1", "65535")));
         // HTTPS to the target, the Host header and the certificate choice: seldom changed, so in a closed fold of the form (they stay in the form and are posted closed)
         var advanced = new FoldCard("rt.advanced",
-            new El(Tag.Div,
+            new ShownWhen(state, "kind", ["proxy"],
                 new FormSwitch("upstreamTls", "rt.tls", state, d.UpstreamTls),
-                new El(Tag.Div, new FormSwitch("upstreamTlsSkipVerify", "rt.skip_verify", state, d.UpstreamTlsSkipVerify)).Class("rt-skip"),
-                new FormSwitch("preserveHost", "rt.preserve_host", state, d.PreserveHost)).Class("stack").Class("rt-k").Class("rt-k-proxy"),
+                new ShownWhen(state, "upstreamTls", ["1"], new FormSwitch("upstreamTlsSkipVerify", "rt.skip_verify", state, d.UpstreamTlsSkipVerify)),
+                new FormSwitch("preserveHost", "rt.preserve_host", state, d.PreserveHost)),
             new FormSelect("certSource", "rt.cert", state, [new("inherit", "route.cert.inherit"), new("wildcard", "route.cert.wildcard"), new("own", "route.cert.own")], d.CertSource),
             // the one path a signed webhook may call from abroad (section 12): in the fold, because it is seldom needed and a choice to make with care
             new FormControl("abroadPath", "rt.abroad", state, maxLength: ProxyValidator.MaxAbroadPath, start: d.AbroadPath).Placeholder("rt.abroad.ph").Hint("rt.abroad.hint").Hints("off").Raw(),
@@ -62,21 +62,21 @@ internal static class RouteForm
         {
             Open = state.Error("certSource") is { Length: > 0 } || state.Error("upstreamTls") is { Length: > 0 } || state.Error("abroadPath") is { Length: > 0 } || state.Error("world") is { Length: > 0 },          // a wrong field inside the fold opens it
         };
-        var redirect = new El(Tag.Div,
+        var redirect = new ShownWhen(state, "kind", ["redirect"],
             new FormControl("redirectTarget", "rt.redirect_to", state, maxLength: 2000, start: d.RedirectTarget).Placeholder("rt.redirect_to.ph").Hints("off").Raw(),
-            new FormSwitch("redirectPermanent", "rt.permanent", state, d.RedirectPermanent)).Class("stack").Class("rt-k").Class("rt-k-redirect");
-        var answer = new El(Tag.Div,
+            new FormSwitch("redirectPermanent", "rt.permanent", state, d.RedirectPermanent));
+        var answer = new ShownWhen(state, "kind", ["answer"],
             new FormControl("answerStatus", "route.answer_status", state, ControlKind.Number, start: d.AnswerStatus).Hints("off", "numeric").Range("100", "599"),
-            new FormControl("answerBody", "route.answer_body", state, ControlKind.Multiline, 4096, d.AnswerBody).Placeholder("rt.body.ph")).Class("stack").Class("rt-k").Class("rt-k-answer");
-        var custom = new El(Tag.Div,
+            new FormControl("answerBody", "route.answer_body", state, ControlKind.Multiline, 4096, d.AnswerBody).Placeholder("rt.body.ph"));
+        var custom = new ShownWhen(state, "kind", ["custom"],
             new Notice("warn", new T("route.custom_warning")),
             Detail(state),
-            new FormControl("customText", "route.custom_text", state, ControlKind.Multiline, 16384, d.CustomText).Placeholder("rt.custom.ph").Raw().InputClass("mono")).Class("stack").Class("rt-k").Class("rt-k-custom");
+            new FormControl("customText", "route.custom_text", state, ControlKind.Multiline, 16384, d.CustomText).Placeholder("rt.custom.ph").Raw().InputClass("mono"));
 
         var left = new IComponent[]
         {
             new FormSegmented("hostMode", "rt.host", state, [new("sub", "rt.mode.sub"), new("apex", "rt.mode.apex"), new("all", "rt.mode.all")], d.Mode),
-            new El(Tag.Div, new FormControl("label", "rt.subdomain", state, maxLength: 200, start: d.Label).Placeholder("rt.subdomain.ph").Hints("off").Raw()).Class("rt-sub"),
+            new ShownWhen(state, "hostMode", ["sub"], new FormControl("label", "rt.subdomain", state, maxLength: 200, start: d.Label).Placeholder("rt.subdomain.ph").Hints("off").Raw()),
             new FormSelect("domainId", "route.domain", state, domainChoices, d.DomainId.ToString()),
             new FormControl("pathPrefix", "rt.path", state, maxLength: 200, start: d.Path).Placeholder("rt.path.ph").Hints("off").Raw(),
         };
@@ -88,7 +88,7 @@ internal static class RouteForm
         // who reaches the route: a section of its own below the two columns, so it is not read as one more detail of the address (0.x, the owner's wish of 2026-11-28)
         var access = new ChoiceTiles("access", "rt.access", state, [new("open", "rt.access.open", "rt.access.open.line"), new("login", "rt.access.login", "rt.access.login.line")], d.Access);
         var form = new Form(action, new DialogCols(left, right), access, advanced, new HiddenField("enabled", d.Enabled ? "1" : "0"), new HiddenField("position", d.Position.ToString(System.Globalization.CultureInfo.InvariantCulture)), new HiddenField("note", d.Note)) { Id = FormId };
-        return new DialogCard(titleKey, closeHref, [.. top, new Styled(form), .. more], start,
+        return new DialogCard(titleKey, closeHref, [.. top, form, .. more], start,
             [new LinkButton(closeHref, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { FormId = FormId, IconName = Ic.Check }], 'l');
     }
 
@@ -99,12 +99,6 @@ internal static class RouteForm
     private static IComponent Detail(FormState state) => state.Error(DetailField) is { Length: > 0 } words ? new Notice("warn", new Text(words)) : new Empty();
 
     private const string DetailField = "customDetail";
-
-    /// <summary>Links the stylesheet of the form around what it holds.</summary>
-    private sealed class Styled(IComponent inner) : IComponent
-    {
-        public void Write(ref Html h) { h.Use("p/RouteForm.css"); h.Open(Tag.Div); h.Class("rt-form"u8); inner.Write(ref h); h.Close(Tag.Div); }
-    }
 
     private sealed class Empty : IComponent { public void Write(ref Html h) { } }
 

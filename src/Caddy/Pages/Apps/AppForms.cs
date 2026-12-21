@@ -26,19 +26,20 @@ internal static class AppFormView
         if (!existing)
         {
             // an installation does not use them (it says its target with every route): the service ignores them for an installer
-            fields.Add(new FormControl("upstreamHost", "ap.upstream", state, maxLength: ProxyValidatorMax).Placeholder("ap.upstream.ph").Hint("ap.upstream.hint").Hints("off").Raw());
-            fields.Add(new FormControl("upstreamPort", "route.upstream_port", state, ControlKind.Number).Range("1", "65535").Hints(inputmode: "numeric"));
-            fields.Add(new FoldCard("ap.advanced", new FormSwitch("upstreamTls", "rt.tls", state)));
+            fields.Add(new ShownWhen(state, "kind", ["app"],
+                new FormControl("upstreamHost", "ap.upstream", state, maxLength: ProxyValidatorMax).Placeholder("ap.upstream.ph").Hint("ap.upstream.hint").Hints("off").Raw(),
+                new FormControl("upstreamPort", "route.upstream_port", state, ControlKind.Number).Range("1", "65535").Hints(inputmode: "numeric"),
+                new FoldCard("ap.advanced", new FormSwitch("upstreamTls", "rt.tls", state))));
         }
         // the boxes are the base's CheckList; the posted ids are checked by the service against the real domains (grant.domain_missing), which is the set that counts here
         var have = g is null ? new HashSet<string>() : g.Domains.Select(d => d.Id.ToString()).ToHashSet();
         fields.Add(new CheckList("domainIds", "ap.domains", state, [.. domains.Select(d => new CheckRow(d.Id.ToString(), null, have.Contains(d.Id.ToString()), d.Name + (d.Plan == "wildcard" ? " · *" : "")))]));
         fields.Add(new Muted(moreDomains ? "ap.domains.hint_more" : "ap.domains.hint"));
         fields.Add(new ChoiceTiles("names", "ap.names", state, [new Tile("list", "ap.names.list", "ap.names.list.line"), new Tile("any", "ap.names.any", "ap.names.any.line")], names));
-        fields.Add(new Muted("ap.any.warn"));
+        fields.Add(new ShownWhen(state, "names", ["any"], new Muted("ap.any.warn")));
         fields.Add(new FormControl("patterns", "ap.patterns", state, maxLength: 1500, start: g is null ? "" : string.Join(", ", g.Patterns)).Placeholder("ap.patterns.ph").Hint("ap.patterns.hint").Hints("off").Raw());
         if (!existing)
-            fields.Add(new ChoiceTiles("mode", "ap.mode", state, [new Tile("public", "ap.mode.public", "ap.mode.public.line"), new Tile("protected", "ap.mode.protected", "ap.mode.protected.line")], "public"));
+            fields.Add(new ShownWhen(state, "kind", ["app"], new ChoiceTiles("mode", "ap.mode", state, [new Tile("public", "ap.mode.public", "ap.mode.public.line"), new Tile("protected", "ap.mode.protected", "ap.mode.protected.line")], "public")));
         // the three limits are rarely changed: one closed fold whose line says them (routes at once / new names a day / changes a day)
         // a new grant leaves them empty: the service fills in the defaults of the kind chosen above (an app 20 / 20 / 100, an installer 100 / 30 / 100); an existing one shows what it has
         var (max, fresh, changes) = (state.Value("maxRoutes", g?.MaxRoutes.ToString() ?? ""), state.Value("newNamesPerDay", g?.NewNamesPerDay.ToString() ?? ""), state.Value("changesPerDay", g?.ChangesPerDay.ToString() ?? ""));

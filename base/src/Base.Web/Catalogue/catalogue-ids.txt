@@ -32,6 +32,7 @@ choice-tiles
 choice-tiles-in-error
 choices
 choosing-rows
+code-view
 colour-choice
 confirm
 confirm-dialog
@@ -46,6 +47,7 @@ desktop-shell--dock--window--launcher
 dialog-in-two-columns
 dialog-page
 dialog-with-a-notice
+difference-of-two-texts
 dropdown-with-search
 el--text--t--say-and-sayat
 empty-state
@@ -111,6 +113,7 @@ progress-and-numbers
 push-switch
 qr-code-and-steps
 quiet-link
+range-with-two-ends
 result-box
 result-card
 ring--meter-and-spark
@@ -124,6 +127,7 @@ settings-layout
 settings-under-one-form
 settings-with-a-placeholder
 short-date
+shown-when
 side-menu
 side-panel
 small-bars
