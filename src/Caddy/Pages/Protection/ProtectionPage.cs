@@ -53,7 +53,7 @@ public sealed class ProtectionPage(ReadBlocksPage read, ReadSuggestions suggest,
         var left = b.ExpiresAt - _now;
         h.Open(Tag.Span); if (left > TimeSpan.Zero) ProtectionWords.Span(ref h, left); else h.T("pr.ending"); h.Close(Tag.Span);
         var total = (int)Math.Max(1, (b.ExpiresAt - b.CreatedAt).TotalMinutes);
-        new Meter((int)Math.Max(0, left.TotalMinutes), total) { Bare = true, Tone = "danger", MinPercent = 3, LabelKey = "pr.col.ends" }.Write(ref h);
+        new Meter((int)Math.Max(0, left.TotalMinutes), total) { Bare = true, MinPercent = 3, LabelKey = "pr.col.ends" }.Write(ref h);
         h.Close(Tag.Span);
     }
 
@@ -68,7 +68,7 @@ public sealed class ProtectionPage(ReadBlocksPage read, ReadSuggestions suggest,
     public override void Define(PageBody page)
     {
         ProtectionFrame.Add(page, ProtectionFrame.Blocks);
-        if (_canWrite) page.Action(new LinkButton("/protection/blocks/new", "prot.new", ButtonKind.Primary) { IconName = Ic.Plus });
+        if (_canWrite) page.Add(new ActionBar(null, null, new LinkButton("/protection/blocks/new", "prot.new", ButtonKind.Primary) { IconName = Ic.Plus }));
         var head = _data.Head;
         if (!_data.Continued)
         {

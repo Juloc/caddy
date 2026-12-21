@@ -113,7 +113,7 @@ internal sealed class ListsCard(IReadOnlyList<ShieldListView> lists, FormState s
         // "waits for the apply" once, in the head, not on each row
         var waits = lists.Any(l => l.Enabled && l.State != "never" && !l.Live);
         var rows = new List<IComponent> { new RowList(lists.Select(l => (IComponent)new ShieldRow(l, state, canWrite))) };
-        if (canWrite) rows.Add(new Button("common.save") { IconName = Ic.Check });
+        if (canWrite) rows.Add(new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("cluster end"));
         new Card("sh.lists.title", new Muted("sh.lists.note"), new Form("/protection/lists", [.. rows]), new Muted("sh.lists.when"))
         {
             Action = new Markup((ref Html w) =>
@@ -144,7 +144,9 @@ internal sealed class ShieldRow(ShieldListView l, FormState state, bool canWrite
         if (l.Enabled && l.State == "never") end.Add(new Markup(static (ref Html w) => Badge.Write(ref w, "sh.state.never", "warn")));
         else if (l.FetchedAt is { } at) end.Add(new Muted(new Markup((ref Html w) => w.Ago(at))));
         end.Add(new LinkButton(l.Home, "sh.source", ButtonKind.Quiet) { IconName = "external", IconOnly = true, Mini = true, NewTab = true });
-        new Base.Ui.ListRow(null, title, null, [.. end]) { Extra = extra }.Write(ref h);
+        // name with its switch first, the time and the link after it on the same line; on a phone, when they do not fit, they wrap below
+        var line = new El(Tag.Div, new El(Tag.Div, title).Class("grow"), new El(Tag.Div, [.. end]).Class("cluster")).Class("cluster");
+        new El(Tag.Li, [line, .. extra]).Write(ref h);
     }
 }
 
