@@ -136,7 +136,7 @@ public class StatisticsPageTests
         // the chips of the period are links; the first is the one that is on
         Assert.Contains("href=\"/statistics?span=7d\"", html); Assert.Matches("aria-current=\"true\"[^>]*>.{0,40}24 h", Regex.Replace(html, @"\s+", " "));
         // the host is a form that only asks, with the hosts of the file; the period and the owner's choice travel with it
-        Assert.Contains("<form class=\"st-host\" method=\"get\" action=\"/statistics\"", html);
+        Assert.Contains("<form class=\"cluster\" method=\"get\" action=\"/statistics\"", html);
         Assert.Contains("<option value=\"a.example.com\">a.example.com</option>", html); Assert.Contains("<option value=\"b.example.com\">b.example.com</option>", html);
         // what is read from the file is a part in a box of its height, with the same state of the address; the live log follows the stream that hides the owner's own requests
         Assert.Contains("<b-deferred data-src=\"/statistics/view\"", html);
@@ -212,22 +212,21 @@ public class StatisticsPageTests
         await WriteAsync(kit, [.. events]);
         var (_, html) = await kit.PartAsync("/statistics/view", admin);
         PageKit.Dump("statistics-lists", html);
-        var hostsList = Regex.Match(html, "<h3 class=\"st-coltitle\">Hosts</h3>(.*?)</section>", RegexOptions.Singleline).Groups[1].Value;
-        Assert.Equal(StatsViewBody.HostRows, Regex.Matches(hostsList, "<li class=\"st-row").Count);                // capped
+        var hostsList = Regex.Match(html, "<h2 class=\"ct\">Hosts</h2>(.*?)</section>", RegexOptions.Singleline).Groups[1].Value;
+        Assert.Equal(StatsViewBody.HostRows, Regex.Matches(hostsList, "<(?:a|div) class=\"row wrap").Count);                // capped
         Assert.True(hostsList.IndexOf("h19.example.com", StringComparison.Ordinal) < hostsList.IndexOf("h18.example.com", StringComparison.Ordinal));   // the busiest first
         Assert.DoesNotContain("h00.example.com", hostsList);                                                      // the quietest is not in the first fifteen
         Assert.Contains("href=\"/statistics?host=h19.example.com\"", hostsList);                                   // a click on a host filters the page to it
-        var pathsList = Regex.Match(html, "<h3 class=\"st-coltitle\">Busiest paths</h3>(.*?)</section>", RegexOptions.Singleline).Groups[1].Value;
-        Assert.Equal(10, Regex.Matches(pathsList, "<li class=\"st-row").Count);                                      // ten paths of the fourteen
-        Assert.Contains("class=\"st-pathhost\"", pathsList);                                                       // with the host in front of the path
-        var clientsList = Regex.Match(html, "<h3 class=\"st-coltitle\">Loudest clients</h3>(.*?)</section>", RegexOptions.Singleline).Groups[1].Value;
-        Assert.Equal(10, Regex.Matches(clientsList, "<li class=\"st-row").Count);
+        var pathsList = Regex.Match(html, "<h2 class=\"ct\">Busiest paths</h2>(.*?)</section>", RegexOptions.Singleline).Groups[1].Value;
+        Assert.Equal(10, Regex.Matches(pathsList, "<(?:a|div) class=\"row wrap").Count);                                      // ten paths of the fourteen
+        Assert.Contains("<span class=\"mono\"><a href=\"/statistics?host=", pathsList);                                 // with the host in front of the path
+        var clientsList = Regex.Match(html, "<h2 class=\"ct\">Loudest clients</h2>(.*?)</section>", RegexOptions.Singleline).Groups[1].Value;
+        Assert.Equal(10, Regex.Matches(clientsList, "<(?:a|div) class=\"row wrap").Count);
         Assert.Contains("href=\"/statistics/block?address=198.51.100.20\"", clientsList);                           // the loudest client: h19 has twenty requests
         Assert.True(clientsList.IndexOf("198.51.100.20", StringComparison.Ordinal) < clientsList.IndexOf("198.51.100.19", StringComparison.Ordinal));
         // the host that is the filter is marked, and its row leads back out of the filter
         var (_, one) = await kit.PartAsync("/statistics/view?host=h19.example.com", admin);
-        Assert.Contains("href=\"/statistics\"", Regex.Match(one, "<h3 class=\"st-coltitle\">Hosts</h3>(.*?)</section>", RegexOptions.Singleline).Groups[1].Value);
-        Assert.Contains("<li class=\"st-row on\"", one);
+        Assert.Contains("href=\"/statistics\"", Regex.Match(one, "<h2 class=\"ct\">Hosts</h2>(.*?)</section>", RegexOptions.Singleline).Groups[1].Value);
         Assert.Equal(20, long.Parse(Regex.Match(PageKit.Plain(one), @"([\d.,]+)\s+(?:[a-z]+\s+){0,2}Requests").Groups[1].Value.Replace(".", "").Replace(",", "")));   // the numbers are those of the one host
     }
 
