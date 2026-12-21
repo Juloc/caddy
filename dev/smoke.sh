@@ -17,7 +17,6 @@ via_proxy() { curl -sk --resolve "$1:18443:127.0.0.1" "https://$1:18443$2" "${@:
 
 echo "== settings, provider, domain, routes"
 setting acme.issuer internal
-step_up
 form /providers/new --data-urlencode label=fake --data-urlencode customerNumber=1 --data-urlencode endpoint=http://fake-dns:8053/ --data-urlencode apiKey=smoke-key --data-urlencode apiPassword=smoke-pass >/dev/null
 P=$(ids /providers /providers/ | head -1)
 form /domains/new --data-urlencode name=example.com --data-urlencode certPlan=wildcard --data-urlencode challenge=dns --data-urlencode "dnsProviderId=$P" >/dev/null
@@ -52,7 +51,7 @@ docker compose exec -T caddy-test sh -c 'tail -n 2 /run/caddy/logs/access.json' 
 docker compose exec -T caddy-test sh -c 'grep -c SHOULD-NOT-BE-LOGGED /run/caddy/logs/access.json' | grep -q '^0' && pass "the cookie never reaches the access log" || fail "cookie in log"
 
 echo "== the stored secret goes with its address"
-provider_edit() { step_up; form "/providers/$P/edit" --data-urlencode label=fake --data-urlencode "customerNumber=$1" --data-urlencode "endpoint=$2" --data-urlencode "apiKey=$3" --data-urlencode "apiPassword=$4"; }
+provider_edit() { form "/providers/$P/edit" --data-urlencode label=fake --data-urlencode "customerNumber=$1" --data-urlencode "endpoint=$2" --data-urlencode "apiKey=$3" --data-urlencode "apiPassword=$4"; }
 [ "$(provider_edit 1 http://fake-dns:8053/other '' '')" = 422 ] && pass "a changed endpoint without both secrets is refused" || fail "endpoint change kept the secret: $(head -c 300 "$PAGE")"
 [ "$(provider_edit '{env.HOME}' http://fake-dns:8053/ '' '')" = 422 ] && grep -q 'f-customerNumber-error' "$PAGE" && pass "a customer number that is not digits is refused" || fail "customer number: $(head -c 300 "$PAGE")"
 echo "== a change, apply, back to the first revision"

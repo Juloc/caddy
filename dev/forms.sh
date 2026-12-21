@@ -4,7 +4,6 @@
 # (the header takes the place of the form's token; a post always carries a body, "_=1" when the form has no field, since a post without a form body is a 400). Nothing here is an address of the server and nothing weakens a check on it: the pages answer exactly
 # as they do to a person. Throw-away values on a local test stack only.
 #   form PATH [curl args]       posts a form (--data-urlencode name=value ...); prints the status; the Location is in $LOC, the page in $PAGE
-#   step_up                     confirms the person (the password of the throw-away account of dev/login.sh), for the pages that ask for it (AUTH-15)
 #   ids PATH PREFIX             the ids (uuid) that follow PREFIX in the links of the page at PATH, in page order, each once
 #   setting KEY VALUE           stores a setting of the proxy's settings page (its card is posted as a whole: the other keys of the card keep what this run set)
 #   unsetting KEY               takes it back to its default
@@ -16,13 +15,13 @@ form() {
   local path=$1; shift
   local hdr; hdr=$(mktemp)
   local code; code=$(curl -s -o "$PAGE" -D "$hdr" -w '%{http_code}' -b "$JAR" -c "$JAR" -H 'X-Base: 1' -H "Origin: $BASE" -H 'Accept-Language: en' -X POST "$BASE$path" --data-urlencode _=1 "$@")
+  # a change with a purpose of its own answers with the base's "Really?" first: the same fields again, with its word
+  if grep -q 'id="really-form"' "$PAGE"; then
+    local token word; token=$(grep -o 'name="_token" value="[^"]*"' "$PAGE" | tail -1 | cut -d'"' -f4); word=$(grep -o 'name="_confirms" value="[^"]*"' "$PAGE" | tail -1 | cut -d'"' -f4)
+    code=$(curl -s -o "$PAGE" -D "$hdr" -w '%{http_code}' -b "$JAR" -c "$JAR" -H 'X-Base: 1' -H "Origin: $BASE" -H 'Accept-Language: en' -X POST "$BASE$path" --data-urlencode _=1 --data-urlencode "_token=$token" --data-urlencode "_confirms=$word" "$@")
+  fi
   LOC=$(grep -i '^location:' "$hdr" | tr -d '\r' | sed 's/^[Ll]ocation: *//'); rm -f "$hdr"
   echo "$code"
-}
-step_up() {
-  local cred=${DEV_LOGIN_DIR:-/tmp/caddy-dev-login}/cred
-  [ -s "$cred" ] || { echo "dev/forms.sh: no account of dev/login.sh at $cred" >&2; return 1; }
-  form /confirm --data-urlencode "proof=$(sed -n 1p "$cred")" --data-urlencode next=/ >/dev/null
 }
 ids() { curl -s -b "$JAR" -H 'Accept-Language: en' "$BASE$1" | grep -o "href=\"$2[0-9a-f]\{8\}-[0-9a-f-]\{27\}" | sed "s#href=\"$2##" | awk '!seen[$0]++'; }
 field_error() { { grep -m1 -E "^form\.error\.$1 *=" "$FORMS_DIR/src/Caddy/Texts/en.txt" || grep -m1 -E "^field\.$1 *=" "$FORMS_DIR/src/Caddy/Texts/en.txt"; } | sed 's/^[^=]*= *//'; }
@@ -50,7 +49,7 @@ for row in re.findall(r"<tr[^>]*>.*?</tr>", sys.stdin.read(), re.S):
 # seed_basic: a fake provider, the wildcard domain example.com and a route app.example.com to upstream-a, when there is no route of the label "app" yet
 seed_basic() {
   [ -n "$(route_id app.example.com)" ] && return 0
-  setting acme.issuer internal; step_up
+  setting acme.issuer internal
   form /providers/new --data-urlencode label=fake --data-urlencode customerNumber=1 --data-urlencode endpoint=http://fake-dns:8053/ --data-urlencode apiKey=smoke-key --data-urlencode apiPassword=smoke-pass >/dev/null
   local p; p=$(ids /providers /providers/ | head -1)
   form /domains/new --data-urlencode name=example.com --data-urlencode certPlan=wildcard --data-urlencode challenge=dns --data-urlencode "dnsProviderId=$p" >/dev/null
@@ -70,9 +69,8 @@ for row in re.findall(r"<tr[^>]*>.*?</tr>", sys.stdin.read(), re.S):
 ' "$2" "$3"; }
 domain_id() { row_id /domains "$1" /domains/; }
 uuid_of() { grep -o '[0-9a-f]\{8\}-[0-9a-f-]\{27\}' | head -1; }
-# provider_make LABEL: a provider that talks to the fake DNS; prints its id (step_up first)
+# provider_make LABEL: a provider that talks to the fake DNS; prints its id
 provider_make() {
-  step_up
   form /providers/new --data-urlencode "label=$1" --data-urlencode customerNumber=1 --data-urlencode endpoint=http://fake-dns:8053/ --data-urlencode apiKey=smoke-key --data-urlencode apiPassword=smoke-pass >/dev/null
   row_id /providers "$1" /providers/
 }
@@ -136,7 +134,6 @@ ddns_do() { local id=$1 a=$2; shift 2; form "/ddns/$id" --data-urlencode "do=$a"
 # grant_make NAME LABEL HOST PORT DOMAIN_ID [more --data-urlencode]: an app's grant (any free name, public, five routes); the key is in the answer page: KEY, and the id in GRANT
 grant_make() {
   local name=$1 label=$2 host=$3 port=$4 d=$5; shift 5
-  step_up 2>/dev/null
   form /apps/new --data-urlencode "name=$name" --data-urlencode "label=$label" --data-urlencode "upstreamHost=$host" --data-urlencode "upstreamPort=$port" --data-urlencode mode=public \
     --data-urlencode "domainIds=$d" --data-urlencode names=any --data-urlencode maxRoutes=5 --data-urlencode newNamesPerDay=20 "$@"
   KEY=$(grep -o 'cdy_[A-Za-z0-9_-]*' "$PAGE" | head -1); GRANT=$(row_id /apps "$label" /apps/)

@@ -17,7 +17,7 @@ field() { python3 -c "import sys,json; d=json.load(sys.stdin); print(eval(sys.ar
 dns_preview() { api POST "/api/dns/$D/preview" "$1"; }
 dns_apply() { api POST "/api/dns/$D/apply" "$1"; }
 recs() { api GET "/api/dns/$D/records"; }
-provider_edit() { step_up; form "/providers/$P/edit" --data-urlencode label=fake --data-urlencode customerNumber=1 --data-urlencode endpoint=http://fake-dns:8053/ --data-urlencode "apiKey=$1" --data-urlencode "apiPassword=$2"; }
+provider_edit() { form "/providers/$P/edit" --data-urlencode label=fake --data-urlencode customerNumber=1 --data-urlencode endpoint=http://fake-dns:8053/ --data-urlencode "apiKey=$1" --data-urlencode "apiPassword=$2"; }
 fake() { curl -s -X "${3:-GET}" "$FAKE/_ctl/$1" ${2:+-d "$2"}; }
 zone() { fake "zone/example.com" | python3 -c "import sys,json; print(sorted(r['hostname']+' '+r['type']+' '+r['destination'] for r in json.load(sys.stdin)))"; }
 has() { fake "zone/example.com" | grep -q "$1"; }

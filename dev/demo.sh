@@ -36,7 +36,6 @@ fake zone/example.com '[
 fake zone/example.org '[{"hostname":"@","type":"TXT","destination":"v=spf1 -all"},{"hostname":"www","type":"CNAME","destination":"example.org."}]' >/dev/null
 
 say "provider and domains"
-step_up
 P=$(row_id /providers "Home DNS provider" /providers/)
 if [ -z "$P" ]; then
   form /providers/new --data-urlencode "label=Home DNS provider" --data-urlencode customerNumber=1 --data-urlencode endpoint=http://fake-dns:8053/ --data-urlencode apiKey=demo-key --data-urlencode apiPassword=demo-pass >/dev/null
