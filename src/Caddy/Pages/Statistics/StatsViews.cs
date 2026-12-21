@@ -148,7 +148,7 @@ internal sealed class StatsViewBody(StatsView v, ReaderLine? reader, StatsParams
                 var rank = r;
                 title = new MonoText(new Markup((ref Html w) =>
                 {
-                    if (rank.HostLink is not null) { w.Open(Tag.A); w.Set(Attr.Href, p.Href(host: rank.HostLink)); w.Text(rank.HostLink); w.Close(Tag.A); }
+                    if (rank.HostLink is not null) new Muted(new Markup((ref Html x) => { x.Open(Tag.A); x.Set(Attr.Href, p.Href(host: rank.HostLink)); x.Text(rank.HostLink); x.Close(Tag.A); })).Write(ref w);
                     w.Text(rank.Name);
                 }));
             }
@@ -156,7 +156,7 @@ internal sealed class StatsViewBody(StatsView v, ReaderLine? reader, StatsParams
             IComponent last = kind == "clients" && r.BlockAddress is not null
                 ? new LinkButton("/statistics/block?address=" + Uri.EscapeDataString(r.BlockAddress), "prot.block", ButtonKind.Quiet) { Mini = true }
                 : new Muted(new Markup((ref Html w) => Bytes(ref w, shown.Bytes)));
-            items.Add(new Base.Ui.ListRow(null, title, sub, new Markup((ref Html w) => w.Text(number(shown))), last)
+            items.Add(new Base.Ui.ListRow(new Muted(new Text((i + 1).ToString(CultureInfo.InvariantCulture))), title, sub, new Markup((ref Html w) => w.Text(number(shown))), last)
             {
                 Href = href,
                 Extra = [new Meter((int)(r.Count * 1000 / top), 1000) { Bare = true, LabelText = r.Name }],
