@@ -76,7 +76,7 @@ public sealed class CertificatesPage(ReadAllCertificates read, CheckCertificates
     public override void Define(PageBody page)
     {
         page.Title("nav.domains").Sub("dm.sub");
-        if (_canCheck) page.Action(new PostButton(_domain is null ? "/certificates" : "/certificates?domain=" + Uri.EscapeDataString(_domain), "cert.check") { Kind = ButtonKind.Tonal, Mini = false, IconName = Ic.Refresh, Name = "do", Value = "check" });
+        if (_canCheck) page.Add(new ActionBar(null, null, new PostButton(_domain is null ? "/certificates" : "/certificates?domain=" + Uri.EscapeDataString(_domain), "cert.check") { Kind = ButtonKind.Tonal, Mini = false, IconName = Ic.Refresh, Name = "do", Value = "check" }));
         page.Add(new Tabs("dm.tabs", new NavLink("/domains", "nav.domains"), new NavLink("/certificates", "cert.title", true)));
         page.Add(RoutesPendingPart.Bar());   // the same head as the tab Domains, so the page does not jump between the tabs
         if (_data.Domains is { Count: > 1 }) page.Add(new DomainFilter(_data.Domains, _domain));
@@ -93,7 +93,7 @@ internal sealed class DomainFilter(IReadOnlyList<string> names, string? chosen) 
         var choices = new List<Choice>(names.Count + 1) { new("", "cert.filter.all") };
         foreach (var name in names) choices.Add(new Choice(name, "stats.host", null, name));
         h.Open(Tag.Form); h.Class("cluster"u8); h.Set(Attr.Method, "get"); h.Set(Attr.Action, "/certificates");
-        new FormSelect("domain", "cert.filter.label", FormState.Empty, [.. choices], chosen ?? "") { Search = true }.Write(ref h);
+        new El(Tag.Div, new FormSelect("domain", "cert.filter.label", FormState.Empty, [.. choices], chosen ?? "") { Search = true }).Class("grow").Write(ref h);
         new Button("cert.filter.show", ButtonKind.Tonal).Write(ref h);
         h.Close(Tag.Form);
     }
