@@ -14,8 +14,8 @@ namespace Caddy.Pages;
 [Part("/routes/pending", "proxy.read")]
 public sealed class RoutesPendingPart(CountPending count) : Part
 {
-    /// <summary>The place of the bar on a page (a box of a fixed height that the part replaces); the page links the bar's stylesheet, for the part brings none with it.</summary>
-    public static Deferred Bar() => new("/routes/pending", 40) { Uses = ["p/RoutesPending.css"] };
+    /// <summary>The place of the bar on a page (a box of a fixed height that the part replaces); .</summary>
+    public static Deferred Bar() => new("/routes/pending", 40);
 
     private int _count;
     private bool _canApply;
@@ -36,14 +36,10 @@ public sealed class RoutesPendingPart(CountPending count) : Part
     {
         public void Write(ref Html h)
         {
-            h.Use("p/RoutesPending.css");
-            h.Open(Tag.Div); h.Class("rt-pending"u8); if (count > 0) h.Class("wait"u8);
-            Icon.Write(ref h, count > 0 ? Ic.Refresh : Ic.CheckCircle);
-            h.Open(Tag.Span); h.Class("grow"u8);
-            if (count > 0) h.Plural("apply.pending", count); else h.T("apply.nothing_waits");
-            h.Close(Tag.Span);
-            if (count > 0 && canApply) new LinkButton("/apply", "apply.review", ButtonKind.Primary).Write(ref h);
-            h.Close(Tag.Div);
+            var text = new Piece((ref Html w) => { if (count > 0) w.Plural("apply.pending", count); else w.T("apply.nothing_waits"); });
+            if (count > 0 && canApply) Notice.Warn(text, new LinkButton("/apply", "apply.review", ButtonKind.Primary)).Write(ref h);
+            else if (count > 0) Notice.Warn(text).Write(ref h);
+            else Notice.Info(text).Write(ref h);
         }
     }
 }
@@ -57,7 +53,7 @@ public sealed class RoutesPendingPart(CountPending count) : Part
 public sealed class RoutesPendingStatusPart(CountPending count) : Part
 {
     /// <summary>The place of the status in the bar of a table (a box of a fixed size that the part replaces).</summary>
-    public static Deferred Place() => new("/routes/pending-status", 40) { Uses = ["p/RoutesPending.css"] };
+    public static Deferred Place() => new("/routes/pending-status", 40);
 
     private int _count;
     private bool _canApply;
@@ -78,13 +74,8 @@ public sealed class RoutesPendingStatusPart(CountPending count) : Part
     {
         public void Write(ref Html h)
         {
-            h.Use("p/RoutesPending.css");
-            h.Open(Tag.Span); h.Class("rt-status"u8); if (count > 0) h.Class("wait"u8);
-            h.Open(Tag.Span); h.Class("rt-status-text"u8);
             if (count > 0) h.Plural("apply.pending", count); else h.T("rt.pending.none");
-            h.Close(Tag.Span);
-            if (count > 0 && canApply) new LinkButton("/apply", "rt.review", ButtonKind.Primary).Write(ref h);
-            h.Close(Tag.Span);
+            if (count > 0 && canApply) { h.Text(" "); new LinkButton("/apply", "rt.review", ButtonKind.Primary).Write(ref h); }
         }
     }
 }

@@ -40,7 +40,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
     private static readonly Column<RouteNode>[] Columns =
     [
         new("rt.col.host", static (ref Html h, RouteNode n) => Host(ref h, n)) { Link = static (ref Html h, RouteNode n) => EditLink(ref h, n) },
-        new("rt.col.health", static (ref Html h, RouteNode n) => Health.Write(ref h, n.Target, h.Context.Now, false)) { Width = ColumnWidth.Medium, From = ColumnFrom.M },
+        new("rt.col.health", static (ref Html h, RouteNode n) => Health.Write(ref h, n.Target, h.Context.Now, false)) { Width = ColumnWidth.Medium, From = ColumnFrom.M, State = true },
         new("rt.col.target", static (ref Html h, RouteNode n) => Target(ref h, n)) { Width = ColumnWidth.Medium },
         new("rt.col.state", static (ref Html h, RouteNode n) => ListState(ref h, n)) { State = true, From = ColumnFrom.L },
         new("rt.col.protect", static (ref Html h, RouteNode n) => Protection(ref h, n)) { PhoneHide = true, From = ColumnFrom.Xl, Width = ColumnWidth.Narrow },
@@ -104,13 +104,9 @@ public sealed class RoutesPage(ReadRoutes read) : Page
     private static void Host(ref Html h, RouteNode n)
     {
         var r = n.Route!;
-        h.Open(Tag.Span); h.Class("rt-host"u8);
-        h.Open(Tag.Span); h.Class("rt-icon"u8); Icon.Write(ref h, KindIcon(r.Kind)); h.Close(Tag.Span);
-        h.Open(Tag.Span); h.Class("rt-name"u8);
+        Icon.Write(ref h, KindIcon(r.Kind)); h.Text(" ");
         h.Open(Tag.Strong); h.Text(n.Host); h.Close(Tag.Strong);
-        if (r.PathPrefix != "/") { h.Open(Tag.Span); h.Class("rt-dom"u8); h.Class("mono"u8); h.Text(r.PathPrefix); h.Close(Tag.Span); }
-        h.Close(Tag.Span);
-        h.Close(Tag.Span);
+        if (r.PathPrefix != "/") { h.Text(" "); new MonoText(r.PathPrefix).Write(ref h); }
     }
 
     internal static string KindIcon(string kind) => kind switch { RouteKinds.Proxy => "bolt", RouteKinds.Redirect => "external", RouteKinds.Answer => "file", _ => "sliders" };
@@ -119,41 +115,13 @@ public sealed class RoutesPage(ReadRoutes read) : Page
     internal static void Target(ref Html h, RouteNode n)
     {
         if (n.Route is not { } r) return;
-        h.Open(Tag.Span); h.Class("rt-target"u8);
         switch (r.Kind)
         {
-            case RouteKinds.Proxy: h.Text(r.UpstreamHost + ":" + r.UpstreamPort); break;
-            case RouteKinds.Redirect: h.Text(r.RedirectPermanent ? "301 → " : "302 → "); Url(ref h, r.RedirectTarget ?? ""); break;
+            case RouteKinds.Proxy: new MonoText(r.UpstreamHost + ":" + r.UpstreamPort).Write(ref h); break;
+            case RouteKinds.Redirect: new MonoText((r.RedirectPermanent ? "301 → " : "302 → ") + (r.RedirectTarget ?? "")).Write(ref h); break;
             case RouteKinds.Answer: h.T("route.answer.short", "status", (r.AnswerStatus ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture)); break;
             default: h.T("route.custom.short"); break;
         }
-        h.Close(Tag.Span);
-    }
-
-    /// <summary>
-    /// An address that may break only after "/", "?", "&amp;" or "." and before "{", never inside a word or a {placeholder}: each part is an inline-block (a line may end between two of them), a {placeholder} sits in a span that does not wrap.
-    /// (The base has no &lt;wbr&gt; to write; the parts do the same without a character that a copy would carry along.)
-    /// </summary>
-    internal static void Url(ref Html h, string url)
-    {
-        var open = false;
-        var i = 0;
-        while (i < url.Length)
-        {
-            if (url[i] == '{' && url.IndexOf('}', i) is var end and > 0)
-            {
-                if (open) h.Close(Tag.Span);   // a line may break before "{"
-                h.Open(Tag.Span); h.Class("rt-seg"u8); open = true;
-                h.Open(Tag.Span); h.Class("rt-ph"u8); h.Text(url[i..(end + 1)]); h.Close(Tag.Span);
-                i = end + 1;
-                continue;
-            }
-            if (!open) { h.Open(Tag.Span); h.Class("rt-seg"u8); open = true; }
-            var c = url[i++];
-            h.Text(c.ToString());
-            if (c is '/' or '?' or '&' or '.') { h.Close(Tag.Span); open = false; }
-        }
-        if (open) h.Close(Tag.Span);
     }
 
     /// <summary>The state in words (KIT-05, UI-08): off, waiting for an apply, or active. A tag with an icon, all of one width. The route's panel and page show all three.</summary>
@@ -173,25 +141,19 @@ public sealed class RoutesPage(ReadRoutes read) : Page
     internal static void Protection(ref Html h, RouteNode n)
     {
         var r = n.Route!;
-        h.Open(Tag.Span); h.Class("rt-quiet"u8);
         h.T(r.Protected ? "rt.protect.login" : r.HomeOnly ? "rt.protect.home" : "rt.protect.open");
-        h.Close(Tag.Span);
     }
 
     internal static void Origin(ref Html h, RouteNode n)
     {
-        h.Open(Tag.Span); h.Class("rt-quiet"u8);
         if (n.MadeBy is { } app) h.Text(app); else h.T("rt.origin.manual");
-        h.Close(Tag.Span);
     }
 
     /// <summary>The days a certificate has left, when it runs out soon (from the days the settings say); a dash otherwise.</summary>
     internal static void Cert(ref Html h, RouteNode n)
     {
-        h.Open(Tag.Span); h.Class("rt-quiet"u8);
         if (n.CertDays is not { } days || n.Kind != "host") h.Text("–");
         else if (days < 0) h.T("rt.mark.expired"); else if (days < 1) h.T("rt.mark.less_day"); else h.T("rt.mark.days", ("n", days));
-        h.Close(Tag.Span);
     }
 
     /// <summary>The one menu of a domain's head: add a route, open and edit the domain, delete it (UI-19: no row of icons).</summary>
@@ -233,12 +195,12 @@ public sealed class RoutesPage(ReadRoutes read) : Page
         if (_list.HomeOnly > 0 || _filter == "home") chips.Add(new(Address("home", null), "rt.filter.home", _filter == "home", IconName: "home"));
         if (_list.Down > 0 || _filter == "down") chips.Add(new(Address("down", null), "rt.filter.down", _filter == "down", IconName: Ic.Alert, Count: _list.Down));
         chips.Add(new(Address("off", null), "route.filter.off", _filter == "off"));
-        var head = new El(Tag.Div,
+        var head = new Both(
             new Toolbar("rt.search", "/routes") { SearchValue = _q, SearchPlaceholderKey = "rt.search", Keep = _filter is null ? [] : [("f", _filter)] },
-            new Chips("route.filter", [.. chips])).Class("table-bar-head");
+            new Chips("route.filter", [.. chips]));
         var filtered = _q.Length > 0 || _filter is not null;
         var here = _here;
-        page.Add(new El(Tag.Div, new Table<RouteNode>(new TableGroups<RouteNode>(_groups), Columns, "routes.none.title")
+        page.Add(new Table<RouteNode>(new TableGroups<RouteNode>(_groups), Columns, "routes.none.title")
         {
             LabelKey = "nav.routes",
             Explorer = true,
@@ -255,8 +217,14 @@ public sealed class RoutesPage(ReadRoutes read) : Page
             Active = _canWrite ? new TableActive<RouteNode>("rt.active", static n => n.Route?.Enabled ?? true, static n => n.Route?.Id ?? Guid.Empty, "/routes/", "/active", here) { Has = static n => n.Route is not null } : null,
             Selection = _canWrite ? new TableSelection<RouteNode>("/routes/bulk", "id", static (ref Html h, RouteNode n) => h.SetValue(Attr.Value, n.Route?.Id ?? Guid.Empty),
                 new BulkAction("rt.enable", "enable", Ic.Check), new BulkAction("rt.disable", "disable", "power"), new BulkAction("common.delete", "delete", Ic.Trash, ButtonKind.QuietDanger)) { Choosable = static n => n.Route is not null } : null,
-        }).Class("rt-list"));
+        });
         if (!_list.AnyRoute && !filtered)
             page.Add(new EmptyState(Ic.Globe, "routes.empty.title", "routes.empty.text", _canWrite ? "/routes/new" : null, "route.new"));
     }
+}
+
+/// <summary>Two parts written one after the other without a box of their own (the search and the filter chips of the table's bar).</summary>
+internal sealed class Both(IComponent first, IComponent second) : IComponent
+{
+    public void Write(ref Html h) { first.Write(ref h); second.Write(ref h); }
 }

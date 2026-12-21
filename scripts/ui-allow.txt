@@ -185,8 +185,6 @@ class	src/Caddy/Pages/Overview/OverviewViews.cs	ov-top
 class	src/Caddy/Pages/Overview/OverviewViews.cs	panel
 class	src/Caddy/Pages/Overview/OverviewViews.cs	turned
 class	src/Caddy/Pages/Overview/OverviewViews.cs	warn
-class	src/Caddy/Pages/PageSection.cs	pg-section
-class	src/Caddy/Pages/PageSection.cs	pg-section-head
 class	src/Caddy/Pages/Protection/BlockPages.cs	form-actions
 class	src/Caddy/Pages/Protection/BlockPages.cs	pr-note
 class	src/Caddy/Pages/Protection/BlockPages.cs	pr-note
@@ -288,28 +286,6 @@ class	src/Caddy/Pages/Providers/ProvidersPage.cs	pv-dot
 class	src/Caddy/Pages/Providers/ProvidersPage.cs	pv-k
 class	src/Caddy/Pages/Providers/ProvidersPage.cs	pv-line
 class	src/Caddy/Pages/Providers/ProvidersPage.cs	pv-state
-class	src/Caddy/Pages/Routes/Health.cs	(expression)
-class	src/Caddy/Pages/Routes/Health.cs	rt-dot
-class	src/Caddy/Pages/Routes/Health.cs	rt-health
-class	src/Caddy/Pages/Routes/Health.cs	rt-health-more
-class	src/Caddy/Pages/Routes/Health.cs	rt-health-text
-class	src/Caddy/Pages/Routes/Health.cs	rt-quiet
-class	src/Caddy/Pages/Routes/Health.cs	rt-quiet
-class	src/Caddy/Pages/Routes/RouteEditPage.cs	facts
-class	src/Caddy/Pages/Routes/RouteEditPage.cs	mono
-class	src/Caddy/Pages/Routes/RouteEditPage.cs	mono
-class	src/Caddy/Pages/Routes/RouteFactsView.cs	bad
-class	src/Caddy/Pages/Routes/RouteFactsView.cs	mono
-class	src/Caddy/Pages/Routes/RouteFactsView.cs	mono
-class	src/Caddy/Pages/Routes/RouteFactsView.cs	rt-facts
-class	src/Caddy/Pages/Routes/RouteFactsView.cs	rt-quiet
-class	src/Caddy/Pages/Routes/RouteFactsView.cs	rt-recent
-class	src/Caddy/Pages/Routes/RouteFactsView.cs	rt-recent-at
-class	src/Caddy/Pages/Routes/RouteFactsView.cs	rt-recent-m
-class	src/Caddy/Pages/Routes/RouteFactsView.cs	rt-recent-path
-class	src/Caddy/Pages/Routes/RouteFactsView.cs	rt-recent-s
-class	src/Caddy/Pages/Routes/RouteFactsView.cs	rt-recent-title
-class	src/Caddy/Pages/Routes/RouteForms.cs	rt-access
 class	src/Caddy/Pages/Routes/RouteForms.cs	rt-form
 class	src/Caddy/Pages/Routes/RouteForms.cs	rt-k
 class	src/Caddy/Pages/Routes/RouteForms.cs	rt-k
@@ -323,32 +299,6 @@ class	src/Caddy/Pages/Routes/RouteForms.cs	rt-k-proxy
 class	src/Caddy/Pages/Routes/RouteForms.cs	rt-k-redirect
 class	src/Caddy/Pages/Routes/RouteForms.cs	rt-skip
 class	src/Caddy/Pages/Routes/RouteForms.cs	rt-sub
-class	src/Caddy/Pages/Routes/RouteForms.cs	rt-target-row
-class	src/Caddy/Pages/Routes/RoutesHistoryPage.cs	mono
-class	src/Caddy/Pages/Routes/RoutesHistoryPage.cs	muted
-class	src/Caddy/Pages/Routes/RoutesHistoryPage.cs	rt-ba
-class	src/Caddy/Pages/Routes/RoutesHistoryPage.cs	rt-changes
-class	src/Caddy/Pages/Routes/RoutesHistoryPage.cs	rt-reason
-class	src/Caddy/Pages/Routes/RoutesHistoryPage.cs	rt-rev
-class	src/Caddy/Pages/Routes/RoutesPage.cs	mono
-class	src/Caddy/Pages/Routes/RoutesPage.cs	rt-dom
-class	src/Caddy/Pages/Routes/RoutesPage.cs	rt-host
-class	src/Caddy/Pages/Routes/RoutesPage.cs	rt-icon
-class	src/Caddy/Pages/Routes/RoutesPage.cs	rt-list
-class	src/Caddy/Pages/Routes/RoutesPage.cs	rt-name
-class	src/Caddy/Pages/Routes/RoutesPage.cs	rt-ph
-class	src/Caddy/Pages/Routes/RoutesPage.cs	rt-quiet
-class	src/Caddy/Pages/Routes/RoutesPage.cs	rt-quiet
-class	src/Caddy/Pages/Routes/RoutesPage.cs	rt-quiet
-class	src/Caddy/Pages/Routes/RoutesPage.cs	rt-seg
-class	src/Caddy/Pages/Routes/RoutesPage.cs	rt-seg
-class	src/Caddy/Pages/Routes/RoutesPage.cs	rt-target
-class	src/Caddy/Pages/Routes/RoutesPage.cs	table-bar-head
-class	src/Caddy/Pages/Routes/RoutesPendingPart.cs	rt-pending
-class	src/Caddy/Pages/Routes/RoutesPendingPart.cs	rt-status
-class	src/Caddy/Pages/Routes/RoutesPendingPart.cs	rt-status-text
-class	src/Caddy/Pages/Routes/RoutesPendingPart.cs	wait
-class	src/Caddy/Pages/Routes/RoutesPendingPart.cs	wait
 class	src/Caddy/Pages/Settings/ProxySettingsPage.cs	form-actions
 class	src/Caddy/Pages/Settings/ProxySettingsPage.cs	form-actions
 class	src/Caddy/Pages/Settings/SettingsPage.cs	muted
@@ -570,9 +520,6 @@ css	src/Caddy/Pages/Overview/OverviewPage.css	@media (max-width: 599px)
 css	src/Caddy/Pages/Overview/OverviewPage.css	@media (max-width: 799px)
 css	src/Caddy/Pages/Overview/OverviewPage.css	@media (max-width: 799px)
 css	src/Caddy/Pages/Overview/OverviewPage.css	@media (min-width: 1800px)
-css	src/Caddy/Pages/PageSection.css	.pg-section
-css	src/Caddy/Pages/PageSection.css	.pg-section-head
-css	src/Caddy/Pages/PageSection.css	.pg-section-head .section-title
 css	src/Caddy/Pages/Protection/Protection.css	.pr-act-gap
 css	src/Caddy/Pages/Protection/Protection.css	.pr-addr
 css	src/Caddy/Pages/Protection/Protection.css	.pr-addr-cell
@@ -617,89 +564,10 @@ css	src/Caddy/Pages/Providers/ProvidersPage.css	.pv-line
 css	src/Caddy/Pages/Providers/ProvidersPage.css	.pv-state
 css	src/Caddy/Pages/Providers/ProvidersPage.css	@media (max-width: 799px)
 css	src/Caddy/Pages/Providers/ProvidersPage.css	@media (min-width: 800px)
-css	src/Caddy/Pages/Routes/RouteForm.css	.rt-access
-css	src/Caddy/Pages/Routes/RouteForm.css	.rt-form .rt-k
-css	src/Caddy/Pages/Routes/RouteForm.css	.rt-form textarea.mono
 css	src/Caddy/Pages/Routes/RouteForm.css	.rt-form:has(input[name="hostMode"][value="apex"]:checked) .rt-sub, .rt-form:has(input[name="hostMode"][value="all"]:checked) .rt-sub
 css	src/Caddy/Pages/Routes/RouteForm.css	.rt-form:has(input[name="kind"][value="proxy"]:checked) .rt-k:not(.rt-k-proxy), .rt-form:has(input[name="kind"][value="redirect"]:checked) .rt-k:not(.rt-k-redirect), .rt-form:has(input[name="kind"][value="answer"]:checked) .rt-k:not(.rt-k-answer), .rt-form:has(input[name="kind"][value="custom"]:checked) .rt-k:not(.rt-k-custom)
 css	src/Caddy/Pages/Routes/RouteForm.css	.rt-form:has(input[type="checkbox"][name="upstreamTls"]:not(:checked)) .rt-skip
-css	src/Caddy/Pages/Routes/RouteForm.css	.rt-target-row
 css	src/Caddy/Pages/Routes/RouteForm.css	@media (scripting: enabled)
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	.rt-ba
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	.rt-changes
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	.rt-changes li
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	.rt-changes li
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	.rt-reason
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	.rt-rev
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	.timeline-actions .btn
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	.timeline-card
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	.timeline-fold
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	.timeline-heading
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	.timeline-item
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	.timeline-item::before
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	.timeline-meta
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	.timeline-node
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	.timeline-node .icon
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	.timeline-time
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	.timeline-top
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	.timeline-top strong
-css	src/Caddy/Pages/Routes/RoutesHistoryPage.css	@media (max-width: 599px)
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-dom
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-dot
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-dot.down
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-dot.ok
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-dot.warn
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-facts
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-facts dd
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-facts dt
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-health
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-health-more
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-health-text
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-host
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-icon
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-icon .icon
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-list .t-explorer .table.rich td.c-col
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-list .t-explorer .table.rich th.c-state, .rt-list .t-explorer .table.rich td.c-state
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-list .t-explorer .table.rich th.c-title
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-list .t-name .t-text > a
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-list .t-switch-btn
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-list .table.rich .t-sub-m
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-list .table.rich .t-sub-m .rt-health-text
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-list .table.rich .t-sub-m .rt-target
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-list .table.rich .t-sub-m > span
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-list .table.rich .t-sub-m > span::before
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-list .table.rich td .rt-dot
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-list .table.rich td .rt-health
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-list .table.rich td .rt-health-text
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-list .table.rich td .rt-health-text, .rt-list .table.rich td .rt-target
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-list .table.rich td .rt-target, .rt-list .table.rich .t-sub-m .rt-target
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-name
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-name strong
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-quiet
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-recent
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-recent li
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-recent-at, .rt-recent-m
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-recent-path
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-recent-s
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-recent-s.bad
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-recent-title
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-target
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-target .rt-ph
-css	src/Caddy/Pages/Routes/RoutesPage.css	.rt-target .rt-seg
-css	src/Caddy/Pages/Routes/RoutesPage.css	@container t-table (max-width: 639px)
-css	src/Caddy/Pages/Routes/RoutesPage.css	@container t-table (min-width: 640px)
-css	src/Caddy/Pages/Routes/RoutesPage.css	@container t-table (min-width: 800px)
-css	src/Caddy/Pages/Routes/RoutesPage.css	@container t-table (min-width: 800px)
-css	src/Caddy/Pages/Routes/RoutesPage.css	body:has(.side-panel) .rt-list .table.rich :is(th, td):nth-child(n+3):nth-child(-n+8)
-css	src/Caddy/Pages/Routes/RoutesPage.css	body:has(.side-panel) .rt-list .table.rich th.c-w-m
-css	src/Caddy/Pages/Routes/RoutesPage.css	body:has(.side-panel) .rt-list:has(th.c-sel) .table.rich :is(th, td):nth-child(n+3):nth-child(-n+3)
-css	src/Caddy/Pages/Routes/RoutesPage.css	body:has(.side-panel) .rt-list:has(th.c-sel) .table.rich :is(th, td):nth-child(n+4):nth-child(-n+9)
-css	src/Caddy/Pages/Routes/RoutesPending.css	.rt-pending
-css	src/Caddy/Pages/Routes/RoutesPending.css	.rt-pending .btn
-css	src/Caddy/Pages/Routes/RoutesPending.css	.rt-pending .icon
-css	src/Caddy/Pages/Routes/RoutesPending.css	.rt-pending.wait
-css	src/Caddy/Pages/Routes/RoutesPending.css	.rt-status
-css	src/Caddy/Pages/Routes/RoutesPending.css	.rt-status.wait .rt-status-text
 css	src/Caddy/Pages/Settings/SettingsPage.css	.st-icon
 css	src/Caddy/Pages/Settings/SettingsPage.css	.st-icon .icon
 css	src/Caddy/Pages/Settings/SettingsPage.css	.st-links
