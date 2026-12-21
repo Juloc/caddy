@@ -5736,3 +5736,16 @@ textarea.mf-input { padding: 12px var(--s4); resize: none; }
   .t-explorer tr.t-child .t-name > .t-ln:has(+ .t-text)::before { top: calc(var(--s2) * -1); }
   .t-explorer tr.t-child:not(.t-bot) .t-name > .t-ln:has(+ .t-text)::after { bottom: calc(var(--s8, 48px) * -1); }
 }
+
+/* the timeline takes the width of its page; with room, a card is one line: what happened at the left, its action and the time at the right */
+.timeline { max-width: none; container: timeline / inline-size; }
+@container timeline (min-width: 700px) {
+  .timeline-card { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; column-gap: var(--s4); padding: var(--s3) var(--s4); }
+  .timeline-top { display: contents; }
+  .timeline-top > strong { grid-area: 1 / 1; }
+  .timeline-top > .timeline-time { grid-area: 1 / 3 / span 2; min-width: 3rem; text-align: right; font-size: var(--text-s); }
+  .timeline-meta { grid-area: 2 / 1; }
+  .timeline-actions { grid-area: 1 / 2 / span 2; margin-top: 0; }
+  .timeline-body, .timeline-fold { grid-column: 1 / -1; margin-top: var(--s1); }
+}
+.timeline-fold-body { padding: 0; background: none; }     /* the detail brings its own box: never a box in a box */
