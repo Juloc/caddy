@@ -74,11 +74,12 @@ public class RoutePageTests
         foreach (var id in new[] { apex, api, www, wwwPath, locked, inOff, other }) Assert.Contains($"action=\"/routes/{id}/active\"", html);
         Assert.Contains("site:9000", html);                                                             // what a route does is in its row
         Assert.Contains($"href=\"/routes/new?domain=", html);                                           // the domain's menu offers the first step
-        Assert.Contains(">Sign-in<", html);                                // who may reach a route is a column with words (UI-18)
-        Assert.Contains(">10 d<", html);                                   // the certificate of admin.example.com runs out in ten days
-        Assert.Contains(">Everyone<", html);
+        Assert.Contains("Sign-in", html);     // who may reach a route is said under its name
+        Assert.Contains("Certificate 10 d", html);                                   // the certificate of admin.example.com runs out in ten days
+        Assert.Equal(3, Regex.Matches(html, "<th[^>]*>(?:<[^>]*>)*(?:Host|Reachability|Target)<").Count);       // the columns: no column that is empty in most rows takes the room of the name
+        Assert.DoesNotContain(">Everyone<", html); Assert.DoesNotContain(">By hand<", html);
         Assert.Contains("table-bar", html); Assert.Contains("table-status", html);                       // ONE bar above the table holds the search, the filters and what waits for an apply (UI-20)
-        Assert.Contains("badge wait fixed", html); Assert.Contains("badge no fixed", html);                                                         // the state is a tag with an icon and a word (UI-08, UI-18)
+        Assert.Contains("Waiting", html); Assert.Contains("badge no fixed", html);                                                         // the state is a tag with an icon and a word (UI-08, UI-18)
         Assert.DoesNotContain("rt-mark", html);
         Assert.Contains("<tr class=\"t-row off", html);                                                  // a route that is off is grey
         // the bulk form stands beside the table; the check boxes belong to it; without script the buttons are under the table
@@ -93,18 +94,18 @@ public class RoutePageTests
     }
 
     [Theory]
-    [InlineData(true, false, "badge ok", "")]            // on and applied: the panel and page say "Active", the list shows no tag (beside "does not answer" a green "Active" read as a contradiction)
-    [InlineData(false, false, "badge no", "badge no")]   // off: both say "Off"
-    [InlineData(true, true, "badge wait", "badge wait")] // not applied yet: both say "Waiting"
-    public void The_list_shows_only_a_state_that_tells_something_and_the_route_panel_shows_all_three(bool enabled, bool pending, string panel, string list)
+    [InlineData(true, false, "badge ok", "")]                 // on and applied: the panel and the page say "Active", the list says nothing (its switch does)
+    [InlineData(false, false, "badge no", "")]                // off: the switch and the reachability say it in the list
+    [InlineData(true, true, "badge wait", "Waiting")]         // not applied yet: said under the name
+    public void The_list_says_only_what_is_special_under_the_name_and_the_route_panel_shows_the_state(bool enabled, bool pending, string panel, string note)
     {
         var d = new Caddy.Proxy.DomainData(Guid.NewGuid(), "example.com", "single", true, "http", null, true);
         var route = new Caddy.Proxy.RouteData(Guid.NewGuid(), d.Id, "wiki", "/", "proxy", 0, enabled, "inherit", "up", 9000, false, false, false, null, false, null, null, null, null);
         var node = new RouteNode("host", new RouteDomain(d.Id, d.Name, true, 1), "wiki", route, null, pending, null);
         string Write(RouteNodeWriter w) { var b = new System.Buffers.ArrayBufferWriter<byte>(); var h = new Html(b, Texts.Load(typeof(Page).Assembly, typeof(CaddyHost).Assembly)["en"]); w(ref h, node); return System.Text.Encoding.UTF8.GetString(b.WrittenSpan); }
         Assert.Contains(panel, Write(RoutesPage.State));
-        var shown = Write(RoutesPage.ListState);
-        if (list.Length == 0) Assert.DoesNotContain("badge", shown); else Assert.Contains(list, shown);
+        var shown = Write(RoutesPage.Notes);
+        if (note.Length == 0) Assert.Empty(shown); else Assert.Contains(note, shown);
     }
 
     private delegate void RouteNodeWriter(ref Html h, RouteNode n);
@@ -212,7 +213,7 @@ public class RoutePageTests
         Assert.Contains("Waiting", list);
         Assert.Contains("Waiting", page);
         // the certificate is not repeated in the facts of the page any more (slice 3): the list says it
-        Assert.Contains(">10 d<", list);
+        Assert.Contains("Certificate 10 d", list);
     }
 
     [Fact]
@@ -415,7 +416,7 @@ public class RoutePageTests
         await kit.Data.ExecAsync("insert into app_grants (id, name, label, upstream_host, upstream_port, mode, key_id, key_hash, enabled) values ($1, 'notes', 'Notes', 'notes-app', 8080, 'public', 'k1', 'x', true)", default, grant);
         var made = await kit.RouteAsync(d, "notes", madeBy: grant);
         var list = (await kit.VisitAsync("/routes?f=apps", admin)).Html;
-        Assert.Contains(">Notes<", list);    // the origin is a column
+        Assert.Contains("from Notes", list);    // the origin is a column
         Assert.Contains("href=\"/routes?f=apps\"", (await kit.VisitAsync("/routes", admin)).Html);   // the filter shows up as soon as an app made a route
         var page = (await kit.VisitAsync($"/routes/{made}", admin)).Html;
         Assert.Contains("Notes made this route.", page);
@@ -445,7 +446,7 @@ public class RoutePageTests
         await kit.Data.ExecAsync("update proxy_state set live_revision_id = $1, live_digest = 'live' where id = 1", default, rev);
 
         var list = PageKit.Dump("routes-wait", (await kit.VisitAsync("/routes", admin)).Html);
-        Assert.Equal(4, System.Text.RegularExpressions.Regex.Matches(list, "badge wait fixed").Count);                          // moved and fresh say "Waiting" (twice a row: the cell and the phone line)
+        Assert.Equal(2, Regex.Matches(list, "Waiting(?! *<svg)[^<]*</span></div>").Count);                          // moved and fresh say "Waiting" under their name, once each
         var waiting = (await kit.VisitAsync("/routes?f=wait", admin)).Html;
         Assert.Contains($"href=\"/routes/{moved}\"", waiting); Assert.Contains($"href=\"/routes/{fresh}\"", waiting);
         Assert.DoesNotContain($"href=\"/routes/{same}\"", waiting);

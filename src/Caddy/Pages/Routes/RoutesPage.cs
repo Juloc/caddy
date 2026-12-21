@@ -47,16 +47,13 @@ public sealed class RoutesPage(ReadRoutes read) : Page
     private bool _canWrite;
     private List<TableGroup<RouteNode>> _groups = [];
 
-    // UI-17, UI-18: every important property of a route is a column with text: the name, the target, who may reach it, where it came from, the certificate and the state (a tag with icon and word).
+    // Three columns, so the name always has the room (measured with forty long hosts at 1280, 1440 and 375): who may reach the route, where it came from, a certificate that runs out and "waits for an apply" are said under the name, and only when there
+    // is something to say; a column that is empty in most rows takes the room of the one that matters.
     private static readonly Column<RouteNode>[] Columns =
     [
-        new("rt.col.host", static (ref Html h, RouteNode n) => Host(ref h, n)) { Link = static (ref Html h, RouteNode n) => EditLink(ref h, n), Wrap = true },
-        new("rt.col.health", static (ref Html h, RouteNode n) => Health.Write(ref h, n.Target, h.Context.Now)) { From = ColumnFrom.M, State = true, Wrap = true },
+        new("rt.col.host", static (ref Html h, RouteNode n) => Host(ref h, n)) { Link = static (ref Html h, RouteNode n) => EditLink(ref h, n), Wrap = true, KeepWide = true },
+        new("rt.col.health", static (ref Html h, RouteNode n) => Health.Write(ref h, n.Target, h.Context.Now)) { State = true, Wrap = true },
         new("rt.col.target", static (ref Html h, RouteNode n) => Target(ref h, n)) { Width = ColumnWidth.Medium, OwnLine = true, Wrap = true },
-        new("rt.col.state", static (ref Html h, RouteNode n) => ListState(ref h, n)) { State = true, From = ColumnFrom.L },
-        new("rt.col.protect", static (ref Html h, RouteNode n) => Protection(ref h, n)) { PhoneHide = true, From = ColumnFrom.Xl, Width = ColumnWidth.Narrow },
-        new("rt.col.origin", static (ref Html h, RouteNode n) => Origin(ref h, n)) { PhoneHide = true, From = ColumnFrom.Xl, Width = ColumnWidth.Narrow },
-        new("rt.col.cert", static (ref Html h, RouteNode n) => Cert(ref h, n)) { PhoneHide = true, From = ColumnFrom.Xl, Width = ColumnWidth.Narrow },
     ];
 
     public override async ValueTask Load(PageContext c)
@@ -140,8 +137,30 @@ public sealed class RoutesPage(ReadRoutes read) : Page
             if (n.Host.Length > n.Own.Length) new Muted(new AddressText(n.Host[n.Own.Length..])) { Inline = true }.Write(ref h);
             if (r.PathPrefix != "/") { h.Text(" "); new MonoText(new AddressText(r.PathPrefix)).Write(ref h); }
         }
+        Notes(ref h, n);
         h.Close(Tag.Span);
         h.Close(Tag.Span);
+    }
+
+    /// <summary>What is special about a route, quiet under its name; nothing for a route that is as most are (open, made by hand, applied, with a certificate that lasts).</summary>
+    internal static void Notes(ref Html h, RouteNode n)
+    {
+        var r = n.Route!;
+        var waits = n.Pending && r.Enabled;
+        var runsOut = n.Kind == "host" && n.CertDays is not null;
+        if (!waits && !r.Protected && !r.HomeOnly && n.MadeBy is null && !runsOut) return;
+        h.Open(Tag.Div);
+        new Muted(new Piece((ref Html w) =>
+        {
+            var any = false;
+            if (waits) { Dot(ref w, ref any); w.T("rt.state.wait"); }
+            if (r.Protected || r.HomeOnly) { Dot(ref w, ref any); w.T(r.Protected ? "rt.protect.login" : "rt.protect.home"); }
+            if (runsOut) { Dot(ref w, ref any); w.T("rt.note.cert"); w.Text(" "); Cert(ref w, n.CertDays!.Value); }
+            if (n.MadeBy is { } app) { Dot(ref w, ref any); w.T("rt.note.app", "app", app); }
+        })) { Inline = true }.Write(ref h);
+        h.Close(Tag.Div);
+
+        static void Dot(ref Html w, ref bool any) { if (any) w.Text(" · "); any = true; }
     }
 
     internal static string KindIcon(string kind) => kind switch { RouteKinds.Proxy => "bolt", RouteKinds.Redirect => "external", RouteKinds.Answer => "file", _ => "sliders" };
@@ -167,28 +186,10 @@ public sealed class RoutesPage(ReadRoutes read) : Page
         else StateTag.Write(ref h, "ok", "rt.state.on");
     }
 
-    /// <summary>The state in the list: only a tag that tells something, "Off" or "Waiting". A route that is on and applied shows none (its switch says it is on; beside "does not answer" a green "Active" read as a contradiction).</summary>
-    internal static void ListState(ref Html h, RouteNode n)
+    /// <summary>The days a certificate has left, when it runs out soon (from the days the settings say).</summary>
+    private static void Cert(ref Html h, int days)
     {
-        if (!n.Route!.Enabled || n.Pending) State(ref h, n);
-    }
-
-    internal static void Protection(ref Html h, RouteNode n)
-    {
-        var r = n.Route!;
-        h.T(r.Protected ? "rt.protect.login" : r.HomeOnly ? "rt.protect.home" : "rt.protect.open");
-    }
-
-    internal static void Origin(ref Html h, RouteNode n)
-    {
-        if (n.MadeBy is { } app) h.Text(app); else h.T("rt.origin.manual");
-    }
-
-    /// <summary>The days a certificate has left, when it runs out soon (from the days the settings say); a dash otherwise.</summary>
-    internal static void Cert(ref Html h, RouteNode n)
-    {
-        if (n.CertDays is not { } days || n.Kind != "host") h.Text("–");
-        else if (days < 0) h.T("rt.mark.expired"); else if (days < 1) h.T("rt.mark.less_day"); else h.T("rt.mark.days", ("n", days));
+        if (days < 0) h.T("rt.mark.expired"); else if (days < 1) h.T("rt.mark.less_day"); else h.T("rt.mark.days", ("n", days));
     }
 
     /// <summary>The one menu of a domain's head: add a route, open and edit the domain, delete it (UI-19: no row of icons).</summary>
@@ -240,7 +241,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
             LabelKey = "nav.routes",
             Explorer = true,
             Children = static n => n.Kids,
-            Key = "routes",
+            Key = "routes-3",     // a new key with the new columns: widths a browser kept for the old ones would squeeze the name
             Head = head,
             Status = new TableStatus(RoutesPendingStatusPart.Place(), TextCh: 40),
             Foot = new Pager(_list.Next is { } next ? Address(_filter, next) : null),

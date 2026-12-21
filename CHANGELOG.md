@@ -6,7 +6,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 The first full release. What is new since 0.5.0, in plain words:
 
-- **Routes in levels.** Under each domain stand its hosts with the subdomain in bold, a path or a deeper host under the one it belongs to. Every route says in the same kind of tag whether its target answers.
+- **Routes in levels.** Under each domain stand its hosts with the subdomain in bold, a path or a deeper host under the one it belongs to. Every route says in the same kind of tag whether its target answers. The name has the most room; a sign-in, an app it came from, a certificate that runs out soon or an apply it waits for stand quietly under it.
 - **Domains at a glance.** Each domain is a card with its certificate, its numbers and its first hosts.
 - **A new, calmer look, the same as in the other apps of the family.** The actions of a page are in one place: at the bottom of the page on a computer, in the top bar on a phone. Long addresses break at their dots instead of being cut. Forms of the protection pages are dialogs with "Cancel" and "Save".
 - **The AI asks you before it opens a second way to a protected app.** A route without a sign-in that would lead to the same app (same address and port) as a route with a sign-in or an access group now goes through the approved apply, like a change beside a protected host.
