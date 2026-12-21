@@ -21,8 +21,8 @@ public sealed class AppsPage(ReadAppList read) : Page
     [
         new("ap.col.app", static (ref Html h, GrantView g) => App(ref h, g)) { Link = static (ref Html h, GrantView g) => h.SetUrl(Attr.Href, "/apps/", g.Id) },
         new("ap.col.rules", static (ref Html h, GrantView g) => Rules(ref h, g)) { From = ColumnFrom.L, PhoneHide = true },
-        new("ap.col.routes", static (ref Html h, GrantView g) => Use(ref h, g)) { From = ColumnFrom.Always },
-        new("ap.col.last", static (ref Html h, GrantView g) => Last(ref h, g)) { From = ColumnFrom.M, PhoneHide = true },
+        new("ap.col.routes", static (ref Html h, GrantView g) => Use(ref h, g)) { From = ColumnFrom.Always, OwnLine = true },
+        new("ap.col.last", static (ref Html h, GrantView g) => Last(ref h, g)) { OwnLine = true },
     ];
 
     public override async ValueTask Load(PageContext c)
@@ -119,7 +119,7 @@ public sealed class AppsPage(ReadAppList read) : Page
     public override void Define(PageBody page)
     {
         page.Title("nav.apps").Sub("ap.sub");
-        page.Action(new LinkButton("/apps/new", "ap.add", ButtonKind.Primary) { IconName = Ic.Plus });
+        page.Add(new ActionBar(null, null, new LinkButton("/apps/new", "ap.add", ButtonKind.Primary) { IconName = Ic.Plus }));
         if (_list.Blocked) page.Add(new Notice("warn", new T("ap.blocked")));
         page.Add(new Table<GrantView>(_list.Apps.Items, Columns, "ap.empty.title")
         {

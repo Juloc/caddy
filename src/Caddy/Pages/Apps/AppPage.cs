@@ -82,8 +82,7 @@ public sealed class AppPage(ReadApp read) : Page
     {
         var g = _app.Grant;
         page.TitleOf(g.Label).SubOf(g.Name).Back("/apps").Layout("stack");
-        page.Action(new LinkButton($"/apps/{g.Id}/key", "ap.new_key", ButtonKind.Tonal) { IconName = Ic.Key });
-        page.Action(new LinkButton($"/apps/{g.Id}/edit", "common.edit", ButtonKind.Quiet) { IconName = Ic.Edit });
+        page.Add(new ActionBar(null, null, new LinkButton($"/apps/{g.Id}/edit", "common.edit", ButtonKind.Primary) { IconName = Ic.Edit }, new LinkButton($"/apps/{g.Id}/key", "ap.new_key", ButtonKind.Quiet) { IconName = Ic.Key }));
         if (!g.Enabled) page.Add(new Notice("warn", new T("ap.is_off")));
         if (_app.Blocked && g.Waiting > 0) page.Add(new Notice("warn", new T("ap.blocked")));
         page.Add(new Card("ap.may", new AppMay(g, true, false, (_app.NewNamesToday, _app.ChangesToday)), new FoldCard("ap.technical", new AppMay(g, false, true))));
