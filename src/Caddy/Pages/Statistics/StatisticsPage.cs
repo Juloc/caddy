@@ -8,15 +8,18 @@ using Caddy.Statistics;
 namespace Caddy.Pages;
 
 /// <summary>
-/// The statistics (0.x: "Statistik"): the period, the host and whether the owner's own requests count are chosen in the address; below them the numbers with their change against the period before, the chart drawn on the server, and the lists of the busiest
-/// hosts, paths, slowest requests and loudest clients; the live requests are on the tab "Protokoll" (a button in the head leads there). What is read from the statistics file (DuckDB, a file of its own: its reads are not the page's trips) costs more than a page
-/// may take, so it is the part <see cref="StatisticsViewPart"/> that arrives after the page in a box of a fixed height; the page itself has the filters and the names of the hosts.
+/// The statistics (0.x: "Statistik"): the period, the host and whether the owner's own requests count are chosen in the address; below them one card with the chart and its four numbers as small tags, and two lists side by side (the busiest hosts; one of
+/// pages, slowest requests, visitors and refused). The page reads everything itself and is written at once (nothing loads after the page); the live requests are on the tab "Protokoll".
 /// </summary>
+[Budget(Calls = 6, Trips = 6)]       // the hosts, the file, the line about the reader and, for "refused", the two kinds the guard counted
 [Page("/statistics", "stats.read")]
-public sealed class StatisticsPage(ReadStatsHosts hosts) : Page
+public sealed class StatisticsPage(ReadStatsHosts hosts, ReadStats read, ReadReaderLine reader, ReadRefusedBy refusedBy) : Page
 {
     private StatsParams _p = null!;
     private IReadOnlyList<string> _hosts = [];
+    private StatsView _view = null!;
+    private ReaderLine? _reader;
+    private readonly List<RefusedCount> _refused = [];
 
     public override async ValueTask Load(PageContext c)
     {
@@ -24,70 +27,31 @@ public sealed class StatisticsPage(ReadStatsHosts hosts) : Page
         var names = await c.Run(hosts, default(None));
         if (!names.Ok) { c.Fail(names.Error!); return; }
         _hosts = names.Value.Items;
-    }
-
-    public override void Define(PageBody page)
-    {
-        page.Title("nav.stats").Layout("stack l fill");
-        page.Add(new StatsFilters(_p, _hosts));
-        // the tiles and a small chart stay at the top; the list below is as high as the room left and scrolls in itself (the owner, 22 Dec)
-        // the choice of the list stands in the page itself with an address to jump to, so another list opens where the person is and not at the top
-        page.Add(new Deferred(_p.Href("/statistics/view"), 240, 560) { Uses = ["c/Chart.js"] });
-        page.Add(new PageSection("list", null, null,
-            new Tabs("stats.lists", [.. StatsParams.Lists.Select(l => new NavLink(_p.Href(list: l) + "#list", "stats." + l, l == _p.List))]),
-            new Deferred(_p.Href("/statistics/list"), 400, 1200)));
-    }
-}
-
-/// <summary>What the statistics file says for the address: the numbers and the chart. Its own address, so a person without script reaches it with the link the page shows in its place.</summary>
-[Part("/statistics/view", "stats.read")]
-public sealed class StatisticsViewPart(ReadStats read, ReadReaderLine reader) : Part
-{
-    private StatsParams _p = null!;
-    private StatsView _view = null!;
-    private ReaderLine? _reader;
-
-    public override async ValueTask Load(PageContext c)
-    {
-        _p = StatsParams.From(c.Query(BackSpans.Param), c.Query("host"), c.Query("own"), c.Query("hideblocked"), c.Query("list"));
         var view = await c.Run(read, new StatsIn(_p.Period, _p.Host, !_p.ShowOwn, _p.HideBlocked));
         if (!view.Ok) { c.Fail(view.Error!); return; }
         _view = view.Value;
         var status = await c.Run(reader, default(None));
         _reader = status.Ok ? status.Value : null;                       // the line about the reader is a nicety: without it the numbers still stand
-    }
-
-    public override string TitleKey => "nav.stats";
-    public override IComponent Define() => new StatsViewBody(_view, _reader, _p);
-}
-
-/// <summary>The list that is open under the chart (hosts, pages, slowest, visitors, refused): a part of its own, so the page keeps its place when another one is chosen.</summary>
-[Budget(Calls = 4, Trips = 4)]       // the file or, for "refused", what the block lists and the countries refused
-[Part("/statistics/list", "stats.read")]
-public sealed class StatisticsListPart(ReadStats read, ReadRefusedBy refusedBy) : Part
-{
-    private StatsParams _p = null!;
-    private StatsView? _view;
-    private readonly List<RefusedCount> _refused = [];
-
-    public override async ValueTask Load(PageContext c)
-    {
-        _p = StatsParams.From(c.Query(BackSpans.Param), c.Query("host"), c.Query("own"), c.Query("hideblocked"), c.Query("list"));
-        if (_p.List != StatsParams.Refused)
-        {
-            var view = await c.Run(read, new StatsIn(_p.Period, _p.Host, !_p.ShowOwn, _p.HideBlocked));
-            if (!view.Ok) { c.Fail(view.Error!); return; }
-            _view = view.Value;
-            return;
-        }
+        if (_p.List != StatsParams.Refused) return;
         // what the block lists and the countries refused in the span of this page (the guard keeps 90 days, so a longer span shows 90); a person without the shield's read sees none
         var span = _p.Period is "7d" or "30d" or "90d" ? _p.Period : _p.Period is "365d" or "all" ? "90d" : "today";
         foreach (var kind in new[] { "list", "country" })
             if (await c.Run(refusedBy, new RefusedByIn(kind, span)) is { Ok: true } found) _refused.AddRange(found.Value.Rows.Where(static x => x.Requests > 0));
     }
 
-    public override string TitleKey => "nav.stats";
-    public override IComponent Define() => new StatsList(_view, _p, _refused);
+    public override void Define(PageBody page)
+    {
+        page.Title("nav.stats").Layout("stack l");
+        page.Add(new StatsFilters(_p, _hosts));
+        var body = new StatsViewBody(_view, _reader, _p);
+        page.Add(body);
+        if (body.Nothing) return;
+        page.Add(new PanelRow(
+            (1, new PageSection("hosts", "stats.hosts", null, new StatsList(_view, _p, StatsParams.Hosts, _refused))),
+            (1, new PageSection("list", null, null,
+                new Tabs("stats.lists", [.. StatsParams.Lists.Skip(1).Select(l => new NavLink(_p.Href(list: l) + "#list", "stats." + l, l == _p.Side))]),
+                new StatsList(_view, _p, _p.Side, _refused)))));
+    }
 }
 
 /// <summary>

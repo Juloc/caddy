@@ -15,6 +15,9 @@ public sealed record StatsParams(string Period, string? Host, bool ShowOwn, bool
     public const string Hosts = "hosts", Paths = "paths", Slowest = "slowest", Clients = "clients", Refused = "refused";
     public static readonly string[] Lists = [Hosts, Paths, Slowest, Clients, Refused];
 
+    /// <summary>The list at the right of the hosts: the chosen one, pages when none is.</summary>
+    public string Side => List == Hosts ? Paths : List;
+
     /// <summary>The periods in the order the chips show them; the first is the default.</summary>
     public static readonly IReadOnlyList<string> Periods = StatsQuery.Periods;
 
