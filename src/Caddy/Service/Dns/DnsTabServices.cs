@@ -59,7 +59,7 @@ public sealed class ReadDnsTab(TimeProvider clock) : Service<ById, DnsTab>
 public sealed record StagedList(string DomainName, IReadOnlyList<StagedItem> Items);
 
 /// <summary>The changes of this person that wait for a domain (the review and the apply read them again: what is sent is what is stored, never what the page of an earlier request showed).</summary>
-[NoTool("a page's own view of the staged DNS changes")]
+[Tool]
 public sealed class ReadDnsStaged(TimeProvider clock) : Service<ById, StagedList>
 {
     public override ServiceInfo Info => new(Op.Read, "dns.read", Area.Admin);
@@ -225,7 +225,7 @@ internal static class Staging
 /// Adds a record or changes one: the change is checked (every wrong field at once) and put on the list of this person for this domain; nothing is sent to the provider. A change of an existing record starts from the list the part showed (a GET never calls the provider),
 /// and the preview checks it against the live zone before anything is sent. A record a route answers on needs the person's "I know it may then no longer be reachable".
 /// </summary>
-[NoTool("changes the proxy's setup or its data; a person decides")]
+[Tool]
 public sealed class StageDnsRecord(DnsService dns, TimeProvider clock) : Service<StageRecordIn, StagedItem>
 {
     public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin);
@@ -251,7 +251,7 @@ public sealed class StageDnsRecord(DnsService dns, TimeProvider clock) : Service
 }
 
 /// <summary>Puts the deletion of a record on the list; a record a route answers on needs the person's acknowledgement first.</summary>
-[NoTool("changes the proxy's setup or its data; a person decides")]
+[Tool]
 public sealed class StageDnsDelete(DnsService dns, TimeProvider clock) : Service<StageDeleteIn, StagedItem>
 {
     public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin);
@@ -271,7 +271,7 @@ public sealed class StageDnsDelete(DnsService dns, TimeProvider clock) : Service
 }
 
 /// <summary>Takes one waiting change back (only this person's own).</summary>
-[NoTool("changes the proxy's setup or its data; a person decides")]
+[Tool]
 public sealed class UnstageDns : Service<ById, None>
 {
     public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin);
@@ -284,10 +284,10 @@ public sealed class UnstageDns : Service<ById, None>
 }
 
 /// <summary>Throws away every change of this person that waits for a domain ("discard", and after an apply: what was sent is no longer waiting).</summary>
-[NoTool("changes the proxy's setup or its data; a person decides")]
+[Tool]
 public sealed class ClearStagedDns : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin);
+    public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin) { Danger = Danger.Dangerous };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
@@ -299,7 +299,7 @@ public sealed class ClearStagedDns : Service<ById, None>
 /// <summary>
 /// "Send again" for a change the provider did not confirm: the same change goes on the list again (a new record, or the new value of the record that has this name and type now), so it is previewed and applied like any other, never sent behind the person's back.
 /// </summary>
-[NoTool("changes the proxy's setup or its data; a person decides")]
+[Tool]
 public sealed class RestageDnsChange(DnsService dns, TimeProvider clock) : Service<ById, StagedList>
 {
     public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin);
@@ -329,7 +329,7 @@ public sealed class RestageDnsChange(DnsService dns, TimeProvider clock) : Servi
 }
 
 /// <summary>"Forget": the note on a record whose change was not confirmed goes away; nothing changes at the record.</summary>
-[NoTool("changes the proxy's setup or its data; a person decides")]
+[Tool]
 public sealed class DismissDnsChange : Service<ById, None>
 {
     public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin);
@@ -348,10 +348,10 @@ public sealed record DnsListIn(Guid Id, bool? Refresh);
 /// The records of a domain for the part of the DNS tab: read at the provider (a login: slow), or the list of the last minute. The whole list stays in the process; the part cuts a page out of it. Execute: it must not hold a connection while the provider answers, and
 /// it is only ever asked by a part (never by a page's own GET).
 /// </summary>
-[NoTool("calls the DNS provider with its keys and may cost provider requests")]
+[Tool]
 public sealed class ReadDnsListed(DnsService dns) : Service<DnsListIn, DnsListed>
 {
-    public override ServiceInfo Info => new(Op.Execute, "dns.read", Area.Admin);
+    public override ServiceInfo Info => new(Op.Read, "dns.read", Area.Admin);
 
     protected override async ValueTask<Result<DnsListed>> Run(Call<DnsListIn> c)
     {
@@ -363,10 +363,10 @@ public sealed class ReadDnsListed(DnsService dns) : Service<DnsListIn, DnsListed
 /// <summary>One record of the last list (at most five minutes old) and the time to live of the zone: what the page that edits or deletes a record starts from. In memory only: no connection, no call to the provider.</summary>
 public sealed record ListedRecordOut(RecordView? Record, int Ttl);
 
-[NoTool("calls the DNS provider with its keys and may cost provider requests")]
+[Tool]
 public sealed class ReadListedRecord(DnsService dns) : Service<StageDeleteIn, ListedRecordOut>
 {
-    public override ServiceInfo Info => new(Op.Execute, "dns.read", Area.Admin);
+    public override ServiceInfo Info => new(Op.Read, "dns.read", Area.Admin);
 
     protected override ValueTask<Result<ListedRecordOut>> Run(Call<StageDeleteIn> c) =>
         ValueTask.FromResult<Result<ListedRecordOut>>(new ListedRecordOut(string.IsNullOrEmpty(c.In.RecordId) ? null : dns.ListedRecord(c.In.DomainId, c.In.RecordId), dns.ListedTtl(c.In.DomainId)));

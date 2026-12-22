@@ -16,7 +16,7 @@ internal static class ProxyTouch
     public static Result<T> After<T, TIn>(Call<TIn> c, Result<T> result) { if (result.Ok) c.Wrote(); return result; }
 }
 
-[NoTool("a second, plain list of what ReadDomainList already gives")]
+[NoTool("covered by read_domain_list")]
 public sealed class ReadDomains(ProxyStore store) : Service<PageIn, Page<DomainData>>
 {
     public override ServiceInfo Info => new(Op.Execute, "proxy.read");
@@ -40,7 +40,7 @@ public sealed class ReadProxyStatus(ProxyStatusService status) : Service<None, P
 
 /// <summary>A preview changes nothing, but it shows the whole live configuration: the administrator.</summary>
 [ServiceEndpoint("POST", "/api/proxy/preview")]
-[NoTool("part of the apply flow that reaches the live proxy")]
+[NoTool("covered by preview_staged")]
 public sealed class PreviewApply(ProxyStore data, RevisionStore revisions, IProxyGateway gateway, IProxySettingsSource settings) : Service<None, PreviewResult>
 {
     public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin);
@@ -49,7 +49,7 @@ public sealed class PreviewApply(ProxyStore data, RevisionStore revisions, IProx
 
 /// <summary>The apply: the steps of section 2 with the rollback; it answers with how it ended (the state is in the answer, not in an error).</summary>
 [ServiceEndpoint("POST", "/api/proxy/apply")]
-[NoTool("applies the setup to the live proxy; a person decides")]
+[NoTool("covered by apply_staged and apply_staged_with_approval, which keep the guard of the locked hosts")]
 public sealed class Apply(ApplyEngine engine, CertificateService certificates) : Service<ApplyIn, ApplyOutcome>
 {
     public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin) { Danger = Danger.Dangerous };
@@ -98,7 +98,7 @@ public sealed class ReadRevision(RevisionStore revisions) : Service<ById, Revisi
 
 /// <summary>"Back to this one": the same preview as for any apply (a route that was open then is open again at once, so it is shown first).</summary>
 [ServiceEndpoint("POST", "/api/revisions/{id}/preview")]
-[NoTool("part of the apply flow that reaches the live proxy")]
+[NoTool("part of the apply page; rollback_to_last_good_with_approval shows its own preview")]
 public sealed class PreviewBackTo(ProxyStore store, RevisionStore revisions, IProxyGateway gateway, IProxySettingsSource settings) : Service<ById, PreviewResult>
 {
     public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin);
@@ -110,7 +110,7 @@ public sealed class PreviewBackTo(ProxyStore store, RevisionStore revisions, IPr
 }
 
 [ServiceEndpoint("POST", "/api/revisions/{id}/back-to")]
-[NoTool("applies the setup to the live proxy; a person decides")]
+[NoTool("covered by rollback_to_last_good_with_approval; an apply of any revision from the page would skip the guard of the locked hosts a tool apply has")]
 public sealed class ApplyBackTo(RevisionStore revisions, ProxyStore store, ApplyEngine engine, CertificateService certificates) : Service<BackToIn, ApplyOutcome>
 {
     public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin) { Danger = Danger.Dangerous };

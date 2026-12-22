@@ -197,7 +197,7 @@ public sealed class ReadRouteForm : Service<RouteFormQuery, RouteForm>
 }
 
 /// <summary>Calls Caddy's own adapter for the text of a custom route (outside, and slow by nature, so no transaction and no connection are held: Execute, design 9) and returns what the adapter made of it, or why it refused.</summary>
-[NoTool("calls the Caddy adapter with text the caller supplies")]
+[NoTool("custom routes are the owner's in the page: a tool never makes one (route.kind_not_for_tools), so it has nothing to check")]
 public sealed class CheckCustomRoute(CustomRouteChecker checker) : Service<CustomText, CustomChecked>
 {
     public override ServiceInfo Info => new(Op.Execute, "proxy.write", Area.Admin);
@@ -210,7 +210,7 @@ public sealed class CheckCustomRoute(CustomRouteChecker checker) : Service<Custo
 }
 
 /// <summary>A new route. A custom route comes with what the adapter made of its text (see <see cref="CheckCustomRoute"/>); every rule of the route is checked here, whatever the page did before.</summary>
-[NoTool("changes the proxy's setup or its data; a person decides")]
+[NoTool("covered by stage_route_create; a page route service as a tool would skip the locked-host rule (RouteToolRules.Refused)")]
 public sealed class CreateRoute : Service<RouteSave, RouteData>
 {
     public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
@@ -242,7 +242,7 @@ public sealed class CreateRoute : Service<RouteSave, RouteData>
     }
 }
 
-[NoTool("changes the proxy's setup or its data; a person decides")]
+[NoTool("covered by stage_route_update; a page route service as a tool would skip the locked-host rule (RouteToolRules.Refused)")]
 public sealed class UpdateRoute : Service<RouteSave, RouteWithApp>
 {
     public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
@@ -296,7 +296,7 @@ public sealed class UpdateRoute : Service<RouteSave, RouteWithApp>
 }
 
 /// <summary>The switch of a route (the list's switch, the button of the edit page): on or off and nothing else, so it works for a route an app made too.</summary>
-[NoTool("changes the proxy's setup or its data; a person decides")]
+[NoTool("covered by stage_route_enabled; a page route service as a tool would skip the locked-host rule (RouteToolRules.Refused)")]
 public sealed class SetRouteActive : Service<ActiveChange, None>
 {
     public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
@@ -309,7 +309,7 @@ public sealed class SetRouteActive : Service<ActiveChange, None>
 }
 
 /// <summary>The chosen routes of the list switched on or off together, in one transaction: all or none (0.x sent one request for each and stopped at the first that failed, with the rest half done).</summary>
-[NoTool("changes the proxy's setup or its data; a person decides")]
+[NoTool("covered by stage_route_enabled, one route at a time; a page route service as a tool would skip the locked-host rule (RouteToolRules.Refused)")]
 public sealed class SetRoutesActive : Service<RoutesActive, Changed>
 {
     public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
@@ -328,7 +328,7 @@ public sealed class SetRoutesActive : Service<RoutesActive, Changed>
 }
 
 [ServiceEndpoint("DELETE", "/api/routes/{id}")]
-[NoTool("deletes; a person decides")]
+[NoTool("covered by stage_route_delete; a page route service as a tool would skip the locked-host rule (RouteToolRules.Refused)")]
 public sealed class DeleteRoute : Service<ById, None>
 {
     public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin) { Danger = Danger.Dangerous };
@@ -354,7 +354,7 @@ public sealed class ReadDomainName : Service<ById, string>
 /// "Rückgängig" of a delete: the routes of the batch come back with their own ids, as they were (within 30 days; nothing was applied by the delete, so the row is all there is). A host and path taken since say so. A route an app made
 /// goes with its "removed by the owner" mark gone, so the app is not refused. STOPGAP bin of Caddy (see 028_bin.sql): base's Bin takes the place when it can keep the rows of a shared table.
 /// </summary>
-[NoTool("puts deleted routes back; a person decides")]
+[NoTool("a person's undo of a delete in the page; a tool brings a route back with stage_route_create, where the locked-host rule (RouteToolRules.Refused) applies")]
 public sealed class RestoreRoutes : Service<BinBatch, Changed>
 {
     public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
@@ -382,7 +382,7 @@ public sealed class RestoreRoutes : Service<BinBatch, Changed>
 }
 
 /// <summary>The chosen routes deleted together, in one transaction (a route an app made leaves its trace for the app, as when one is deleted alone).</summary>
-[NoTool("deletes; a person decides")]
+[NoTool("covered by stage_route_delete, one route at a time; a page route service as a tool would skip the locked-host rule (RouteToolRules.Refused)")]
 public sealed class DeleteRoutes : Service<RouteIds, Changed>
 {
     public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin) { Danger = Danger.Dangerous };
@@ -394,7 +394,7 @@ public sealed class DeleteRoutes : Service<RouteIds, Changed>
 }
 
 /// <summary>The switch of a domain's head in the list of routes: its routes go with it, as they did when the domain was edited with "active" off.</summary>
-[NoTool("changes the proxy's setup or its data; a person decides")]
+[NoTool("the same switch as set_domain_enabled, which is the tool")]
 public sealed class SetDomainActive : Service<ActiveChange, None>
 {
     public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);

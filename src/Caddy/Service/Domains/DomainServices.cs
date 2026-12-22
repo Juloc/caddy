@@ -222,7 +222,7 @@ internal static class DomainWrites
             r => new ProviderData(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetBoolean(5)), ct, id.Value);
 }
 
-[NoTool("changes the proxy's setup or its data; a person decides")]
+[Tool]
 public sealed class CreateDomain : Service<DomainRequest, DomainData>
 {
     public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
@@ -242,7 +242,7 @@ public sealed class CreateDomain : Service<DomainRequest, DomainData>
     }
 }
 
-[NoTool("changes the proxy's setup or its data; a person decides")]
+[Tool]
 public sealed class UpdateDomain : Service<DomainRequest, DomainData>
 {
     public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
@@ -266,7 +266,7 @@ public sealed class UpdateDomain : Service<DomainRequest, DomainData>
 public sealed record EnabledChange(Guid Id, bool Enabled);
 
 /// <summary>Switches a domain off or on and changes nothing else (the button of the edit page): its routes then stay out of, or go into, the next apply.</summary>
-[NoTool("changes the proxy's setup or its data; a person decides")]
+[Tool]
 public sealed class SetDomainEnabled : Service<EnabledChange, None>
 {
     public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
@@ -275,7 +275,7 @@ public sealed class SetDomainEnabled : Service<EnabledChange, None>
         await c.Tx.ExecAsync("update domains set enabled = $2 where id = $1", c.Ct, c.In.Id, c.In.Enabled) == 1 ? default(None) : Error.NotFound();
 }
 
-[NoTool("deletes; a person decides")]
+[Tool]
 public sealed class DeleteDomain : Service<ById, None>
 {
     public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin) { Danger = Danger.Dangerous };

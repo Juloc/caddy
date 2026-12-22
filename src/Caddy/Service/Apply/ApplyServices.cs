@@ -14,7 +14,7 @@ namespace Caddy.Services;
 /// What an apply (or "back to this one") would change: the data against the live revision, in words, with the warnings and the digest the apply is given back. It builds the document, so a wrong entry is found here with every wrong field,
 /// but it asks the proxy nothing: a page that shows it needs no call outside.
 /// </summary>
-[NoTool("part of the apply flow that reaches the live proxy")]
+[NoTool("part of the apply page; preview_staged covers the preview for a tool")]
 public sealed class PlanApply(ShieldService shield, SettingRules rules, DockerGateways gateways) : Service<PlanIn, ApplyPlan>
 {
     public override ServiceInfo Info => new(Op.Read, "proxy.apply", Area.Admin);
@@ -79,7 +79,7 @@ public sealed class ReadApplyLive(IProxyGateway gateway, ShieldService shield, S
 /// The apply a page asks for: the steps of the engine (lock, read, build, record, load, check, seal, and the rollback) behind a post. It waits only as long as a request should; an apply that takes longer goes on by itself and the answer names its revision
 /// (<see cref="ApplyRunner"/>). The person must have seen the plan (<c>Expect</c> is the digest of it): the engine refuses a state that changed since.
 /// </summary>
-[NoTool("applies the setup to the live proxy; a person decides")]
+[NoTool("covered by apply_staged and apply_staged_with_approval, which keep the guard of the locked hosts")]
 public sealed class StartApply(ApplyRunner runner) : Service<StartApplyIn, ApplyStarted>
 {
     public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin) { Danger = Danger.Dangerous };
