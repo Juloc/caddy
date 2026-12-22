@@ -185,7 +185,7 @@ public sealed class DiscardStaged(RevisionStore revisions, ProxyStore store, IAp
 [Tool(Main = true)]
 public sealed class PreviewStaged(ProxyStore data, RevisionStore revisions, IProxyGateway gateway, IProxySettingsSource settings) : Service<None, StagedPreview>
 {
-    public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin);
+    public override ServiceInfo Info => new(Op.Read, "proxy.apply", Area.Admin);
 
     protected override async ValueTask<Result<StagedPreview>> Run(Call<None> c)
     {
