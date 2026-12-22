@@ -95,7 +95,7 @@ public sealed record HeadIn(bool CachedOnly = false);
 public sealed record HeadAnswer(ProxyLiveView? View, int Down = 0);
 
 /// <summary>The head of the overview: what the proxy says now (the live view, kept in memory and rebuilt only when something changed, once in five minutes at the least: one look at the proxy and a few statements when it is rebuilt).</summary>
-[NoTool("the live view of the page head; Overview reads cover it")]
+[NoTool("covered by read_overview and read_proxy_status")]
 public sealed class ReadHead(ProxyLive live, TargetView targets) : Service<HeadIn, HeadAnswer>
 {
     // stopgap: belongs in base (CODE-07) (finding 20): a read that may call something outside; the stores behind the live view open their own connections, so this is Execute.
@@ -106,7 +106,7 @@ public sealed class ReadHead(ProxyLive live, TargetView targets) : Service<HeadI
 }
 
 /// <summary>"Check again": the live view of the proxy is thrown away, so the next look asks the proxy.</summary>
-[NoTool("calls the live proxy; a page's own refresh")]
+[Tool]
 public sealed class RecheckProxy(ProxyLive live) : Service<None, None>
 {
     public override ServiceInfo Info => new(Op.Execute, "proxy.read", Area.Admin);

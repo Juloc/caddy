@@ -46,7 +46,7 @@ public sealed record MaintainResult(long Ms, long CpuMs);
 
 /// <summary>Runs the hourly size check and the daily fold now and says how long they took (the numbers of the budget in section 6).</summary>
 [ServiceEndpoint("POST", "/api/stats/maintain")]
-[NoTool("maintenance of the statistics store; not a question to ask")]
+[Tool]
 public sealed class MaintainStats(StatsMaintenance maintenance) : Service<None, MaintainResult>
 {
     public override ServiceInfo Info => new(Op.Execute, "stats.write", Area.Admin);

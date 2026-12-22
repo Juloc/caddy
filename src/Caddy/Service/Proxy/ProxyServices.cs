@@ -68,7 +68,7 @@ public sealed class ReadCertificates(CertificateService certificates) : Service<
 }
 
 /// <summary>TLS handshakes to the proxy (outside), so Execute.</summary>
-[NoTool("makes the proxy check its certificates now; a person decides")]
+[Tool]
 public sealed class CheckCertificates(CertificateService certificates) : Service<None, CertificateList>
 {
     public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin);
@@ -126,7 +126,7 @@ public sealed class ApplyBackTo(RevisionStore revisions, ProxyStore store, Apply
 }
 
 /// <summary>Every certificate of every domain, from the stored checks (the checks open their own connections, so Execute like the other proxy reads), with the domain each belongs to and, where the proxy's log knows it, the last attempt.</summary>
-[NoTool("the list of all certificates for its page; the domain's certificates are ReadDomainCerts")]
+[NoTool("covered by read_certificates")]
 public sealed class ReadAllCertificates(CertificateService certificates, ProxyStore store, ICertificateEvents events) : Service<CertificatesIn, CertificateOverview>
 {
     public override ServiceInfo Info => new(Op.Execute, "proxy.read", Area.Admin);

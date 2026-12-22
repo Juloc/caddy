@@ -38,7 +38,7 @@ public sealed record KeyRotated(string Key, int OverlapMinutes)
 }
 
 /// <summary>A page of the grants by label and name with the routes each holds and how many wait: ONE trip however many apps and routes there are.</summary>
-[NoTool("the apps' access area (keys and rights) is kept from the AI")]
+[Tool]
 public sealed class ReadAppList(AppApplier applier) : Service<PageIn, AppList>
 {
     public override ServiceInfo Info => new(Op.Read, "apps.manage", Area.Admin);
@@ -155,7 +155,7 @@ public sealed class ReadAddressDomains : Service<None, IReadOnlyList<string>>
 }
 
 /// <summary>The one time the whole key is shown.</summary>
-[NoTool("changes what an app may do or its key; a person decides")]
+[NoTool("never a tool: it gives or widens what an app may do, or makes its key (the owner's rule of 2026-12-22); a tool may only take rights away: delete_grant, disable_grant")]
 public sealed class CreateGrant(AppStore store, ProxyStore proxy) : Service<GrantRequest, GrantMade>
 {
     public override ServiceInfo Info => new(Op.Execute, "apps.manage", Area.Admin) { Danger = Danger.Dangerous };
@@ -168,7 +168,7 @@ public sealed class CreateGrant(AppStore store, ProxyStore proxy) : Service<Gran
     }
 }
 
-[NoTool("changes what an app may do or its key; a person decides")]
+[NoTool("never a tool: it gives or widens what an app may do, or makes its key (the owner's rule of 2026-12-22); a tool may only take rights away: delete_grant, disable_grant")]
 public sealed class UpdateGrant(AppStore store, ProxyStore proxy) : Service<GrantRequest, GrantView>
 {
     public override ServiceInfo Info => new(Op.Execute, "apps.manage", Area.Admin) { Danger = Danger.Dangerous };
@@ -183,23 +183,39 @@ public sealed class UpdateGrant(AppStore store, ProxyStore proxy) : Service<Gran
     }
 }
 
-[NoTool("changes what an app may do or its key; a person decides")]
+[NoTool("never a tool: it can also switch an app on, which gives rights back; disable_grant does the switching off")]
 public sealed class SetGrantEnabled(AppStore store, AppApplier applier) : Service<EnabledIn, GrantView>
 {
     public override ServiceInfo Info => new(Op.Execute, "apps.manage", Area.Admin) { Danger = Danger.Dangerous };
     protected override Error? Validate(EnabledIn input) => input.Enabled is null ? new Validator().Also(v => v.Fail("enabled", Validator.Required)).Error : null;
-    protected override async ValueTask<Result<GrantView>> Run(Call<EnabledIn> c)
+    protected override async ValueTask<Result<GrantView>> Run(Call<EnabledIn> c) => await GrantSwitch.RunAsync(store, applier, c, c.In.Id, c.In.Enabled!.Value);
+}
+
+/// <summary>The one switch of a grant, for the page's <see cref="SetGrantEnabled"/> (on or off) and the tool's <see cref="DisableGrant"/> (off only).</summary>
+internal static class GrantSwitch
+{
+    public static async ValueTask<Result<GrantView>> RunAsync<TIn>(AppStore store, AppApplier applier, Call<TIn> c, Guid id, bool on)
     {
-        var on = c.In.Enabled!.Value;
-        if (!await store.SetEnabledAsync(c.In.Id, on, c.Ct)) return Error.NotFound();
+        if (!await store.SetEnabledAsync(id, on, c.Ct)) return Error.NotFound();
         applier.Poke(urgent: !on);   // switched off: the routes leave the proxy at once, not at the owner's next apply
         c.Wrote();                   // switching it off switched its routes off in the tables: the live view of the proxy looks again
-        return await store.FindAsync(c.In.Id, c.Ct) is { } g ? g : Error.NotFound();
+        return await store.FindAsync(id, c.Ct) is { } g ? g : Error.NotFound();
     }
 }
 
+/// <summary>
+/// Switches an app's access off and nothing else: its routes leave the proxy at once. The tool the AI has for taking an app's rights away; it can never switch one on (that gives rights back, <see cref="SetGrantEnabled"/> stays the person's).
+/// Dangerous: the routes leave the running proxy without an apply.
+/// </summary>
+[Tool]
+public sealed class DisableGrant(AppStore store, AppApplier applier) : Service<ById, GrantView>
+{
+    public override ServiceInfo Info => new(Op.Execute, "apps.manage", Area.Admin) { Danger = Danger.Dangerous };
+    protected override async ValueTask<Result<GrantView>> Run(Call<ById> c) => await GrantSwitch.RunAsync(store, applier, c, c.In.Id, false);
+}
+
 /// <summary>{"overlap": false} for a key that was stolen: the old one stops at once instead of after ten minutes.</summary>
-[NoTool("changes what an app may do or its key; a person decides")]
+[NoTool("never a tool: it makes a new key for an app (the owner's rule of 2026-12-22)")]
 public sealed class RotateGrantKey(AppStore store) : Service<RotateIn, KeyRotated>
 {
     public override ServiceInfo Info => new(Op.Execute, "apps.manage", Area.Admin) { Danger = Danger.Dangerous };
@@ -207,7 +223,7 @@ public sealed class RotateGrantKey(AppStore store) : Service<RotateIn, KeyRotate
         await store.RotateKeyAsync(c.In.Id, c.In.Overlap ?? true, c.Ct) is { } key ? new KeyRotated(key, (c.In.Overlap ?? true) ? (int)AppStore.KeyOverlap.TotalMinutes : 0) : Error.NotFound();
 }
 
-[NoTool("changes what an app may do or its key; a person decides")]
+[Tool]
 public sealed class DeleteGrant(AppStore store) : Service<ById, None>
 {
     public override ServiceInfo Info => new(Op.Execute, "apps.manage", Area.Admin) { Danger = Danger.Dangerous };
@@ -220,7 +236,7 @@ public sealed class DeleteGrant(AppStore store) : Service<ById, None>
 }
 
 /// <summary>"Rückgängig" after an app was deleted: it comes back with its key (30 days).</summary>
-[NoTool("puts a deleted app back; a person decides")]
+[NoTool("never a tool: it gives an app its rights and key back (the owner's rule of 2026-12-22); the person restores it in the page")]
 public sealed class RestoreGrant(AppStore store) : Service<ById, None>
 {
     public override ServiceInfo Info => new(Op.Execute, "apps.manage", Area.Admin);
