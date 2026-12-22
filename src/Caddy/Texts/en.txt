@@ -1562,7 +1562,7 @@ pr.proxies.edit = Edit
 pr.proxies.text = The guard trusts X-Forwarded-For only from these proxies (at most twenty, none wider than /8).
 # what was refused, and by which rule (1.0)
 stats.kind.blocked = Blocked
-stats.hide_blocked = Hide blocked requests
+stats.hide_blocked = Hide blocked
 stats.hide_blocked_group = Blocked requests
 stats.empty.blocked = Nothing has been counted without the blocked requests. Turn off “Hide blocked requests” to see everything.
 stats.blocked_since = Blocked requests are counted on their own only since {when}; what was counted before is still among the client errors and cannot be hidden.
