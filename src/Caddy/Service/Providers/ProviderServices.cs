@@ -251,7 +251,7 @@ public sealed class TestProvider(ProviderChecks checks) : Service<ById, Provider
 [Tool]
 public sealed class TestProviderWrite(ProviderChecks checks) : Service<WriteTestBody, WriteTestResult>
 {
-    public override ServiceInfo Info => new(Op.Execute, "dns.write", Area.Admin);
+    public override ServiceInfo Info => new(Op.Execute, "dns.write", Area.Admin) { Danger = Danger.Dangerous };
 
     protected override Error? Validate(WriteTestBody input) =>
         input.DomainId is null ? Error.Invalid("dns.no_provider", "Choose a domain.") : input.Confirm != true ? Error.Invalid("dns.confirm_required", "Confirm that one record is written and removed.") : null;

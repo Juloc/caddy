@@ -58,7 +58,7 @@ public sealed class CreateBlock(BlockService blocks) : Service<BlockIn, BlockVie
 [Tool]
 public sealed class ReleaseBlock(BlockService blocks) : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin);
+    public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin) { Danger = Danger.Dangerous };
     protected override async ValueTask<Result<None>> Run(Call<ById> c) => await blocks.ReleaseAsync(c.In.Id, c.Ct) ? default(None) : Error.NotFound();
 }
 
@@ -86,7 +86,7 @@ public sealed class TrustBlockedAddress(BlockService blocks) : Service<ById, Non
 [Tool]
 public sealed class ReloadLimiter(IProxyGateway gateway) : Service<None, None>
 {
-    public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin);
+    public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin) { Danger = Danger.Dangerous };
     protected override async ValueTask<Result<None>> Run(Call<None> c)
     {
         var live = await gateway.ReadConfigAsync(c.Ct);

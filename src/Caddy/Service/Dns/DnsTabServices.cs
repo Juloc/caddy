@@ -3,6 +3,7 @@ using Base.Core;
 using Base.Data;
 using Base.Service;
 using Caddy.Dns;
+using Caddy.Proxy;
 using Npgsql;
 
 namespace Caddy.Services;
@@ -226,7 +227,7 @@ internal static class Staging
 /// and the preview checks it against the live zone before anything is sent. A record a route answers on needs the person's "I know it may then no longer be reachable".
 /// </summary>
 [Tool]
-public sealed class StageDnsRecord(DnsService dns, TimeProvider clock) : Service<StageRecordIn, StagedItem>
+public sealed class StageDnsRecord(DnsService dns, TimeProvider clock, IProxySettingsSource settings) : Service<StageRecordIn, StagedItem>
 {
     public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin);
 
@@ -236,6 +237,9 @@ public sealed class StageDnsRecord(DnsService dns, TimeProvider clock) : Service
     {
         var provider = await Staging.ProviderOf(c.Tx, c.In.DomainId, c.Ct);
         if (!provider.Ok) return provider.Error!;
+        // a tool never stages a record of a locked host (the old name of a record that is renamed counts too)
+        var zone = (await c.Tx.QueryAsync("select name from domains where id = $1", r => r.GetString(0), c.Ct, c.In.DomainId)).FirstOrDefault();
+        if (zone is not null && await LockedDns.RefusedAsync(settings, c.Caller, zone, [c.In.Name, c.In.RecordId is { } old ? dns.ListedRecord(c.In.DomainId, old)?.Name : null], c.Ct) is { } locked) return locked;
         RecordView? existing = null;
         if (c.In.RecordId is { } rid)
         {
@@ -252,7 +256,7 @@ public sealed class StageDnsRecord(DnsService dns, TimeProvider clock) : Service
 
 /// <summary>Puts the deletion of a record on the list; a record a route answers on needs the person's acknowledgement first.</summary>
 [Tool]
-public sealed class StageDnsDelete(DnsService dns, TimeProvider clock) : Service<StageDeleteIn, StagedItem>
+public sealed class StageDnsDelete(DnsService dns, TimeProvider clock, IProxySettingsSource settings) : Service<StageDeleteIn, StagedItem>
 {
     public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin);
 
@@ -264,6 +268,8 @@ public sealed class StageDnsDelete(DnsService dns, TimeProvider clock) : Service
         if (!provider.Ok) return provider.Error!;
         var existing = dns.ListedRecord(c.In.DomainId, c.In.RecordId!);
         if (existing is null) return Error.Conflict("dns.list_stale", "The list of records is out of date: open it again.");
+        var zone = (await c.Tx.QueryAsync("select name from domains where id = $1", r => r.GetString(0), c.Ct, c.In.DomainId)).FirstOrDefault();
+        if (zone is not null && await LockedDns.RefusedAsync(settings, c.Caller, zone, [existing.Name], c.Ct) is { } locked) return locked;
         if (!existing.Editable) return Error.Invalid(existing.OwnedByJob ? "dns.owned_by_job" : "dns.type_readonly", "This record is not deleted here.");
         if (existing.CarriesRoute && c.In.Ack != true) return Staging.NeedsAck();
         return await Staging.Put(c.Tx, c.UserId, c.In.DomainId, existing.Id, "delete", [new(RecordOpKind.Delete, Staging.Before(existing), null)], clock.GetUtcNow(), null, c.Ct);
@@ -300,7 +306,7 @@ public sealed class ClearStagedDns : Service<ById, None>
 /// "Send again" for a change the provider did not confirm: the same change goes on the list again (a new record, or the new value of the record that has this name and type now), so it is previewed and applied like any other, never sent behind the person's back.
 /// </summary>
 [Tool]
-public sealed class RestageDnsChange(DnsService dns, TimeProvider clock) : Service<ById, StagedList>
+public sealed class RestageDnsChange(DnsService dns, TimeProvider clock, IProxySettingsSource settings) : Service<ById, StagedList>
 {
     public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin);
 
@@ -312,6 +318,7 @@ public sealed class RestageDnsChange(DnsService dns, TimeProvider clock) : Servi
         if (change.DomainId is not { } domainId || change.Result != "unknown" || change.UndoneBy is not null) return Error.Conflict("dns.not_undoable", "This change cannot be sent again.");
         var provider = await Staging.ProviderOf(c.Tx, domainId, c.Ct);
         if (!provider.Ok) return provider.Error!;
+        if (await LockedDns.RefusedAsync(settings, c.Caller, change.DomainName, change.Ops.Select(o => o.After?.Name), c.Ct) is { } locked) return locked;
         if (dns.Listed(domainId) is not { } listed) return Error.Conflict("dns.list_stale", "The list of records is out of date: open it again.");
         var put = new List<StagedItem>();
         foreach (var op in change.Ops.Where(o => o.Kind != RecordOpKind.Delete && o.After is not null))

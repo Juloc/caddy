@@ -61,9 +61,9 @@ public sealed class AiToolTests : IDisposable
     // ---------- what is dangerous
 
     private static readonly string[] ApplyGroup = ["apply_staged", "apply_staged_with_approval", "rollback_to_last_good", "rollback_to_last_good_with_approval", "discard_staged"];
-    private static readonly string[] DomainDnsGroup = ["delete_domain", "delete_ddns_job", "clear_staged_dns", "apply_dns_change", "undo_dns_change"];
-    private static readonly string[] ProtectionGroup = ["create_block", "trust_blocked_address", "add_trusted", "add_allowed", "mark_sign_in_own", "block_sign_in", "add_fixed_address", "save_protection_settings", "save_shield_settings"];
-    private static readonly string[] ProviderAppGroup = ["delete_provider", "delete_grant", "disable_grant"];
+    private static readonly string[] DomainDnsGroup = ["delete_domain", "update_domain", "set_domain_enabled", "delete_ddns_job", "create_ddns_job", "update_ddns_job", "resume_ddns_job", "clear_staged_dns", "apply_dns_change", "undo_dns_change"];
+    private static readonly string[] ProtectionGroup = ["create_block", "release_block", "release_blocks", "reload_limiter", "trust_blocked_address", "add_trusted", "add_allowed", "mark_sign_in_own", "block_sign_in", "add_fixed_address", "save_protection_settings", "save_shield_settings"];
+    private static readonly string[] ProviderAppGroup = ["delete_provider", "test_provider_write", "delete_grant", "disable_grant"];
 
     [Fact]
     public void The_four_dangerous_groups_are_every_dangerous_tool_there_is()
@@ -147,5 +147,55 @@ public sealed class AiToolTests : IDisposable
         }
         // the four stage tools are the route tools; each one asks the rule
         foreach (var name in new[] { "stage_route_create", "stage_route_update", "stage_route_delete", "stage_route_enabled" }) Assert.Contains(tools, t => t.Name == name && t.Main);
+    }
+
+    // ---------- a locked host is the owner's in DNS too
+
+    private sealed class Locked(params string[] hosts) : Caddy.Proxy.IProxySettingsSource
+    {
+        public Task<Caddy.Proxy.ProxySettings> ReadAsync(CancellationToken ct) => Task.FromResult(new Caddy.Proxy.ProxySettings(LockedHosts: hosts));
+    }
+
+    private static Caller Who(Via via) => new(Guid.NewGuid(), "admin", "owner", "en", "light", null, Guid.NewGuid(), "", false, Via: via);
+
+    [Fact]
+    public async Task A_staged_dns_record_on_a_locked_host_is_refused_for_a_tool_and_not_for_the_page()
+    {
+        var settings = new Locked("os.example.com");
+        foreach (var via in new[] { Via.Hub, Via.Token })
+        {
+            Assert.Equal(LockedDns.Code, (await LockedDns.RefusedAsync(settings, Who(via), "example.com", ["os"], default))!.Code);          // the host itself
+            Assert.Equal(LockedDns.Code, (await LockedDns.RefusedAsync(settings, Who(via), "example.com", ["*"], default))!.Code);           // a wildcard that covers it
+            Assert.Equal(LockedDns.Code, (await LockedDns.RefusedAsync(settings, Who(via), "example.com", ["other", "OS."], default))!.Code); // one of several, any case, trailing dot
+            Assert.Null(await LockedDns.RefusedAsync(settings, Who(via), "example.com", ["other", "www", "@"], default));
+        }
+        Assert.Null(await LockedDns.RefusedAsync(settings, Who(Via.Browser), "example.com", ["os"], default));
+        Assert.Equal(LockedDns.Code, (await LockedDns.RefusedAsync(new Locked("example.com"), Who(Via.Hub), "example.com", ["@"], default))!.Code);   // the apex
+    }
+
+    [Fact]
+    public async Task A_ddns_job_on_a_locked_host_is_refused_for_a_tool_and_not_for_the_page()
+    {
+        // the job's host is its name under its domain; create, update and resume all ask this one question before they write
+        var settings = new Locked("julos.example.com");
+        Assert.Equal(LockedDns.Code, (await LockedDns.RefusedAsync(settings, Who(Via.Hub), "example.com", ["julos"], default))!.Code);
+        Assert.Null(await LockedDns.RefusedAsync(settings, Who(Via.Hub), "example.com", ["home"], default));
+        Assert.Null(await LockedDns.RefusedAsync(settings, Who(Via.Browser), "example.com", ["julos"], default));
+        Assert.Equal("julos.example.com", LockedDns.Host("Example.com.", " JulOS "));
+        // none of the three services that write a job is free of the question or of the owner's approval
+        foreach (var type in new[] { typeof(CreateDdnsJob), typeof(UpdateDdnsJob), typeof(ResumeDdnsJob) })
+            Assert.Contains(type.GetConstructors().Single().GetParameters(), p => p.ParameterType == typeof(Caddy.Proxy.IProxySettingsSource));
+    }
+
+    [Fact]
+    public void Every_tool_with_a_confirm_in_its_input_that_changes_something_is_dangerous()
+    {
+        var (services, _, tools) = Load();
+        foreach (var t in tools.Where(t => t.Op != Op.Read))
+        {
+            var input = ToolMarks.Types(t.Service).In;
+            if (input.GetProperties().Any(p => p.Name == "Confirm")) Assert.True(t.Danger == Danger.Dangerous, $"{t.Name} takes a Confirm and is {t.Danger}");
+        }
+        Assert.Equal(typeof(PreviewUndoDnsChange), services.Single(s => s is UndoDnsChange).Info.Preview);
     }
 }

@@ -299,7 +299,7 @@ public sealed record BlockIds(IReadOnlyList<Guid> Ids);
 [Tool]
 public sealed class ReleaseBlocks(BlockService blocks) : Service<BlockIds, Changed>
 {
-    public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin);
+    public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin) { Danger = Danger.Dangerous };
 
     protected override Error? Validate(BlockIds input) => input.Ids.Count is 0 or > 500 ? Error.Invalid("invalid", "Choose between one and 500 blocks.") : null;
 

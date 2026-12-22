@@ -214,6 +214,20 @@ public sealed class DnsService(NpgsqlDataSource db, ProxyStore store, IDnsClient
         return acct.Ok ? await client.RecordsAsync(acct.Value.Account, acct.Value.Domain.Name, ct) : acct.Error!;
     }
 
+    /// <summary>The name of a domain, for the rule that a tool never changes a record of a locked host. Null when the domain is unknown.</summary>
+    public async Task<string?> DomainNameAsync(Guid domainId, CancellationToken ct) => (await store.FindDomainAsync(domainId, ct))?.Name;
+
+    private sealed record NamesRow(string? Domain, string Ops);
+
+    /// <summary>The domain and the record names an earlier change touched (before or after), for the same rule applied to an undo. Null when the change is unknown.</summary>
+    public async Task<(string Domain, IReadOnlyList<string> Names)?> ChangeNamesAsync(Guid changeId, CancellationToken ct)
+    {
+        var row = await db.FirstAsync("select domain_name, ops::text from dns_changes where id = $1", r => new NamesRow(r.IsDBNull(0) ? null : r.GetString(0), r.GetString(1)), ct, changeId);
+        if (row is null || row.Domain is null) return null;
+        var ops = JsonSerializer.Deserialize<List<RecordOp>>(row.Ops, Json) ?? [];
+        return (row.Domain, [.. ops.SelectMany(o => new[] { o.Before?.Name, o.After?.Name }).Where(n => n is not null).Select(n => n!).Distinct()]);
+    }
+
     public async Task<Result<DnsPreview>> UndoPreviewAsync(Guid changeId, CancellationToken ct)
     {
         var u = await UndoOpsAsync(changeId, ct);
