@@ -93,13 +93,22 @@ internal sealed class OverviewHead(ProxyLiveView view, bool canApply, int down =
 /// The four cards of the overview, two by two on a wide screen and one under the other on a phone, equal in height in a row: requests today, protection, certificates, DDNS. Each has its number and words, what stands behind the number and, in its head,
 /// the way to its page.
 /// </summary>
-internal sealed class OverviewCards(OverviewData data, TodayNumbers today) : IComponent
+internal sealed class OverviewCards(OverviewData data, TodayNumbers today, TodayNumbers? last24) : IComponent
 {
     public const string Requests = "requests", Tiles = "tiles";
 
-    public static IComponent Regions(OverviewData data, TodayNumbers today) => new LiveRegion(Requests, "/overview/requests", CaddyLive.OverviewPath, Inner(data, today));
+    public static IComponent Regions(OverviewData data, TodayNumbers today, TodayNumbers? last24) => new LiveRegion(Requests, "/overview/requests", CaddyLive.OverviewPath, Inner(data, today, last24));
 
-    public static IComponent Inner(OverviewData data, TodayNumbers today) => new LiveRegion(Tiles, "/overview/tiles", CaddyLive.OverviewPath, new OverviewCards(data, today));
+    public static IComponent Inner(OverviewData data, TodayNumbers today, TodayNumbers? last24) => new LiveRegion(Tiles, "/overview/tiles", CaddyLive.OverviewPath, new OverviewCards(data, today, last24));
+
+    /// <summary>The last 24 hours from the statistics, asked only while the day has no request yet; null for a person who may not read the statistics.</summary>
+    public static async ValueTask<TodayNumbers?> Last24(PageContext c, ReadStats stats, TodayNumbers today)
+    {
+        if (today.Requests > 0 || !c.Allows("stats.read")) return null;
+        if (await c.Run(stats, new StatsIn("24h", null, true, false)) is not { Ok: true } view) return null;
+        var v = view.Value;
+        return new TodayNumbers(v.Totals.Requests, v.Totals.ErrorRate, [.. v.Series.Select(static x => x.Requests)], [.. v.Hosts.Take(3).Select(static x => new TodayCounters.HostCount(x.Host, x.Requests, x.Errors))]);
+    }
 
     public void Write(ref Html h)
     {
@@ -107,21 +116,27 @@ internal sealed class OverviewCards(OverviewData data, TodayNumbers today) : ICo
         var now = h.Context.Now;
         new El(Tag.Div,
             new PanelRow((1, RequestsCard(t, now)), (1, ProtectionCard(t, now))),
-            new PanelRow((1, CertsCard(t)), (1, DdnsCard(t)))).Class("stack").Write(ref h);
+            new PanelRow((1, CertsCard(t)), (1, DdnsCard(t)))).Class("fb-stack").Write(ref h);     // the gap of the two rows is the gap inside a row
     }
 
+    // the title and the way to the page stand inside the card: a head of the card itself would add a margin above every card
     private static Card Card(string titleKey, string href, params IComponent[] children) =>
-        new(titleKey, children) { Action = new LinkButton(href, "rt.open", ButtonKind.Quiet) { IconName = Ic.Right, IconOnly = true, Mini = true } };
+        new(null, [new El(Tag.Div, new El(Tag.H2, new T(titleKey)).Class("ct").Class("grow"), new LinkButton(href, "rt.open", ButtonKind.Quiet) { IconName = Ic.Right, IconOnly = true, Mini = true }).Class("line"), .. children]);
 
     private Card RequestsCard(TextSet t, DateTimeOffset now)
     {
-        var words = today.Requests > 0 ? Say(t, "ov.req.errors").Replace("{pct}", Pct(t, today.ErrorRate), StringComparison.Ordinal) : Say(t, "ov.req.none");
-        var parts = new List<IComponent> { new NumberTrio(new TrioItem(new Text(StatsViewBody.Number(t, today.Requests)), new Text(words))) };
-        var hours = HoursSoFar(today.Hours, now);
+        // a day without a request yet shows the last 24 hours; with none there either, one calm line
+        var day = today.Requests == 0 && last24 is { Requests: > 0 } ? last24 : null;
+        var shown = day ?? today;
+        var title = day is null ? "ov.req.title" : "ov.req.title24";
+        if (shown.Requests == 0) return Card(title, "/statistics", new Muted(last24 is null ? "ov.req.none" : "ov.req.none24"));
+        var words = Say(t, "ov.req.errors").Replace("{pct}", Pct(t, shown.ErrorRate), StringComparison.Ordinal);
+        var parts = new List<IComponent> { new NumberTrio(new TrioItem(new Text(StatsViewBody.Number(t, shown.Requests)), new Text(words))) };
+        var hours = day is null ? HoursSoFar(today.Hours, now) : [.. day.Hours.Select(static x => (double)x)];
         if (hours.Length > 2) hours = hours[..^1];     // the hour that runs is not over: it would always look like a fall
         if (hours.Length > 1 && hours.Any(static v => v > 0)) parts.Add(new Spark(hours) { LabelKey = "ov.req.series" });
-        if (today.Hosts.Count > 0) parts.Add(new RowList([.. today.Hosts.Take(3).Select(host => new ListRow(null, new AddressText(host.Host), null, new Text(StatsViewBody.Number(t, host.Requests))))]));
-        return Card("ov.req.title", "/statistics", [.. parts]);
+        if (shown.Hosts.Count > 0) parts.Add(new RowList([.. shown.Hosts.Take(3).Select(host => new ListRow(null, new AddressText(host.Host), null, new Text(StatsViewBody.Number(t, host.Requests))))]));
+        return Card(title, "/statistics", [.. parts]);
     }
 
     private Card ProtectionCard(TextSet t, DateTimeOffset now)
@@ -154,7 +169,7 @@ internal sealed class OverviewCards(OverviewData data, TodayNumbers today) : ICo
         var total = data.CertsDelivered + data.CertsMissing;
         var words = total == 0 ? Say(t, "ov.cert.none") : data.CertsExpiring > 0 ? Fill(t, "ov.cert.expiring", "n", data.CertsExpiring) : data.CertsMissing > 0 ? Fill(t, "ov.cert.missing", "n", data.CertsMissing) : Say(t, "ov.cert.all_valid");
         var warn = data.CertsExpiring > 0;
-        var parts = new List<IComponent> { new NumberTrio(new TrioItem(new Text(StatsViewBody.Number(t, data.CertsDelivered)), warn ? new T("ov.cert.title") : new Text(words))) };
+        var parts = new List<IComponent> { new NumberTrio(new TrioItem(new Text(StatsViewBody.Number(t, data.CertsDelivered)), new Text(warn ? "" : words))) };     // a running-out count is the tag alone
         if (warn) parts.Add(new El(Tag.Div, Badge.OfText(words, BadgeKind.Gone)).Class("cluster"));
         if (data.CertsNext.Count > 0) parts.Add(new RowList([.. data.CertsNext.Select(cert => (IComponent)new ListRow(null, new AddressText(cert.Subject), null, new Markup((ref Html w) =>
         {

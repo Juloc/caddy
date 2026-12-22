@@ -20,10 +20,8 @@ internal sealed class StatsFilters(StatsParams p, IReadOnlyList<string> hosts) :
         foreach (var host in hosts) names.Add(new Choice(host, "stats.host", null, host));
         if (p.Host is { } chosen && !hosts.Contains(chosen)) names.Add(new Choice(chosen, "stats.host", null, chosen));          // a host that has no row (yet) is still the one that was asked for
         h.Use("c/FilterBar.js");
-        h.Open(Tag.Div); h.Class("cluster"u8);
-        new Tabs("stats.period", [.. Spans.Select(x => new NavLink(p.Href(period: x), "stats.span." + x, x == p.Period))]).Write(ref h);
-        new Form("/statistics", new Piece((ref Html w) => Choices(ref w, names))) { Get = true, Layout = "fb-stack" }.Write(ref h);
-        h.Close(Tag.Div);
+        // one form of the look "fb-form": the dropdown's own label is then for a screen reader only, so period, host and toggles stand on one line
+        new Form("/statistics", new Piece((ref Html w) => Choices(ref w, names))) { Get = true, Layout = "fb-form" }.Write(ref h);
     }
 
     private void Choices(ref Html h, List<Choice> names)
@@ -31,9 +29,12 @@ internal sealed class StatsFilters(StatsParams p, IReadOnlyList<string> hosts) :
         if (p.Period != StatsParams.DefaultPeriod) Hidden(ref h, BackSpans.Param, BackSpans.Name(StatsParams.SpanOf(p.Period)));
         if (p.List != StatsParams.Hosts) Hidden(ref h, "list", p.List);
         h.Open(Tag.Div); h.Class("cluster"u8);
+        new Tabs("stats.period", [.. Spans.Select(x => new NavLink(p.Href(period: x), "stats.span." + x, x == p.Period))]).Write(ref h);
         new FormSelect("host", "stats.host", FormState.Empty, [.. names], p.Host ?? "") { Dropdown = true, Id = "st-host", LabelInside = true }.Write(ref h);
-        new FormCheck("own", "stats.count_own", FormState.Empty, p.ShowOwn).Write(ref h);
-        new FormCheck("hideblocked", "stats.hide_blocked", FormState.Empty, p.HideBlocked).Write(ref h);
+        // the two toggles: beside each other on a wide screen, one column on a phone
+        new PanelRow(
+            (1, new FormCheck("own", "stats.count_own", FormState.Empty, p.ShowOwn)),
+            (1, new FormCheck("hideblocked", "stats.hide_blocked", FormState.Empty, p.HideBlocked))).Write(ref h);
         h.Open(Tag.Div); h.Class("fb-actions"u8); new Button("filterbar.apply", ButtonKind.Primary) { Size = ButtonSize.FieldHigh }.Write(ref h); h.Close(Tag.Div);
         h.Close(Tag.Div);
 
@@ -130,7 +131,7 @@ internal sealed class StatsViewBody(StatsView v, ReaderLine? reader, StatsParams
     private static string When(TextSet texts, DateTimeOffset at) => StatsSpan.Title("30d", at, texts);
 }
 
-/// <summary>One of the two lists under the chart: each row has its name with its share as a bar under it, its requests, its errors (hosts) and its data or time.</summary>
+/// <summary>One of the two lists under the chart: each row has its name, its requests, its errors (hosts) and its data or time, and its share as a bar under them.</summary>
 internal sealed class StatsList(StatsView v, StatsParams p, string kind, IReadOnlyList<RefusedCount> refused) : IComponent
 {
     /// <summary>How many hosts the list shows (the file keeps fifty; the host filter has them all): paths, slowest requests and clients are ten each by the query.</summary>
@@ -150,32 +151,27 @@ internal sealed class StatsList(StatsView v, StatsParams p, string kind, IReadOn
             _ => [.. v.Hosts.Take(HostRows).Select(r => new Line(r.Host, r.Host, r.Requests, r.Bytes, r.Errors))],
         };
         var top = rows.Count == 0 ? 1 : Math.Max(1, rows.Max(static r => r.Count));
-        var tx = h.Texts;
-        // a narrow panel shows the numbers in the row's second line without the heads of the columns: each says what it is
-        var countWord = kind == StatsParams.Slowest ? " ms" : " " + StatsViewBody.Name(tx, kind == StatsParams.Refused ? "sh.refused.col.requests" : "stats.requests");
-        var columns = new List<Column<Line>>
-        {
-            new("stats.col." + kind, (ref Html w, Line l) =>
-            {
-                Title(ref w, l);
-                new Meter((int)(l.Count * 1000 / top), 1000) { Bare = true, LabelText = l.Name }.Write(ref w);
-            }) { KeepWide = true, Link = kind is StatsParams.Clients or StatsParams.Refused ? null : (ref Html w, Line l) => { if (l.Host.Length > 0) w.Set(Attr.Href, p.Href(host: l.Host == p.Host ? null : l.Host)); } },
-            new(kind == StatsParams.Slowest ? "stats.col.time" : kind == StatsParams.Refused ? "sh.refused.col.requests" : "stats.requests", (ref Html w, Line l) =>
-            {
-                w.Text(kind == StatsParams.Slowest ? StatsViewBody.Number(w.Texts, l.Count) + " ms" : StatsViewBody.Number(w.Texts, l.Count));
-            }) { End = true, Width = ColumnWidth.Narrow, PhoneText = l => StatsViewBody.Number(tx, l.Count) + countWord },
-        };
-        if (kind == StatsParams.Hosts) columns.Add(new("stats.errors_short", static (ref Html w, Line l) => w.Text(StatsViewBody.Share(w.Texts, l.Count == 0 ? 0 : (double)l.Errors / l.Count))) { End = true, Width = ColumnWidth.Narrow, PhoneText = l => StatsViewBody.Share(tx, l.Count == 0 ? 0 : (double)l.Errors / l.Count) + " " + StatsViewBody.Name(tx, "stats.errors_short") });
-        if (kind != StatsParams.Refused) columns.Add(new("stats.traffic", static (ref Html w, Line l) => w.Bytes(l.Bytes)) { End = true, Width = ColumnWidth.Narrow });
-        new Table<Line>(rows, [.. columns], "stats.no_data")
-        {
-            LabelKey = "stats." + kind,
-            Explorer = true,
-            Key = "stats2-" + kind,
-            Empty = new EmptyState(Ic.Activity, kind == StatsParams.Refused ? "sh.refused.none" : "stats.no_data"),
-            Actions = kind != StatsParams.Clients ? null : static (ref Html w, Line l) => new Menu("table.row_menu", MenuItem.Link("prot.block", "/statistics/block?address=" + Uri.EscapeDataString(l.Name), Ic.Shield)).Write(ref w),
-        }.Write(ref h);
+        if (rows.Count == 0) new EmptyState(Ic.Activity, kind == StatsParams.Refused ? "sh.refused.none" : "stats.no_data").Write(ref h);
+        else new Card(null, new RowList([.. rows.Select(l => Row(l, top))])) { Flush = true }.Write(ref h);
         if (v.TopSource == "daily" && kind is StatsParams.Paths) new Muted("stats.top_daily").Write(ref h);
+    }
+
+    /// <summary>One row: the name, its numbers under it and the share as a bar over the whole width of the row, so every bar has the same length (nothing stands at the row's end but the menu of an address).</summary>
+    private IComponent Row(Line l, long top) => new ListRow(null,
+        new Piece((ref Html w) => Title(ref w, l)),
+        new Piece((ref Html w) => Numbers(ref w, l)),
+        kind != StatsParams.Clients ? [] : [new Menu("table.row_menu", MenuItem.Link("prot.block", "/statistics/block?address=" + Uri.EscapeDataString(l.Name), Ic.Shield))])
+    {
+        Href = kind is StatsParams.Clients or StatsParams.Refused || l.Host.Length == 0 ? null : p.Href(host: l.Host == p.Host ? null : l.Host),
+        Extra = [new Meter((int)(l.Count * 1000 / top), 1000) { Bare = true, LabelText = l.Name }],
+    };
+
+    private void Numbers(ref Html h, Line l)
+    {
+        var tx = h.Texts;
+        h.Text(kind == StatsParams.Slowest ? StatsViewBody.Number(tx, l.Count) + " ms" : StatsViewBody.Number(tx, l.Count) + " " + StatsViewBody.Name(tx, kind == StatsParams.Refused ? "sh.refused.col.requests" : "stats.requests"));
+        if (kind == StatsParams.Hosts) h.Text(" · " + StatsViewBody.Share(tx, l.Count == 0 ? 0 : (double)l.Errors / l.Count) + " " + StatsViewBody.Name(tx, "stats.errors_short"));
+        if (kind != StatsParams.Refused) { h.Text(" · "); h.Bytes(l.Bytes); }
     }
 
     private void Title(ref Html h, Line l)

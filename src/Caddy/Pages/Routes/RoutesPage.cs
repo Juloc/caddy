@@ -69,7 +69,7 @@ public sealed class RoutesPage(ReadRoutes read, CountPending count, ReadHostRequ
     private static readonly Column<RouteNode>[] ListColumns =
     [
         new("rt.col.host", static (ref Html h, RouteNode n) => Name(ref h, n)) { Link = static (ref Html h, RouteNode n) => EditLink(ref h, n), Beside = static (ref Html h, RouteNode n) => Marks(ref h, n), KeepWide = true, SortKey = "host" },
-        new("rt.col.target", static (ref Html h, RouteNode n) => Target(ref h, n)) { OwnLine = true, SortKey = "target" },
+        new("rt.col.target", static (ref Html h, RouteNode n) => TargetAndTags(ref h, n)) { OwnLine = true, SortKey = "target" },
         new("rt.col.requests", static (ref Html h, RouteNode n) => Requests(ref h, n)) { End = true, Width = ColumnWidth.Narrow, PhoneHide = true, SortKey = "requests" },
     ];
 
@@ -218,7 +218,7 @@ public sealed class RoutesPage(ReadRoutes read, CountPending count, ReadHostRequ
         h.Close(Tag.Span);
     }
 
-    /// <summary>Behind the name: the site in a new tab, a lock when it needs a sign-in, the app that made it, and a red tag only when the target does not answer.</summary>
+    /// <summary>Behind the name: the site in a new tab and a lock when it needs a sign-in. The tags stand with the target, so the name has the room.</summary>
     private static void Marks(ref Html h, RouteNode n)
     {
         var r = n.Route!;
@@ -230,8 +230,18 @@ public sealed class RoutesPage(ReadRoutes read, CountPending count, ReadHostRequ
             h.Open(Tag.Span); h.Class("sr-only"u8); h.T("rt.protect.login"); h.Close(Tag.Span);
             h.Close(Tag.Span);
         }
-        if (n.MadeBy is { } app) Badge.Text(ref h, System.Text.Encoding.UTF8.GetString(h.Texts.Get("rt.note.app")).Replace("{app}", app, StringComparison.Ordinal), "", "apps");
-        if (n.Target?.State == TargetState.Down) Badge.Write(ref h, "rt.health.down", BadgeKind.Danger);
+    }
+
+    /// <summary>The target, and beside it the app that made the route and a red tag only when the target does not answer (the second line of a phone row).</summary>
+    private static void TargetAndTags(ref Html h, RouteNode n)
+    {
+        var down = n.Target?.State == TargetState.Down;
+        if (n.MadeBy is null && !down) { Target(ref h, n); return; }
+        h.Open(Tag.Span); h.Class("t-beside"u8);
+        Target(ref h, n);
+        if (n.MadeBy is { } app) Badge.Text(ref h, System.Text.Encoding.UTF8.GetString(h.Texts.Get("rt.note.app")).Replace("{app}", app, StringComparison.Ordinal), "", Ic.Grid);
+        if (down) Badge.Write(ref h, "rt.health.down", BadgeKind.Danger);
+        h.Close(Tag.Span);
     }
 
     private static void Requests(ref Html h, RouteNode n)

@@ -47,7 +47,10 @@ public sealed class StatisticsPage(ReadStatsHosts hosts, ReadStats read, ReadRea
         page.Add(body);
         if (body.Nothing) return;
         page.Add(new PanelRow(
-            (1, new PageSection("hosts", "stats.hosts", null, new StatsList(_view, _p, StatsParams.Hosts, _refused))),
+            // both heads are a tab bar (the left one has its single entry), so the two lists start at the same height
+            (1, new PageSection("hosts", null, null,
+                new Tabs("stats.hosts", new NavLink(_p.Href(list: StatsParams.Hosts) + "#hosts", "stats.hosts", true)),
+                new StatsList(_view, _p, StatsParams.Hosts, _refused))),
             (1, new PageSection("list", null, null,
                 new Tabs("stats.lists", [.. StatsParams.Lists.Skip(1).Select(l => new NavLink(_p.Href(list: l) + "#list", "stats." + l, l == _p.Side))]),
                 new StatsList(_view, _p, _p.Side, _refused)))));

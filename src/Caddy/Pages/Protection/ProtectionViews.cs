@@ -74,11 +74,14 @@ internal sealed class ProtectionCard(ProtectionHead head, ChartData data) : ICom
     private void Tags(ref Html h)
     {
         var x = h.Texts;
-        h.Open(Tag.Div); h.Class("cluster"u8);
+        // on a phone the four tags stand in one line that swipes, on a wide screen they wrap
+        h.Use("c/Swipe.js");
+        h.Open(Tag.Div); h.Class("chips"u8); h.Class("swipe"u8);
         ChartTag.Write(ref h, "lock", BadgeKind.Neutral, StatsViewBody.Number(x, head.ActiveBlocks), "pr.n.active");
         ChartTag.Write(ref h, "x-circle", BadgeKind.Neutral, StatsViewBody.Number(x, head.Blocked), "pr.n.blocked");
         ChartTag.Write(ref h, "bolt", BadgeKind.Neutral, StatsViewBody.Number(x, head.Limited), "pr.n.limited");
         h.Open(Tag.A); h.Set(Attr.Href, "/protection#suggestions"); ChartTag.Write(ref h, "alert", BadgeKind.Neutral, StatsViewBody.Number(x, head.Suggestions), "pr.n.suggest"); h.Close(Tag.A);
+        h.Open(Tag.BSwipe); h.Close(Tag.BSwipe);
         h.Close(Tag.Div);
     }
 }
