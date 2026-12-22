@@ -11,9 +11,12 @@ namespace Caddy.Pages;
 /// limiter refuses on its own, and the blocks in force, twenty-five to a page by cursor, with the choice of rows for releasing several at once. One call, one trip; every rule of blocking is the stores' (nothing is decided here).
 /// </summary>
 [Page("/protection", "protection.read")]
-public sealed class ProtectionPage(ReadBlocksPage read, ReadSuggestions suggest, TimeProvider clock) : Page
+[Budget(Calls = 5, Trips = 10)]       // the blocks, the suggestions, the chart and what runs in the proxy (its gateway opens connections of its own)
+public sealed class ProtectionPage(ReadBlocksPage read, ReadSuggestions suggest, ReadProtectionChart chart, ReadGuardState guard, TimeProvider clock) : Page
 {
     private BlocksPageData _data = null!;
+    private ProtectionTop _top = ProtectionTop.None;
+    private GuardState _guard = new(null);
     private SuggestionsData _suggestions = new([], []);
     private bool _canWrite, _all;
     private string _here = "/protection", _span = "today", _q = "";
@@ -32,6 +35,8 @@ public sealed class ProtectionPage(ReadBlocksPage read, ReadSuggestions suggest,
         var result = await c.Run(read, new BlocksQuery(_span, c.Query("after"), _q));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _data = result.Value;
+        _top = await ProtectionTop.Load(c, read, chart, _data.Head);
+        if (await c.Run(guard, default(None)) is { Ok: true } running) _guard = running.Value;
         if (!_data.Continued && await c.Run(suggest, default(None)) is { Ok: true } found) _suggestions = found.Value;     // the section under the blocks (kept in memory, no trip)
     }
 
@@ -70,17 +75,10 @@ public sealed class ProtectionPage(ReadBlocksPage read, ReadSuggestions suggest,
 
     public override void Define(PageBody page)
     {
-        ProtectionFrame.Add(page, ProtectionFrame.Blocks);
+        ProtectionFrame.Add(page, ProtectionFrame.Blocks, _top);
         if (_canWrite) page.Add(new ActionBar(null, null, new LinkButton("/protection/blocks/new", "prot.new", ButtonKind.Primary) { IconName = Ic.Plus }));
         var head = _data.Head;
-        if (!_data.Continued)
-        {
-            // what is wrong with the guard stands beside the spans, so nothing moves when it has nothing to say (the usual case); a list that could not be written is said in the same bar (the part reads it from the address)
-            page.Add(new El(Tag.Div, ProtectionHeadView.Spans("/protection", head.Span), new Deferred(head.FileError is not null ? "/protection/guard?file=1" : "/protection/guard", 40)).Class("cluster"));
-            page.Add(ProtectionHeadView.Numbers(head));
-            page.Add(ProtectionHeadView.Chart(head.Span));
-            if (_data.Limiter.Count > 0) page.Add(new LimiterCard(_data.Limiter, _now, _canWrite));
-        }
+        page.Add(new GuardLine(_guard.Live, head.FileError is not null));
         // the first page shows five rows and the way to all of them (twenty-five to a page by cursor); a page that was reached by a cursor, or asked for all, shows what it has
         var brief = !_all && !_data.Continued && _q.Length == 0;
         IReadOnlyList<BlockView> rows = brief ? _data.Rows.Take(Brief).ToList() : _data.Rows;
@@ -96,6 +94,7 @@ public sealed class ProtectionPage(ReadBlocksPage read, ReadSuggestions suggest,
         });
         if (brief && (_data.Rows.Count > Brief || _data.Next is not null)) page.Add(new El(Tag.Div, new LinkButton("/protection?" + (_span == "today" ? "" : BackSpans.Param + "=" + _span + "&") + "all=1", "pr.show_all", ButtonKind.Quiet) { Words = [("n", head.ActiveBlocks.ToString(System.Globalization.CultureInfo.InvariantCulture))] }).Class("cluster").Class("center"));
         else page.Add(new Pager(_data.Next is { } next ? "/protection?" + (_span == "today" ? "" : BackSpans.Param + "=" + _span + "&") + (_q.Length > 0 ? "q=" + Uri.EscapeDataString(_q) + "&" : "") + "after=" + next : null));
+        if (!_data.Continued && _data.Limiter.Count > 0) page.Add(new LimiterCard(_data.Limiter, _now, _canWrite));
         if (!_data.Continued && _suggestions.Items.Count > 0) page.Add(new SuggestionsSection(_suggestions, _canWrite).Section());
     }
 

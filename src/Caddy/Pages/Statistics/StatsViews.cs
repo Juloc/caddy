@@ -41,6 +41,18 @@ internal sealed class StatsFilters(StatsParams p, IReadOnlyList<string> hosts) :
     }
 }
 
+/// <summary>A number as a small tag in the head of a chart card: icon, the bold number, its word and, when there is one, the change. A tag with a tone has the icon of its tone (the base's), so it takes none of its own.</summary>
+internal static class ChartTag
+{
+    public static void Write(ref Html h, string? icon, BadgeKind kind, string number, string word, string? change = null) => Badge.Of(new Piece((ref Html w) =>
+    {
+        if (icon is not null) Icon.Write(ref w, icon);
+        w.Open(Tag.Strong); w.Text(number); w.Close(Tag.Strong);
+        w.Open(Tag.Span); w.T(word); w.Close(Tag.Span);
+        if (change is not null) { w.Open(Tag.Span); w.Text(change); w.Close(Tag.Span); }
+    }), kind).Write(ref h);
+}
+
 /// <summary>The top of what the statistics file says: the notices that say how much to trust it and the one card: the chart with the four numbers as small tags in its head.</summary>
 internal sealed class StatsViewBody(StatsView v, ReaderLine? reader, StatsParams p) : IComponent
 {
@@ -63,20 +75,12 @@ internal sealed class StatsViewBody(StatsView v, ReaderLine? reader, StatsParams
         var x = h.Texts;
         var errors = t.Requests == 0 || t.ErrorRate < 0.02 ? BadgeKind.Ok : t.ErrorRate < 0.05 ? BadgeKind.Gone : BadgeKind.Danger;
         h.Open(Tag.Div); h.Class("cluster"u8);
-        One(ref h, "activity", BadgeKind.Neutral, Number(x, t.Requests), "stats.requests", Against(x, StatChange.Of(t.Requests, before?.Requests)));
-        One(ref h, "file", BadgeKind.Neutral, Number(x, t.PageViews), "stats.page_views", Against(x, StatChange.Of(t.PageViews, before?.PageViews)));
-        One(ref h, "download", BadgeKind.Neutral, Bytes(x, t.Bytes), "stats.traffic", Against(x, StatChange.Of(t.Bytes, before?.Bytes)));
-        One(ref h, null, errors, Share(x, t.ErrorRate), "stats.errors_short", Against(x, StatChange.OfShare(t.ErrorRate, before?.ErrorRate, badWhenUp: true)));
+        ChartTag.Write(ref h, "activity", BadgeKind.Neutral, Number(x, t.Requests), "stats.requests", Against(x, StatChange.Of(t.Requests, before?.Requests)));
+        ChartTag.Write(ref h, "file", BadgeKind.Neutral, Number(x, t.PageViews), "stats.page_views", Against(x, StatChange.Of(t.PageViews, before?.PageViews)));
+        ChartTag.Write(ref h, "download", BadgeKind.Neutral, Bytes(x, t.Bytes), "stats.traffic", Against(x, StatChange.Of(t.Bytes, before?.Bytes)));
+        ChartTag.Write(ref h, null, errors, Share(x, t.ErrorRate), "stats.errors_short", Against(x, StatChange.OfShare(t.ErrorRate, before?.ErrorRate, badWhenUp: true)));
         h.Close(Tag.Div);
 
-        // a tag with a tone has the icon of its tone (the base's); a neutral one the icon of its number
-        static void One(ref Html h, string? icon, BadgeKind kind, string number, string word, string? change) => Badge.Of(new Piece((ref Html w) =>
-        {
-            if (icon is not null) Icon.Write(ref w, icon);
-            w.Open(Tag.Strong); w.Text(number); w.Close(Tag.Strong);
-            w.Open(Tag.Span); w.T(word); w.Close(Tag.Span);
-            if (change is not null) { w.Open(Tag.Span); w.Text(change); w.Close(Tag.Span); }
-        }), kind).Write(ref h);
     }
 
     /// <summary>The change against the period before, short ("+8 %", "−4.3 pts"); null when there is nothing to compare with.</summary>

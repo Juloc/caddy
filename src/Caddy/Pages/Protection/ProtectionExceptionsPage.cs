@@ -17,8 +17,10 @@ internal sealed record ExRow(string Kind, string Address, string Note, bool Igno
 /// (a small form); the add form is its own page. Every rule of an exception is the stores': the page only lists.
 /// </summary>
 [Page("/protection/exceptions", "protection.read")]
-public sealed class ProtectionExceptionsPage(ReadExceptions read, ReadSignIns signIns) : Page
+[Budget(Calls = 4, Trips = 5)]
+public sealed class ProtectionExceptionsPage(ReadExceptions read, ReadSignIns signIns, ReadBlocksPage numbers, ReadProtectionChart chart) : Page
 {
+    private ProtectionTop _top = ProtectionTop.None;
     private ExceptionsData _data = new([], [], null, false);
     private bool _canWrite;
     private List<ExRow> _rows = [];
@@ -30,6 +32,7 @@ public sealed class ProtectionExceptionsPage(ReadExceptions read, ReadSignIns si
         var result = await c.Run(read, new ExceptionsQuery(c.Query("after")));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _data = result.Value;
+        _top = await ProtectionTop.Load(c, numbers, chart);
         // an entry that is a gateway address of a Docker network is left out of the configuration (section 13): the line says so
         var gateways = _data.Gateways is { } g ? g.Found.Concat(g.Own).ToArray() : [];
         bool Ignored(string address) => Caddy.Proxy.GatewayEntries.IsGateway(address, gateways);
@@ -74,7 +77,7 @@ public sealed class ProtectionExceptionsPage(ReadExceptions read, ReadSignIns si
 
     public override void Define(PageBody page)
     {
-        ProtectionFrame.Add(page, ProtectionFrame.Exceptions);
+        ProtectionFrame.Add(page, ProtectionFrame.Exceptions, _top);
         if (_canWrite) page.Add(new ActionBar(null, null, new LinkButton("/protection/exceptions/new", "pr.ex.add", ButtonKind.Primary) { IconName = Ic.Plus }, new LinkButton("/protection/signins/add", "pr.ex.add_own", ButtonKind.Quiet) { IconName = Ic.Plus }));
         page.Add(new Muted("prot.trusted_hint"));
         page.Add(new Table<ExRow>(_rows, [

@@ -106,8 +106,9 @@ public sealed class ShieldRefreshPage(RefreshShield refresh) : Page
 /// like a country. A search by name and two filters. It goes live with the next apply. The data is DB-IP's, fetched monthly; more networks than the proxy may be given are refused at the apply (the builder decides, nothing is decided here).
 /// </summary>
 [Page("/protection/countries", "shield.read", MaxBody = 4096)]
-public sealed class ShieldCountriesPage(ReadShield read, SaveShieldSettings save) : Page
+public sealed class ShieldCountriesPage(ReadShield read, SaveShieldSettings save, ReadBlocksPage numbers, ReadProtectionChart chart) : Page
 {
+    private ProtectionTop _top = ProtectionTop.None;
     private ShieldView _view = null!;
     private bool _canWrite, _chosenOnly;
     private string _q = "", _here = "/protection/countries";
@@ -126,6 +127,7 @@ public sealed class ShieldCountriesPage(ReadShield read, SaveShieldSettings save
         var result = await c.Run(read, default(None));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _view = result.Value;
+        _top = await ProtectionTop.Load(c, numbers, chart);
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
@@ -138,7 +140,7 @@ public sealed class ShieldCountriesPage(ReadShield read, SaveShieldSettings save
 
     public override void Define(PageBody page)
     {
-        ProtectionFrame.Add(page, ProtectionFrame.Countries);
+        ProtectionFrame.Add(page, ProtectionFrame.Countries, _top);
         if (_view.ApplyBlocked) page.Add(new Notice("warn", new T("sh.apply_blocked")));
         page.Add(new CountryRule(_view, Form, _canWrite));
         page.Add(new CountryTable(_view, _canWrite, _q, _in, _chosenOnly, _from, _here));

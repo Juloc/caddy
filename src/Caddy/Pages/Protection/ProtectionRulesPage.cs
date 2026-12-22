@@ -65,9 +65,10 @@ internal static class StoredRules
 /// (0.x saved each change at once). One call, one trip.
 /// </summary>
 [Page("/protection/rules", "protection.read")]
-[Budget(Calls = 5, Trips = 6)]
-public sealed class ProtectionRulesPage(ReadRules read, ReadShield shield) : Page
+[Budget(Calls = 7, Trips = 8)]
+public sealed class ProtectionRulesPage(ReadRules read, ReadShield shield, ReadBlocksPage numbers, ReadProtectionChart chart) : Page
 {
+    private ProtectionTop _top = ProtectionTop.None;
     private RulesData _data = null!;
     private ShieldView? _shield;
     private bool _canWrite, _canShield;
@@ -81,6 +82,7 @@ public sealed class ProtectionRulesPage(ReadRules read, ReadShield shield) : Pag
         var result = await c.Run(read, default(None));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _data = result.Value;
+        _top = await ProtectionTop.Load(c, numbers, chart);
         // the block lists are a section of this page; what they show is the shield's own read
         var held = await c.Run(shield, default(None));
         if (!held.Ok) return;
@@ -127,7 +129,7 @@ public sealed class ProtectionRulesPage(ReadRules read, ReadShield shield) : Pag
 
     public override void Define(PageBody page)
     {
-        ProtectionFrame.Add(page, ProtectionFrame.Rules);
+        ProtectionFrame.Add(page, ProtectionFrame.Rules, _top);
         var here = _here;
         page.Add(new Table<RuleDef>(RuleDef.All, [
             new("pr.col.rule", Name) { Link = static (ref Html h, RuleDef r) => h.Set(Attr.Href, "/protection/rules/" + r.Key), Width = ColumnWidth.Medium },
