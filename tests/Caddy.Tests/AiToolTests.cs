@@ -26,8 +26,7 @@ public sealed class AiToolTests : IDisposable
         var app = CaddyHost.Build([], b => { b.Configuration["BASE_SECRET_KEY"] = Convert.ToBase64String(Enumerable.Repeat((byte)7, 32).ToArray()); b.Configuration["BASE_DATA"] = _dir; });
         var services = app.Services.GetServices<IService>().ToList();
         ToolMarks.Verify(services);   // what stops the start: a never-tool marked Tool, a danger that does not fit, a name used twice
-        var build = BaseWeb.GetType("Base.Web.ToolCatalog")!.GetMethod("Build", BindingFlags.Public | BindingFlags.Static, [typeof(IEnumerable<IService>)])!;
-        var catalog = build.Invoke(null, [services])!;   // the same call the start makes: a tool without its line in tools.en.txt, or a line without a tool, throws here
+        var catalog = app.Services.GetRequiredService(BaseWeb.GetType("Base.Web.ToolCatalog")!);   // the one the start makes: a tool without its line in tools.en.txt, or a line without a tool, throws here
         var entries = ((System.Collections.IEnumerable)catalog.GetType().GetProperty("All")!.GetValue(catalog)!).Cast<object>().ToList();
         object Prop(object e, string name) => e.GetType().GetProperty(name)!.GetValue(e)!;
         var tools = entries.Select(e => new Tool((string)Prop(e, "Name"), (bool)Prop(e, "Main"), (Op)Prop(e, "Op"), (Danger)Prop(e, "Danger"), (Type)Prop(e, "Service"))).ToList();

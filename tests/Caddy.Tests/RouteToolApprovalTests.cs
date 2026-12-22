@@ -356,10 +356,10 @@ public sealed class RouteToolApprovalTests : IDisposable
     {
         Directory.CreateDirectory(_dir);
         var app = CaddyHost.Build([], b => { b.Configuration["BASE_SECRET_KEY"] = Convert.ToBase64String(Enumerable.Repeat((byte)7, 32).ToArray()); b.Configuration["BASE_DATA"] = _dir; });
-        return new WebApplicationHolder(app.Services.GetServices<IService>().ToList());
+        return new WebApplicationHolder(app.Services.GetServices<IService>().ToList(), app.Services.GetRequiredService(typeof(Base.Web.BaseApp).Assembly.GetType("Base.Web.ToolCatalog")!));
     }
 
-    private sealed record WebApplicationHolder(IReadOnlyList<IService> Services);
+    private sealed record WebApplicationHolder(IReadOnlyList<IService> Services, object Catalog);
 
     [Fact]
     public void Both_apply_tools_and_both_rollback_tools_are_dangerous_and_the_apply_tools_name_a_preview()
@@ -386,9 +386,7 @@ public sealed class RouteToolApprovalTests : IDisposable
     [Fact]
     public void The_tool_list_shows_the_approved_apply_and_its_preview_is_wired()
     {
-        var all = Host().Services;
-        var build = typeof(Base.Web.BaseApp).Assembly.GetType("Base.Web.ToolCatalog")!.GetMethod("Build", BindingFlags.Public | BindingFlags.Static, [typeof(IEnumerable<IService>)])!;
-        var catalog = build.Invoke(null, [all])!;
+        var catalog = Host().Catalog;     // the list the app itself builds at its start
         var entries = ((System.Collections.IEnumerable)catalog.GetType().GetProperty("All")!.GetValue(catalog)!).Cast<object>().ToList();
         object Prop(object e, string name) => e.GetType().GetProperty(name)!.GetValue(e)!;
         var entry = entries.Single(e => (string)Prop(e, "Name") == "apply_staged_with_approval");
