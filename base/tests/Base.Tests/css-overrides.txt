@@ -1,0 +1,35 @@
+# KIT-07: selectors of the kit that more than one rule defines in the same context (an override). The numbers may only fall.
+# Change the one rule at its place instead of adding a new one; after a cleanup write the lower numbers with CSS_COUNT_WRITE=1 (CssOverrideTests).
+selectors_defined_more_than_once=106
+extra_definitions=121
+# the 30 worst, as the reader's guide to where to merge first (not read by the test):
+# 4x .sheet.as-page
+# 4x :root
+# 3x .capsule-item
+# 3x .chip
+# 3x .field-hint
+# 3x .field-label
+# 3x .input
+# 3x .input:focus-visible
+# 3x .switch
+# 3x .tabbar-item
+# 3x @media (min-width: 900px) { .action-bar
+# 3x @media (min-width: 900px) { .float-bar
+# 3x @media (min-width: 900px) { .selection-bar
+# 2x .action-bar
+# 2x .add-bar .plus
+# 2x .avatar
+# 2x .bars i
+# 2x .block
+# 2x .bt
+# 2x .btile .icon
+# 2x .capsule-item[aria-current="page"]
+# 2x .cat-demo
+# 2x .cat-item
+# 2x .ch-layer
+# 2x .ch-swatch
+# 2x .check input:checked::before
+# 2x .check input:indeterminate::after
+# 2x .check input:indeterminate::before
+# 2x .chips
+# 2x .chips.cl-1 > a.chip:not(.on, .add):hover

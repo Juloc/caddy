@@ -1,0 +1,1 @@
+parta.shared = Ein anderer Text desselben Schluessels

@@ -1,0 +1,18 @@
+bin/
+obj/
+.env
+*.user
+node_modules/
+__pycache__/
+*.pyc
+.claude/
+TestResults/
+# local data folder of an app started with dotnet run (secret.key lives there)
+data/
+# a project's code folder Data/ (the layout of decision 330 D) is not the data folder; Windows ignores case, so Data/ is let in again
+# and the data folder's own files are named
+!**/Data/
+secret.key
+install.json
+shots/
+core.[0-9]*

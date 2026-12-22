@@ -4,6 +4,7 @@
 // shows there; a card that comes back (a mistake in a field, the next step) replaces the content of the dialog, and closing it after that loads the page again. Without this script the address is a page of the shell (PAGE-01). A card that is already a page (the address typed or reloaded)
 // posts the same way and replaces its history entry, so Back never returns to a form that was saved (A32). Focus goes into the dialog and back to what opened it.
 import { dialogUrl } from './DialogUrl.js';
+import { styled } from './dom.js';
 
 const ASK = { 'X-Base': '1', 'X-Base-Dialog': '1' };
 let host = null;
@@ -18,6 +19,7 @@ const send = async (url, init) => {
   const to = r.headers.get('X-Base-Location');
   if (r.status === 204 && to) return { to };
   if (!(r.headers.get('content-type') || '').includes('text/html')) return {};
+  await styled(r);        // the stylesheets of the dialog's parts come first: the card is never shown without its look
   const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
   const cards = doc.querySelectorAll('dialog.sheet.as-page');
   const card = doc.querySelector('dialog.sheet:has(form#really-form)') || cards[cards.length - 1];

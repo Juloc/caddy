@@ -1,0 +1,39 @@
+/* ---------- Profile.css: the profile is ONE link to the notifications page (decision 868) ----------
+ * PC: a row at the foot of the side list, always 48 px high: the avatar (30 px, letter centred) on the icon column, the name, under it ONE small line that is always there (what runs, the result, or how many are new), a bell with the count at the right.
+ * Phone: the avatar in the top bar, a round key. At the avatar stands ONE sign (the ring of ActivityRing.css, or .av-sign: a small round mark with its own icon, exactly centred and sized by its own rule, never by a parent's icon rule).
+ * The row marks itself as the current page while the notifications are open. No motion on arrival. */
+.person-row { --cut: var(--side-fill); position: relative; height: 48px; min-height: 0; gap: 17px; padding-left: calc(var(--s3) + 4px); cursor: pointer; color: var(--text); }
+.person-row:hover { background: color-mix(in oklab, var(--text) 8%, transparent); }
+.person-row[aria-current="page"] { --cut: var(--key-fill); cursor: default; color: var(--accent-ink); }
+.person-row > .avatar { flex: none; width: 30px; height: 30px; font-size: 12px; margin-inline: calc((16px - 30px) / 2); }
+.person-row[aria-current="page"] .pr-name { color: var(--accent-ink); font-weight: 600; }       /* the open page: its name in the accent, as every active entry */
+.pr-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
+.pr-name { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 var(--text-m)/18px var(--font); }
+.pr-line { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 1px; color: var(--text-2); font: 500 var(--text-xs)/14px var(--font); }
+.pr-line.ok { color: var(--ok); }
+.pr-line.err { color: var(--danger); }
+.pr-bell { position: relative; flex: none; display: grid; place-items: center; width: 24px; height: 24px; margin-left: auto; margin-right: 9px; color: var(--text-2); }
+.pr-bell > .icon { width: 20px; height: 20px; }
+.pr-bell.has { color: var(--text); }
+.pr-bell > .bell-count { position: absolute; top: -6px; right: -7px; min-width: 16px; height: 16px; padding: 0 4px; margin: 0; font-size: 10px; box-shadow: var(--cut-own); }
+@media (max-width: 899px) { .nav-foot > .person-row { display: none; } }
+
+/* the letter of an avatar stands on the optical centre of its circle */
+.avatar > .av-l { display: block; }
+
+/* the sign at the avatar: ONE of ring, failed, finished, new. 16 px round, 2 px of the surface round it, its icon 10 px (the "!" 12 px), drawn from its own rule */
+.av-sign { position: absolute; right: -6px; bottom: -6px; z-index: 2; box-sizing: border-box; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; box-shadow: var(--cut-own); }
+.av-sign > .sg { display: block; width: 10px; height: 10px; max-width: none; margin: 0; fill: none; stroke: currentColor; stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }
+.av-sign.err { background: var(--danger); color: var(--on-danger); }
+.av-sign.err > .sg { width: 12px; height: 12px; stroke-width: 3.6; }
+.av-sign.done { background: var(--ok); color: var(--on-danger); }
+.av-sign.new { background: var(--accent); color: var(--on-accent); }
+.av-sign.new > .sg { fill: currentColor; stroke-width: 1.6; }
+
+/* the phone's avatar: a 40 px round key in the top bar, the 30 px avatar and its ring inside */
+.mb-av { --cut: var(--plate-fill); position: relative; overflow: visible; display: grid; place-items: center; width: 40px; height: 40px; min-height: 0; padding: 0; flex: none; }
+.mb-av .avatar { width: 30px; height: 30px; font-size: 12px; }
+.mb-av[aria-current="page"] { --cut: color-mix(in oklab, var(--accent) 11%, var(--plate-fill)); background: var(--accent-soft); }
+
+/* one column for the whole side list: every icon, the avatar and every label start at the same place, with room for the ring at the key's edge */
+@media (min-width: 900px) { .side .nav-item, .side .person-row { gap: 17px; padding-left: calc(var(--s3) + 4px); } }

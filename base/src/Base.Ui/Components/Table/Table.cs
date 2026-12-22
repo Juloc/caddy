@@ -142,7 +142,7 @@ public readonly record struct Column<TRow>(string HeaderKey, Cell<TRow> Write)
     /// <summary>The link of <see cref="Link"/> opens in a new tab (<c>target="_blank"</c> with <c>rel="noopener noreferrer"</c>); a click on the row does the same.</summary>
     public bool NewTab { get; init; }
 
-    /// <summary>Written right after the cell's link, outside it (a small icon link "open in a new tab" behind a name whose link opens the row's page); null writes nothing.</summary>
+    /// <summary>Written right after the cell's link, outside it, inside <c>&lt;div class="t-beside"&gt;</c> (a small icon link "open in a new tab" behind a name whose link opens the row's page); null writes nothing and no wrapper.</summary>
     public Cell<TRow>? Beside { get; init; }
     public ColumnFrom From { get; init; }
     public bool End { get; init; }
@@ -459,7 +459,7 @@ public sealed class Table<TRow> : IComponent
         {
             // the button that starts choosing exists only with script (Table.css shows it only then), and holds its room from the first paint
             h.Open(Tag.Div); h.Class("bulk-tools"u8);
-            h.Open(Tag.Button); h.Class("btn"u8); h.Class("sm"u8); h.Set(Attr.Type, "button"); h.Set(Attr.AriaPressed, "false"); h.Flag(DataSelect); h.T("table.select"); h.Close(Tag.Button);
+            h.Open(Tag.Button); h.Class("btn"u8); h.Class("cmp"u8); h.Class("ghost"u8); h.Set(Attr.Type, "button"); h.Set(Attr.AriaPressed, "false"); h.Flag(DataSelect); h.T("table.select"); h.Close(Tag.Button);
             h.Close(Tag.Div);
         }
         if (Live is not null)
@@ -554,7 +554,7 @@ public sealed class Table<TRow> : IComponent
         {
             // one menu for every row: the script copies it into each row and fills in the id (Table.js); a template is inert, so nothing of it is shown or focused until then
             h.Open(Tag.Template); h.Class("t-menu"u8);
-            new Menu("table.row_menu", rowMenu.Items).Write(ref h);
+            new Menu("table.row_menu", rowMenu.Items) { KeyClasses = "tbl" }.Write(ref h);
             h.Close(Tag.Template);
         }
         if (Selection is { } bulk)
@@ -580,7 +580,7 @@ public sealed class Table<TRow> : IComponent
         if (Selection is not null)
         {
             // exists only with script (kit.css shows it only then, and only where the rows are two lines); it stands in the bar so it never floats alone (on a phone a small icon button at the end of the search row, its word only for a reader)
-            h.Open(Tag.Button); h.Class("btn"u8); h.Class("sm"u8); h.Class("quiet"u8); h.Class("t-select"u8); h.Set(Attr.Type, "button"); h.Set(Attr.AriaPressed, "false"); h.Flag(DataSelect); h.AttrT(Attr.Title, "table.select"); Icon.Write(ref h, Ic.CheckCircle); h.Open(Tag.Span); h.Class("t-select-label"u8); h.T("table.select"); h.Close(Tag.Span); h.Close(Tag.Button);
+            h.Open(Tag.Button); h.Class("btn"u8); h.Class("field-h"u8); h.Class("icon-only"u8); h.Class("quiet"u8); h.Class("t-select"u8); h.Set(Attr.Type, "button"); h.Set(Attr.AriaPressed, "false"); h.Flag(DataSelect); h.AttrT(Attr.Title, "table.select"); Icon.Write(ref h, Ic.CheckCircle); h.Open(Tag.Span); h.Class("t-select-label"u8); h.T("table.select"); h.Close(Tag.Span); h.Close(Tag.Button);
         }
         if (Status is { } status)
         {
@@ -588,7 +588,7 @@ public sealed class Table<TRow> : IComponent
             if (!TableStatus.IsCh(status.TextCh)) throw new ArgumentOutOfRangeException(nameof(status), "A reserved width is a multiple of 4 characters from 4 to 60.");
             h.Open(Tag.Span); h.Class("table-status-text"u8); if (status.TextCh > 0) h.Class("tsw-" + status.TextCh); status.Text.Write(ref h); h.Close(Tag.Span);
             if (status.ActionHref is not null && status.ActionKey is not null)
-            { h.Open(Tag.A); h.Class("btn"u8); h.Class("sm"u8); h.Set(Attr.Href, status.ActionHref); h.T(status.ActionKey); h.Close(Tag.A); }
+            { h.Open(Tag.A); h.Class("btn"u8); h.Class("cmp"u8); h.Set(Attr.Href, status.ActionHref); h.T(status.ActionKey); h.Close(Tag.A); }
             h.Close(Tag.Div);
         }
         h.Close(Tag.Div);
@@ -849,21 +849,23 @@ public enum RowKind { Main, Quiet, Danger, Done }
 /// </summary>
 public static class RowAction
 {
+    /// <summary>A tick (the main action that is a check mark) and the button of a done row are not buttons to the eye: the round tick of a row, a part of its own (<c>row-tick</c>).</summary>
+    private static bool IsTick(RowKind kind, string icon) => kind == RowKind.Done || (kind == RowKind.Main && icon == Ic.Check);
+
     private static void Look(ref Html h, RowKind kind, string icon)
     {
-        h.Class("btn"u8); h.Class("sm"u8);
+        if (IsTick(kind, icon)) { h.Use("c/RowTick.css"); h.Class("row-tick"u8); if (kind == RowKind.Done) h.Class("done"u8); return; }
+        h.Class("btn"u8); h.Class("tbl"u8);
         if (kind != RowKind.Main) { h.Class("quiet"u8); h.Class("icon-only"u8); }
         if (kind == RowKind.Danger) h.Class("danger-ink"u8);
-        if (kind == RowKind.Done) h.Class("done"u8);
-        else if (kind == RowKind.Main && icon == Ic.Check) h.Class("tick"u8);     // a tick as the main action is drawn as a tick box on a phone (base.css)
     }
 
     private static void Inside(ref Html h, RowKind kind, string labelKey, string icon)
     {
-        if (kind != RowKind.Main) { h.AttrT(Attr.AriaLabel, labelKey); h.AttrT(Attr.Title, labelKey); }
+        if (kind != RowKind.Main || IsTick(kind, icon)) { h.AttrT(Attr.AriaLabel, labelKey); h.AttrT(Attr.Title, labelKey); }
         else h.AttrT(Attr.Title, labelKey);                    // on a phone the main action is its icon (the text is for a screen reader there): a long press tells what it is
         Icon.Write(ref h, icon);
-        if (kind == RowKind.Main) { h.Open(Tag.Span); h.Class("btn-text"u8); h.T(labelKey); h.Close(Tag.Span); }
+        if (kind == RowKind.Main && !IsTick(kind, icon)) { h.Open(Tag.Span); h.Class("btn-text"u8); h.T(labelKey); h.Close(Tag.Span); }
     }
 
     /// <summary>The empty place of an action that a row lacks: as wide and as high as one small icon button, so the other icons of the row keep their places and nothing shifts. Hidden on a phone, where the quiet buttons are hidden too. A group head writes it for the actions of the rows that come before its own.</summary>

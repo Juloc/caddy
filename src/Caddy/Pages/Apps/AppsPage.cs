@@ -118,7 +118,7 @@ public sealed class AppsPage(ReadAppList read) : Page
 
     public override void Define(PageBody page)
     {
-        page.Title("nav.apps").HeadInBarOnly();
+        page.Title("nav.apps");
         page.Add(new ActionBar(null, null, new LinkButton("/apps/new", "ap.add", ButtonKind.Primary) { IconName = Ic.Plus }));
         if (_list.Blocked) page.Add(new Notice("warn", new T("ap.blocked")));
         page.Add(new Table<GrantView>(_list.Apps.Items, Columns, "ap.empty.title")

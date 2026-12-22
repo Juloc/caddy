@@ -1,0 +1,23 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Base.Core/Base.Core.csproj" />
+    <Project Path="src/Base.Data/Base.Data.csproj" />
+    <Project Path="src/Base.Accounts/Base.Accounts.csproj" />
+    <Project Path="src/Base.Web/Base.Web.csproj" />
+    <Project Path="src/Base.Service/Base.Service.csproj" />
+    <Project Path="src/Base.Ui/Base.Ui.csproj" />
+    <Project Path="src/Base.Ocr/Base.Ocr.csproj" />
+  </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/StartApp/StartApp.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/PartsMcp/PartsMcp.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Base.PartsFixtureA/Base.PartsFixtureA.csproj" />
+    <Project Path="tests/Base.PartsFixtureB/Base.PartsFixtureB.csproj" />
+    <Project Path="tests/Base.PartsFixtureClash/Base.PartsFixtureClash.csproj" />
+    <Project Path="tests/Base.Tests/Base.Tests.csproj" />
+  </Folder>
+</Solution>

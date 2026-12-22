@@ -330,6 +330,18 @@ internal static partial class CatalogueExamples
         // end
     }
 
+    [Example("Building blocks", "Language flags", "The languages of something as small flags in a row (16 px): a flag alone says the sound is in that language, a flag with a small CC mark says there are subtitles only (LanguageFlag(language, Audio)). The app passes the language (ISO 639-1: de, en, ja ...); the country is chosen by the part: en is the United Kingdom, or the United States, Canada, Australia, New Zealand, Ireland and India when Region says so; pt is Portugal or Brazil, es Spain or Mexico, zh China, Taiwan or Hong Kong by region. A language without a country in the part stands as its quiet upper-case code. A screen reader hears \"German (audio)\" or \"English (subtitles)\" (texts langname.xx, langflags.audio, langflags.subtitles); the flags are decoration. Here: German sound with English subtitles, Japanese sound, American English and an unknown code.", typeof(LanguageFlags), typeof(LanguageFlag))]
+    private static IComponent LanguageFlagsExample()
+    {
+        // show
+        return new El(Tag.Div,
+            new LanguageFlags(new LanguageFlag("de"), new LanguageFlag("en", Audio: false)),
+            new LanguageFlags(new LanguageFlag("ja")),
+            new LanguageFlags(new LanguageFlag("en")) { Region = "us" },
+            new LanguageFlags(new LanguageFlag("xx"), new LanguageFlag("pt", Audio: false)) { Region = "br", Width = 24 }).Class("cluster");
+        // end
+    }
+
     [Example("Building blocks", "Flag", "The flag of a country from an ISO 3166-1 alpha-2 code in any case: a small image of the base's own SVG files (no flag emoji, so it also shows on Windows) with width and height set, lazy loading, a rounded corner and a hairline edge so a white flag shows on white. The alt is the name of the country in the page language when the system has names, else the code (Label gives the app's own name). An unknown code stands as quiet text, an empty one writes nothing.", typeof(Flag))]
     private static IComponent FlagExample()
     {

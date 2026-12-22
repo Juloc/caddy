@@ -425,7 +425,7 @@ internal static partial class CatalogueExamples
         // end
     }
 
-    [Example("Lists", "Progress and numbers", "A card with a tag and a line, the number trio (a number and its label, three side by side) and a meter under it. Markup and CSS only (card hero2, trio, meter, mfill).", typeof(El))]
+    [Example("Lists", "Progress and numbers", "A card with a tag and a line, the number trio (a number and its label, three side by side) and a meter under it. Markup and CSS only (card hero2, trio, meter, mfill).", typeof(El), Files = ["c/Meter.css"])]
     private static IComponent ProgressExample()
     {
         // show
@@ -449,7 +449,7 @@ internal static partial class CatalogueExamples
         // end
     }
 
-    [Example("Frame", "Pill", "The bar of a phone: one floating box with the places as round icon buttons, the current one in the colour. The real bar is fixed at the bottom of the page; this one lies in the flow (pill inline). A place has its name for a screen reader.", typeof(Icon))]
+    [Example("Frame", "Pill", "The bar of a phone: one floating box with the places as round icon buttons, the current one in the colour. The real bar is fixed at the bottom of the page; this one lies in the flow (pill inline). A place has its name for a screen reader.", typeof(Icon), Files = ["c/Dock.css"])]
     private static IComponent PillExample()
     {
         // show

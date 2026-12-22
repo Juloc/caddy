@@ -46,7 +46,7 @@ customElements.define('b-pillsel', BPillSel);
 const fitDock = (dock) => {
   const bar = dock.querySelector('.dock-acts'), more = bar?.querySelector('.page-more-btn'), menu = dock.querySelector('.menu.act-menu');
   if (!bar) return;
-  for (const k of dock.querySelectorAll('.menu.act-menu > [data-moved]')) { k.removeAttribute('data-moved'); k.classList.add('top-act'); bar.insertBefore(k, more); }   // start again from the full bar
+  for (const k of dock.querySelectorAll('.menu.act-menu > [data-moved]')) { k.removeAttribute('data-moved'); k.className = k.dataset.was; delete k.dataset.was; bar.insertBefore(k, more); }   // start again from the full bar
   const holds = () => !!menu && [...menu.children].some((c) => !c.classList.contains('menu-label'));
   const sync = () => { if (more) more.hidden = !holds(); };
   const main = document.querySelector('.shell-main'), max = parseFloat(getComputedStyle(dock).maxWidth) || Infinity;
@@ -58,7 +58,7 @@ const fitDock = (dock) => {
     dock.classList.add('short');
     let k;
     while (over() && (k = keys().pop())) {
-      k.classList.remove('top-act'); k.setAttribute('data-moved', '');
+      k.dataset.was = k.className; k.className = 'menu-item'; k.setAttribute('data-moved', '');     // in the menu a key is a line of the menu, with the classes it had kept for the way back
       const first = menu.querySelector('.menu-label')?.nextSibling ?? menu.firstChild;
       menu.insertBefore(k, first); sync();
     }

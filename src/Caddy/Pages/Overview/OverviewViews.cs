@@ -20,7 +20,7 @@ internal sealed class OverviewHead(ProxyLiveView view, bool canApply, int down =
     public void Write(ref Html h)
     {
         var s = view.Status with { PendingChanges = 0 };     // what waits for an apply is the page's action "Review changes (n)", not the head's news (the owner)
-        var expiring = s.Certificates.Warning + s.Certificates.Critical;
+        const int expiring = 0;     // running-out certificates are the orange certificate tile, not a box in the head (the owner, 22 Dec)
         string kind, icon;
         if (!s.Reachable || s.Banner is "failed" or "unknown") { kind = "danger"; icon = Ic.Alert; }
         else if (s.Banner == "empty") { kind = "danger"; icon = Ic.Alert; }

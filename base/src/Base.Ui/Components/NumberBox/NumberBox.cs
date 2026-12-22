@@ -45,7 +45,7 @@ public sealed class NumberBox : IComponent
     /// <summary>The box is the chosen one of a set (a filter by state): a <c>selected</c> class, and <c>aria-current="true"</c> when the box is a link, so it is not the colour alone.</summary>
     public bool Selected { get; init; }
 
-    /// <summary>The colour of a tile (<see cref="NumberStrip.Many"/>): "ok", "warn" and "danger" say whether the number is good or not, "info" and "accent" only tell the tiles apart. Empty (the default): the plain tile. A tile with a tone shows its icon in a round badge of the same colour.</summary>
+    /// <summary>The colour of a tile (<see cref="NumberStrip.Many"/>): "ok", "warn" and "danger" say whether the number is good or not, "info" and "accent" only tell the tiles apart. Empty (the default): the plain tile. A tile with a tone shows its icon in a round badge of the same colour; any other value throws.</summary>
     public string Tone { get; init; } = "";
 
     public void Write(ref Html h)

@@ -35,7 +35,7 @@ public sealed class OverviewPage(ReadOverview overview, ReadTodayNumbers today, 
 
     public override void Define(PageBody page)
     {
-        page.Title("nav.overview").HeadInBarOnly();
+        page.Title("nav.overview");
         if (_canApply && PendingAction.Bar(null, _head?.Status.PendingChanges ?? 0) is { } bar) page.Add(bar);
         // ONE stream for the page: the three regions and the feed all name CaddyLive.OverviewPath, and the base opens one connection for that address
         page.Add(new El(Tag.Div,

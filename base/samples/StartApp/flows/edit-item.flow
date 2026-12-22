@@ -1,0 +1,15 @@
+# An entry is changed and saved; the new title is on its page and in the list.
+open /items/new
+fill Title = Bread ${run}
+press Add
+press Bread ${run}
+press Edit
+fill Title = Rye bread ${run}
+fill Note = Two loaves
+press Save
+expect url /items/*
+expect text Entry changed.
+expect text Rye bread ${run}
+expect text Two loaves
+open /
+expect text Rye bread ${run}

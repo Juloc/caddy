@@ -2,7 +2,7 @@
 // stream (stream.js: one connection per address, shared with a feed) for the event "region" whose data is this region's name, asks the part at data-src through the one fragment function (the marker header, this origin only) and puts in
 // only what changed: the children of the answer are compared one by one with those on the page, equal ones stay as they are (the focus, the selection and the scroll stay with them) and the others are replaced and glow. Nothing is
 // emptied while the answer is on its way, so the room never changes; a failed ask changes nothing and is tried again at the next event. Events that come while an ask is on its way make ONE more ask after it.
-import { fragment } from './dom.js';
+import { fragment, styled } from './dom.js';
 import { subscribe } from './stream.js';
 
 const LIMIT_MS = 20000;
@@ -37,6 +37,7 @@ class BRegion extends HTMLElement {
         signal: AbortSignal.any([control.signal, AbortSignal.timeout(LIMIT_MS)]),
       });
       if (!answer.ok) throw new Error('status ' + answer.status);
+      await styled(answer);
       const markup = await answer.text();
       if (this.#run !== control) return;
       this.#put(fragment(markup));

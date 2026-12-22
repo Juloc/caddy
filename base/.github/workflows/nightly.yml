@@ -1,0 +1,135 @@
+name: nightly
+
+# The hard check of the night (quality plan, 16 Dec): base's full check with the walkthrough at 375, 820 and 1440 px light and dark and the flow
+# tests, and the three pilot apps built and walked with base's dev head. What is red and why: the job "summary" (artifact nightly-summary).
+# GitHub starts a schedule only from the default branch, so until this file is on main the push to nightly-run starts it and that commit is checked.
+on:
+  schedule:
+    - cron: '0 1 * * *'
+  workflow_dispatch:
+  push:
+    # each night at about 01:00 UTC the coordinator pushes dev's head here, so the night runs while this file is not yet on main
+    branches: [nightly-run]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  base:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'dev' || github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: PostgreSQL image (from Google's pull-through mirror of Docker Hub)
+        run: docker pull -q mirror.gcr.io/library/postgres:18 && docker tag mirror.gcr.io/library/postgres:18 postgres:18
+      - name: Build, rules, guards and tests
+        run: scripts/nightly.sh step "$RUNNER_TEMP/report" "base check" tools/check.sh --quick
+      - name: Walkthrough
+        if: ${{ !cancelled() }}
+        # WALK_NODESK: the start app shows its own places as windows (--desk-demo), and the walk wants the pages themselves (tools/walkthrough.cs)
+        run: WALK_NODESK=1 scripts/nightly.sh walk "$RUNNER_TEMP/report" base "$PWD/tools/walkthrough.sh"
+      - name: Flow tests
+        if: ${{ !cancelled() }}
+        run: FLOW_OUT="$RUNNER_TEMP/report/flows" scripts/nightly.sh step "$RUNNER_TEMP/report" "base flows" tools/walkthrough.sh --flows samples/StartApp/flows/*.flow
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: nightly-base
+          path: ${{ runner.temp }}/report
+          retention-days: 5
+
+  pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [finance, JulOS, todo, docker-app]
+        include:
+          - app: JulOS                        # several projects reference the web part; this one is the app
+            project: src/JulOS
+    env:
+      WALK_PROJECT: ${{ matrix.project }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'dev' || github.sha }}
+          fetch-depth: 0
+          path: base
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/${{ matrix.app }}
+          ref: dev
+          path: ${{ matrix.app }}
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: base/global.json
+      - name: PostgreSQL image (from Google's pull-through mirror of Docker Hub)
+        run: docker pull -q mirror.gcr.io/library/postgres:18 && docker tag mirror.gcr.io/library/postgres:18 postgres:18
+      - name: The app with base's head, built
+        run: |
+          base/scripts/nightly.sh step "$RUNNER_TEMP/report" "${{ matrix.app }} build" bash -c \
+            'base/scripts/sync-base.sh "$0" --head --force && cd "$0" && dotnet build *.slnx -clp:ErrorsOnly' "${{ matrix.app }}"
+      - name: Walkthrough
+        if: ${{ !cancelled() }}
+        run: |
+          # an app with an executable dev/demo.sh walks through it (docker-app: a made-up Docker, never the runner's real one, since the walk presses restart and clean up);
+          # a demo.sh without a --walk mode is not walked at all rather than walked against the real thing
+          cd "${{ matrix.app }}"
+          if [ -x dev/demo.sh ]; then
+            if grep -q -- '--walk' dev/demo.sh; then ../base/scripts/nightly.sh walk "$RUNNER_TEMP/report" "${{ matrix.app }}" dev/demo.sh --walk
+            else ../base/scripts/nightly.sh step "$RUNNER_TEMP/report" "${{ matrix.app }} walk NOT CHECKED" bash -c 'echo "dev/demo.sh has no --walk mode yet; not walked against the real Docker"; exit 1'; fi
+          else ../base/scripts/nightly.sh walk "$RUNNER_TEMP/report" "${{ matrix.app }}" "$PWD/base/tools/walkthrough.sh"; fi
+      - name: Flows (only when the app has flows/*.flow)
+        if: ${{ !cancelled() && hashFiles(format('{0}/flows/*.flow', matrix.app)) != '' }}
+        run: |
+          cd "${{ matrix.app }}"
+          # an app names its own way to run them: dev/demo.sh when it has one (docker-app: a made-up Docker and disk, never the runner's real Docker), else base's runner
+          if [ -x dev/demo.sh ]; then run=(dev/demo.sh --flows); else run=(base/tools/walkthrough.sh --flows); fi
+          FLOW_OUT="$RUNNER_TEMP/report/${{ matrix.app }}-flows" ../base/scripts/nightly.sh step "$RUNNER_TEMP/report" "${{ matrix.app }} flows" \
+            "${run[@]}" flows/*.flow
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: nightly-${{ matrix.app }}
+          path: ${{ runner.temp }}/report
+          retention-days: 5
+
+  summary:
+    runs-on: ubuntu-latest
+    needs: [base, pilot]
+    if: ${{ !cancelled() }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'dev' || github.sha }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: nightly-*
+          path: ${{ runner.temp }}/report
+          merge-multiple: true
+      - name: Summary and the one status line
+        run: |
+          code=0
+          scripts/nightly.sh summary "$RUNNER_TEMP/report" "base check" base "base flows" \
+            "finance build" finance "JulOS build" JulOS "todo build" todo "docker-app build" docker-app || code=$?
+          cat "$RUNNER_TEMP/report/summary.md" >>"$GITHUB_STEP_SUMMARY"
+          echo "::notice title=nightly::$(head -n 1 "$RUNNER_TEMP/report/summary.md")"
+          exit "$code"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: nightly-summary
+          path: ${{ runner.temp }}/report/summary.md
+          retention-days: 30

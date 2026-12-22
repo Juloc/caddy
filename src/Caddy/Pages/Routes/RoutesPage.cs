@@ -44,7 +44,9 @@ public sealed class RoutesPage(ReadRoutes read, CountPending count) : Page
     private RouteList _list = new([], null, 0, false, false, 21);
     private string _q = "", _here = "/routes";
     private string? _filter, _after;
-    private string[] _chosen = [];
+    private string[] _chosen = [], _domains = [], _allDomains = [];
+    private string _sort = "host";
+    private bool _down;
     private bool _canWrite;
     private int _pending;
     private List<TableGroup<RouteNode>> _groups = [];
@@ -53,9 +55,9 @@ public sealed class RoutesPage(ReadRoutes read, CountPending count) : Page
     // is something to say; a column that is empty in most rows takes the room of the one that matters.
     internal static readonly Column<RouteNode>[] Columns =
     [
-        new("rt.col.host", static (ref Html h, RouteNode n) => Host(ref h, n)) { Link = static (ref Html h, RouteNode n) => EditLink(ref h, n), Beside = static (ref Html h, RouteNode n) => OpenSite(ref h, n), Wrap = true, KeepWide = true },
-        new("rt.col.health", static (ref Html h, RouteNode n) => Health.Write(ref h, n.Target, h.Context.Now)) { State = true, Wrap = true },
-        new("rt.col.target", static (ref Html h, RouteNode n) => Target(ref h, n)) { Width = ColumnWidth.Medium, OwnLine = true, Wrap = true },
+        new("rt.col.host", static (ref Html h, RouteNode n) => Host(ref h, n)) { Link = static (ref Html h, RouteNode n) => EditLink(ref h, n), Beside = static (ref Html h, RouteNode n) => OpenSite(ref h, n), KeepWide = true, SortKey = "host" },
+        new("rt.col.health", static (ref Html h, RouteNode n) => Health.Write(ref h, n.Target, h.Context.Now)) { State = true, Wrap = true, SortKey = "health" },
+        new("rt.col.target", static (ref Html h, RouteNode n) => Target(ref h, n)) { OwnLine = true, SortKey = "target" },
     ];
 
     public override async ValueTask Load(PageContext c)
@@ -67,11 +69,17 @@ public sealed class RoutesPage(ReadRoutes read, CountPending count) : Page
         _chosen = [.. c.QueryAll("f").Where(f => f is "wait" or "login" or "apps" or "home" or "off" or "down").Distinct()];
         _filter = _chosen.Length == 0 ? null : string.Join(',', _chosen);
         _after = c.Query("after");
+        _domains = [.. c.QueryAll("d").Where(d => d.Length is > 0 and <= 253).Distinct()];
+        (_sort, _down) = TableSort.Parse(c.Query("sort"), c.Query("dir"), ["host", "health", "target"], "host", false);
         _here = c.Here;
         var result = await c.Run(read, new RouteListQuery(_q, _filter, _after));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _list = result.Value;
         _groups = Groups(_list, _canWrite, _here);
+        _allDomains = [.. _groups.Select(g => g.Title).Distinct()];
+        // one domain or several (the filter), and the order of the head of each table block (the owner: sorting by the column heads)
+        if (_domains.Length > 0) _groups = [.. _groups.Where(g => _domains.Contains(g.Title))];
+        if (_sort != "host" || _down) foreach (var g in _groups) if (g.Rows is List<RouteNode> rows) Order(rows, _sort, _down);
     }
 
     /// <summary>The rows of the page, in the order the statement gave them (a domain after a domain, a host after its paths), as the blocks of the table with their trees.</summary>
@@ -121,6 +129,22 @@ public sealed class RoutesPage(ReadRoutes read, CountPending count) : Page
         return top;
     }
 
+    /// <summary>The rows of a block in the order of a column head; the paths and subdomains stay under their host.</summary>
+    private static void Order(IList<RouteNode> rows, string key, bool down)
+    {
+        static string TargetText(RouteNode n) => n.Route is not { } r ? "" : r.UpstreamHost is { } u ? u + ":" + r.UpstreamPort : r.RedirectTarget ?? r.AnswerStatus?.ToString() ?? "";
+        Comparison<RouteNode> by = key switch
+        {
+            "health" => (a, b) => ((int?)a.Target?.State ?? 99).CompareTo((int?)b.Target?.State ?? 99),
+            "target" => (a, b) => string.Compare(TargetText(a), TargetText(b), StringComparison.OrdinalIgnoreCase),
+            _ => (a, b) => string.Compare(a.Label, b.Label, StringComparison.OrdinalIgnoreCase),
+        };
+        var sorted = rows.ToList();
+        sorted.Sort((a, b) => down ? by(b, a) : by(a, b));
+        rows.Clear();
+        foreach (var n in sorted) rows.Add(n);
+    }
+
     // ---------- the cells
 
 
@@ -151,7 +175,7 @@ public sealed class RoutesPage(ReadRoutes read, CountPending count) : Page
     {
         var r = n.Route!;
         var waits = n.Pending && r.Enabled;
-        var runsOut = n.Kind == "host" && n.CertDays is not null;
+        var runsOut = false;     // a certificate that runs out is the certificates page's business, not a note under the name (the owner, 22 Dec)
         if (!waits && !r.Protected && !r.HomeOnly && n.MadeBy is null && !runsOut) return;
         h.Open(Tag.Div);
         new Muted(new Piece((ref Html w) =>
@@ -239,18 +263,20 @@ public sealed class RoutesPage(ReadRoutes read, CountPending count) : Page
 
     // ---------- the page
 
-    private string Address(string? after)
+    private string Address(string? after, bool withSort = true)
     {
         var parts = new List<string>(3);
         if (_q.Length > 0) parts.Add("q=" + Uri.EscapeDataString(_q));
         foreach (var f in _chosen) parts.Add("f=" + f);
+        foreach (var d in _domains) parts.Add("d=" + Uri.EscapeDataString(d));
+        if (withSort && (_sort != "host" || _down)) { parts.Add("sort=" + _sort); parts.Add("dir=" + (_down ? "desc" : "asc")); }
         if (after is not null) parts.Add("after=" + after);
         return parts.Count == 0 ? "/routes" : "/routes?" + string.Join('&', parts);
     }
 
     public override void Define(PageBody page)
     {
-        page.Title("nav.routes").HeadInBarOnly();     // a wide screen draws no heading (the marked place in the menu and the tab say it), a phone keeps the name in its top bar (the owner)
+        page.Title("nav.routes");     // a wide screen draws no heading (the marked place in the menu and the tab say it), a phone keeps the name in its top bar (the owner)
         if (PendingAction.Bar(_canWrite && _list.AnyDomain ? new LinkButton("/routes/new", "route.new", ButtonKind.Primary) { IconName = Ic.Plus } : null, _pending) is { } bar) page.Add(bar);
         page.Add(new Tabs("rt.tabs", new NavLink("/routes", "nav.routes", true), new NavLink("/routes/history", "rt.history")));
         if (!_list.AnyDomain && _q.Length == 0 && _filter is null)
@@ -265,7 +291,7 @@ public sealed class RoutesPage(ReadRoutes read, CountPending count) : Page
         if (_list.HomeOnly > 0 || _chosen.Contains("home")) shows.Add(new("home", "rt.filter.home"));
         if (_list.Down > 0 || _chosen.Contains("down")) shows.Add(new("down", "rt.filter.down"));
         shows.Add(new("off", "route.filter.off"));
-        var head = new FilterBar("rt.search", "/routes", [FilterItem.Multi("f", "route.filter", [.. shows], _chosen)]) { SearchValue = _q, SearchPlaceholderKey = "rt.search" };
+        var head = new FilterBar("rt.search", "/routes", [FilterItem.Multi("d", "rt.filter.domain", [.. _allDomains.Select(d => new Choice(d, "", Text: d))], _domains), FilterItem.Multi("f", "route.filter", [.. shows], _chosen)]) { SearchValue = _q, SearchPlaceholderKey = "rt.search" };
         var filtered = _q.Length > 0 || _filter is not null;
         var here = _here;
         page.Add(new Table<RouteNode>(new TableGroups<RouteNode>(_groups), Columns, "routes.none.title")
@@ -275,6 +301,7 @@ public sealed class RoutesPage(ReadRoutes read, CountPending count) : Page
             Children = static n => n.Kids,
             Key = "routes-3",     // a new key with the new columns: widths a browser kept for the old ones would squeeze the name
             Head = head,
+            Sort = new TableSort(_sort, _down, Address(null, withSort: false)),
             Foot = new Pager(_list.Next is { } next ? Address(next) : null),
             // one "⋯" in every row (and a right click) holds edit and delete (UI-19)
             RowMenu = _canWrite ? RowMenu() : null,

@@ -1,0 +1,4 @@
+<Project>
+  <!-- The package versions stand in build/Packages.props, which an app's copy of the base carries as base/build/Packages.props (one source). -->
+  <Import Project="build/Packages.props" />
+</Project>

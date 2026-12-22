@@ -569,6 +569,7 @@ rt.col.host = Host
 rt.col.target = Target
 rt.filter.wait = Waiting
 rt.filter.login = Sign-in required
+rt.filter.domain = Domain
 rt.mark.login = Sign-in required
 rt.mark.days = {n} d
 rt.mark.expired = expired

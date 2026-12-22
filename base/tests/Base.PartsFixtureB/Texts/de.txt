@@ -1,0 +1,2 @@
+partb.title = Teil B
+partb.greeting = Hallo aus Teil B

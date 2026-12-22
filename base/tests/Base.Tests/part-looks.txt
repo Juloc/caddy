@@ -1,0 +1,8 @@
+# One part, one look (OnePartOneLookTests): rules outside a part's own folder that set a look (shadow, background, border, radius, colour, height, padding, font, custom properties) on the part.
+#  After a cleanup write the lower numbers with PART_LOOKS_WRITE=1.
+switch=4
+badge=2
+field=31
+segmented=6
+pill=1
+chip=25

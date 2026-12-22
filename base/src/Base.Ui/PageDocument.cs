@@ -6,14 +6,14 @@ namespace Base.Ui;
 /// <summary>The parts of an HTML document that every answer of the base shares: the head with the files of the look, the language and the person's light or dark.</summary>
 internal static class PageDocument
 {
-    /// <summary>The always loaded files of the look, in this order: the tokens, the classes of 0.x, the few rules the server's markup needs, and the app's own stylesheet when it has one (COLOR-01: one variable in it).</summary>
+    /// <summary>The always loaded files of the look, in this order: the tokens, the classes of 0.x, the few rules the server's markup needs, the one button, and the app's own stylesheet when it has one (COLOR-01: one variable in it).</summary>
     private static string FontFile(Font font) => font switch
     {
         Font.Manrope => "fonts/ManropeVariable.woff2",
         Font.Plex => "fonts/IBMPlexSansVariable.woff2",
         _ => "fonts/InterTightVariable.woff2",
     };
-    private static readonly string[] Always = ["tokens.css", "kit.css"];
+    private static readonly string[] Always = ["tokens.css", "kit.css", "c/Button.css"];      // the button belongs to the core every page links (layer parts: it wins over the legacy text whatever the order)
 
     /// <summary>
     /// The person's colour as the file name of a stylesheet: six hex digits in lower case, or null (no colour of their own, or a value that is none). Only these six characters ever reach the address.
@@ -98,6 +98,21 @@ internal static class PageDocument
             h.Open(Tag.Script); h.Set(Attr.Type, "module"); h.Set(Attr.Src, assets.Url("pwa.js")); h.Close(Tag.Script);
         }
         h.Close(Tag.Head);
+    }
+
+    /// <summary>The name of the header that lists the stylesheets of the parts an answer holds (addresses, comma separated).</summary>
+    public const string StylesHeader = "X-Base-Styles";
+
+    /// <summary>
+    /// A part that arrives after the page (a deferred part, a swap, a stream, a dialog fetched by script) brings its stylesheets: the answer names them in this header, and the script of the part waits for them before it
+    /// shows the part (<c>styled()</c> in dom.js), so nothing ever appears without its look. A file the page has linked is not linked twice (the script looks), a page that holds the part itself links it in its head.
+    /// </summary>
+    public static void WriteStylesHeader(HttpResponse response, Assets assets, PageUses uses)
+    {
+        string? list = null;
+        foreach (var file in uses.Files)
+            if (IsStyle(file) && assets.Has(file)) list = list is null ? assets.Url(file) : list + "," + assets.Url(file);
+        if (list is not null) response.Headers[StylesHeader] = list;
     }
 
     private static bool IsStyle(string file) => file.EndsWith(".css", StringComparison.Ordinal);

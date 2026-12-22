@@ -1,0 +1,14 @@
+# The baseline of known hard faults (scripts/nightly.sh says how a line reads). Taken from the trial run of 16 Dec. This list only shrinks.
+# baseline of the night, 18 Dec: docker-app joined as a pilot with its faults of its first night (scripts/nightly.sh looks for this line: what its commit did not have is red)
+# app|kind|page@view ...|why it is here
+
+# base
+
+# finance
+finance|the layout jumped while loading|budgets-00000000-0000-7000-8000-000000000a01@tablet budgets-00000000-0000-7000-8000-000000000a01@tablet-dark|the budgets page jumps at tablet width (0.065); for the finance chat
+
+# JulOS
+
+# docker-app (its first night as a pilot, 18 Dec; seen once the bell and pill checks reached the page itself)
+docker-app|behaviour 'the pill of a phone holds every place, swipes sideways and shows the current pl|-|its ten places do not scroll sideways in the pill; for docker-app to fix
+docker-app|the page is wider than its window|containers@phone containers@phone-dark containers@phone-noscript|the containers page is wider than a phone; for docker-app to fix

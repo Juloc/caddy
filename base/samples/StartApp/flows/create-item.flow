@@ -1,0 +1,8 @@
+# A new entry shows up in the list.
+open /
+press New entry
+fill Title = Milk ${run}
+press Add
+expect url /
+expect text Entry added.
+expect text Milk ${run}

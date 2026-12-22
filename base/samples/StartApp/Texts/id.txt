@@ -1,0 +1,7 @@
+# Indonesian, used only when an app lists "id" in BaseAppOptions.Languages (the start app does not; the tests do, decision 563). Only the few texts of the start app that have a sure translation (decision 563). Every other text reads as English; the base's own pages too.
+nav.items = Daftar
+items.col.title = Judul
+items.col.note = Catatan
+items.col.done = Selesai
+items.state.done = Selesai
+settings.list = Daftar

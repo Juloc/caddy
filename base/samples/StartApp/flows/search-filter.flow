@@ -1,0 +1,26 @@
+# Two entries, one ticked off: the search and the chip "Only open" show the right one.
+open /items/new
+fill Title = Alpha ${run}
+press Add
+open /items/new
+fill Title = Beta ${run}
+press Add
+press Beta ${run}
+press More | Menu
+press Mark as done
+# #list-bar-search opens the search field on a phone, where it hides behind the icon; on a wide screen it is always there
+open /#list-bar-search
+expect text Alpha ${run}
+expect text Beta ${run}
+fill Search the list = Alpha ${run}
+press key Enter
+expect text Alpha ${run}
+expect no text Beta ${run}
+fill Search the list = Beta ${run}
+press key Enter
+expect text Beta ${run}
+expect no text Alpha ${run}
+open /
+press * Open
+expect text Alpha ${run}
+expect no text Beta ${run}

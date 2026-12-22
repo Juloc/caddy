@@ -444,7 +444,7 @@ public static class BaseApp
         app.MapServiceEndpoints();      // the JSON door of a service that something other than a page calls ([ServiceEndpoint]); every address is on the list a test compares (RawDoors, ServiceEndpoints.Declared)
         var assets = app.Services.GetRequiredService<Assets>();
         var glyph = app.Services.GetRequiredService<DoorBrand>().Markup;
-        app.MapPwa(info, options, new Pwa.PagesParts(() => Pwa.PagesWorker(info, assets.BuildId), () => Pwa.PagesOfflineHtml(options, assets.BuildId, glyph)), glyph);
+        app.MapPwa(info, options, new Pwa.PagesParts(() => Pwa.PagesWorker(info, assets), () => Pwa.PagesOfflineHtml(options, assets, glyph)), glyph);
     }
 }
 

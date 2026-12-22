@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/{{NS}}/{{NS}}.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/{{NS}}.Tests/{{NS}}.Tests.csproj" />
+  </Folder>
+  <Folder Name="/base/">
+<!--BASE_PROJECTS-->
+  </Folder>
+</Solution>

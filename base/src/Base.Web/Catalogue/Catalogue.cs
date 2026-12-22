@@ -16,8 +16,21 @@ internal sealed class ExampleAttribute(string group, string title, string note, 
     /// <summary>The demo gets the whole width and the code stands under it: a part that is laid out by the width of its own panel (a table) must show its wide layout (decision 432).</summary>
     public bool Wide { get; set; }
 
+    /// <summary>The files (<c>c/&lt;Name&gt;.css</c>) of a part the example writes as plain markup, so no component of its own names them: the page of the example links them.</summary>
+    public string[] Files { get; set; } = [];
+
     /// <summary>The id of the example, which never changes (it is in <c>catalogue-ids.txt</c>). Left out, it is the slug of the title; a title that changes then needs <c>Id = "&lt;old id&gt;"</c>.</summary>
     public string? Id { get; set; }
+}
+
+/// <summary>Names the files of a part (<c>c/&lt;Name&gt;.css</c>) around the markup of an example that no component of its own writes, so the page of the example links them like those of any part.</summary>
+internal sealed class WithFiles(IComponent inner, params string[] files) : IComponent
+{
+    public void Write(ref Html h)
+    {
+        foreach (var file in files) h.Use(file);
+        inner.Write(ref h);
+    }
 }
 
 /// <summary>
@@ -94,7 +107,7 @@ internal static class Catalogue
             .OrderBy(x => Array.IndexOf(Groups, x.Attr!.Group) is var g && g >= 0 ? g : throw new InvalidOperationException($"The group '{x.Attr.Group}' is not in the list of groups."))
             .ThenBy(x => x.Method.MetadataToken)
             .Select(x => new Entry(x.Attr!.Group, x.Attr.Id ?? Slug(x.Attr.Title), x.Attr.Title, x.Attr.Note, x.Attr.Covers,
-                () => (IComponent)x.Method.Invoke(null, null)!, CodeOf(source, x.Method.Name), x.Attr.Wide))
+                () => x.Attr.Files.Length == 0 ? (IComponent)x.Method.Invoke(null, null)! : new WithFiles((IComponent)x.Method.Invoke(null, null)!, x.Attr.Files), CodeOf(source, x.Method.Name), x.Attr.Wide))
             .ToArray();
         var twice = found.GroupBy(e => e.Id).FirstOrDefault(g => g.Count() > 1);
         return twice is null ? found : throw new InvalidOperationException($"Two examples have the title '{twice.First().Title}'.");

@@ -14,7 +14,7 @@
 //     new state tag, into the cells of that row (data-id) and column (data-live), in the wide cell and in the phone row's second line. Nothing else changes: ticks, search, sort, open groups and the scroll stay.
 //     The event "rows" (the 16-hex mark of the whole list, decision 838) is compared with data-rows of the hidden notice .t-changed: another mark shows it, the same mark hides it. No id travels; rows are never added or removed here.
 // The words (the count, "Done", the labels) come from data- attributes written by the server.
-import { h, icon, word, fragment } from './dom.js';
+import { h, icon, word, fragment, styled } from './dom.js';
 import { openMenuAt } from './menu-at.js';
 import { subscribe } from './stream.js';
 
@@ -257,6 +257,7 @@ class BTable extends HTMLElement {
     try {
       const answer = await fetch(url, { credentials: 'same-origin', headers: { 'X-Base-Part': '1', Accept: 'text/html' }, signal: AbortSignal.any([control.signal, AbortSignal.timeout(15000)]) });
       if (!answer.ok) throw new Error('status ' + answer.status);
+      await styled(answer);
       const markup = await answer.text();
       if (this.#run !== control) return;
       this.#run = null;

@@ -28,15 +28,14 @@ public sealed class StatisticsPage(ReadStatsHosts hosts) : Page
 
     public override void Define(PageBody page)
     {
-        page.Title("nav.stats").HeadInBarOnly().Layout("stack l");
+        page.Title("nav.stats").Layout("stack l fill");
         page.Add(new StatsFilters(_p, _hosts));
-        // a computer: the numbers and the chart at the left, the list beside them (the owner: "am PC nebeneinander"); a phone: one under the other
+        // the tiles and a small chart stay at the top; the list below is as high as the room left and scrolls in itself (the owner, 22 Dec)
         // the choice of the list stands in the page itself with an address to jump to, so another list opens where the person is and not at the top
-        page.Add(new PanelRow(
-            (5, new Deferred(_p.Href("/statistics/view"), 560, 640) { Uses = ["c/Chart.js"] }),
-            (4, new PageSection("list", null, null,
-                new Tabs("stats.lists", [.. StatsParams.Lists.Select(l => new NavLink(_p.Href(list: l) + "#list", "stats." + l, l == _p.List))]),
-                new Deferred(_p.Href("/statistics/list"), 1000, 1200)))));
+        page.Add(new Deferred(_p.Href("/statistics/view"), 240, 560) { Uses = ["c/Chart.js"] });
+        page.Add(new PageSection("list", null, null,
+            new Tabs("stats.lists", [.. StatsParams.Lists.Select(l => new NavLink(_p.Href(list: l) + "#list", "stats." + l, l == _p.List))]),
+            new Deferred(_p.Href("/statistics/list"), 400, 1200)));
     }
 }
 

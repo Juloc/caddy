@@ -18,7 +18,7 @@
 .tick-cell:not(:has(.tick-sub)) .tick-main { padding-top: 0; }
 /* a mouse on a wide table: one dense line, the table's other columns say what the meta line says */
 @media not (pointer: coarse) {
-  @container t-table (min-width: 640px) {
+  @container t-table (min-width: 800px) {
     .tick-cell.compact { align-items: center; }
     .tick-cell.compact .tick-main { padding-top: 0; overflow: hidden; }
     .tick-cell.compact .tick-title { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

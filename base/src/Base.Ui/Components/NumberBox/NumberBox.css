@@ -22,3 +22,16 @@
   .panel-row-item.w5 { flex-grow: 5; }
   .panel-row-item.w6 { flex-grow: 6; }
 }
+/* tiles with a tone (NumberBox.Tone): the colour says at a glance whether a number is good (ok), worth a look (warn) or bad (danger); info and accent only tell tiles apart. The icon stands in a round badge of the same colour. */
+.trio.many > .tone { position: relative; display: grid; grid-template-columns: 1fr auto; align-content: start; column-gap: var(--s2); padding: var(--s3); border-radius: var(--r-l); --tile-tone: var(--cat-6); background: color-mix(in oklab, var(--tile-tone) 13%, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--tile-tone) 22%, transparent); }
+.trio.many > .tone > :not(.number-icon) { grid-column: 1; }
+.trio.many > .tone > .number-icon { grid-column: 2; grid-row: 1 / span 3; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--r-full); background: var(--tile-tone); color: var(--surface); }
+.trio.many > .tone > .number-icon .icon { width: 18px; height: 18px; }
+.trio.many > .tone > b { color: color-mix(in oklab, var(--tile-tone) 70%, var(--text)); }
+.trio.many > .tone > .number-sub { color: color-mix(in oklab, var(--tile-tone) 55%, var(--text-2)); font-weight: 500; }
+.trio.many > .tone.ok { --tile-tone: var(--ok); }
+.trio.many > .tone.warn { --tile-tone: var(--amber); }
+.trio.many > .tone.danger { --tile-tone: var(--danger); }
+.trio.many > .tone.info { --tile-tone: var(--info); }
+.trio.many > .tone.accent { --tile-tone: var(--cat-6); }
+@media (min-width: 900px) { .trio.many:has(> .tone) { grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: var(--s3); } }

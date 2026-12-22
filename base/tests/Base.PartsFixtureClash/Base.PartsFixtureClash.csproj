@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- an assembly that clashes with the first on purpose, for the tests of BaseAppOptions.PartAssemblies (decision 791): one page, its texts, one file -->
+  <PropertyGroup>
+    <AssemblyName>Base.PartsFixtureClash</AssemblyName><IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Texts\*.txt" LogicalName="texts/%(Filename)%(Extension)" WithCulture="false" />
+    <EmbeddedResource Include="Assets\*.css" LogicalName="assets/%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Base.Ui\Base.Ui.csproj" />
+  </ItemGroup>
+</Project>

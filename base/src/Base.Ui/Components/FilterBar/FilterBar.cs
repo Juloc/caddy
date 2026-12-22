@@ -90,9 +90,6 @@ public sealed class FilterBar(string labelKey, string path, FilterItem[] filters
     internal string Path => path;
     internal FilterItem[] Filters => filters;
 
-    /// <summary>False: a bar of filters alone, for a page of numbers that has nothing to search.</summary>
-    public bool HasSearch { get; init; } = true;
-
     public string SearchName { get; init; } = "q";
     public string SearchValue { get; init; } = "";
     public string? SearchPlaceholderKey { get; init; }
@@ -160,7 +157,7 @@ public sealed class FilterBar(string labelKey, string path, FilterItem[] filters
     {
         h.Use("c/FilterBar.js");
         h.Open(Tag.Div); h.Class("fbar"u8);
-        Form.Begin(ref h, path, filters.Length <= 2 ? "fb-form few" : "fb-form", get: true);     // one or two filters fit beside the search on a much narrower bar
+        Form.Begin(ref h, path, "fb-form", get: true);
         h.Set(Attr.Role, "search"); h.AttrT(Attr.AriaLabel, labelKey);
         foreach (var (n, v) in Keep) Hidden(ref h, n, v);
         OpenRow(ref h);
@@ -174,7 +171,7 @@ public sealed class FilterBar(string labelKey, string path, FilterItem[] filters
     private void OpenButton(ref Html h, string href)
     {
         var n = ActiveCount();
-        h.Open(Tag.A); h.Class("btn"u8); h.Class("fb-open"u8); h.Set(Attr.Href, href);
+        h.Open(Tag.A); h.Class("btn"u8); h.Class("field-h"u8); h.Class("fb-open"u8); h.Set(Attr.Href, href);
         Icon.Write(ref h, Ic.Sliders);
         h.Open(Tag.Span); h.T("filterbar.title"); h.Close(Tag.Span);
         if (n > 0) { h.Open(Tag.Span); h.Class("list-bar-count"u8); h.Number(n); h.Close(Tag.Span); }
@@ -185,19 +182,15 @@ public sealed class FilterBar(string labelKey, string path, FilterItem[] filters
     private void OpenRow(ref Html h)
     {
         h.Open(Tag.Div); h.Class("fb-row"u8); h.Set(Attr.Role, "group"); h.AttrT(Attr.AriaLabel, "filterbar.title");
-        if (HasSearch)
-        {
-            h.Open(Tag.Div); h.Class("fb-search"u8);
-            Toolbar.WriteSearch(ref h, SearchName, SearchValue, SearchPlaceholderKey, SearchLabelKey);
-            if (SearchValue.Length > 0) Clear(ref h, Address(noSearch: true), SearchLabelKey);
-            h.Close(Tag.Div);
-        }
-        if (filters.Length == 0) { h.Close(Tag.Div); return; }     // only a search: Enter sends it, nothing to open or to apply
+        h.Open(Tag.Div); h.Class("fb-search"u8);
+        Toolbar.WriteSearch(ref h, SearchName, SearchValue, SearchPlaceholderKey, SearchLabelKey);
+        if (SearchValue.Length > 0) Clear(ref h, Address(noSearch: true), SearchLabelKey);
+        h.Close(Tag.Div);
         OpenButton(ref h, "#" + SheetId);
         h.Open(Tag.Div); h.Class("fb-filters"u8);
         foreach (var f in filters) Control(ref h, f, "fb-", inside: true);
         h.Open(Tag.Div); h.Class("fb-actions"u8);
-        Button.Primary("filterbar.apply").Write(ref h);
+        new Button("filterbar.apply", ButtonKind.Primary) { Size = ButtonSize.FieldHigh }.Write(ref h);
         h.Close(Tag.Div);
         h.Close(Tag.Div);
         h.Close(Tag.Div);
@@ -220,7 +213,7 @@ public sealed class FilterBar(string labelKey, string path, FilterItem[] filters
         switch (f.Kind)
         {
             case FilterKind.Select:
-                new FormSelect(f.Name, f.LabelKey, FormState.Empty, f.Choices, f.Value.Length > 0 ? f.Value : f.Neutral) { Dropdown = true, Search = f.Choices.Length >= SearchFrom, Id = prefix + f.Name, LabelInside = inside }.Write(ref h);
+                new FormSelect(f.Name, f.LabelKey, FormState.Empty, f.Choices, f.Value.Length > 0 ? f.Value : f.Neutral) { Dropdown = true, Id = prefix + f.Name, LabelInside = inside }.Write(ref h);
                 break;
             case FilterKind.Range:
                 // ONE field with ONE calendar (DateRange): "Due" above "[any]"; it writes the two names of the address (due_from, due_to) as ISO days; without script two date fields
@@ -250,7 +243,7 @@ public sealed class FilterBar(string labelKey, string path, FilterItem[] filters
             if (bar.SearchValue.Length > 0) Hidden(ref h, bar.SearchName, bar.SearchValue);
             foreach (var f in bar.Filters) bar.Control(ref h, f, prefix);
             h.Open(Tag.Div); h.Class("fb-actions"u8);
-            Button.Primary("filterbar.apply").Write(ref h);
+            new Button("filterbar.apply", ButtonKind.Primary) { Size = ButtonSize.FieldHigh }.Write(ref h);
             h.Close(Tag.Div);
             h.Close(Tag.Form);
         }

@@ -87,7 +87,7 @@ public sealed class CertificatesPage(ReadAllCertificates read, CheckCertificates
 
     public override void Define(PageBody page)
     {
-        page.Title("nav.domains").HeadInBarOnly();
+        page.Title("nav.domains");
         // the one action of the page: a button with its words in the page's bar, sent by the form at the end
         if (PendingAction.Bar(_canCheck ? new Button("cert.check", ButtonKind.Primary) { FormId = "check-form", IconName = Ic.Refresh } : null, _pending) is { } bar) page.Add(bar);
         page.Add(new Tabs("dm.tabs", new NavLink("/domains", "nav.domains"), new NavLink("/certificates", "cert.title", true)));

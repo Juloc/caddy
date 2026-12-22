@@ -22,7 +22,7 @@ internal sealed class StatsFilters(StatsParams p, IReadOnlyList<string> hosts) :
             FilterItem.Select("host", "stats.host", [.. names], p.Host ?? ""),
             FilterItem.Toggle("own", "stats.count_own", p.ShowOwn),
             FilterItem.Toggle("hideblocked", "stats.hide_blocked", p.HideBlocked),
-        ]) { HasSearch = false, Keep = p.List == StatsParams.Hosts ? [] : [("list", p.List)] }.Write(ref h);
+        ]) { Keep = p.List == StatsParams.Hosts ? [] : [("list", p.List)] }.Write(ref h);
     }
 }
 
@@ -46,12 +46,13 @@ internal sealed class StatsViewBody(StatsView v, ReaderLine? reader, StatsParams
         // tiles in colours (the owner): green, amber or red say at once whether errors and answer time are good; the amount and the data are blue and violet, they are neither good nor bad
         var errorTone = t.Requests == 0 ? "ok" : t.ErrorRate < 0.02 ? "ok" : t.ErrorRate < 0.05 ? "warn" : "danger";
         var speedTone = t.P95Ms switch { null => "info", <= 500 => "ok", <= 1500 => "warn", _ => "danger" };
-        new NumberStrip("stats.title",
+        var strip = new NumberStrip("stats.title",
             new NumberBox("activity", Number(x, t.Requests), "stats.requests") { Tone = "info", Sub = Against(x, StatChange.Of(t.Requests, before?.Requests)) },
             new NumberBox("alert", Share(x, t.ErrorRate), "stats.errors_long") { Tone = errorTone, Sub = Name(x, "stats.verdict.errors." + errorTone) },
             new NumberBox("clock", t.P95Ms is { } ms ? Number(x, ms) + " ms" : "–", "stats.speed") { Tone = speedTone, Sub = t.P95Ms is null ? null : Name(x, "stats.verdict.speed." + speedTone) },
-            new NumberBox("download", Bytes(x, t.Bytes), "stats.traffic_long") { Tone = "accent", Sub = Against(x, StatChange.Of(t.Bytes, before?.Bytes)) }) { Many = true }.Write(ref h);
-        Chart(ref h);
+            new NumberBox("download", Bytes(x, t.Bytes), "stats.traffic_long") { Tone = "accent", Sub = Against(x, StatChange.Of(t.Bytes, before?.Bytes)) }) { Many = true };
+        // tiles and a small chart side by side at the top, the list below takes the rest of the screen (the owner, 22 Dec)
+        new PanelRow((2, strip), (3, new Piece((ref Html w) => Chart(ref w)))).Write(ref h);
         h.Close(Tag.Div);
     }
 
@@ -88,7 +89,7 @@ internal sealed class StatsViewBody(StatsView v, ReaderLine? reader, StatsParams
             var s = v.Series[i];
             points[i] = new ChartPoint(StatsSpan.Label(v.Period, s.At, texts), [Math.Max(0, s.Requests - s.S3 - s.S4 - s.S5 - s.Blocked), s.S3, s.S4, s.S5, s.Blocked], StatsSpan.Title(v.Period, s.At, texts));
         }
-        new Chart("st-chart", series, points) { TitleKey = v.Granularity == "day" ? "stats.per_day" : "stats.per_hour", Height = 260 }.Write(ref h);
+        new Chart("st-chart", series, points) { TitleKey = v.Granularity == "day" ? "stats.per_day" : "stats.per_hour", Height = 100 }.Write(ref h);
     }
 
     internal static string Name(TextSet texts, string key) => System.Text.Encoding.UTF8.GetString(texts.Get(key));

@@ -1,0 +1,14 @@
+# The settings and the administration are each a list (a phone) or a swapped side menu (a wide screen): an area opens, "Back" leaves it (decision 859).
+open /overview
+open /settings
+expect text Light or dark
+press Appearance Light or dark, colour, language
+expect url /settings/appearance
+press Back
+expect url /*
+open /administration
+expect text Who may use the app
+press People Who may use the app, invitations, roles
+expect url /people
+press Back
+expect url /*

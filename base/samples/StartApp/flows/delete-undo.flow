@@ -1,0 +1,16 @@
+# An entry is deleted from its page, the toast says so, Undo brings it back (on the list and on its page).
+open /items/new
+fill Title = Trash ${run}
+press Add
+press Trash ${run}
+# the page actions: a key on a wide screen holds the main one, the rest is behind the dots ("More"; on a phone "Menu")
+press More | Menu
+press Delete
+expect url /
+expect text Entry “Trash ${run}” deleted
+press Undo
+expect url /
+expect text Trash ${run}
+press Trash ${run}
+expect url /items/*
+expect text Trash ${run}

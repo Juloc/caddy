@@ -27,7 +27,7 @@ public sealed class StatisticsLogPage(ReadProxyLog read) : Page
 
     public override void Define(PageBody page)
     {
-        page.Title("nav.log").HeadInBarOnly().Layout("stack l");     // a page of its own in the menu (the owner)
+        page.Title("nav.log").Layout("stack l");     // a page of its own in the menu (the owner)
         page.Add(new Chips("st.log.chips",
             new Chip(Href("all"), "st.log.all", _cat == "all"),
             new Chip(Href("errors"), "st.log.errors", _cat == "errors"),

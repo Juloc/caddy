@@ -310,23 +310,6 @@ internal static class ShellFrame
         return null;
     }
 
-    private static void Initial(ref Html h, string name, IReadOnlyList<ActivityView>? running = null)
-    {
-        h.Open(Tag.Span); h.Class("avatar"u8);
-        var len = name.Length == 0 ? 0 : StringInfo.GetNextTextElementLength(name);
-        h.Text(name.AsSpan(0, len));
-        if (running is { Count: > 0 }) ActivityRing.Write(ref h, running);       // the ring of a running app (decision 775); nothing is written when nothing runs
-        h.Close(Tag.Span);
-    }
-
-    /// <summary>The name of a person button: "Account", and with something running "Account: Update Calendar, 40 %" (also as its tooltip).</summary>
-    private static void AccountName(ref Html h, IReadOnlyList<ActivityView> running, string key = "shell.account")
-    {
-        if (running.Count == 0) { h.AttrT(Attr.AriaLabel, key); return; }
-        var name = ActivityRing.Name(ref h, key, running);
-        h.Set(Attr.AriaLabel, name); h.Set(Attr.Title, name); h.Set(Attr.Data("idle-name"), ActivityRing.Plain(ref h, key));
-    }
-
     private static void Brand(ref Html h, ShellInfo info, string home, ReadOnlySpan<byte> cls)
     {
         h.Open(Tag.A); h.Class(cls); h.Set(Attr.Href, home);
@@ -480,7 +463,7 @@ internal static class ShellFrame
             if (HasAdmin(info, scope)) AdminItem(ref h, inAdmin);
             for (var i = 0; i < info.Places.Count; i++)
                 if (info.Places[i].Foot && !info.Places[i].MenuOnly && Visible(scope, info.Places[i])) NavItem(ref h, info.Places[i], i == current && !inAdmin, BadgeOf(badges, info.Places[i], info, caller));
-            PersonButton(ref h, caller, ActivityRing.Of(info, caller), "side-person"u8, withName: true);
+            Profile.Row(ref h, caller.Name, ProfileState.Of(info, caller), Fits(path, Bell.Address));
             h.Close(Tag.Nav);
         }
         if (!top && !inDesk) h.Close(Tag.Aside);
@@ -497,6 +480,7 @@ internal static class ShellFrame
     /// </summary>
     private static void Head(ref Html h, ShellInfo info, RequestScope scope, Caller caller, string path, string? back, string? titleKey, string? titleText, string home, IComponent? slot, MenuItem[]? headMenu = null, PageActions? acts = null, Toolbar? toolbar = null)
     {
+        h.Use("c/TopBar.css");
         h.Open(Tag.Header); h.Class("shell-head"u8); if (back is not null) h.Class("has-back"u8);
         if (back is not null) new LinkButton(back, "common.back", ButtonKind.Quiet) { IconName = Ic.Left, IconOnly = true }.Write(ref h);
         Brand(ref h, info, home, "head-brand"u8);
@@ -505,23 +489,11 @@ internal static class ShellFrame
         if (slot is not null) { h.Open(Tag.Div); h.Class("top-slot"u8); slot.Write(ref h); h.Close(Tag.Div); }
         SearchLink(ref h);
         FilterLinks(ref h, toolbar);
-        acts?.WriteButtons(ref h, PageMoreHead, "top-acts");
-        HeadMore(ref h, info, scope, caller, headMenu, acts, full: false);
-        var running = ActivityRing.Of(info, caller);
-        PersonButton(ref h, caller, running);
+        acts?.WriteButtons(ref h, PageMoreHead, "top-acts", round: true);
+        HeadMore(ref h, info, headMenu, acts);
+        Profile.PhoneAvatar(ref h, caller.Name, ProfileState.Of(info, caller), Fits(path, Bell.Address));
         acts?.WriteSelection(ref h, SelMoreHead);
-        FootMenu(ref h, info, scope, caller, path, Fits(path, PersonHref(info, scope)), running);
         h.Close(Tag.Header);
-    }
-
-    /// <summary>The avatar of the person with the count of the notifications on it; it opens the person menu (written once, in the head). A phone shows the one in the head, a wide screen the row at the foot of the side list (avatar, name, count).</summary>
-    private static void PersonButton(ref Html h, Caller caller, IReadOnlyList<ActivityView> running, ReadOnlySpan<byte> cls = default, bool withName = false)
-    {
-        h.Open(Tag.Button); h.Class("person-button"u8); if (!cls.IsEmpty) h.Class(cls); h.Set(Attr.Type, "button"); h.Set(Attr.PopoverTarget, FootMenuId); h.Set(Attr.AriaHasPopup, "menu"); AccountName(ref h, running);
-        Initial(ref h, caller.Name, running);
-        if (withName) { h.Open(Tag.Span); h.Class("side-person-name"u8); h.Text(caller.Name); h.Close(Tag.Span); }
-        Bell.Count(ref h, caller.Unread);
-        h.Close(Tag.Button);
     }
 
     /// <summary>The page's search as an icon in the top bar (a phone, decision 748): written on every page, drawn only where the page has a search (<c>.list-bar-search</c>, the stylesheet asks with :has); it opens the field (:target, no script).</summary>
@@ -550,64 +522,29 @@ internal static class ShellFrame
     internal const string PageMoreHead = "page-more-head", PageMorePage = "page-more-page", SelMoreHead = "sel-more-head";
 
     /// <summary>
-    /// The calm phone bar (decision of 2026-12-11): below 900 px the head keeps the way back, ONE title, the page's slot and this "⋮"; the bell, the gear and the person stand in its popover (it opens without script).
-    /// A small dot on the button tells that something is unread. A wide screen hides button and menu: it keeps its own bell, gear and person.
+    /// The "⋮" of the bar: the page's other actions (and the app's AI), drawn only when there are some. The person is not here: the profile is ONE link (the avatar, <see cref="Profile"/>), the settings and the administration are places
+    /// of the bottom bar and the side list, and the sign-out and the look are in the settings (owner, 21 Dec).
     /// </summary>
-    private static void HeadMore(ref Html h, ShellInfo info, RequestScope scope, Caller caller, MenuItem[]? pageItems = null, PageActions? acts = null, bool full = true)
+    private static void HeadMore(ref Html h, ShellInfo info, MenuItem[]? pageItems = null, PageActions? acts = null)
     {
-        // the menu frame's bar (look 3D): the person has its own button and menu, so the "⋮" holds only the page's actions and is drawn only when there are some
-        if (!full && acts is not { HasRest: true } && pageItems is null && info.AiPath is null) return;
-        var running = ActivityRing.Of(info, caller);
+        if (acts is not { HasRest: true } && pageItems is null && info.AiPath is null) return;
         h.Open(Tag.Button); h.Class("btn"u8); h.Class("ghost"u8); h.Class("icon-only"u8); h.Class("head-more"u8); h.Set(Attr.Type, "button");
         h.Set(Attr.PopoverTarget, HeadMoreId); h.Set(Attr.AriaHasPopup, "menu");
-        if (!full || running.Count == 0) { h.AttrT(Attr.AriaLabel, "shell.head_more"); h.AttrT(Attr.Title, "shell.head_more"); } else AccountName(ref h, running, "shell.head_more");
+        h.AttrT(Attr.AriaLabel, "shell.head_more"); h.AttrT(Attr.Title, "shell.head_more");
         Icon.Write(ref h, Ic.More);
-        if (full && running.Count > 0) ActivityRing.Write(ref h, running);       // a phone's person stands in this menu: the ring is on its button (decision 775)
-        if (full && caller.Unread > 0) { h.Open(Tag.Span); h.Class("head-dot"u8); h.Open(Tag.Span); h.Class("sr-only"u8); h.T("notif.unread"); h.Close(Tag.Span); h.Close(Tag.Span); }
         h.Close(Tag.Button);
         h.Open(Tag.Div); h.Class("menu"u8); h.Class("head-more-menu"u8); h.Set(Attr.Id, HeadMoreId); h.Set(Attr.Popover, ""); h.Set(Attr.Role, "menu");
-        if (full) ActivityRing.Lines(ref h, running);
-        // the page's other actions come first (a phone: the top bar's "⋮"), then its own lines (decision 523), then a line, then the bell, the settings and the account
-        if (acts is { HasRest: true }) { acts.WriteRest(ref h); if (full) { h.Open(Tag.Div); h.Class("menu-sep"u8); h.Set(Attr.Role, "separator"); h.Close(Tag.Div); } }
-        if (pageItems is not null) { Menu.Lines(ref h, pageItems); if (full) { h.Open(Tag.Div); h.Class("menu-sep"u8); h.Set(Attr.Role, "separator"); h.Close(Tag.Div); } }
-        if (!full)
+        // the page's other actions come first, then its own lines (decision 523)
+        if (acts is { HasRest: true }) acts.WriteRest(ref h);
+        if (pageItems is not null) Menu.Lines(ref h, pageItems);
+        // the AI of the app is a line of this menu, not a button of the bar (owner, 18 Dec)
+        if (info.AiPath is { } ai)
         {
-            // the AI of the app is a line of this menu, not a button of the bar (owner, 18 Dec)
-            if (info.AiPath is { } ai)
-            {
-                h.Open(Tag.A); h.Class("menu-item"u8); h.Class("top-ai"u8); h.Set(Attr.Href, ai); h.Set(Attr.Role, "menuitem");
-                Icon.Write(ref h, Ic.Spark);
-                h.Open(Tag.Span); h.Class("grow"u8); h.T("shell.ask_ai"); h.Close(Tag.Span);
-                h.Close(Tag.A);
-            }
-            h.Close(Tag.Div); return;
-        }
-        h.Open(Tag.A); h.Class("menu-item"u8); h.Set(Attr.Href, Bell.Address); h.Set(Attr.Role, "menuitem");
-        Icon.Write(ref h, Ic.Bell);
-        h.Open(Tag.Span); h.Class("grow"u8); h.T("notif.bell"); h.Close(Tag.Span);
-        Bell.Count(ref h, caller.Unread);
-        h.Close(Tag.A);
-        foreach (var p in info.Places)
-        {
-            if (!p.Foot || p.MenuOnly || p.IsArea || !Visible(scope, p)) continue;
-            h.Open(Tag.A); h.Class("menu-item"u8); h.Set(Attr.Href, p.Path); h.Set(Attr.Role, "menuitem");
-            Icon.Write(ref h, p.Icon);
-            h.Open(Tag.Span); h.Class("grow"u8); h.T(p.TextKey); h.Close(Tag.Span);
+            h.Open(Tag.A); h.Class("menu-item"u8); h.Class("top-ai"u8); h.Set(Attr.Href, ai); h.Set(Attr.Role, "menuitem");
+            Icon.Write(ref h, Ic.Spark);
+            h.Open(Tag.Span); h.Class("grow"u8); h.T("shell.ask_ai"); h.Close(Tag.Span);
             h.Close(Tag.A);
-            break;
         }
-        if (HasAdmin(info, scope)) AdminLine(ref h, false, default);
-        h.Open(Tag.A); h.Class("menu-item"u8); h.Set(Attr.Href, PersonHref(info, scope)); h.Set(Attr.Role, "menuitem");
-        Initial(ref h, caller.Name, running);
-        h.Open(Tag.Span); h.Class("grow"u8); h.Text(caller.Name); h.Open(Tag.Span); h.Class("sr-only"u8); h.Text(" ("); h.T("shell.account"); h.Text(")"); h.Close(Tag.Span); h.Close(Tag.Span);
-        h.Close(Tag.A);
-        // a phone has no person menu: "Sign out" is the last line here (a form, so it works without script; decision 477)
-        Form.Begin(ref h, "/sign-out", "");
-        h.Open(Tag.Button); h.Class("menu-item"u8); h.Set(Attr.Type, "submit"); h.Set(Attr.Role, "menuitem");
-        Icon.Write(ref h, Ic.Logout);
-        h.Open(Tag.Span); h.Class("grow"u8); h.T("shell.sign_out"); h.Close(Tag.Span);
-        h.Close(Tag.Button);
-        h.Close(Tag.Form);
         h.Close(Tag.Div);
     }
 
@@ -626,6 +563,7 @@ internal static class ShellFrame
 
     private static void TopBar(ref Html h, ShellInfo info, RequestScope scope, Caller caller, string path, string? back, string? titleKey, string? titleText, string home, bool settings, IComponent? slot, MenuItem[]? headMenu = null, PageActions? acts = null, Toolbar? toolbar = null)
     {
+        h.Use("c/TopBar.css");
         h.Open(Tag.Header); h.Class("shell-head"u8); h.Class("top-bar"u8); if (back is not null) h.Class("has-back"u8);
         if (back is not null) new LinkButton(back, "common.back", ButtonKind.Quiet) { IconName = Ic.Left, IconOnly = true }.Write(ref h);
         Brand(ref h, info, home, "head-brand"u8);
@@ -634,7 +572,6 @@ internal static class ShellFrame
         SearchLink(ref h);
         FilterLinks(ref h, toolbar);
         acts?.WriteButtons(ref h, PageMoreHead, "top-acts");
-        Bell.Write(ref h, caller.Unread, "head-bell");
         for (var i = 0; i < info.Places.Count; i++)
         {
             var p = info.Places[i];
@@ -646,12 +583,10 @@ internal static class ShellFrame
             if (first is not null) Gear(ref h, first.Path, p, settings, "wide-only"u8);
             break;
         }
-        var account = PersonHref(info, scope);
-        var running = ActivityRing.Of(info, caller);
-        h.Open(Tag.A); h.Class("person-button"u8); h.Set(Attr.Href, account); AccountName(ref h, running); if (Fits(path, account)) h.Set(Attr.AriaCurrent, "page");
-        Initial(ref h, caller.Name, running);
-        h.Close(Tag.A);
-        HeadMore(ref h, info, scope, caller, headMenu, acts);
+        // the administration is a place of its own for whoever may open an area of it (the side list and the bottom bar have it; this frame has neither)
+        if (HasAdmin(info, scope)) AdminGear(ref h, Fits(path, AdministrationPath));
+        HeadMore(ref h, info, headMenu, acts);
+        Profile.PhoneAvatar(ref h, caller.Name, ProfileState.Of(info, caller), Fits(path, Bell.Address));
         acts?.WriteSelection(ref h, SelMoreHead);
         h.Close(Tag.Header);
     }
@@ -674,12 +609,12 @@ internal static class ShellFrame
             h.Close(Tag.Div);
             return;
         }
-        h.Use("c/Dock.js");
+        h.Use("c/Dock.js"); h.Use("c/Dock.css");
         h.Open(Tag.Div); h.Class("pill"u8);
-        // every place is a slot and the row swipes sideways (decision 477 undone by 806: no "More"); more than five places get a soft edge at the cut (A6, decision 425); the dock script scrolls the current one into view
+        // every place is a slot and the row swipes sideways (decision 477 undone by 806: no "More"); the soft edge at a cut is the row's own (CSS, only where more follows); the dock script scrolls the current one into view
         var tabs = new List<int>();
-        for (var i = 0; i < info.Places.Count; i++) if (Visible(scope, info.Places[i]) && !info.Places[i].MenuOnly && !info.Places[i].IsArea && !info.Places[i].Foot) tabs.Add(i);   // the settings (the foot place) are in the ⋮ menu of a phone, never a slot (decision 470)
-        h.Open(Tag.Nav); h.Class("shell-tabs"u8); if (tabs.Count > 5) h.Class("many"u8); h.AttrT(Attr.AriaLabel, "shell.nav");
+        for (var i = 0; i < info.Places.Count; i++) if (Visible(scope, info.Places[i]) && !info.Places[i].MenuOnly && !info.Places[i].IsArea && !info.Places[i].Foot) tabs.Add(i);   // the places of work; the administration and the settings (the foot) follow as the last two slots
+        h.Open(Tag.Nav); h.Class("shell-tabs"u8); h.AttrT(Attr.AriaLabel, "shell.nav");
         h.Open(Tag.Div); h.Class("tabs-scroll"u8);
         foreach (var i in tabs)
         {
@@ -688,6 +623,16 @@ internal static class ShellFrame
             h.Open(Tag.Span); h.Class("tab-pill"u8); Icon.Write(ref h, p.Icon); BadgeOf(badges, p, info, caller).Write(ref h); h.Close(Tag.Span);
             h.Open(Tag.Span); h.T(p.TextKey); h.Close(Tag.Span);
             h.Close(Tag.A);
+        }
+        // the last two places of the bar (owner, 21 Dec): the administration (only for whoever may open an area of it, a short name) and the settings; they stand nowhere else on a phone (no person menu holds them)
+        var inSettings = InSettings(info, path);
+        var inAdmin = inSettings && InAdmin(info, path);
+        if (HasAdmin(info, scope)) EndTab(ref h, AdministrationPath, Ic.ShieldUser, "shell.admin_tab", inAdmin);
+        foreach (var p in info.Places)
+        {
+            if (!p.Foot || p.MenuOnly || p.IsArea || !Visible(scope, p)) continue;
+            EndTab(ref h, p.Path, p.Icon, p.TextKey, inSettings && !inAdmin || Fits(path, p.Path));
+            break;
         }
         h.Close(Tag.Div);
         h.Close(Tag.Nav);
@@ -701,6 +646,14 @@ internal static class ShellFrame
         NotifyHost.Write(ref h);
         ZoneReporter.Write(ref h, caller);
         h.Close(Tag.Div);
+    }
+
+    private static void EndTab(ref Html h, string path, string icon, string textKey, bool current)
+    {
+        h.Open(Tag.A); h.Class("tab"u8); h.Set(Attr.Href, path); h.Set(Attr.DataNav, path); if (current) h.Set(Attr.AriaCurrent, "page");
+        h.Open(Tag.Span); h.Class("tab-pill"u8); Icon.Write(ref h, icon); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.T(textKey); h.Close(Tag.Span);
+        h.Close(Tag.A);
     }
 
     /// <summary>The desktop shell has the same menu (the person's places, light, language, sign out), set by its own class where the menu bar puts it.</summary>
@@ -736,58 +689,13 @@ internal static class ShellFrame
         h.Close(Tag.Div);
     }
 
-    private const string FootMenuId = "foot-menu";
-
-    /// <summary>The small menu of the person at the foot of the side menu (UI-14, decision 487): the account, the look (light, dark, or the device's) and sign out. The look is posted to the preferences with the page it came from, which answers that page again.</summary>
-    private static void FootMenu(ref Html h, ShellInfo info, RequestScope scope, Caller caller, string path, bool onAccount, IReadOnlyList<ActivityView> running)
+    /// <summary>The administration as an icon of the top bar frame (it has no side list and no bottom bar), for whoever may open an area of it.</summary>
+    private static void AdminGear(ref Html h, bool current)
     {
-        h.Open(Tag.Div); h.Class("menu"u8); h.Class("foot-menu"u8); h.Set(Attr.Id, FootMenuId); h.Set(Attr.Popover, ""); h.Set(Attr.Role, "menu");
-        ActivityRing.Lines(ref h, running);
-        h.Open(Tag.Div); h.Class("menu-label"u8); h.Text(caller.Name); h.Close(Tag.Div);
-        // the notifications live here, with their count (look 3D, Part 12: no bell in the bar)
-        h.Open(Tag.A); h.Class("menu-item"u8); h.Class("notif-line"u8); h.Set(Attr.Href, Bell.Address); h.Set(Attr.Role, "menuitem");
-        Icon.Write(ref h, Ic.Bell);
-        h.Open(Tag.Span); h.Class("grow"u8); h.T("notif.bell"); h.Close(Tag.Span);
-        Bell.Count(ref h, caller.Unread);
-        h.Close(Tag.A);
-        // a phone has no settings in the side list: the first place of the foot is here, and a wide screen has it in the side list
-        foreach (var p in info.Places)
-        {
-            if (!p.Foot || p.MenuOnly || p.IsArea || !Visible(scope, p)) continue;
-            h.Open(Tag.A); h.Class("menu-item"u8); h.Class("phone-only"u8); h.Set(Attr.Href, p.Path); h.Set(Attr.Role, "menuitem"); if (InSettings(info, path) && !InAdmin(info, path)) h.Set(Attr.AriaCurrent, "page");
-            Icon.Write(ref h, p.Icon);
-            h.Open(Tag.Span); h.Class("grow"u8); h.T(p.TextKey); h.Close(Tag.Span);
-            h.Close(Tag.A);
-            break;
-        }
-        // the administration is a link of the person menu on a phone as well (decision 859), for whoever may open an area of it; a wide screen has it at the foot of the side menu
-        if (HasAdmin(info, scope)) AdminLine(ref h, InAdmin(info, path), "phone-only"u8);
-        h.Open(Tag.A); h.Class("menu-item"u8); h.Set(Attr.Href, PersonHref(info, scope)); h.Set(Attr.Role, "menuitem"); if (onAccount) h.Set(Attr.AriaCurrent, "page");
-        Icon.Write(ref h, Ic.Shield);
-        h.Open(Tag.Span); h.Class("grow"u8); h.T("shell.account"); h.Close(Tag.Span);
-        h.Close(Tag.A);
-        Separator(ref h);
-        h.Open(Tag.Div); h.Class("menu-label"u8); h.T("shell.look"); h.Close(Tag.Div);
-        var next = path.Length > 0 ? path : "/";
-        Choice(ref h, next, "scheme", "auto", "settings.scheme_auto", Ic.Monitor, caller.Theme == "auto" || (caller.Theme != "light" && caller.Theme != "dark"));
-        Choice(ref h, next, "scheme", "light", "settings.scheme_light", Ic.Sun, caller.Theme == "light");
-        Choice(ref h, next, "scheme", "dark", "settings.scheme_dark", Ic.Moon, caller.Theme == "dark");
-        Separator(ref h);
-        Form.Begin(ref h, "/sign-out", "");
-        h.Open(Tag.Button); h.Class("menu-item"u8); h.Set(Attr.Type, "submit"); h.Set(Attr.Role, "menuitem");
-        Icon.Write(ref h, Ic.Logout);
-        h.Open(Tag.Span); h.Class("grow"u8); h.T("shell.sign_out"); h.Close(Tag.Span);
-        h.Close(Tag.Button);
-        h.Close(Tag.Form);
-        h.Close(Tag.Div);
-    }
-
-    /// <summary>The line "Administration" of the person menu (decision 859), with the class that says where it shows (a phone only, or none).</summary>
-    private static void AdminLine(ref Html h, bool current, ReadOnlySpan<byte> only)
-    {
-        h.Open(Tag.A); h.Class("menu-item"u8); if (!only.IsEmpty) h.Class(only); h.Set(Attr.Href, AdministrationPath); h.Set(Attr.Role, "menuitem"); if (current) h.Set(Attr.AriaCurrent, "page");
+        h.Open(Tag.A); h.Class("btn"u8); h.Class("ghost"u8); h.Class("icon-only"u8); h.Class("top-gear"u8);
+        h.Set(Attr.Href, AdministrationPath); h.AttrT(Attr.AriaLabel, "shell.admin"); h.AttrT(Attr.Title, "shell.admin");
+        if (current) h.Set(Attr.AriaCurrent, "page");
         Icon.Write(ref h, Ic.ShieldUser);
-        h.Open(Tag.Span); h.Class("grow"u8); h.T("shell.admin"); h.Close(Tag.Span);
         h.Close(Tag.A);
     }
 

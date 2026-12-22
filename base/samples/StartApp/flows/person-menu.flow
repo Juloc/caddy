@@ -1,0 +1,5 @@
+# The person menu opens by its button (a phone: the avatar in the top bar, a wide screen: the row at the foot of the side list) and shows an entry (it was hidden by the wide head until dev.67).
+open /
+press Account
+expect text Sign out
+expect text Notifications

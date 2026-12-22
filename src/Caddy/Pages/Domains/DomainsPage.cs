@@ -28,7 +28,7 @@ public sealed class DomainsPage(ReadDomainList read, CountPending count) : Page
 
     public override void Define(PageBody page)
     {
-        page.Title("nav.domains").HeadInBarOnly();
+        page.Title("nav.domains");
         if (PendingAction.Bar(_canWrite ? new LinkButton("/domains/new", "domains.new", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true } : null, _pending) is { } bar) page.Add(bar);
         page.Add(new Tabs("dm.tabs", new NavLink("/domains", "nav.domains", true), new NavLink("/certificates", "cert.title")));
         if (_list.Items.Count == 0) page.Add(new EmptyState(Ic.Globe, "domains.empty.title", "domains.empty.text", _canWrite ? "/domains/new" : null, "domains.new"));

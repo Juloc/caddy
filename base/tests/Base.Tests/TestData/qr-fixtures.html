@@ -1,0 +1,16 @@
+<!doctype html>
+<meta charset="utf-8">
+<pre id="out"></pre>
+<script type="module">
+  import { qrMatrix, qrSvg } from './qr.js';
+  // made-up texts only: a short one, a typical authenticator address, text with characters beyond ASCII, a medium and a long one (versions 1 to 10)
+  const texts = [
+    'HELLO',
+    'https://example.com/',
+    'otpauth://totp/Example%20App:jul?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Example%20App&algorithm=SHA1&digits=6&period=30',
+    'Grüße aus Köln: 日本語 ✓',
+    'The quick brown fox jumps over the lazy dog 0123456789 and again, and again, and again, so that the code needs a bigger version than the short ones do.',
+    'otpauth://totp/Example%20App:a-long-made-up-user-name-for-the-test?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Example%20App&algorithm=SHA1&digits=6&period=30&x=0123456789abcde',
+  ];
+  document.getElementById('out').textContent = JSON.stringify(texts.map((text) => ({ text, rows: qrMatrix(text).map((row) => row.join('')), svg: qrSvg(text) })));
+</script>

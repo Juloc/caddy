@@ -1,0 +1,1 @@
+parta.shared = Another text of the same key

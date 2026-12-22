@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <!-- the tests are short; a cancellation token on every call adds nothing -->
+    <NoWarn>$(NoWarn);xUnit1051</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <ProjectReference Include="..\..\src\Base.Web\Base.Web.csproj" />
+    <ProjectReference Include="..\..\src\Base.Ui\Base.Ui.csproj" />
+    <ProjectReference Include="..\..\src\Base.Ocr\Base.Ocr.csproj" />
+    <ProjectReference Include="..\..\samples\StartApp\StartApp.csproj" />
+    <!-- the developer tool that answers an AI chat about the parts (tools/PartsMcp): the test runs its loop in-process -->
+    <ProjectReference Include="..\..\tools\PartsMcp\PartsMcp.csproj" />
+    <!-- tiny assemblies of parts for the tests of BaseAppOptions.PartAssemblies (decision 791); the third clashes with the first on purpose -->
+    <ProjectReference Include="..\Base.PartsFixtureA\Base.PartsFixtureA.csproj" />
+    <ProjectReference Include="..\Base.PartsFixtureB\Base.PartsFixtureB.csproj" />
+    <ProjectReference Include="..\Base.PartsFixtureClash\Base.PartsFixtureClash.csproj" />
+  </ItemGroup>
+</Project>

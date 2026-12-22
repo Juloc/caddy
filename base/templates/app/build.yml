@@ -1,0 +1,32 @@
+name: build
+
+# The full test run on GitHub happens before a merge into dev and on dev and main (decision 730): tools/check-gh.sh starts it for a work branch
+# (workflow_dispatch); a plain push to a work branch starts nothing.
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to the same branch or pull request cancels the old run. Pushes to main all run to the end.
+concurrency:
+  group: build-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      # The same check a builder runs locally (TEST-03); it starts its own throwaway PostgreSQL with Docker.
+      - name: The quick check (build, rules, tests, page budgets)
+        run: base/tools/check.sh --quick
+      - name: Image
+        run: docker build -t {{NAME}}:ci .

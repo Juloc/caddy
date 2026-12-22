@@ -12,7 +12,7 @@ internal static class ProtectionFrame
 
     public static void Add(PageBody page, string tab)
     {
-        page.Title("nav.protection").HeadInBarOnly();
+        page.Title("nav.protection");
         page.Add(new Tabs("nav.protection",
             new NavLink("/protection", "pr.tab.blocks", tab == Blocks),
             new NavLink("/protection/events", "pr.tab.events", tab == Events),

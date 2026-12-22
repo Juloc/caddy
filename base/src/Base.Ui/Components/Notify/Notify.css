@@ -1,14 +1,9 @@
 
 
 /* ---------- notifications: the bell, the list, the toast (decision 399, SHELL-05) ---------- */
-.bell { position: relative; display: inline-grid; place-items: center; color: inherit; text-decoration: none; }
-.head-bell { width: var(--touch); height: var(--touch); border-radius: var(--r-full); }
-.head-bell:hover { background: color-mix(in oklab, var(--text) 8%, transparent); }
-.bell-count { display: grid; place-items: center; min-width: 17px; height: 17px; padding: 0 5px; border-radius: 9px; background: var(--danger); color: var(--on-danger); font: 700 10px/1 var(--font); }
-.head-bell .bell-count { position: absolute; top: 5px; right: 3px; }
-.side-bell .bell-count { margin-left: auto; }
 .l-bell { margin-right: 4px; }
 .l-top .d-person { flex: none; }
+.bell-count { display: grid; place-items: center; min-width: 17px; height: 17px; padding: 0 5px; border-radius: 9px; background: var(--danger); color: var(--on-danger); font: 700 10px/1 var(--font); }
 .notice-list { display: grid; gap: var(--s3); }
 .notice-bulk { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .notice-group { display: grid; gap: var(--s1); }
@@ -73,5 +68,5 @@ button.area-item { width: 100%; border: 0; background: none; cursor: pointer; te
 button.area-item > .icon:first-child { margin-left: 0; box-sizing: content-box; width: 16px; height: 16px; padding: 0 var(--s2); color: var(--text-2); }     /* as wide as the icon tile of a row, so the words share one edge (A5) */
 .area-list form { display: block; margin-top: var(--s2); }
 @media (min-width: 900px) {
-  .shell-head > :not(.head-bell, .menu), .shell-head.has-back .shell-title { display: none; }
+  .shell-head > :not(.menu), .shell-head.has-back .shell-title { display: none; }
 }

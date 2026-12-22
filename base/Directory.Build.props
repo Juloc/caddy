@@ -1,0 +1,11 @@
+<Project>
+  <!-- The version of the base lives in the file VERSION (one place); every project of this repository carries it. The other settings are build/App.props, the same file an app imports from its copy. -->
+  <PropertyGroup>
+    <Version>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)VERSION').Trim())</Version>
+  </PropertyGroup>
+  <!-- the base's own tests need two designed icon sets; an app names its own one id in its Directory.Build.props (GUIDE, "Installable") -->
+  <PropertyGroup>
+    <BaseAppIcon Condition="'$(BaseAppIcon)' == ''">finance;paper</BaseAppIcon>
+  </PropertyGroup>
+  <Import Project="build/App.props" />
+</Project>

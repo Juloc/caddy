@@ -260,7 +260,7 @@ public sealed class FormControl : IComponent
             if (_kind == ControlKind.Search) h.Close(Tag.Div);
             if (_reveal)
             {
-                h.Open(Tag.Button); h.Class("btn"u8); h.Class("ghost"u8); h.Class("icon-only"u8); h.Class("pw-eye"u8); h.Set(Attr.Type, "button"); h.Set(Attr.AriaPressed, "false"); h.Set(PwControls, _id); h.AttrT(Attr.AriaLabel, "form.password.show"); h.AttrT(Attr.Title, "form.password.show");
+                h.Open(Tag.Button); h.Class("btn"u8); h.Class("ghost"u8); h.Class("field-h"u8); h.Class("icon-only"u8); h.Class("pw-eye"u8); h.Set(Attr.Type, "button"); h.Set(Attr.AriaPressed, "false"); h.Set(PwControls, _id); h.AttrT(Attr.AriaLabel, "form.password.show"); h.AttrT(Attr.Title, "form.password.show");
                 Icon.Write(ref h, Ic.Eye, "pw-on"); Icon.Write(ref h, "eye-off", "pw-off");
                 h.Close(Tag.Button);
                 h.Close(Tag.Div);
@@ -518,7 +518,10 @@ public sealed class FormSegmented(string name, string labelKey, FormState state,
     }
 }
 
-public enum ButtonKind { Tonal, Primary, Quiet, Danger, QuietDanger, Outline, Neutral }
+/// <summary>The sizes of a button: normal (40), small (<c>sm</c>), large (<c>lg</c>, 46: dock, pill, door), compact (<c>cmp</c>, 32: a status line), as high as a field (<c>field-h</c>) or as the bar it stands in (<c>bar-h</c>). The table's row has its own (<c>tbl</c>, written by the table).</summary>
+public enum ButtonSize { Normal, Small, Large, Compact, FieldHigh, BarHigh }
+
+public enum ButtonKind { Tonal, Primary, Quiet, Danger, QuietDanger, Outline, Neutral, Confirm }
 
 /// <summary>The classes 0.x gives a button of each kind (<c>btn</c>, <c>btn go</c>, <c>btn ghost</c>, ...).</summary>
 internal static class ButtonLook
@@ -531,12 +534,38 @@ internal static class ButtonLook
             case ButtonKind.Primary: h.Class("go"u8); break;
             case ButtonKind.Quiet: h.Class("ghost"u8); break;
             case ButtonKind.Danger: h.Class("dgo"u8); break;
+            case ButtonKind.Confirm: h.Class("dgo"u8); h.Class("solid"u8); break;          // solid red: the question of a confirmation dialog is the whole page
             case ButtonKind.QuietDanger: h.Class("ghost"u8); h.Class("dgo"u8); break;
             case ButtonKind.Outline: h.Class("outline"u8); break;
             case ButtonKind.Neutral: h.Class("neutral"u8); break;
         }
         if (iconOnly) h.Class("icon-only"u8);
-        if (wide) h.Class("wide"u8);
+        if (wide) { h.Class("wide"u8); h.Class("lg"u8); }                          // the full row is the large size (the door, a flow's end)
+    }
+
+    public static void SizeClass(ref Html h, ButtonSize size)
+    {
+        switch (size)
+        {
+            case ButtonSize.Small: h.Class("sm"u8); break;
+            case ButtonSize.Large: h.Class("lg"u8); break;
+            case ButtonSize.Compact: h.Class("cmp"u8); break;
+            case ButtonSize.FieldHigh: h.Class("field-h"u8); break;
+            case ButtonSize.BarHigh: h.Class("bar-h"u8); break;
+        }
+    }
+
+    /// <summary>A button inside a menu is a line of the menu (<c>menu-item</c>, danger in red), not a button.</summary>
+    public static void MenuClasses(ref Html h, ButtonKind kind)
+    {
+        h.Class("menu-item"u8);
+        if (kind is ButtonKind.Danger or ButtonKind.QuietDanger or ButtonKind.Confirm) h.Class("danger"u8);
+    }
+
+    public static void MenuInside(ref Html h, string labelKey, string? icon, (string Name, string Value)[]? words)
+    {
+        if (icon is not null) Icon.Write(ref h, icon);
+        h.Open(Tag.Span); h.Class("grow"u8); if (words is null) h.T(labelKey); else h.T(labelKey, words); h.Close(Tag.Span);
     }
 
     /// <summary>The content of a button: its icon and its label; an icon-only button has the label for a screen reader as <c>aria-label</c> and <c>title</c> instead.</summary>
@@ -575,6 +604,9 @@ public sealed class Button(string labelKey, ButtonKind kind) : IComponent
 
     /// <summary>The full-width button of the door (<c>wide</c>).</summary>
     public bool Wide { get; init; }
+
+    /// <summary>The size of the button (the normal one unless a place needs another: the full row <see cref="Wide"/> is large).</summary>
+    public ButtonSize Size { get; init; }
     public string? IconName { get; init; }
     public bool IconOnly { get; init; }
     public string? FormId { get; init; }
@@ -607,9 +639,10 @@ public sealed class Button(string labelKey, ButtonKind kind) : IComponent
     public void Write(ref Html h) => WriteSlot(ref h, IconOnly, null);
 
     /// <summary>The button as the top bar and the selection bar write it (<see cref="PageActions"/>): <paramref name="extra"/> is a class; with <paramref name="slot"/> the label stays in a span the stylesheet shows on a computer and hides on a phone (the label is still the button's name for a screen reader).</summary>
-    internal void WriteSlot(ref Html h, bool iconOnly, string? extra, bool slot = false)
+    internal void WriteSlot(ref Html h, bool iconOnly, string? extra, bool slot = false, bool menu = false, ButtonKind? as_ = null)
     {
-        h.Open(Tag.Button); ButtonLook.Classes(ref h, kind, iconOnly, Wide); if (extra is not null) h.Class(extra);
+        h.Open(Tag.Button);
+        if (menu) ButtonLook.MenuClasses(ref h, kind); else { ButtonLook.Classes(ref h, as_ ?? kind, iconOnly, Wide); if (!Wide) ButtonLook.SizeClass(ref h, Size); if (extra is not null) h.Class(extra); }
         h.Set(Attr.Type, "submit");
         if (FormId is not null) h.Set(Attr.FormId, FormId);
         if (FormAction is not null)
@@ -620,6 +653,7 @@ public sealed class Button(string labelKey, ButtonKind kind) : IComponent
         if (Name is not null) { h.Set(Attr.NameOf, Name); h.Set(Attr.Value, Value ?? ""); }
         if (NoValidate) h.Flag(Attr.FormNoValidate);
         if (Disabled) h.Flag(Attr.Disabled);
+        if (menu) { ButtonLook.MenuInside(ref h, labelKey, IconName, Words); h.Close(Tag.Button); return; }
         ButtonLook.Content(ref h, labelKey, IconName, iconOnly);
         ButtonLook.Inside(ref h, labelKey, IconName, iconOnly, Words, slot);
         h.Close(Tag.Button);

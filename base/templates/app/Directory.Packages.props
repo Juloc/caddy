@@ -1,0 +1,4 @@
+<Project>
+  <!-- The package versions are the base's (one source). An own package of this app is added below with its own PackageVersion line and the reason (CODE-03: the owner's yes first). -->
+  <Import Project="base/build/Packages.props" />
+</Project>

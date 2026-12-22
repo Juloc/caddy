@@ -1,0 +1,3 @@
+parta.title = Teil A
+parta.greeting = Hallo aus Teil A
+parta.shared = Der Text von Teil A
