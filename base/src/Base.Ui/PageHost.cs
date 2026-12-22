@@ -339,7 +339,7 @@ internal sealed class PageRunner(ObjectFactory make, string[] ownFiles, PageAttr
         var set = SetFor(ctx, caller);
         using var content = new PooledBuffer(2 * 1024);
         var uses = new PageUses();
-        var b = new Html(content, set, caller?.FormToken, new IconSet(assets.Url("icons.svg"), shell?.FilledIcons ?? false), uses, FormatFor(ctx, caller));
+        var b = new Html(content, set, caller?.FormToken, new IconSet(assets.Url("icons.svg"), shell?.FilledIcons ?? false, assets.Url), uses, FormatFor(ctx, caller));
         page.Part.Define().Write(ref b);
         var t3 = Stopwatch.GetTimestamp();
 
@@ -559,7 +559,7 @@ internal sealed class PageRunner(ObjectFactory make, string[] ownFiles, PageAttr
         var uses = new PageUses();
         foreach (var file in ownFiles) uses.Add(file);
         uses.Workspace = info.Workspace;
-        var icons = new IconSet(assets.Url("icons.svg"), shell?.FilledIcons ?? false);
+        var icons = new IconSet(assets.Url("icons.svg"), shell?.FilledIcons ?? false, assets.Url);
         var b = new Html(content, set, caller?.FormToken, icons, uses, FormatFor(ctx, caller), page.PostedForm);
         b.Open(Tag.Body);
         var here = RequestChecks.LocalOrNull(ctx.Request.Path.ToUriComponent() + ctx.Request.QueryString.ToUriComponent()) ?? "/";
