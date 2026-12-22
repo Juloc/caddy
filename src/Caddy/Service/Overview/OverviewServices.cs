@@ -28,7 +28,7 @@ public sealed record OverviewData(
 [Tool(Main = true)]
 public sealed class ReadOverview(TimeProvider clock, Caddy.Live.MenuCounts menu) : Service<None, OverviewData>
 {
-    public const int RecentCount = 6, CertsListed = 2, JobsListed = 3, BlocksListed = 3, CertRows = 2000;
+    public const int RecentCount = 6, CertsListed = 3, JobsListed = 3, BlocksListed = 3, CertRows = 2000;
 
     /// <summary>The statements behind the menu's badges (<see cref="Caddy.Live.MenuCounts"/> asks the same).</summary>
     internal const string JobCountsSql = "select count(*), count(*) filter (where state in ('uncertain', 'flapping', 'stopped', 'changed_elsewhere', 'error')) from ddns_jobs",

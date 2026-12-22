@@ -7,17 +7,17 @@ using Caddy.Services;
 namespace Caddy.Pages;
 
 /// <summary>
-/// The overview, the start page of the app (0.x: the first screen): the state of the proxy in one head, four tiles (requests today, protection, certificates, DDNS) and the last changes. Without script it shows the state at load. With script the page follows the
-/// live channel (<see cref="CaddyLive.OverviewPath"/>): a region that changed asks its own part for new markup (the same component as at load, in the person's language) and puts it in place through the base's one fragment function; what changed lights up
-/// (<c>flash</c>), what did not stays untouched; the feed of changes gets a row when an apply ends. The menu's badges (certificates and DDNS on Domains, blocks on Protection) are on every page, from the counts Caddy keeps in memory (<see cref="Caddy.Live.MenuCounts"/>); this page's read keeps them current too.
-/// What is slow is not in the page's own request: the head asks the proxy, so it is in the page when the live view is still good in memory, else it arrives after the page as a part in a box of its height.
+/// The overview, the start page of the app: a line about the proxy only when something is wrong with it, four cards (requests today, protection, certificates, DDNS; two by two on a wide screen), each with its number, what stands behind it and the way to its
+/// page, and under them the last changes. All of it is written with the page (nothing loads after it). With script the page follows the live channel (<see cref="CaddyLive.OverviewPath"/>): a region that changed asks its own part for new markup (the same
+/// component as at load) and puts it in place; the feed of changes gets a row when an apply ends. What waits for an apply is the page's action "Review changes (n)".
 /// </summary>
+[Budget(Calls = 3, Trips = 8)]       // the head asks the proxy when its view is not good any more
 [Page("/overview", "proxy.read")]
 public sealed class OverviewPage(ReadOverview overview, ReadTodayNumbers today, ReadHead head) : Page
 {
     private OverviewData _data = null!;
     private TodayNumbers _today = null!;
-    private Proxy.ProxyLiveView? _head;
+    private Proxy.ProxyLiveView _head = null!;
     private bool _canApply;
     private int _down;
 
@@ -28,23 +28,19 @@ public sealed class OverviewPage(ReadOverview overview, ReadTodayNumbers today, 
         if (!data.Ok) { c.Fail(data.Error!); return; }
         var numbers = await c.Run(today, default(None));
         if (!numbers.Ok) { c.Fail(numbers.Error!); return; }
-        var view = await c.Run(head, new HeadIn(CachedOnly: true));
+        var view = await c.Run(head, new HeadIn());
         if (!view.Ok) { c.Fail(view.Error!); return; }
-        _data = data.Value; _today = numbers.Value; _head = view.Value.View; _down = view.Value.Down;
+        _data = data.Value; _today = numbers.Value; _head = view.Value.View!; _down = view.Value.Down;
     }
 
     public override void Define(PageBody page)
     {
-        page.Title("nav.overview");
-        if (_canApply && PendingAction.Bar(null, _head?.Status.PendingChanges ?? 0) is { } bar) page.Add(bar);
-        // ONE stream for the page: the three regions and the feed all name CaddyLive.OverviewPath, and the base opens one connection for that address
-        page.Add(new El(Tag.Div,
-            new LiveRegion(OverviewHead.Region, "/overview/head", CaddyLive.OverviewPath, _head is { } view ? new OverviewHead(view, _canApply, _down) : new Deferred("/overview/head", 80, 120)),
-            new LiveRegion(OverviewNumbers.Region, "/overview/tiles", CaddyLive.OverviewPath, new OverviewNumbers(_data, _today)),
-            // the day at the left with the most room, what changed last at the right; on a phone one under the other
-            new PanelRow(
-                (3, new LiveRegion(TodayChart.Region, "/overview/requests", CaddyLive.OverviewPath, new TodayChart(_today))),
-                (2, new El(Tag.Div, new RecentChanges(_data.Recent), new LiveRegion(TodayChart.Region, "/overview/hosts", CaddyLive.OverviewPath, new TodayHosts(_today))).Class("stack")))).Class("stack").Class("l"));
+        page.Title("nav.overview").Layout("stack l");
+        if (_canApply && PendingAction.Bar(null, _head.Status.PendingChanges) is { } bar) page.Add(bar);
+        page.Add(new LiveRegion(OverviewHead.Region, "/overview/head", CaddyLive.OverviewPath, new OverviewHead(_head, _canApply, _down)));
+        // two signals (the log's cycle and a write) name the same cards, so the one region stands in the other
+        page.Add(OverviewCards.Regions(_data, _today));
+        page.Add(new El(Tag.Div, new RecentChanges(_data.Recent), new MoreLink("/routes/history", "ov.recent.all")).Class("stack").Class("s"));
     }
 }
 
@@ -68,41 +64,27 @@ public sealed class OverviewHeadPart(ReadHead read) : Part
     public override IComponent Define() => new OverviewHead(_view!, _canApply, _down);
 }
 
-/// <summary>The tile of the requests: from memory, so a part that costs the database nothing; the live channel asks for it after every cycle of the access log that read something.</summary>
+/// <summary>The cards again, for the log's cycle: with the inner region, so the page keeps both names.</summary>
 [Part("/overview/requests", "proxy.read")]
-public sealed class OverviewRequestsPart(ReadTodayNumbers read) : Part
+public sealed class OverviewRequestsPart(ReadOverview read, ReadTodayNumbers today) : Part
 {
-    private TodayNumbers _numbers = null!;
+    private OverviewData _data = null!;
+    private TodayNumbers _today = null!;
 
     public override async ValueTask Load(PageContext c)
     {
         var result = await c.Run(read, default(None));
         if (!result.Ok) { c.Fail(result.Error!); return; }
-        _numbers = result.Value;
+        var numbers = await c.Run(today, default(None));
+        if (!numbers.Ok) { c.Fail(numbers.Error!); return; }
+        _data = result.Value; _today = numbers.Value;
     }
 
     public override string TitleKey => "nav.overview";
-    public override IComponent Define() => new TodayChart(_numbers);
+    public override IComponent Define() => OverviewCards.Inner(_data, _today);
 }
 
-/// <summary>The busiest hosts of the day, asked for with the chart (one signal, two places).</summary>
-[Part("/overview/hosts", "proxy.read")]
-public sealed class OverviewHostsPart(ReadTodayNumbers read) : Part
-{
-    private TodayNumbers _numbers = null!;
-
-    public override async ValueTask Load(PageContext c)
-    {
-        var result = await c.Run(read, default(None));
-        if (!result.Ok) { c.Fail(result.Error!); return; }
-        _numbers = result.Value;
-    }
-
-    public override string TitleKey => "nav.overview";
-    public override IComponent Define() => new TodayHosts(_numbers);
-}
-
-/// <summary>The tiles of protection, certificates and DDNS: one read of the database, asked for when a write, the protection's numbers or the minute's look say they changed.</summary>
+/// <summary>The four cards: asked for when a write, the protection's numbers or the minute's look say they changed.</summary>
 [Part("/overview/tiles", "proxy.read")]
 public sealed class OverviewTilesPart(ReadOverview read, ReadTodayNumbers today) : Part
 {
@@ -119,7 +101,7 @@ public sealed class OverviewTilesPart(ReadOverview read, ReadTodayNumbers today)
     }
 
     public override string TitleKey => "nav.overview";
-    public override IComponent Define() => new OverviewNumbers(_data, _today);
+    public override IComponent Define() => new OverviewCards(_data, _today);
 }
 
 /// <summary>"Check again" of the head: the proxy's status is thrown away and asked for anew; the person comes back to the overview.</summary>

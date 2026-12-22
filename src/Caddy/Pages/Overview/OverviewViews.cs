@@ -33,6 +33,7 @@ internal sealed class OverviewHead(ProxyLiveView view, bool canApply, int down =
             w.Open(Tag.Div); Sub(ref w, s, expiring); w.Close(Tag.Div);
         });
         // one line: the words at the left, the one step at the right
+        if (kind is "ok" or "accent") return;     // all is well: the page says nothing about the proxy
         new Notice(kind, new El(Tag.Div, new El(Tag.Div, text).Class("grow"), new Piece((ref Html w) => Actions(ref w, s, expiring))).Class("line")) { IconName = icon }.Write(ref h);
     }
 
@@ -88,29 +89,94 @@ internal sealed class OverviewHead(ProxyLiveView view, bool canApply, int down =
     }
 }
 
-/// <summary>The day so far: the requests of every hour as a chart. From memory, one live region; the number of the day stands in the strip above.</summary>
-internal sealed class TodayChart(TodayNumbers today) : IComponent
+/// <summary>
+/// The four cards of the overview, two by two on a wide screen and one under the other on a phone, equal in height in a row: requests today, protection, certificates, DDNS. Each has its number and words, what stands behind the number and, in its head,
+/// the way to its page.
+/// </summary>
+internal sealed class OverviewCards(OverviewData data, TodayNumbers today) : IComponent
 {
-    public const string Region = "requests";
+    public const string Requests = "requests", Tiles = "tiles";
+
+    public static IComponent Regions(OverviewData data, TodayNumbers today) => new LiveRegion(Requests, "/overview/requests", CaddyLive.OverviewPath, Inner(data, today));
+
+    public static IComponent Inner(OverviewData data, TodayNumbers today) => new LiveRegion(Tiles, "/overview/tiles", CaddyLive.OverviewPath, new OverviewCards(data, today));
 
     public void Write(ref Html h)
     {
-        var so = HoursSoFar(today.Hours, h.Context.Now);
-        if (so.Length > 2) so = so[..^1];     // the hour that runs is not over: it would always look like a fall
-        // no chart without data (UI-29): the sentence says it; one hour alone is no curve
-        if (so.Length > 1 && so.Any(static v => v > 0))
+        var t = h.Texts;
+        var now = h.Context.Now;
+        new El(Tag.Div,
+            new PanelRow((1, RequestsCard(t, now)), (1, ProtectionCard(t, now))),
+            new PanelRow((1, CertsCard(t)), (1, DdnsCard(t)))).Class("stack").Write(ref h);
+    }
+
+    private static Card Card(string titleKey, string href, params IComponent[] children) =>
+        new(titleKey, children) { Action = new LinkButton(href, "rt.open", ButtonKind.Quiet) { IconName = Ic.Right, IconOnly = true, Mini = true } };
+
+    private Card RequestsCard(TextSet t, DateTimeOffset now)
+    {
+        var words = today.Requests > 0 ? Say(t, "ov.req.errors").Replace("{pct}", Pct(t, today.ErrorRate), StringComparison.Ordinal) : Say(t, "ov.req.none");
+        var parts = new List<IComponent> { new NumberTrio(new TrioItem(new Text(StatsViewBody.Number(t, today.Requests)), new Text(words))) };
+        var hours = HoursSoFar(today.Hours, now);
+        if (hours.Length > 2) hours = hours[..^1];     // the hour that runs is not over: it would always look like a fall
+        if (hours.Length > 1 && hours.Any(static v => v > 0)) parts.Add(new Spark(hours) { LabelKey = "ov.req.series" });
+        if (today.Hosts.Count > 0) parts.Add(new RowList([.. today.Hosts.Take(3).Select(host => new ListRow(null, new AddressText(host.Host), null, new Text(StatsViewBody.Number(t, host.Requests))))]));
+        return Card("ov.req.title", "/statistics", [.. parts]);
+    }
+
+    private Card ProtectionCard(TextSet t, DateTimeOffset now)
+    {
+        var parts = new List<IComponent>
         {
-            var texts = h.Texts;
-            var day = new DateTimeOffset(h.Context.Now.UtcDateTime.Date, TimeSpan.Zero);
-            var points = new ChartPoint[so.Length];
-            for (var i = 0; i < so.Length; i++)
+            new NumberTrio(
+                new TrioItem(new Text(StatsViewBody.Number(t, data.ActiveBlocks)), new T("pr.n.active")),
+                new TrioItem(new Text(StatsViewBody.Number(t, data.TurnedAway)), new T("ov.prot.limited"))),
+        };
+        if (data.LastBlocks.Count == 0) parts.Add(new Muted("ov.prot.none"));
+        else parts.Add(new RowList([.. data.LastBlocks.Select(b => (IComponent)new ListRow(null, new MonoText(b.Address),
+            new Markup((ref Html w) => ProtectionWords.Why(ref w, b.Source, b.Rule, b.RuleNumbers ?? [], b.Reason)),
+            new Markup((ref Html w) => Left(ref w, b.ExpiresAt, now))))]));
+        return Card("ov.prot.title", "/protection", [.. parts]);
+    }
+
+    private static void Left(ref Html h, DateTimeOffset until, DateTimeOffset now)
+    {
+        if (ProtectionWords.Forever(until)) { h.T("pr.no_end"); return; }
+        var span = until - now;
+        var m = Math.Max(1, (int)Math.Round(span.TotalMinutes));
+        var hours = (int)Math.Round(m / 60.0);
+        var (key, n) = m < 60 ? ("pr.u.min", m) : hours < 48 ? ("pr.u.hour", hours) : ("pr.u.day", (int)Math.Round(hours / 24.0));
+        h.T("ov.left", ("v", Fill(h.Texts, key, "n", n)));
+    }
+
+    private Card CertsCard(TextSet t)
+    {
+        var total = data.CertsDelivered + data.CertsMissing;
+        var words = total == 0 ? Say(t, "ov.cert.none") : data.CertsExpiring > 0 ? Fill(t, "ov.cert.expiring", "n", data.CertsExpiring) : data.CertsMissing > 0 ? Fill(t, "ov.cert.missing", "n", data.CertsMissing) : Say(t, "ov.cert.all_valid");
+        var warn = data.CertsExpiring > 0;
+        var parts = new List<IComponent> { new NumberTrio(new TrioItem(new Text(StatsViewBody.Number(t, data.CertsDelivered)), warn ? new T("ov.cert.title") : new Text(words))) };
+        if (warn) parts.Add(new El(Tag.Div, Badge.OfText(words, BadgeKind.Gone)).Class("cluster"));
+        if (data.CertsNext.Count > 0) parts.Add(new RowList([.. data.CertsNext.Select(cert => (IComponent)new ListRow(null, new AddressText(cert.Subject), null, new Markup((ref Html w) =>
+        {
+            if (cert.State == Caddy.Proxy.CertificateRules.Expired) w.T("ov.cert.expired");
+            else if (cert.NotAfter is { } end)
             {
-                var label = TimeZoneInfo.ConvertTime(day.AddHours(i), h.Context.Zone).ToString("HH:mm", CultureInfo.InvariantCulture);
-                points[i] = new ChartPoint(label, [so[i]], label);
+                Span<char> b = stackalloc char[Format.BufferSize];
+                var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(w.Context.Now, w.Context.Zone).DateTime);
+                w.T("ov.cert.until", ("date", new string(b[..Format.ShortDate(b, DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(end, w.Context.Zone).DateTime), today, w.Texts.Format)])));
             }
-            new Chart("ov-chart", [new ChartSeries(System.Text.Encoding.UTF8.GetString(texts.Get("ov.req.series")))], points) { TitleKey = "ov.req.title", Height = 400 }.Write(ref h);
-        }
-        else new Card("ov.req.title", new Muted("ov.req.none")).Write(ref h);
+        })))]));
+        return Card("ov.cert.title", "/certificates", [.. parts]);
+    }
+
+    private Card DdnsCard(TextSet t)
+    {
+        var words = data.Jobs.Count == 0 ? Say(t, "ov.ddns.setup") : data.JobsTrouble > 0 ? Fill(t, "ov.ddns.trouble", "n", data.JobsTrouble) : Say(t, "ov.ddns.ok");
+        var parts = new List<IComponent> { new NumberTrio(new TrioItem(new Text(StatsViewBody.Number(t, data.JobsTotal)), new Text(words))) };
+        if (data.Jobs.Count > 0) parts.Add(new RowList([.. data.Jobs.Select(job => (IComponent)new ListRow(null, new AddressText(job.FullName),
+            job.LastRunAt is { } at ? new Markup((ref Html w) => { w.T("ov.ddns.checked", ("ago", "")); w.Ago(at); }) : null,
+            Badge.OfText(Say(t, "ddns.state." + job.State), OverviewData.InTrouble(job.State) ? BadgeKind.Danger : job.State == "ok" ? BadgeKind.Ok : BadgeKind.Neutral)))]));
+        return Card("ov.ddns.title", "/domains", [.. parts]);
     }
 
     /// <summary>The share of errors as the number of a text ("3,5"): one decimal below ten percent, none above.</summary>
@@ -128,35 +194,6 @@ internal sealed class TodayChart(TodayNumbers today) : IComponent
         var values = new double[n];
         for (var i = 0; i < n; i++) values[i] = hours[i];
         return values;
-    }
-}
-
-/// <summary>The busiest hosts of the day, short lines beside the chart: the same region and the same memory as the chart.</summary>
-internal sealed class TodayHosts(TodayNumbers today) : IComponent
-{
-    public void Write(ref Html h)
-    {
-        if (today.Hosts.Count == 0) return;
-        new El(Tag.Div, new BlockTitle(new T("ov.req.hosts")), new ValuesBox([.. today.Hosts.Select(static host => new ValueLine(new AddressText(host.Host), new Piece((ref Html w) => w.Number((int)Math.Min(host.Requests, int.MaxValue)))))])).Class("stack").Class("s").Write(ref h);
-    }
-}
-
-/// <summary>The four numbers of the day in one strip, each a link to its page: requests, refused, certificates, DDNS. What is wrong is the number and its words; the pages behind them have the rest.</summary>
-internal sealed class OverviewNumbers(OverviewData data, TodayNumbers today) : IComponent
-{
-    public const string Region = "tiles";
-
-    public void Write(ref Html h)
-    {
-        var t = h.Texts;
-        var certs = data.CertsDelivered + data.CertsMissing;
-        var certWords = certs == 0 ? Say(t, "ov.cert.none") : data.CertsExpiring > 0 ? Fill(t, "ov.cert.expiring", "n", data.CertsExpiring) : data.CertsMissing > 0 ? Fill(t, "ov.cert.missing", "n", data.CertsMissing) : Say(t, "ov.cert.all_valid");
-        var jobWords = data.Jobs.Count == 0 ? Say(t, "ov.ddns.setup") : data.JobsTrouble > 0 ? Fill(t, "ov.ddns.trouble", "n", data.JobsTrouble) : Say(t, "ov.ddns.ok");
-        new NumberStrip("ov.numbers",
-            new NumberBox(Ic.Activity, (int)Math.Min(today.Requests, int.MaxValue), "ov.req.title", "/statistics") { Tone = today.Requests == 0 || today.ErrorRate < 0.02 ? "info" : today.ErrorRate < 0.05 ? "warn" : "danger", Sub = today.Requests > 0 ? Say(t, "ov.req.errors").Replace("{pct}", TodayChart.Pct(t, today.ErrorRate), StringComparison.Ordinal) : Say(t, "ov.req.none") },
-            new NumberBox(Ic.Shield, data.TurnedAway, "ov.prot.number", "/protection") { Tone = "accent", Sub = Fill(t, data.ActiveBlocks == 1 ? "ov.prot.active.one" : "ov.prot.active.other", "n", data.ActiveBlocks) },
-            new NumberBox(Ic.Lock, data.CertsDelivered, "ov.cert.title", "/certificates") { Tone = data.CertsExpiring > 0 || data.CertsMissing > 0 ? "warn" : "ok", Sub = certWords },
-            new NumberBox(Ic.Refresh, data.JobsTotal, "ov.ddns.number", "/domains") { Tone = data.JobsTrouble > 0 ? "danger" : "ok", Sub = jobWords }) { Many = true }.Write(ref h);     // the same coloured tiles as the statistics and the protection (the owner)
     }
 
     private static string Say(TextSet texts, string key) => System.Text.Encoding.UTF8.GetString(texts.Get(key));
