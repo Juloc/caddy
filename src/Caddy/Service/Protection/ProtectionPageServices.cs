@@ -281,7 +281,7 @@ public sealed class ReadExceptions(Caddy.Proxy.DockerGateways gateways) : Servic
 /// <summary>Does the configuration that runs in the proxy have the guard at all? (an old apply, or a hand edit, could have removed it: then no block holds and the page must say so). A call to the proxy, so a part and an Execute service.</summary>
 public sealed record GuardState(bool? Live);
 
-[NoTool("asks the live proxy for its configuration; a page's own check")]
+[NoTool("covered by read_protection, which carries guardLive")]
 public sealed class ReadGuardState(IProxyGateway gateway) : Service<None, GuardState>
 {
     public override ServiceInfo Info => new(Op.Execute, "protection.read", Area.Admin);
@@ -296,7 +296,7 @@ public sealed class ReadGuardState(IProxyGateway gateway) : Service<None, GuardS
 public sealed record BlockIds(IReadOnlyList<Guid> Ids);
 
 /// <summary>Releases the chosen blocks: all of them and the file written once. Over the stores that own their connections and the file (Execute), as the release of one is.</summary>
-[NoTool("changes the proxy's setup or its data; a person decides")]
+[Tool]
 public sealed class ReleaseBlocks(BlockService blocks) : Service<BlockIds, Changed>
 {
     public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin);
@@ -337,12 +337,12 @@ internal static class AreaSettings
 }
 
 /// <summary>Saves the rules of protection, the limiter's numbers and the list of addresses that are exempt (the keys <c>protection.*</c> and <c>guard.*</c> only).</summary>
-[NoTool("changes the proxy's setup or its data; a person decides")]
+[Tool]
 public sealed class SaveProtectionSettings(SettingRules rules, SettingsStore store, BlockService blocks, Caddy.Proxy.GatewaySource gateways) : Service<SaveSettingsInput, None>
 {
     private static bool InArea(string key) => key.StartsWith("protection.", StringComparison.Ordinal) || key.StartsWith("guard.", StringComparison.Ordinal) || key == Caddy.Proxy.ProxySettingRules.Gateways;
 
-    public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin);
+    public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin) { Danger = Danger.Dangerous };
 
     protected override Error? Validate(SaveSettingsInput input) => AreaSettings.Clean(rules, input, InArea).Check.Error;
 
@@ -363,12 +363,12 @@ public sealed class SaveProtectionSettings(SettingRules rules, SettingsStore sto
 }
 
 /// <summary>Saves the choice of the block lists and of the countries (the keys <c>shield.*</c> only). It goes live with the next apply.</summary>
-[NoTool("changes the proxy's setup or its data; a person decides")]
+[Tool]
 public sealed class SaveShieldSettings(SettingRules rules, SettingsStore store) : Service<SaveSettingsInput, None>
 {
     private static bool InArea(string key) => key.StartsWith("shield.", StringComparison.Ordinal);
 
-    public override ServiceInfo Info => new(Op.Execute, "shield.write", Area.Admin);
+    public override ServiceInfo Info => new(Op.Execute, "shield.write", Area.Admin) { Danger = Danger.Dangerous };
 
     protected override Error? Validate(SaveSettingsInput input) => AreaSettings.Clean(rules, input, InArea).Check.Error;
 
@@ -398,7 +398,7 @@ public sealed class ReadBlock(TimeProvider clock) : Service<ById, BlockView>
 /// Takes one address off the exempt list of the settings (the list is the owner's own, <c>protection.allowlist</c>). The list is read and written again as one value, as 0.x's page did; an address that is not on it is not found. Execute: the settings' store owns its connection
 /// and the guard's file is written from it afterwards.
 /// </summary>
-[NoTool("changes the proxy's setup or its data; a person decides")]
+[Tool]
 public sealed class RemoveAllowed(SettingsStore store, BlockService blocks) : Service<AddressIn, None>
 {
     public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin);
@@ -422,7 +422,7 @@ public sealed class RemoveAllowed(SettingsStore store, BlockService blocks) : Se
 /// Puts one address or network on the exempt list of the settings (<c>protection.allowlist</c>), the add the page of the exceptions lacked on 1.0 (0.x added to it through its generic settings). The whole list passes the setting's own rule (at most fifty, each an address or a
 /// network no wider than the rule allows) before it is written; the answer names the field <c>address</c>. An address that is on the list already is not added twice. Execute, like <see cref="RemoveAllowed"/>: the guard's file is written from the settings afterwards.
 /// </summary>
-[NoTool("changes the proxy's setup or its data; a person decides")]
+[Tool]
 public sealed class AddAllowed(SettingRules rules, SettingsStore store, BlockService blocks, Caddy.Proxy.GatewaySource gateways) : Service<AddressIn, None>
 {
     public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin) { Danger = Danger.Dangerous };

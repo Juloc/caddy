@@ -46,7 +46,7 @@ public sealed class ReadBlocks(BlockService blocks) : Service<PageIn, BlockLists
 
 /// <summary>A block by hand; refused for the address the person is using right now.</summary>
 [ServiceEndpoint("POST", "/api/blocks")]
-[NoTool("changes the proxy's setup or its data; a person decides")]
+[Tool]
 public sealed class CreateBlock(BlockService blocks) : Service<BlockIn, BlockView>
 {
     public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin) { Danger = Danger.Dangerous };
@@ -55,7 +55,7 @@ public sealed class CreateBlock(BlockService blocks) : Service<BlockIn, BlockVie
         await blocks.CreateManualAsync(c.In.Address, c.In.Reason, c.In.Minutes, System.Net.IPAddress.TryParse(c.Client.Ip, out var ip) ? ip : null, c.UserId, c.Caller.Name, c.Ct, c.In.Forever == true);
 }
 
-[NoTool("changes the proxy's setup or its data; a person decides")]
+[Tool]
 public sealed class ReleaseBlock(BlockService blocks) : Service<ById, None>
 {
     public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin);
@@ -63,7 +63,7 @@ public sealed class ReleaseBlock(BlockService blocks) : Service<ById, None>
 }
 
 /// <summary>"Rückgängig" of a release (the message after it): the block runs again.</summary>
-[NoTool("changes the proxy's setup or its data; a person decides")]
+[Tool]
 public sealed class ReopenBlock(BlockService blocks) : Service<ById, None>
 {
     public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin);
@@ -75,7 +75,7 @@ public sealed class ReopenBlock(BlockService blocks) : Service<ById, None>
     }
 }
 
-[NoTool("changes the proxy's setup or its data; a person decides")]
+[Tool]
 public sealed class TrustBlockedAddress(BlockService blocks) : Service<ById, None>
 {
     public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin) { Danger = Danger.Dangerous };
@@ -83,7 +83,7 @@ public sealed class TrustBlockedAddress(BlockService blocks) : Service<ById, Non
 }
 
 /// <summary>A load of the configuration creates the guard anew and so clears the blocks the limiter made by itself (they live in the proxy's memory). A call to the proxy: Execute.</summary>
-[NoTool("changes the proxy's setup or its data; a person decides")]
+[Tool]
 public sealed class ReloadLimiter(IProxyGateway gateway) : Service<None, None>
 {
     public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin);
@@ -106,7 +106,7 @@ public sealed class ReadTrusted(BlockService blocks) : Service<None, TrustedList
     protected override async ValueTask<Result<TrustedList>> Run(Call<None> c) => new TrustedList(await blocks.TrustedAsync(c.Ct));
 }
 
-[NoTool("changes the proxy's setup or its data; a person decides")]
+[Tool]
 public sealed class AddTrusted(BlockService blocks) : Service<TrustedIn, None>
 {
     public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin) { Danger = Danger.Dangerous };
@@ -117,7 +117,7 @@ public sealed class AddTrusted(BlockService blocks) : Service<TrustedIn, None>
     }
 }
 
-[NoTool("changes the proxy's setup or its data; a person decides")]
+[Tool]
 public sealed class RemoveTrusted(BlockService blocks) : Service<AddressIn, None>
 {
     public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin);
@@ -147,7 +147,7 @@ public sealed class ReadShield(ShieldService shield, ShieldApplier applier, Sett
 
 /// <summary>"Update now": the same fetch as the daily one, at most once an hour per source (without waiting when the development fixtures are used); new data is applied by the applier. A fetch from outside: Execute.</summary>
 [ServiceEndpoint("POST", "/api/shield/refresh")]
-[NoTool("changes the proxy's setup or its data; a person decides")]
+[Tool]
 public sealed class RefreshShield(ShieldService shield, ShieldApplier applier) : Service<None, ShieldView>
 {
     public override ServiceInfo Info => new(Op.Execute, "shield.write", Area.Admin);

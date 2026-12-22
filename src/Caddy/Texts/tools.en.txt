@@ -77,3 +77,22 @@ create_ddns_job = Makes a dynamic DNS job that keeps one record in step with thi
 update_ddns_job = Changes a dynamic DNS job by id: how often it runs, whether it is on, whether it keeps the name on this address (that needs confirm true after a preview). Undo: the same tool with the old values.
 resume_ddns_job = Lets a dynamic DNS job that stopped (flapping, changed elsewhere, refused login) go on: it forgets its trouble and runs at once.
 delete_ddns_job = Deletes one dynamic DNS job by id. Dangerous: the owner approves each call. The record it kept stays at the provider.
+
+# Protection: blocks, addresses that are never blocked, sign-ins, rules, block lists and countries. A change here is saved at once; the block lists and the country rule reach the proxy with the next apply.
+create_block = Blocks one address (or network) by hand for a number of minutes, or for good with forever true. Dangerous: the owner approves each call. Refused for the address the caller is using. Undo: release_block.
+release_block = Lifts one block by its id (a block from read_blocks). The same address can be blocked again by the rules. Undo: reopen_block.
+release_blocks = Lifts several blocks at once by their ids (1 to 500). Undo: reopen_block for each.
+reopen_block = Puts a block that was released back in force, by its id.
+trust_blocked_address = Lifts a block and puts its address on the list of addresses that are never blocked again. Dangerous: it widens who gets through, the owner approves each call. Undo: remove_trusted.
+reload_limiter = Loads the proxy's running configuration again, which makes the rate limiter start fresh and clears the blocks it made on its own (they live in the proxy's memory). Calls the live proxy.
+add_trusted = Puts one address or network on the list of addresses that are never blocked or limited (with a note). Dangerous: it widens who gets through, the owner approves each call. Undo: remove_trusted.
+remove_trusted = Takes one address off the list of addresses that are never blocked (read_trusted). Undo: add_trusted.
+add_allowed = Puts one address or network on the exempt list of the protection settings (the home addresses). A Docker gateway address is refused. Dangerous: it widens who gets through, the owner approves each call. Undo: remove_allowed.
+remove_allowed = Takes one address off the exempt list of the protection settings (read_exceptions). Undo: add_allowed.
+mark_sign_in_own = Puts the address of one unknown sign-in (host and key from read_sign_ins) on the fixed list: never blocked, never limited. Dangerous: it widens who gets through, the owner approves each call. Undo: remove_fixed_address.
+block_sign_in = Blocks the address of one unknown sign-in (host and key from read_sign_ins) for a day. Dangerous: the owner approves each call. Undo: release_block.
+add_fixed_address = Puts one address on the owner's fixed list of own sign-in addresses (with a note): never blocked, never limited. Dangerous: it widens who gets through, the owner approves each call. Undo: remove_fixed_address.
+remove_fixed_address = Takes one address off the fixed list of own sign-in addresses (read_sign_ins). Undo: add_fixed_address.
+save_protection_settings = Saves settings of the protection and the limiter by key (changes: a list of key and json, the json is the value as text, a null json takes the key back to its default). Only keys that start with protection. or guard. and the key proxy.gateways are accepted; read_rules, read_exceptions, read_front_proxies and read_gateways show the current values. Covers the rules (on, limits, action), the exempt list, the limiter, the front proxies (guard.trustedProxy) and the Docker gateways. Dangerous: some keys decide who gets through, the owner approves each call. Undo: the same tool with the old values.
+save_shield_settings = Saves the choice of block lists and countries by key (changes: a list of key and json, a null json takes the key back to its default). Only keys that start with shield. are accepted: shield.drop.enabled, shield.firehol.enabled, shield.country.mode (off, block or allow), shield.country.codes, shield.country.continents; read_shield shows the current values. It goes live with the next apply. Dangerous: it decides which countries and lists are turned away, the owner approves each call. Undo: the same tool with the old values.
+refresh_shield = Fetches the block lists and the country data now (at most once an hour per source) and applies new data. Calls outside servers. Undo: not needed, the next fetch replaces it.

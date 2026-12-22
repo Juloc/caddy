@@ -25,7 +25,7 @@ public sealed class ReadSignIns : Service<None, SignInsData>
 }
 
 /// <summary>"Meins": the address of a row goes on the fixed list (never blocked, never limited); the row is dismissed with it.</summary>
-[NoTool("changes who is blocked; a person decides")]
+[Tool]
 public sealed class MarkSignInOwn(BlockService blocks, SignIns signIns) : Service<SignInKeyIn, None>
 {
     public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin) { Danger = Danger.Dangerous };
@@ -38,7 +38,7 @@ public sealed class MarkSignInOwn(BlockService blocks, SignIns signIns) : Servic
 }
 
 /// <summary>"Sperren": a normal manual block of the row's address (a day), and the row is dismissed.</summary>
-[NoTool("changes who is blocked; a person decides")]
+[Tool]
 public sealed class BlockSignIn(BlockService blocks) : Service<SignInKeyIn, None>
 {
     public const int Minutes = 24 * 60;
@@ -50,7 +50,7 @@ public sealed class BlockSignIn(BlockService blocks) : Service<SignInKeyIn, None
     }
 }
 
-[NoTool("changes who is blocked; a person decides")]
+[Tool]
 public sealed class AddFixedAddress(BlockService blocks) : Service<TrustedIn, None>
 {
     public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin) { Danger = Danger.Dangerous };
@@ -61,7 +61,7 @@ public sealed class AddFixedAddress(BlockService blocks) : Service<TrustedIn, No
     }
 }
 
-[NoTool("changes who is blocked; a person decides")]
+[Tool]
 public sealed class RemoveFixedAddress(BlockService blocks) : Service<AddressIn, None>
 {
     public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin);
