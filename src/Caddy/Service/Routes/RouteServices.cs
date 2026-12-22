@@ -461,7 +461,7 @@ public sealed class ReadRevisionPage : Service<ById, RevisionPage>
 public sealed class CountPending(ProxyStore store, RevisionStore revisions) : Service<None, PendingCount>
 {
     // stopgap: belongs in base (CODE-07) / Logic over a Tx: the snapshot is read by the store's own connections (the apply uses the same), so this is Execute.
-    public override ServiceInfo Info => new(Op.Execute, "proxy.read", Area.Admin);
+    public override ServiceInfo Info => new(Op.Read, "proxy.read", Area.Admin);
 
     protected override async ValueTask<Result<PendingCount>> Run(Call<None> c) =>
         new PendingCount(Changes.Compute(await revisions.LiveDataAsync(c.Ct), await store.SnapshotAsync(c.Ct)).Count);

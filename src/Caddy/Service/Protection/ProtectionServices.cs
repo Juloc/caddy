@@ -13,7 +13,7 @@ namespace Caddy.Services;
 [Tool(Main = true)]
 public sealed class ReadProtection(ProtectionService protection, IProxyGateway gateway) : Service<None, ProtectionStatus>
 {
-    public override ServiceInfo Info => new(Op.Execute, "protection.read", Area.Admin);
+    public override ServiceInfo Info => new(Op.Read, "protection.read", Area.Admin);
     protected override async ValueTask<Result<ProtectionStatus>> Run(Call<None> c)
     {
         var status = await protection.StatusAsync(c.Ct);
@@ -25,7 +25,7 @@ public sealed class ReadProtection(ProtectionService protection, IProxyGateway g
 [Tool]
 public sealed class ReadProtectionSpan(ProtectionService protection) : Service<PeriodIn, ProtectionSpanView>
 {
-    public override ServiceInfo Info => new(Op.Execute, "protection.read", Area.Admin);
+    public override ServiceInfo Info => new(Op.Read, "protection.read", Area.Admin);
     protected override async ValueTask<Result<ProtectionSpanView>> Run(Call<PeriodIn> c) =>
         await protection.SpanAsync(c.In.Period ?? "", c.Ct) is { } v ? v : Error.Invalid("protection.period", "Unknown span.");
 }
@@ -36,7 +36,7 @@ public sealed record BlockLists(IReadOnlyList<BlockView> Active, Page<BlockView>
 [Tool(Main = true)]
 public sealed class ReadBlocks(BlockService blocks) : Service<PageIn, BlockLists>
 {
-    public override ServiceInfo Info => new(Op.Execute, "protection.read", Area.Admin);
+    public override ServiceInfo Info => new(Op.Read, "protection.read", Area.Admin);
     protected override async ValueTask<Result<BlockLists>> Run(Call<PageIn> c)
     {
         var (active, history) = await blocks.ListAsync(c.In.Request, c.Ct, activeLimit: 100);
@@ -102,7 +102,7 @@ public sealed record TrustedList(IReadOnlyList<TrustedView> Items);
 [Tool]
 public sealed class ReadTrusted(BlockService blocks) : Service<None, TrustedList>
 {
-    public override ServiceInfo Info => new(Op.Execute, "protection.read", Area.Admin);
+    public override ServiceInfo Info => new(Op.Read, "protection.read", Area.Admin);
     protected override async ValueTask<Result<TrustedList>> Run(Call<None> c) => new TrustedList(await blocks.TrustedAsync(c.Ct));
 }
 
@@ -168,6 +168,6 @@ public sealed record CountryOf(string? Country);
 [Tool]
 public sealed class LookupCountry : Service<AddressIn, CountryOf>
 {
-    public override ServiceInfo Info => new(Op.Execute, "shield.read", Area.Admin);
+    public override ServiceInfo Info => new(Op.Read, "shield.read", Area.Admin);
     protected override ValueTask<Result<CountryOf>> Run(Call<AddressIn> c) => ValueTask.FromResult<Result<CountryOf>>(new CountryOf(CountryLookup.Of(c.In.Address)));
 }

@@ -11,7 +11,7 @@ namespace Caddy.Services;
 [Tool(Main = true)]
 public sealed class ReadStats(StatsQuery query) : Service<StatsIn, StatsView>
 {
-    public override ServiceInfo Info => new(Op.Execute, "stats.read", Area.Admin);
+    public override ServiceInfo Info => new(Op.Read, "stats.read", Area.Admin);
     protected override async ValueTask<Result<StatsView>> Run(Call<StatsIn> c) =>
         await query.ViewAsync(c.In.Period ?? "24h", c.In.Host, c.Ct, c.In.HideOwn ?? false, c.In.HideBlocked ?? false) is { } v ? v : Error.Invalid("stats.period", "Unknown period.");
 }
@@ -21,7 +21,7 @@ public sealed record StatsHosts(IReadOnlyList<string> Items);
 [Tool]
 public sealed class ReadStatsHosts(StatsQuery query) : Service<None, StatsHosts>
 {
-    public override ServiceInfo Info => new(Op.Execute, "stats.read");
+    public override ServiceInfo Info => new(Op.Read, "stats.read");
     protected override async ValueTask<Result<StatsHosts>> Run(Call<None> c) => new StatsHosts(await query.HostsAsync(c.Ct));
 }
 
@@ -32,7 +32,7 @@ public sealed record ReaderStatus(ReaderMeters Meters, StatsSizes Sizes, bool Wr
 [Tool]
 public sealed class ReadReaderStatus(AccessLogReader reader, StatsStore store, SettingsStore settings) : Service<None, ReaderStatus>
 {
-    public override ServiceInfo Info => new(Op.Execute, "stats.read", Area.Admin);
+    public override ServiceInfo Info => new(Op.Read, "stats.read", Area.Admin);
     protected override async ValueTask<Result<ReaderStatus>> Run(Call<None> c)
     {
         var s = StatsSettings.Read(await settings.GetInstanceAsync(c.Ct));

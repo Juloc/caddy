@@ -34,7 +34,7 @@ public sealed class ReadDomains(ProxyStore store) : Service<PageIn, Page<DomainD
 [Tool(Main = true)]
 public sealed class ReadProxyStatus(ProxyStatusService status) : Service<None, ProxyStatus>
 {
-    public override ServiceInfo Info => new(Op.Execute, "proxy.read");
+    public override ServiceInfo Info => new(Op.Read, "proxy.read");
     protected override async ValueTask<Result<ProxyStatus>> Run(Call<None> c) => (await status.ComputeAsync(c.Ct)).Status;
 }
 
@@ -60,10 +60,10 @@ public sealed class Apply(ApplyEngine engine, CertificateService certificates) :
 
 public sealed record CertificateList(IReadOnlyList<CertificateRow> Items);
 
-[Tool(Main = true)]
+[Tool]
 public sealed class ReadCertificates(CertificateService certificates) : Service<None, CertificateList>
 {
-    public override ServiceInfo Info => new(Op.Execute, "proxy.read");
+    public override ServiceInfo Info => new(Op.Read, "proxy.read");
     protected override async ValueTask<Result<CertificateList>> Run(Call<None> c) => new CertificateList(await certificates.ListAsync(c.Ct));
 }
 
@@ -80,10 +80,10 @@ public sealed class CheckCertificates(CertificateService certificates) : Service
 }
 
 [ServiceEndpoint("GET", "/api/revisions")]
-[Tool(Main = true)]
+[Tool]
 public sealed class ReadRevisions(RevisionStore revisions) : Service<PageIn, Page<Revision>>
 {
-    public override ServiceInfo Info => new(Op.Execute, "proxy.read");
+    public override ServiceInfo Info => new(Op.Read, "proxy.read");
     protected override async ValueTask<Result<Page<Revision>>> Run(Call<PageIn> c) => await revisions.ListAsync(c.In.Request, c.Ct);
 }
 
@@ -91,7 +91,7 @@ public sealed class ReadRevisions(RevisionStore revisions) : Service<PageIn, Pag
 [Tool]
 public sealed class ReadRevision(RevisionStore revisions) : Service<ById, RevisionView>
 {
-    public override ServiceInfo Info => new(Op.Execute, "proxy.read");
+    public override ServiceInfo Info => new(Op.Read, "proxy.read");
     protected override async ValueTask<Result<RevisionView>> Run(Call<ById> c) =>
         await revisions.FindAsync(c.In.Id, c.Ct) is { } r ? new RevisionView(r, await revisions.StepsAsync(c.In.Id, c.Ct)) : Error.NotFound();
 }

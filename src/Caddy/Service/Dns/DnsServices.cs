@@ -58,7 +58,7 @@ public sealed record DdnsJobList(IReadOnlyList<DdnsJob> Items);
 [Tool]
 public sealed class ReadDdnsJobs(DdnsRunner runner) : Service<None, DdnsJobList>
 {
-    public override ServiceInfo Info => new(Op.Execute, "dns.read");
+    public override ServiceInfo Info => new(Op.Read, "dns.read");
     protected override async ValueTask<Result<DdnsJobList>> Run(Call<None> c) => new DdnsJobList(await runner.JobsAsync(c.Ct));
 }
 

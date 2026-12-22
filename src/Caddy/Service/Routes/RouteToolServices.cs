@@ -7,9 +7,9 @@ using RouteData = Caddy.Proxy.RouteData;
 
 namespace Caddy.Services;
 
-// The route tools of the chief's AI (docs/ROUTE-TOOLS.md): stage a change (the draft only), look at it, apply it with the guard of the locked hosts and the watch. They are routine tools because the owner frees
-// them for the chief's agent key (a dangerous tool can never be freed); what protects the server is not a question per call but the refusal below, the guard in the apply and its rollback. Their history line is the
-// door's own (tool, result, the id of what they made); the revision they apply says the rest.
+// The route tools of the chief's AI (docs/ROUTE-TOOLS.md): stage a change (the draft only), look at it, apply it with the guard of the locked hosts and the watch. The stage tools are routine; the three that discard the draft, apply it
+// or go back (DiscardStaged, ApplyStaged, RollbackToLastGood) are dangerous since 2026-12-22: each call waits for the owner's button. What protects the server is, besides that, the refusal below, the guard in the apply and its rollback.
+// Their history line is the door's own (tool, result, the id of what they made); the revision they apply says the rest.
 
 /// <summary>The one place that decides what a tool's apply writes into the history besides its revision: the host and the target of each change, never a secret (the owner's yes of 2026-12-03, a scoped exception to TOOL-05). The strict form is this one flag.</summary>
 internal static class RouteToolHistory
@@ -70,7 +70,7 @@ internal static class RouteToolRules
         held?.Protected, held?.Id, held?.AbroadPath, held?.World);
 }
 
-[Tool]
+[Tool(Main = true)]
 public sealed class StageRouteCreate(IProxySettingsSource settings) : Service<StageRouteIn, RouteData>
 {
     public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
@@ -91,7 +91,7 @@ public sealed class StageRouteCreate(IProxySettingsSource settings) : Service<St
     }
 }
 
-[Tool]
+[Tool(Main = true)]
 public sealed class StageRouteUpdate(IProxySettingsSource settings) : Service<StageRouteIn, RouteData>
 {
     public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
@@ -119,7 +119,7 @@ public sealed class StageRouteUpdate(IProxySettingsSource settings) : Service<St
     }
 }
 
-[Tool]
+[Tool(Main = true)]
 public sealed class StageRouteEnabled(IProxySettingsSource settings) : Service<ActiveChange, RouteData>
 {
     public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
@@ -138,7 +138,7 @@ public sealed class StageRouteEnabled(IProxySettingsSource settings) : Service<A
     }
 }
 
-[Tool]
+[Tool(Main = true)]
 public sealed class StageRouteDelete(IProxySettingsSource settings) : Service<ById, None>
 {
     public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
@@ -160,7 +160,8 @@ public sealed class StageRouteDelete(IProxySettingsSource settings) : Service<By
 [Tool]
 public sealed class DiscardStaged(RevisionStore revisions, ProxyStore store, IApplyLock applyLock) : Service<None, Changed>
 {
-    public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin);
+    // dangerous: it throws the draft away (the owner's rule of 2026-12-22: what discards or overwrites is dangerous)
+    public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin) { Danger = Danger.Dangerous };
 
     protected override async ValueTask<Result<Changed>> Run(Call<None> c)
     {
@@ -261,7 +262,8 @@ internal static class RouteToolApply
 [Tool(Main = true)]
 public sealed class ApplyStaged(ApplyRunner runner, ProxyStore data, RevisionStore revisions) : Service<ToolApplyIn, ApplyStarted>
 {
-    public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin);
+    // dangerous: it changes the running proxy for every service behind it; the owner sees the same preview as for the approved apply
+    public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin) { Danger = Danger.Dangerous, Preview = typeof(PreviewApplyStagedWithApproval) };
     public static TimeSpan Gap { get; set; } = TimeSpan.FromSeconds(30);
 
     protected override Error? Validate(ToolApplyIn input) => RouteToolApply.Check(input);
@@ -381,7 +383,8 @@ internal static class RouteToolRollback
 [Tool]
 public sealed class RollbackToLastGood(ApplyRunner runner, RevisionStore revisions) : Service<None, ApplyStarted>
 {
-    public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin);
+    // dangerous: it overwrites the running state with an earlier one
+    public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin) { Danger = Danger.Dangerous };
 
     protected override async ValueTask<Result<ApplyStarted>> Run(Call<None> c) =>
         await RouteToolRollback.RunAsync(null, false, ToolRollbackPorts.Of(runner, c.UserId, c.Caller.Name, revisions), c.Ct);

@@ -362,17 +362,19 @@ public sealed class RouteToolApprovalTests : IDisposable
     private sealed record WebApplicationHolder(IReadOnlyList<IService> Services);
 
     [Fact]
-    public void The_approved_tool_is_dangerous_with_a_preview_and_the_routine_tool_is_not()
+    public void Both_apply_tools_and_both_rollback_tools_are_dangerous_and_the_apply_tools_name_a_preview()
     {
         var all = Host().Services;
         var approved = all.Single(s => s is ApplyStagedWithApproval).Info;
         Assert.Equal(Danger.Dangerous, approved.Danger);
         Assert.Equal(typeof(PreviewApplyStagedWithApproval), approved.Preview);
-        Assert.Equal(Danger.Routine, all.Single(s => s is ApplyStaged).Info.Danger);
+        Assert.Equal(Danger.Dangerous, all.Single(s => s is ApplyStaged).Info.Danger);   // the owner's rule of 22 Dec: applying to the live proxy is dangerous
+        Assert.Equal(typeof(PreviewApplyStagedWithApproval), all.Single(s => s is ApplyStaged).Info.Preview);
         var rollback = all.Single(s => s is RollbackToLastGoodWithApproval).Info;
         Assert.Equal(Danger.Dangerous, rollback.Danger);
         Assert.Equal(typeof(PreviewRollbackToLastGoodWithApproval), rollback.Preview);
-        Assert.Equal(Danger.Routine, all.Single(s => s is RollbackToLastGood).Info.Danger);
+        Assert.Equal(Danger.Dangerous, all.Single(s => s is RollbackToLastGood).Info.Danger);
+        Assert.Equal(Danger.Dangerous, all.Single(s => s is DiscardStaged).Info.Danger);
         var rollbackPreview = all.Single(s => s is PreviewRollbackToLastGoodWithApproval);
         Assert.Equal(Op.Read, rollbackPreview.Info.Op);
         Assert.NotNull(rollbackPreview.GetType().GetCustomAttribute<NoToolAttribute>());

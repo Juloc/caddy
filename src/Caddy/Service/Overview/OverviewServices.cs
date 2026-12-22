@@ -79,7 +79,7 @@ public sealed record TodayNumbers(long Requests, double ErrorRate, IReadOnlyList
 [Tool]
 public sealed class ReadTodayNumbers(AccessLogReader reader) : Service<None, TodayNumbers>
 {
-    public override ServiceInfo Info => new(Op.Execute, "proxy.read", Area.Admin);   // host names
+    public override ServiceInfo Info => new(Op.Read, "proxy.read", Area.Admin);   // host names
 
     protected override async ValueTask<Result<TodayNumbers>> Run(Call<None> c)
     {
