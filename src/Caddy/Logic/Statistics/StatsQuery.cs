@@ -113,6 +113,13 @@ public sealed class StatsQuery(StatsStore store, TimeProvider clock)
         return null;
     }
 
+    /// <summary>The requests of the last 24 hours per host, without the owner's own (as the statistics page counts them at first): one read for the list of routes.</summary>
+    public Task<IReadOnlyDictionary<string, long>> HostRequestsAsync(CancellationToken ct)
+    {
+        var (src, args) = Source(false, From("24h", clock.GetUtcNow()), null, null, hideOwn: true, hideBlocked: false);
+        return store.ReadAsync<IReadOnlyDictionary<string, long>>(c => StatsStore.Query(c, $"select host, sum(requests)::bigint from {src} group by host", r => (Host: r.GetString(0), Count: r.GetInt64(1)), [.. args]).GroupBy(x => x.Host, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Sum(x => x.Count), StringComparer.OrdinalIgnoreCase));
+    }
+
     public Task<IReadOnlyList<string>> HostsAsync(CancellationToken ct) =>
         store.ReadAsync<IReadOnlyList<string>>(c => StatsStore.Query(c, "select host from (select host from hourly union select host from daily) order by 1 limit 500", r => r.GetString(0)));
 }

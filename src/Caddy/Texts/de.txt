@@ -552,6 +552,7 @@ rt.domain.edit = Domain bearbeiten
 rt.domain.delete = Domain löschen
 rt.col.host = Host
 rt.col.target = Ziel
+rt.col.requests = Anfragen 24 h
 rt.filter.wait = Wartet
 rt.filter.login = Anmeldung nötig
 rt.filter.domain = Domain

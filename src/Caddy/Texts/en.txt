@@ -552,6 +552,7 @@ rt.domain.edit = Edit domain
 rt.domain.delete = Delete domain
 rt.col.host = Host
 rt.col.target = Target
+rt.col.requests = Requests 24 h
 rt.filter.wait = Waiting
 rt.filter.login = Sign-in required
 rt.filter.domain = Domain

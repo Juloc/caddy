@@ -25,6 +25,16 @@ public sealed class ReadStatsHosts(StatsQuery query) : Service<None, StatsHosts>
     protected override async ValueTask<Result<StatsHosts>> Run(Call<None> c) => new StatsHosts(await query.HostsAsync(c.Ct));
 }
 
+public sealed record HostRequests(IReadOnlyDictionary<string, long> ByHost);
+
+/// <summary>The requests of the last 24 hours of every host, for the column of the list of routes.</summary>
+[NoTool("a column of the list of routes; the numbers per host are in read_stats")]
+public sealed class ReadHostRequests(StatsQuery query) : Service<None, HostRequests>
+{
+    public override ServiceInfo Info => new(Op.Execute, "stats.read");
+    protected override async ValueTask<Result<HostRequests>> Run(Call<None> c) => new HostRequests(await query.HostRequestsAsync(c.Ct));
+}
+
 public sealed record ReaderProcess(long CpuMs, long WorkingSetBytes, long ManagedBytes, long ManagedCommittedBytes);
 public sealed record ReaderStatus(ReaderMeters Meters, StatsSizes Sizes, bool WriterOpen, long CeilingMegabytes, bool Enabled, ReaderProcess Process);
 

@@ -1,4 +1,5 @@
 using Base.Core;
+using Base.Service;
 using Base.Ui;
 using Caddy.Proxy;
 using Caddy.Services;
@@ -18,6 +19,10 @@ internal sealed class RouteNode(string kind, RouteDomain domain, string label, R
     public string? MadeBy { get; } = madeBy;
     public bool Pending { get; } = pending;
     public int? CertDays { get; } = certDays;
+
+    /// <summary>The requests of the host in the last 24 hours, and the most any host had (the bar under the number); null where the list does not say them (a path, a wildcard, no statistics).</summary>
+    public long? Requests { get; set; }
+    public long MostRequests { get; set; }
 
     public string Host => Label.Length == 0 ? Domain.Name : Label + "." + Domain.Name;
 
@@ -39,7 +44,7 @@ internal sealed class RouteNode(string kind, RouteDomain domain, string label, R
 /// One trip to the database; twenty-five rows to a page by cursor, so a page stays small whatever the number of routes is: a domain with many routes goes on on the next page under its head again.
 /// </summary>
 [Page("/routes", "proxy.read")]
-public sealed class RoutesPage(ReadRoutes read, CountPending count) : Page
+public sealed class RoutesPage(ReadRoutes read, CountPending count, ReadHostRequests requests) : Page
 {
     private RouteList _list = new([], null, 0, false, false, 21);
     private string _q = "", _here = "/routes";
@@ -60,6 +65,14 @@ public sealed class RoutesPage(ReadRoutes read, CountPending count) : Page
         new("rt.col.target", static (ref Html h, RouteNode n) => Target(ref h, n)) { OwnLine = true, SortKey = "target" },
     ];
 
+    /// <summary>The columns of this page: host (with what is special about it as small marks), target and the requests of the last 24 hours. The page of a domain keeps <see cref="Columns"/>.</summary>
+    private static readonly Column<RouteNode>[] ListColumns =
+    [
+        new("rt.col.host", static (ref Html h, RouteNode n) => Name(ref h, n)) { Link = static (ref Html h, RouteNode n) => EditLink(ref h, n), Beside = static (ref Html h, RouteNode n) => Marks(ref h, n), KeepWide = true, SortKey = "host" },
+        new("rt.col.target", static (ref Html h, RouteNode n) => Target(ref h, n)) { OwnLine = true, SortKey = "target" },
+        new("rt.col.requests", static (ref Html h, RouteNode n) => Requests(ref h, n)) { End = true, Width = ColumnWidth.Narrow, PhoneHide = true, SortKey = "requests" },
+    ];
+
     public override async ValueTask Load(PageContext c)
     {
         _canWrite = c.Allows("proxy.write");
@@ -70,16 +83,33 @@ public sealed class RoutesPage(ReadRoutes read, CountPending count) : Page
         _filter = _chosen.Length == 0 ? null : string.Join(',', _chosen);
         _after = c.Query("after");
         _domains = [.. c.QueryAll("d").Where(d => d.Length is > 0 and <= 253).Distinct()];
-        (_sort, _down) = TableSort.Parse(c.Query("sort"), c.Query("dir"), ["host", "health", "target"], "host", false);
+        (_sort, _down) = TableSort.Parse(c.Query("sort"), c.Query("dir"), ["host", "target", "requests"], "host", false);
         _here = c.Here;
         var result = await c.Run(read, new RouteListQuery(_q, _filter, _after));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _list = result.Value;
         _groups = Groups(_list, _canWrite, _here);
+        // one read for the whole page; a person who may not read the statistics sees the column empty
+        if (c.Allows("stats.read") && await c.Run(requests, default(None)) is { Ok: true } counted) Count(_groups.SelectMany(static g => g.Rows), counted.Value.ByHost);
         _allDomains = [.. _groups.Select(g => g.Title).Distinct()];
         // one domain or several (the filter), and the order of the head of each table block (the owner: sorting by the column heads)
         if (_domains.Length > 0) _groups = [.. _groups.Where(g => _domains.Contains(g.Title))];
         if (_sort != "host" || _down) foreach (var g in _groups) if (g.Rows is List<RouteNode> rows) Order(rows, _sort, _down);
+    }
+
+    private static void Count(IEnumerable<RouteNode> rows, IReadOnlyDictionary<string, long> byHost)
+    {
+        var most = byHost.Count == 0 ? 0 : byHost.Values.Max();
+        Each(rows);
+
+        void Each(IEnumerable<RouteNode> level)
+        {
+            foreach (var n in level)
+            {
+                if (n.Kind == "host" && !n.Host.Contains('*')) { n.Requests = byHost.GetValueOrDefault(n.Host); n.MostRequests = most; }
+                if (n.Kids is { } kids) Each(kids);
+            }
+        }
     }
 
     /// <summary>The rows of the page, in the order the statement gave them (a domain after a domain, a host after its paths), as the blocks of the table with their trees.</summary>
@@ -135,7 +165,7 @@ public sealed class RoutesPage(ReadRoutes read, CountPending count) : Page
         static string TargetText(RouteNode n) => n.Route is not { } r ? "" : r.UpstreamHost is { } u ? u + ":" + r.UpstreamPort : r.RedirectTarget ?? r.AnswerStatus?.ToString() ?? "";
         Comparison<RouteNode> by = key switch
         {
-            "health" => (a, b) => ((int?)a.Target?.State ?? 99).CompareTo((int?)b.Target?.State ?? 99),
+            "requests" => (a, b) => (a.Requests ?? -1).CompareTo(b.Requests ?? -1),
             "target" => (a, b) => string.Compare(TargetText(a), TargetText(b), StringComparison.OrdinalIgnoreCase),
             _ => (a, b) => string.Compare(a.Label, b.Label, StringComparison.OrdinalIgnoreCase),
         };
@@ -168,6 +198,47 @@ public sealed class RoutesPage(ReadRoutes read, CountPending count) : Page
         Notes(ref h, n);
         h.Close(Tag.Span);
         h.Close(Tag.Span);
+    }
+
+    /// <summary>The name of a route in one line: what is new at its level strong, the rest of the host quiet behind it.</summary>
+    private static void Name(ref Html h, RouteNode n)
+    {
+        var r = n.Route!;
+        h.Open(Tag.Span); h.Class("line"u8);
+        Icon.Write(ref h, KindIcon(r.Kind));
+        h.Open(Tag.Span);
+        if (n.Kind == "path" && n.Under is not null) { h.Open(Tag.Strong); new MonoText(r.PathPrefix).Write(ref h); h.Close(Tag.Strong); }
+        else
+        {
+            h.Open(Tag.Strong); new AddressText(n.Own).Write(ref h); h.Close(Tag.Strong);
+            if (n.Host.Length > n.Own.Length) new Muted(new AddressText(n.Host[n.Own.Length..])) { Inline = true }.Write(ref h);
+            if (r.PathPrefix != "/") { h.Text(" "); new MonoText(r.PathPrefix).Write(ref h); }
+        }
+        h.Close(Tag.Span);
+        h.Close(Tag.Span);
+    }
+
+    /// <summary>Behind the name: the site in a new tab, a lock when it needs a sign-in, the app that made it, and a red tag only when the target does not answer.</summary>
+    private static void Marks(ref Html h, RouteNode n)
+    {
+        var r = n.Route!;
+        OpenSite(ref h, n);
+        if (r.Protected)
+        {
+            h.Open(Tag.Span); h.AttrT(Attr.Title, "rt.protect.login");
+            Icon.Write(ref h, Ic.Lock);
+            h.Open(Tag.Span); h.Class("sr-only"u8); h.T("rt.protect.login"); h.Close(Tag.Span);
+            h.Close(Tag.Span);
+        }
+        if (n.MadeBy is { } app) Badge.Text(ref h, System.Text.Encoding.UTF8.GetString(h.Texts.Get("rt.note.app")).Replace("{app}", app, StringComparison.Ordinal), "", "apps");
+        if (n.Target?.State == TargetState.Down) Badge.Write(ref h, "rt.health.down", BadgeKind.Danger);
+    }
+
+    private static void Requests(ref Html h, RouteNode n)
+    {
+        if (n.Requests is not { } count) return;
+        h.Text(StatsViewBody.Number(h.Texts, count));
+        new Meter((double)count, Math.Max(1, n.MostRequests)) { Bare = true, LabelKey = "rt.col.requests" }.Write(ref h);
     }
 
     /// <summary>What is special about a route, quiet under its name; nothing for a route that is as most are (open, made by hand, applied, with a certificate that lasts).</summary>
@@ -294,12 +365,12 @@ public sealed class RoutesPage(ReadRoutes read, CountPending count) : Page
         var head = new FilterBar("rt.search", "/routes", [FilterItem.Multi("d", "rt.filter.domain", [.. _allDomains.Select(d => new Choice(d, "", Text: d))], _domains), FilterItem.Multi("f", "route.filter", [.. shows], _chosen)]) { SearchValue = _q, SearchPlaceholderKey = "rt.search" };
         var filtered = _q.Length > 0 || _filter is not null;
         var here = _here;
-        page.Add(new Table<RouteNode>(new TableGroups<RouteNode>(_groups), Columns, "routes.none.title")
+        page.Add(new Table<RouteNode>(new TableGroups<RouteNode>(_groups), ListColumns, "routes.none.title")
         {
             LabelKey = "nav.routes",
             Explorer = true,
             Children = static n => n.Kids,
-            Key = "routes-3",     // a new key with the new columns: widths a browser kept for the old ones would squeeze the name
+            Key = "routes-4",     // a new key with the new columns: widths a browser kept for the old ones would squeeze the name
             Head = head,
             Sort = new TableSort(_sort, _down, Address(null, withSort: false)),
             Foot = new Pager(_list.Next is { } next ? Address(next) : null),
