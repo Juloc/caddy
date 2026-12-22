@@ -202,7 +202,7 @@ body:has(.action-bar:not(.sel-only, .actions-dock), .selection-bar) .shell-main 
     position: sticky; top: 0; height: 100dvh; width: var(--side-w); flex: none; display: flex; flex-direction: column; gap: var(--s3);
     padding: var(--s4) var(--s3); background: var(--glass-strong); backdrop-filter: var(--blur-bar); -webkit-backdrop-filter: var(--blur-bar); border-right: 1px solid var(--glass-edge); overflow-y: auto;
   }
-  .side .nav { flex: 1 1 auto; }
+  .side .nav:not(.nav-foot) { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }     /* the side list is as high as the window: the places in the middle scroll, the brand above and the foot (settings, person) below stay in view */
   .side .nav-foot { flex: none; }
   .page-back { display: block; }
   body:has(.action-bar:not(.sel-only), .selection-bar) .shell-main { padding-bottom: calc(var(--s7) + 72px); }
@@ -392,6 +392,8 @@ b-speak { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(-
 /* a row of a settings card: its text wraps instead of being cut, and where the button leaves too little room it moves to a line of its own */
 .row.wrap:not(:has(> .row-end)) { flex-wrap: wrap; }     /* a row with an end (an amount) stays in one line: its text shrinks and wraps instead */
 .row.wrap:not(:has(> .row-end)) .g { flex-basis: 10rem; }
+.row.wrap:where(:has(> .row-end .btn)) { flex-wrap: wrap; }     /* buttons at the end are no amount: they go to a line of their own when the text would have less than 10rem */
+.row.wrap:where(:has(> .row-end .btn)) .g { flex-basis: 10rem; }
 .row.wrap .rn, .row.wrap .rm { white-space: normal; overflow-wrap: break-word; }
 .row.wrap > .btn { margin-left: auto; }
 .row.wrap > .row-end { flex-wrap: wrap; justify-content: flex-end; max-width: 100%; margin-left: auto; }     /* its buttons wrap too when there are more than the row holds (0.5.1) */
@@ -678,7 +680,7 @@ b-zonepick, .auth-pair { display: contents; }
 .selection-bar .btn { background: transparent; color: var(--bg); min-height: 40px; padding-inline: var(--s3); }
 .selection-bar .btn:hover { background: color-mix(in oklab, var(--bg) 16%, transparent); }
 .selection-bar .btn.dgo { color: color-mix(in oklab, var(--danger) 55%, var(--bg)); }
-.selection-bar .btn.icon-only { min-width: 40px; width: 40px; padding: 0; }
+.selection-bar .btn.icon-only { min-width: 40px; width: 40px; height: 40px; min-height: 40px; padding: 0; }
 .selection-bar .btn:focus-visible { outline-color: var(--bg); }
 body:has(.selection-bar) .action-bar, body:has(.selection-bar) .float-bar { display: none; }
 @media (min-width: 900px) { .action-bar, .float-bar, .selection-bar { bottom: var(--s5); left: calc(var(--side-w) + var(--s3)); } }
@@ -825,7 +827,7 @@ a.chip.danger:hover { background: color-mix(in oklab, var(--danger-soft) 88%, va
 .ch-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .ch-guide { stroke: color-mix(in oklab, var(--text) 11%, transparent); stroke-width: 1; vector-effect: non-scaling-stroke; stroke-dasharray: 1 5; stroke-linecap: round; }
 .ch-y span { position: absolute; right: calc(100% + 6px); transform: translateY(-50%); white-space: nowrap; text-align: right; font-size: 11px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
-.ch-axis { position: relative; height: 20px; margin-top: 6px; font-size: 11px; font-weight: 600; color: var(--text-2); }
+.ch-axis { position: relative; height: 20px; margin-top: 6px; font-size: 11px; font-weight: 600; color: var(--text-2); container: ch-axis / inline-size; }
 .ch-axis span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
 .ch-axis span.first { transform: none; }
 .ch-axis span.last { transform: translateX(-100%); }
@@ -1160,9 +1162,9 @@ button.day-row:focus-visible { outline: 2px solid var(--accent-ink); outline-off
 
 /* ---------- meter (0.4.8, caddy): a value of a total, a bar (.meter, with its fill .mfill) under its label; the width is a class (SEC-02) ---------- */
 .meter-row { display: flex; flex-direction: column; gap: 6px; min-width: 0; --m-c: var(--accent); }
-.meter-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s2); font-size: var(--text-s); }
-.meter-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--text); }
-.meter-text { flex: none; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.meter-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s1) var(--s2); font-size: var(--text-s); }     /* the label wins: when the line is short the value wraps under it (to the end), the label is never cut */
+.meter-label { min-width: 0; overflow-wrap: anywhere; font-weight: 600; color: var(--text); }
+.meter-text { flex: none; margin-inline-start: auto; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .meter-row .meter { margin: 0; }
 .mfill { display: block; width: 0; background: var(--m-c, var(--accent)); }
 .meter-row[class*="cat-"] { --m-c: var(--cat); }

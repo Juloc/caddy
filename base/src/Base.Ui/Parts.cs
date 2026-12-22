@@ -72,6 +72,8 @@ public sealed class Badge : IComponent
 
     private Badge(string? textKey, string? text, string kind) { _textKey = textKey; _text = text; _kind = kind; }
 
+    private bool _soft;
+
     /// <summary>A badge with a ready text (a fact of the page such as "VPN · NL", encoded when written) instead of a text key; the kind keeps its tone and icon.</summary>
     public static Badge OfText(string text, BadgeKind kind = BadgeKind.Neutral) => new(null, text ?? throw new ArgumentNullException(nameof(text)), Name(kind));
 
@@ -94,6 +96,13 @@ public sealed class Badge : IComponent
         return new Badge(textKey, cat, true);
     }
 
+    /// <summary>
+    /// A small chip in a category colour whose words come from data (a person's own label such as "Home"; encoded when written): <paramref name="cat"/> is any whole number, taken modulo ten like <see cref="CategoryText"/> (the part of a page; CategoryText is the writer of a table cell).
+    /// It is a <see cref="Category"/> badge with the soft tint of the colour (<c>cat-soft</c>), so the text stays readable; the words say it, the colour only helps.
+    /// </summary>
+    public static Badge OfCategory(string text, int cat) =>
+        new(null, text ?? throw new ArgumentNullException(nameof(text)), PartWords.Category(cat)) { _soft = true };
+
     private static string Name(BadgeKind kind) => kind switch
     {
         BadgeKind.Neutral => "", BadgeKind.Ok => "ok", BadgeKind.Wait => "wait", BadgeKind.Danger => "danger", BadgeKind.Gone => "gone",
@@ -110,7 +119,7 @@ public sealed class Badge : IComponent
 
     public void Write(ref Html h)
     {
-        if (Content is null) { Write(ref h, _textKey, _text, _kind, IconName, Fixed); return; }
+        if (Content is null) { Write(ref h, _textKey, _text, _kind, IconName, Fixed, soft: _soft); return; }
         h.Gap();
         h.Open(Tag.Span); h.Class("badge"u8); h.Class(ClassOf(_kind)); if (Fixed) h.Class("fixed"u8);
         if ((IconName ?? IconOf(_kind)) is { Length: > 0 } name) Icon.Write(ref h, name);
@@ -465,6 +474,9 @@ public sealed class LinkButton(string href, string labelKey, ButtonKind kind) : 
     internal string Href => href;
     internal string LabelKey => labelKey;
     internal ButtonKind Kind => kind;
+
+    /// <summary>A rare action: a page's action bar keeps it behind the ⋮ from the start, as a normal menu line; elsewhere it changes nothing.</summary>
+    public bool InMenu { get; init; }
 
     public string? IconName { get; init; }
     public bool IconOnly { get; init; }

@@ -507,7 +507,7 @@ public sealed class FormSegmented(string name, string labelKey, FormState state,
             h.Open(Tag.Input); h.Set(Attr.Type, "radio"); h.Set(Attr.NameOf, name); h.Set(Attr.Value, c.Value); if (c.Value == chosen) h.Flag(Attr.Checked); state.WhenAttr(ref h, name, c.Value);
             h.Open(Tag.Span);
             if (c.IconName is not null) Icon.Write(ref h, c.IconName);
-            h.T(c.TextKey);
+            if (c.Text is not null) h.Text(c.Text); else h.T(c.TextKey);      // words of the data (a name the app gives) or a text key
             h.Close(Tag.Span);
             h.Close(Tag.Label);
         }
@@ -595,6 +595,9 @@ public sealed class Button(string labelKey, ButtonKind kind) : IComponent
 
     /// <summary>The button cannot be pressed now (<c>disabled</c>): a move up on the first row. It fades like every disabled control.</summary>
     public bool Disabled { get; init; }
+
+    /// <summary>A rare action: a page's action bar keeps it behind the ⋮ from the start, as a normal menu line; elsewhere it changes nothing.</summary>
+    public bool InMenu { get; init; }
 
     internal ButtonKind Kind => kind;
     internal string LabelKey => labelKey;
