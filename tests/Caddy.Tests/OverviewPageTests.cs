@@ -8,12 +8,11 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Caddy.Tests;
 
 /// <summary>
-/// The overview on 1.0 (the 0.x overview was a script that painted a stream): the start page, its three parts and its post, the numbers at load without script, the head that is in the page when the proxy's status is still good and arrives as a part when
-/// it is not, the badges of the menu from the page's own read, and the live streams' guard.
+/// The overview on 1.0 (the 0.x overview was a script that painted a stream): the start page, its parts and its post, everything at load without script (nothing arrives later), the rows of what needs the person, the badges of the menu from the page's own read, and the live streams' guard.
 /// </summary>
 public class OverviewPageTests
 {
-    private static readonly string[] Pages = ["/overview", "/overview/head", "/overview/requests", "/overview/tiles"];
+    private static readonly string[] Pages = ["/overview", "/overview/head", "/overview/chart", "/overview/requests", "/overview/recent", "/overview/tiles"];
     private static readonly string[] Streams = ["/api/live/overview", "/api/live/log", "/api/live/log-all"];
 
     private static AccessEvent Ev(string host, int status, DateTimeOffset at) => new(at, "198.51.100.7", host, "GET", "/p", "/p", status, 100, 12, "Mozilla/5.0", "text/html");
@@ -86,13 +85,16 @@ public class OverviewPageTests
         var text = PageKit.Plain(html);
         Assert.Contains("Requests today", text); Assert.Contains("4", text); Assert.Contains("25 % errors", text);               // 1 of 4 is a server error
         Assert.Contains("a.example.com", text); Assert.Contains("b.example.com", text);
-        Assert.Contains("198.51.100.9", text); Assert.Contains("Scanning", text); Assert.Contains("refused today · 1 active block", text);         // the one block; 1 rate limit + 2 of the guard + 5 of the lists and countries: what Protection shows as 7 refused (blocked) and 1 over the rate limit
+        Assert.Contains("198.51.100.9", text); Assert.Contains("refused today", text); Assert.Contains("1 active block", text);   // the one block; 1 rate limit + 2 of the guard + 5 of the lists and countries: what Protection shows as 7 refused (blocked) and 1 over the rate limit
         Assert.Contains("1 running out", text); Assert.Contains("www.example.com", text);
         Assert.Contains("Changes too often", text); Assert.Contains("home.example.com", text); Assert.Contains("203.0.113.5", text);
         Assert.Contains("Moved the wiki", text);
         // the regions are named for the script, and what they ask for is a part of this server; the page asks for nothing else on its own
         foreach (var region in new[] { "head", "requests", "tiles" }) Assert.Contains($"data-region=\"{region}\"", html);
-        Assert.Equal(4, Regex.Matches(html, "data-stream=\"/api/live/overview\"").Count);                                    // three regions and the feed name the same stream: the base opens one connection for it
+        Assert.Equal(5, Regex.Matches(html, "data-stream=\"/api/live/overview\"").Count);                                    // five regions name the same stream: the base opens one connection for it
+        Assert.DoesNotContain("<b-deferred", html);
+        // the rows of what needs the person, with their places: the certificate and the job
+        Assert.Contains("href=\"/certificates\"", html); Assert.Contains("/ddns\"", html); Assert.Contains("Needs you", text);
         // the menu's badges come from the page's own read: the certificate that runs out marks Domains with a number
         Assert.Matches("href=\"/domains\"[^>]*>.*?nav-badge", html.Replace("\n", ""));
     }
@@ -113,26 +115,40 @@ public class OverviewPageTests
     }
 
     [Fact]
-    public async Task The_head_arrives_as_a_part_while_the_proxys_status_is_not_in_memory_and_is_in_the_page_when_it_is()
+    public async Task The_head_is_in_the_page_and_the_proxy_is_asked_only_when_something_changed()
     {
         var (kit, proxy) = await ProxyKit.StartAsync();
         await using var _ = kit;
         var admin = await kit.AdminAsync();
         kit.App.Services.GetRequiredService<AccessLogReader>().Today.Load([]);
         var first = (await kit.VisitAsync("/overview", admin)).Html;
-        Assert.Contains("<b-deferred data-src=\"/overview/head\"", first);                                                    // nobody asked the proxy yet: the page does not
-        Assert.Equal(0, proxy.Reads);
-        var (part, head) = await kit.PartAsync("/overview/head", admin);
-        Assert.Equal(HttpStatusCode.OK, part.StatusCode);
-        Assert.Contains("class=\"notice", head);
-        Assert.Equal(1, proxy.Reads);                                                                                           // the part asked it once
-        var second = (await kit.VisitAsync("/overview", admin)).Html;
-        Assert.DoesNotContain("<b-deferred data-src=\"/overview/head\"", second);                                              // the view is good in memory now: the page has the head
-        Assert.Contains("class=\"notice", second);
-        Assert.Equal(1, proxy.Reads);                                                                                           // and still nobody asked the proxy
-        await kit.Data.ExecAsync("insert into domains (id, name, cert_plan, cover_apex, challenge, enabled) values ($1, 'example.net', 'single', true, 'http', true)", default, Guid.CreateVersion7());
-        kit.App.Services.GetRequiredService<ProxyLive>().Touch();                                                              // a write: the view is not good any more
-        Assert.Contains("<b-deferred data-src=\"/overview/head\"", (await kit.VisitAsync("/overview", admin)).Html);
+        Assert.DoesNotContain("<b-deferred", first);
+        Assert.Contains("class=\"big-head", first);
+        Assert.Equal(1, proxy.Reads);
+        await kit.VisitAsync("/overview", admin);
+        Assert.Equal(1, proxy.Reads);                                                                                           // the view is good in memory
+        kit.App.Services.GetRequiredService<ProxyLive>().Touch();
+        await kit.VisitAsync("/overview", admin);
+        Assert.Equal(2, proxy.Reads);
+    }
+
+    [Fact]
+    public async Task A_route_that_does_not_answer_is_the_headline_and_the_first_row_with_the_way_to_it()
+    {
+        var (kit, _) = await ProxyKit.StartAsync();
+        await using var _k = kit;
+        var admin = await kit.AdminAsync();
+        kit.App.Services.GetRequiredService<AccessLogReader>().Today.Load([]);
+        var id = Guid.CreateVersion7();
+        var probes = kit.App.Services.GetRequiredService<TargetProbes>();
+        probes.SetRoutes([new ProbedRoute(id, "photos.example.com", "192.0.2.21:2283")]);
+        var now = DateTimeOffset.UtcNow;
+        probes.Record("192.0.2.21:2283", ProbeResult.Failed, 0, now.AddMinutes(-5));
+        probes.Record("192.0.2.21:2283", ProbeResult.Failed, 0, now);
+        var (_, html) = await kit.VisitAsync("/overview", admin);
+        var text = PageKit.Plain(html);
+        Assert.Contains("1 route does not answer", text); Assert.Contains("photos.example.com", text); Assert.Contains("192.0.2.21:2283", text);
+        Assert.Contains($"href=\"/routes/{id}\"", html); Assert.Contains("action=\"/overview/recheck\"", html);
     }
 
     [Fact]
@@ -180,14 +196,14 @@ public class OverviewPageTests
         var stream = Regex.Match(html, "data-stream=\"([^\"]+)\"").Groups[1].Value;
         Assert.Contains(stream, mapped);
         var regions = Regex.Matches(html, "data-region=\"([a-z]+)\" data-src=\"([^\"]+)\"").Select(m => (Name: m.Groups[1].Value, Src: m.Groups[2].Value)).ToList();
-        Assert.Equal(["head", "requests", "tiles"], regions.Select(r => r.Name).ToArray());                      // the names are the names of the events LiveBeat sends
+        Assert.Equal(["head", "requests", "tiles", "requests", "tiles"], regions.Select(r => r.Name).ToArray());  // the names are the names of the events LiveBeat sends
         foreach (var (_, src) in regions) Assert.Equal(HttpStatusCode.OK, (await kit.PartAsync(src, admin)).Response.StatusCode);
         // the script of the page is a file of the app, and the regions never hold more than the part brings: a part answer is the markup of the region and nothing around it
         Assert.Contains("c/LiveRegion.js", html);
         var (_, head) = await kit.PartAsync("/overview/head", admin);
-        Assert.StartsWith("<div class=\"notice", head);
+        Assert.StartsWith("<div class=\"stack", head);
         var (_, tiles) = await kit.PartAsync("/overview/tiles", admin);
-        Assert.Equal(3, Regex.Matches(tiles, "<section class=\"card").Count);                                   // three tiles, one under the other with the fourth on the page
+        Assert.Equal(3, Regex.Matches(tiles, "<section class=\"card").Count);                                   // three cards; the fourth (requests) is its own region
     }
 
     [Fact]
@@ -207,12 +223,12 @@ public class OverviewPageTests
         await menu.RefreshAsync(default);
         var (_, routes) = await kit.VisitAsync("/routes", admin);
         Assert.Matches("href=\"/domains\"[^>]*>.*?nav-badge count", routes.Replace("\n", ""));          // the certificate in trouble: a mark
-        Assert.Matches("href=\"/protection\"[^>]*>.*?nav-badge dot", routes.Replace("\n", ""));          // the block of the last day: a dot
+        Assert.Matches("href=\"/protection\"[^>]*>.*?nav-badge count glyph", routes.Replace("\n", ""));          // the block of the last day: a dot
         // the numbers of a read of the overview are the newest: the block is released, the overview is read, and the dot is gone on the next page
         await kit.Data.ExecAsync("update blocks set released_at = now()", default);
         await kit.VisitAsync("/overview", admin);
         var (_, after) = await kit.VisitAsync("/routes", admin);
-        Assert.DoesNotContain("nav-badge dot", after);
+        Assert.DoesNotContain("nav-badge count glyph", after);
         Assert.Contains("nav-badge count", after);
     }
 }

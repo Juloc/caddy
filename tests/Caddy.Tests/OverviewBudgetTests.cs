@@ -27,7 +27,7 @@ public partial class OverviewBudgetTests
         var admin = await kit.AdminAsync();
         await kit.SeedAsync("budget-seed.sql", admin.Id);
         var rows = new List<string>();
-        string[] urls = ["/overview", "/overview/head", "/overview/requests", "/overview/tiles", "/statistics", "/statistics?span=30d&host=bulk01.example.com", "/statistics/view", "/statistics/view?span=all"];
+        string[] urls = ["/overview", "/overview/head", "/overview/chart", "/overview/requests", "/overview/recent", "/overview/tiles", "/statistics", "/statistics?span=30d&host=bulk01.example.com", "/statistics/view", "/statistics/view?span=all"];
         foreach (var url in urls)
         {
             var part = url.StartsWith("/overview/") || url.StartsWith("/statistics/view");
