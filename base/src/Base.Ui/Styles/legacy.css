@@ -41,7 +41,7 @@ img, svg { display: block; max-width: 100%; }
 
 /* ---------- icons ---------- */
 .icon { width: 1.25em; height: 1.25em; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.icon .d { fill: currentColor; stroke: none; }
+.icon .d { fill: currentColor; fill-rule: evenodd; stroke: none; }
 .icon.duo .f { fill: color-mix(in oklab, currentColor 16%, transparent); }
 .icon.filled .f { fill: currentColor; }                 /* the pack "filled" (0.5.1, KIT-01): the lines inside an area are cut out by a mask in icons.js */
 .icon.brand { fill: currentColor; stroke: none; }        /* a brand logo is a filled shape in one colour */
@@ -606,7 +606,7 @@ body:has(.selection-bar) .action-bar, body:has(.selection-bar) .float-bar { disp
 
 /* the tick of a row (Lavender crisp): a 26 px circle with a crisp ring, 44 px to press; done is a soft tint with the accent ring and a glow, and the tick is drawn in (the icon's stroke is dashed and the dash runs in) */
 .tick-button { flex: none; display: grid; place-items: center; width: var(--touch); height: var(--touch); padding: 0; border: 0; border-radius: 50%; background: none; color: var(--accent-ink); cursor: pointer; }
-.tick-button .icon { grid-area: 1 / 1; width: 18px; height: 18px; stroke-width: 2.2; color: var(--accent-ink); stroke-dasharray: 24; stroke-dashoffset: 24; transition: stroke-dashoffset 0.22s var(--ease-soft); }
+.tick-button .icon { grid-area: 1 / 1; width: 18px; height: 18px; stroke-width: 2.2; color: var(--accent-ink); stroke-dasharray: 32; stroke-dashoffset: 32; transition: stroke-dashoffset 0.22s var(--ease-soft); }
 @media (hover: hover) { .tick-button:not(.done):hover .icon { stroke-dashoffset: 0; opacity: 0.35; } }
 .tick-button.done .icon, .tick-button.done:hover .icon { stroke-dashoffset: 0; opacity: 1; transition-delay: 0.05s; }
 .tick-button:disabled { cursor: progress; }
@@ -614,12 +614,6 @@ body:has(.selection-bar) .action-bar, body:has(.selection-bar) .float-bar { disp
 .tick-button:focus-visible::before { box-shadow: var(--tick-focus); outline: 1.5px solid var(--accent); outline-offset: 2px; }
 
 /* ring with a number */
-.dial { --ring-c: var(--accent-ink); display: inline-grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 50%; background: conic-gradient(var(--ring-c) calc(var(--ring-p) * 1%), var(--track) 0); }
-.dial::after { content: ""; grid-area: 1 / 1; width: 34px; height: 34px; border-radius: 50%; background: var(--surface); }
-.dial-text { grid-area: 1 / 1; z-index: 1; font: 700 11px/1 var(--font); font-variant-numeric: tabular-nums; }
-.dial.ok { --ring-c: var(--ok); }
-.dial.warn { --ring-c: var(--warn); }
-.dial.danger { --ring-c: var(--danger); }
 
 /* folding card */
 .fold-head { display: flex; align-items: center; gap: var(--s2); padding-right: var(--s3); }
@@ -782,7 +776,7 @@ body:has(.selection-bar) .action-bar, body:has(.selection-bar) .float-bar { disp
 .t-acts { display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; flex-wrap: nowrap; }
 .t-acts > * { flex: none; }
 .t-gap { display: block; flex: none; width: 34px; height: 1px; }     /* the empty place of an action a row lacks (RowAction.Gap, UI-19): one small icon button wide and high */
-.table.rich td.c-act > b-menu > details > summary { display: none; }     /* a row menu without its "⋯" (TableMenu.Button = false): only the pointer opens it */
+.table.rich td.c-act > b-menu > details > summary { display: none; }     /* TableMenu.Button = false */
 .t-acts-m { align-items: center; justify-content: flex-end; gap: 4px; display: none; }
 .table.rich .c-active { width: 1%; }
 .t-switch { min-height: 0; }
@@ -879,7 +873,6 @@ body:has(.selection-bar) .action-bar, body:has(.selection-bar) .float-bar { disp
 @media (forced-colors: active) {
   .panel, .number-box, .timeline-card { border: 1px solid CanvasText; }
   .tabbar-item[aria-current="page"], .tabbar-item[aria-selected="true"] { outline: 2px solid Highlight; }
-  .ch-layer { stroke: Canvas; }
 }
 
 /* ---------- dayList (0.4.5, decision 95): a white card per day, its band sticks flush under the top bar (--day-top) and gets a hairline while it rides along ---------- */
@@ -1013,15 +1006,9 @@ button.day-row:focus-visible { outline: 2px solid var(--accent-ink); outline-off
 .drop-size { flex: none; font-size: var(--text-xs); color: var(--text-2); font-variant-numeric: tabular-nums; }
 
 /* ---------- spark (0.4.8, from caddy): a small line of values in a cell or a card; colour from the accent, a category or a state ---------- */
-.spark { display: block; width: 100%; height: 32px; overflow: visible; --sp-c: var(--accent-ink); }
-.spark .sp-line { fill: none; stroke: var(--sp-c); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
-.spark .sp-area { fill: color-mix(in oklab, var(--sp-c) 16%, transparent); stroke: none; }
-.spark[class*="cat-"] { --sp-c: var(--cat); }
-.spark.ok { --sp-c: var(--ok); } .spark.warn { --sp-c: var(--warn); } .spark.danger { --sp-c: var(--danger); }
 
 
 @media (forced-colors: active) {
-  .spark .sp-line { stroke: CanvasText; }
   .flow-step .step-in { border: 1px solid CanvasText; }
   .drop { border-color: CanvasText; }
 }
@@ -1099,6 +1086,3 @@ button.day-row:focus-visible { outline: 2px solid var(--accent-ink); outline-off
 /* the tree: 0.x gave a row its --depth and --level with a style attribute; here the level is in data-level, and a row inside a group stands one step deeper */
 
 .table.rich tr.t-row { --depth: 0; --level: 0; }
-/* a chart's layers grow from the floor */
-.ch-layer { stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; transform-box: fill-box; transform-origin: 50% 100%; --ch-c: var(--accent); fill-opacity: 0.5; stroke: var(--ch-c); }
-.ch-layer { fill: var(--ch-c); }

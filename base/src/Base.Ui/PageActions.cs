@@ -147,13 +147,19 @@ internal sealed class PageActions
         h.Close(Tag.Div);
     }
 
+    /// <summary>Whether the bars hold an action of their own (else the dock is only the selection bar).</summary>
+    public bool HasActions => _main is not null || _head is not null || _change.Count > 0 || _rest.Count > 0;
+
+    /// <summary>Whether the selection bar written after the page holds buttons of its own.</summary>
+    public bool HasBulk => _selection is { SelectionForm: not null, SelectionActions.Count: > 0 };
+
     /// <summary>
     /// The dock of a wide screen (<c>BaseAppOptions.ActionsDock</c>): ONE floating bar at the bottom with the page's main action and "⋮" (<see cref="WriteButtons"/>), which the selection pill of the page's ActionBar replaces while rows are chosen
     /// (the script marks the bar <c>selecting</c>). Without actions of its own it is only the selection bar. Drawn from 900 px; a phone keeps the top bar.
     /// </summary>
     public void WriteDock(ref Html h, string menuId)
     {
-        var acts = _main is not null || _head is not null || _change.Count > 0 || _rest.Count > 0;
+        var acts = HasActions;
         h.Use("c/ActionPill.js");      // fits the dock: names beside the icons, or icons only when the names do not fit
         h.Open(Tag.Div); h.Class("action-bar"u8); h.Class("float-bar"u8); h.Class("action-pill"u8); h.Class("actions-dock"u8); if (!acts) h.Class("sel-only"u8);
         h.Set(Attr.Role, "region"); h.AttrT(Attr.AriaLabel, _textKey ?? "bar.actions");
