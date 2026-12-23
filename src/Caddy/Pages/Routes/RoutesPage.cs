@@ -231,10 +231,10 @@ public sealed class RoutesPage(ReadRoutes read) : Page
         if (_list.HomeOnly > 0 || _filter == "home") chips.Add(new(Address("home", null), "rt.filter.home", _filter == "home", IconName: "home"));
         if (_list.Down > 0 || _filter == "down") chips.Add(new(Address("down", null), "rt.filter.down", _filter == "down", IconName: Ic.Alert, Count: _list.Down));
         chips.Add(new(Address("off", null), "route.filter.off", _filter == "off"));
-        var head = new Both(
+        var filtered = _q.Length > 0 || _filter is not null;
+        var head = new RoutesBar(filtered,
             new Toolbar("rt.search", "/routes") { SearchValue = _q, SearchPlaceholderKey = "rt.search", Keep = _filter is null ? [] : [("f", _filter)] },
             new Chips("route.filter", [.. chips]));
-        var filtered = _q.Length > 0 || _filter is not null;
         var here = _here;
         page.Add(new Table<RouteNode>(new TableGroups<RouteNode>(_groups), Columns, "routes.none.title")
         {
@@ -245,9 +245,8 @@ public sealed class RoutesPage(ReadRoutes read) : Page
             Head = head,
             Status = new TableStatus(RoutesPendingStatusPart.Place(), TextCh: 40),
             Foot = new Pager(_list.Next is { } next ? Address(_filter, next) : null),
-            // a search or a filter that finds nothing keeps its bar, and says how to get back to all of them
+            // a search or a filter that finds nothing keeps its bar and the head of the table; the table itself says "No matches" and leads back to all of them (RoutesBar)
             KeepHeadWhenEmpty = true,
-            Empty = new EmptyState(Ic.Search, "routes.none.title", "routes.none.text", "/routes", "list.reset", Ic.X),
             // one "⋯" in every row (and a right click) holds edit and delete (UI-19)
             RowMenu = _canWrite ? new TableMenu<RouteNode>(static n => n.Route!.Id,
                 MenuItem.Link("rt.edit", "/routes/" + TableMenu<RouteNode>.IdMark, Ic.Edit),
@@ -262,8 +261,12 @@ public sealed class RoutesPage(ReadRoutes read) : Page
     }
 }
 
-/// <summary>Two parts written one after the other without a box of their own (the search and the filter chips of the table's bar).</summary>
-internal sealed class Both(IComponent first, IComponent second) : IComponent
+/// <summary>The bar of the routes table: the search and the filter chips, one after the other without a box of their own. It tells the table whether one of them is on and where the whole list is, so the table can offer "Reset filters".</summary>
+internal sealed class RoutesBar(bool filtered, IComponent first, IComponent second) : IComponent, IFilterHead
 {
+    public bool Filtered => filtered;
+
+    public string ResetHref => "/routes";
+
     public void Write(ref Html h) { first.Write(ref h); second.Write(ref h); }
 }

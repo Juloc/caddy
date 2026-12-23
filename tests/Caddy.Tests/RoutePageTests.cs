@@ -134,7 +134,8 @@ public class RoutePageTests
         await kit.Data.ExecAsync("update routes set enabled = true", default);
         if (address.EndsWith("wait", StringComparison.Ordinal)) await kit.Data.ExecAsync("delete from routes", default);
         var html = (await kit.VisitAsync(address, admin)).Html;
-        Assert.Contains("No matches", html); Assert.Contains("Reset the filter", html);
+        Assert.Contains("No matches", html);
+        Assert.Matches("href=\"/routes\"[^>]*>(?:(?!</a>).)*Reset filters", html);                           // the way back leads to the whole list, without the search and the filter
         Assert.Contains("method=\"get\" action=\"/routes\"", html);                                      // the search
         foreach (var f in new[] { "wait", "login", "off" }) Assert.Matches($"href=\"/routes\\?[^\"]*f={f}\"", html);      // the filters
     }
@@ -239,8 +240,8 @@ public class RoutePageTests
         Assert.Contains($"href=\"/routes/{off}\"", offList);
         Assert.DoesNotContain($"href=\"/routes/{locked}\"", offList);
         var none = (await kit.VisitAsync("/routes?q=nothing-like-this", admin)).Html;
-        Assert.Contains("No route matches this filter.", none);
-        Assert.DoesNotContain("<table", none);
+        Assert.Contains("No matches", none);
+        Assert.DoesNotContain("class=\"t-row", none);                                                    // the head of the table stays, no row does
         // a wildcard of the search is a letter, not a pattern
         Assert.DoesNotContain($"href=\"/routes/{wanted}\"", (await kit.VisitAsync("/routes?q=%25", admin)).Html);
         Assert.Contains("href=\"/routes?q=WIKI&amp;f=wait\"", search);                                     // the chips keep the search
