@@ -14,7 +14,7 @@ internal sealed class RequestsChart(TodayNumbers today) : IComponent
         var rest = new long[24];
         for (var i = 0; i < 24; i++) rest[i] = Math.Max(0, (i < today.Hours.Count ? today.Hours[i] : 0) - today.Series.Sum(s => s.Hours[i]));
         var hasRest = rest.Any(static v => v > 0);
-        if (hasRest) series.Add(ChartSeries.Keyed("ov.chart.rest", series.Count));
+        if (hasRest) series.Add(ChartSeries.Keyed("ov.chart.rest", 7)     /* teal: red is for errors */);
         if (series.Count == 0) series.Add(ChartSeries.Keyed("ov.req.title", 0));
 
         var points = new List<ChartPoint>();

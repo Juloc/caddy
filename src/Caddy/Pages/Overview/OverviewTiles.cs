@@ -71,7 +71,7 @@ internal sealed class DataCards(OverviewData data) : IComponent
     {
         var turned = new double[Math.Min(data.TurnedAwayHours.Count, h.Context.Now.UtcDateTime.Hour + 1)];
         for (var i = 0; i < turned.Length; i++) turned[i] = data.TurnedAwayHours[i];
-        IComponent? tag = Badge.Of(new Piece((ref Html w) => w.Plural("ov.prot.active", data.ActiveBlocks)), data.ActiveBlocks > 0 ? BadgeKind.Gone : BadgeKind.Ok);
+        IComponent? tag = Badge.Of(new Piece((ref Html w) => w.Plural("ov.prot.active", data.ActiveBlocks)), BadgeKind.Info);
         var box = new NumberBox(Ic.Shield, data.TurnedAway, "ov.prot.limited", "/protection")
         {
             ShowIcon = true,
@@ -117,13 +117,13 @@ internal sealed class DataCards(OverviewData data) : IComponent
         var first = data.Jobs.Count > 0 ? data.Jobs[0] : null;
         var value = data.Jobs.FirstOrDefault(static j => j.LastValue is { Length: > 0 and <= 15 })?.LastValue ?? "–";
         var trouble = data.Jobs.Count(static j => OverviewData.InTrouble(j.State));
-        IComponent? tag = first is null ? null : trouble > 0 ? Badge.Of(new Piece((ref Html w) => w.Plural("ov.addr.trouble", trouble)), BadgeKind.Gone) : Badge.Ok("ddns.state.ok");
+        IComponent? tag = first is null ? null : trouble > 0 ? Badge.Of(new Piece((ref Html w) => w.Plural("ov.addr.trouble", trouble)), BadgeKind.Danger) : Badge.Ok("ddns.state.ok");
         var box = new NumberBox(Ic.Globe, value, "ov.ddns.title", "/domains")
         {
             ShowIcon = true,
         };
         var rows = data.Jobs.Take(ReadOverview.RowsShown).Select(static j => (IComponent)OverviewCard.Row(Ic.Refresh, j.FullName,
-            OverviewData.InTrouble(j.State) ? Badge.Of(new T("ov.addr.bad"), BadgeKind.Gone) : Badge.Of(new T("ddns.state." + j.State), BadgeKind.Ok), "/domains/" + j.DomainId.ToString("D") + "/ddns")).ToList();
+            OverviewData.InTrouble(j.State) ? Badge.Danger("ov.addr.bad") : Badge.Of(new T("ddns.state." + j.State), BadgeKind.Ok), "/domains/" + j.DomainId.ToString("D") + "/ddns")).ToList();
         OverviewCard.Write(ref h, "ov.ddns.title", box, tag, null, rows, "ov.ddns.setup");
     }
 }

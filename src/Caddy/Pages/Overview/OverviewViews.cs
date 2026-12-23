@@ -52,7 +52,7 @@ internal sealed class OverviewState(HeadAnswer head, OverviewData data, bool can
         if (expiring > 0) tags.Add(Badge.Of(new Piece((ref Html w) => w.Plural("ov.expiring", expiring)), BadgeKind.Gone));
         else if (data.CertsDelivered > 0) tags.Add(Badge.Of(new Piece((ref Html w) => w.Plural("ov.tag.certs", data.CertsDelivered)), BadgeKind.Ok));
         if (data.Jobs.Count > 0 && !data.Jobs.Any(static j => OverviewData.InTrouble(j.State)) && data.Jobs.FirstOrDefault(static j => j.LastValue is { Length: > 0 }) is { LastValue: { } ip })     // one in trouble has a row of its own
-            tags.Add(Badge.OfText(ip, BadgeKind.Info));
+            tags.Add(new OnlyWide(Badge.OfText(ip, BadgeKind.Info)));      // on a phone it is in its card
         Actions(tags, s, down);
 
         var parts = new List<IComponent> { new BigHeader(icon, tone, title, sub) };
@@ -135,8 +135,8 @@ internal sealed class AttentionTray(IReadOnlyList<Attention> rows) : IComponent
         {
             if (a.When is not { } at) return;
             if (a.Kind == AttentionKind.Certificate) h.On(at); else h.Ago(at);
-        }) { Width = ColumnWidth.Narrow },
-        new("ov.attn.state", static (ref Html h, Attention a) => State(ref h, a)) { Width = ColumnWidth.Medium },
+        }) { Width = ColumnWidth.Medium },
+        new("ov.attn.state", static (ref Html h, Attention a) => State(ref h, a)),
         new("ov.attn.act", static (ref Html h, Attention a) => Buttons(ref h, a)) { OwnLine = true, End = true },
     ];
 
@@ -152,7 +152,7 @@ internal sealed class AttentionTray(IReadOnlyList<Attention> rows) : IComponent
         {
             if (a.Kind != AttentionKind.Certificate && a.When is { } at) h.Ago(at); else Fact(a).Write(ref h);      // the target is on the page of the route
         }),
-        new Piece((ref Html h) => { if (a.Kind == AttentionKind.Address) Badge.Of(new T("ov.addr.bad"), BadgeKind.Danger).Write(ref h); else State(ref h, a); })) { Href = a.Href };
+        new Piece((ref Html h) => State(ref h, a))) { Href = a.Href };
 
     private static void Buttons(ref Html h, Attention a) =>
         new El(Tag.Div,
@@ -180,7 +180,7 @@ internal sealed class AttentionTray(IReadOnlyList<Attention> rows) : IComponent
                 if (days == 0) StateTag.Write(ref h, "warn", "ov.attn.today", even: false);
                 else StateTag.Write(ref h, "warn", text: RevisionWords.Plural(h.Texts, "ov.days_left", days), even: false);
                 break;
-            default: StateTag.Write(ref h, "blocked", "ddns.state." + a.State, icon: Ic.Alert, even: false); break;
+            default: StateTag.Write(ref h, "blocked", "ov.addr.bad", icon: Ic.XCircle, even: false); break;
         }
     }
 }

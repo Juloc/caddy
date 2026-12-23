@@ -27,7 +27,7 @@ public sealed class OverviewDraftPage(ReadOverview read, TargetProbes probes) : 
         var problem = c.Query("state") == "problem";
         var now = DateTimeOffset.UtcNow;
         Guid Id(int n) => Guid.Parse($"00000000-0000-7000-8000-{n:x12}");
-        var status = new ProxyStatus(true, Id(1), now.AddHours(-3), 0, false, "ok", [], new CertificateSummary(0, 0, 0), 0);
+        var status = new ProxyStatus(true, Id(1), now.AddHours(-0.4), 0, false, "ok", [], new CertificateSummary(0, 0, 0), 0);
         if (problem) status = status with { Certificates = new CertificateSummary(1, 0, 0) };
         var view = new ProxyLiveView(status, 20, 8, false, 4);
         DownRoute[] down = problem
@@ -37,7 +37,7 @@ public sealed class OverviewDraftPage(ReadOverview read, TargetProbes probes) : 
         Revision[] recent =
         [
             R(21, 0.4, "Alex Beispiel", new Change("route.added", "rezepte.example.com", [], Id(31))),
-            R(22, 3, "Alex Beispiel", new Change("route.changed", "fotos.example.com", ["upstreamPort"], Id(32))),
+            R(23, 3, "Alex Beispiel", new Change("route.changed", "fotos.example.com", ["upstreamPort"], Id(32))),
             new(RevisionId(2), now.AddHours(-7), null, "Automatisch", "", "shield", null, "applied", null, null, "d", now, []),
             R(24, 22, "Sam Beispiel", new Change("domain.added", "example.org", [], Id(33))),
             R(25, 30, "Sam Beispiel", new Change("route.removed", "alt.example.com", [], Id(34))),
@@ -50,7 +50,7 @@ public sealed class OverviewDraftPage(ReadOverview read, TargetProbes probes) : 
             R(32, 190, "Sam Beispiel", new Change("route.added", "musik.example.com", [], Id(42))),
         ];
         OverviewCert[] certs = problem
-            ? [new("www.example.com", CertificateRules.Warning, now.AddDays(6.5)), new("example.com", CertificateRules.Ok, now.AddDays(41)), new("cloud.example.com", CertificateRules.Ok, now.AddDays(58)), new("fotos.example.com", CertificateRules.Ok, now.AddDays(63)), new("medien.example.com", CertificateRules.Ok, now.AddDays(71))]
+            ? [new("www.example.com", CertificateRules.Warning, now.AddDays(7.1)), new("example.com", CertificateRules.Ok, now.AddDays(41)), new("cloud.example.com", CertificateRules.Ok, now.AddDays(58)), new("fotos.example.com", CertificateRules.Ok, now.AddDays(63)), new("medien.example.com", CertificateRules.Ok, now.AddDays(71))]
             : [new("www.example.com", CertificateRules.Ok, now.AddDays(36)), new("example.com", CertificateRules.Ok, now.AddDays(41)), new("cloud.example.com", CertificateRules.Ok, now.AddDays(58)), new("fotos.example.com", CertificateRules.Ok, now.AddDays(63)), new("medien.example.com", CertificateRules.Ok, now.AddDays(71))];
         OverviewJob[] jobs =
         [
