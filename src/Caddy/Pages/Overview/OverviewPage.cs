@@ -12,7 +12,7 @@ namespace Caddy.Pages;
 /// The menu's badges are on every page, from the counts Caddy keeps in memory (<see cref="Caddy.Live.MenuCounts"/>); this page's read keeps them current too.
 /// The trips of the budget: the head asks the proxy when its view is not good any more (the queries of the status, each on its own connection).
 /// </summary>
-[Budget(Trips = 24)]
+[Budget(Trips = 19)]
 [Page("/overview", "proxy.read")]
 public sealed class OverviewPage(ReadOverview overview, ReadTodayNumbers today, ReadHead head) : Page
 {
@@ -37,7 +37,7 @@ public sealed class OverviewPage(ReadOverview overview, ReadTodayNumbers today, 
 }
 
 /// <summary>The head's own address: the state and the rows that need the person.</summary>
-[Budget(Trips = 24)]
+[Budget(Trips = 19)]
 [Part("/overview/head", "proxy.read")]
 public sealed class OverviewHeadPart(ReadHead head, ReadOverview overview) : Part
 {

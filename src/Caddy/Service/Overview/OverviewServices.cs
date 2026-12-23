@@ -100,7 +100,7 @@ public sealed record HeadIn(bool CachedOnly = false);
 /// <summary>A route that does not answer: its host, its target and since when.</summary>
 public sealed record DownRoute(Guid Id, string Host, string Target, DateTimeOffset? Since);
 
-/// <param name="Probed">How many routes are asked (the share that answers is said in the head).</param>
+/// <param name="Probed">How many routes have an answer by now, a good or a bad one (the head says the share that answers); one that was not asked yet does not count.</param>
 public sealed record HeadAnswer(ProxyLiveView? View, IReadOnlyList<DownRoute> Down, int Probed = 0);
 
 /// <summary>The head of the overview: what the proxy says now (the live view, kept in memory and rebuilt only when something changed, once in five minutes at the least: one look at the proxy and a few statements when it is rebuilt).</summary>
@@ -116,7 +116,7 @@ public sealed class ReadHead(ProxyLive live, TargetView targets) : Service<HeadI
         var states = targets.States();
         var down = states.Where(s => s.Status.State == TargetState.Down).OrderBy(s => s.Route.Host, StringComparer.Ordinal)
             .Select(s => new DownRoute(s.Route.Id, s.Route.Host, s.Route.Target, s.Status.Since)).ToList();
-        return new HeadAnswer(view, down, states.Count);
+        return new HeadAnswer(view, down, states.Count(s => s.Status.State != TargetState.Unknown));
     }
 }
 

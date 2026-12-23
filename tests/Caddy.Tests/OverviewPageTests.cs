@@ -87,7 +87,7 @@ public class OverviewPageTests
         Assert.Contains("a.example.com", text); Assert.Contains("b.example.com", text);
         Assert.Contains("198.51.100.9", text); Assert.Contains("refused today", text); Assert.Contains("1 active block", text);   // the one block; 1 rate limit + 2 of the guard + 5 of the lists and countries: what Protection shows as 7 refused (blocked) and 1 over the rate limit
         Assert.Contains("1 running out", text); Assert.Contains("www.example.com", text);
-        Assert.Contains("Changes too often", text); Assert.Contains("home.example.com", text); Assert.Contains("203.0.113.5", text);
+        Assert.Contains("1 in trouble", text); Assert.Contains("home.example.com", text); Assert.Contains("203.0.113.5", text);
         Assert.Contains("Moved the wiki", text);
         // the regions are named for the script, and what they ask for is a part of this server; the page asks for nothing else on its own
         foreach (var region in new[] { "head", "requests", "tiles" }) Assert.Contains($"data-region=\"{region}\"", html);
@@ -110,8 +110,12 @@ public class OverviewPageTests
         foreach (var (name, state) in new[] { ("aaa", "ok"), ("zzz", "stopped") })
             await kit.Data.ExecAsync("insert into ddns_jobs (id, domain_id, provider_id, name, record_type, interval_seconds, enabled, keep_on_my_address, state, last_value, last_run_at, next_run_at) values ($1, $2, '00000000-0000-7000-8000-0000000000b1', $3, 'A', 300, true, false, $4, '203.0.113.5', now(), now())", default, Guid.CreateVersion7(), d, name, state);
         var (_, tile) = await kit.PartAsync("/overview/tiles", admin);
-        Assert.Contains("Stopped", PageKit.Plain(tile));                    // the headline of the tile says why, not "Up to date"
-        Assert.DoesNotContain("Up to date</b>", tile);
+        // the head of the card says that one is in trouble, never "Up to date", and that job is the first row; which trouble it is stands on the page its row leads to
+        var card = PageKit.Plain(tile[tile.IndexOf("aria-label=\"Own address\"", StringComparison.Ordinal)..]);
+        int trouble = card.IndexOf("1 in trouble", StringComparison.Ordinal), bad = card.IndexOf("zzz.example.com", StringComparison.Ordinal), good = card.IndexOf("aaa.example.com", StringComparison.Ordinal);
+        Assert.True(trouble >= 0 && trouble < bad && bad < good, card);
+        Assert.Single(Regex.Matches(card, "Up to date"));                   // the job that is fine, not the head
+        Assert.Contains($"href=\"/domains/{d}/ddns\"", tile);
     }
 
     [Fact]
@@ -123,7 +127,8 @@ public class OverviewPageTests
         kit.App.Services.GetRequiredService<AccessLogReader>().Today.Load([]);
         var first = (await kit.VisitAsync("/overview", admin)).Html;
         Assert.DoesNotContain("<b-deferred", first);
-        Assert.Contains("class=\"big-head", first);
+        Assert.Single(Regex.Matches(first, "class=\"notice[^\"]*notice-state"));                                              // the state is one line, and nothing of it is a tag or an address
+        Assert.DoesNotContain("class=\"big-head", first);
         Assert.Equal(1, proxy.Reads);
         await kit.VisitAsync("/overview", admin);
         Assert.Equal(1, proxy.Reads);                                                                                           // the view is good in memory
@@ -201,7 +206,7 @@ public class OverviewPageTests
         // the script of the page is a file of the app, and the regions never hold more than the part brings: a part answer is the markup of the region and nothing around it
         Assert.Contains("c/LiveRegion.js", html);
         var (_, head) = await kit.PartAsync("/overview/head", admin);
-        Assert.StartsWith("<div class=\"stack", head);
+        Assert.StartsWith("<div class=\"notice", head);
         var (_, tiles) = await kit.PartAsync("/overview/tiles", admin);
         Assert.Equal(3, Regex.Matches(tiles, "<section class=\"card").Count);                                   // three cards; the fourth (requests) is its own region
     }

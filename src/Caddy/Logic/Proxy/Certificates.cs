@@ -5,6 +5,7 @@ using Base.Core;
 using Microsoft.Extensions.Hosting;
 using Base.Data;
 using Npgsql;
+using Caddy.Services;
 
 namespace Caddy.Proxy;
 
@@ -119,7 +120,8 @@ public sealed class CertificateService(NpgsqlDataSource db, ProxyStore store, IP
 
     public async Task<List<CertificateRow>> ListAsync(CancellationToken ct, Snapshot? known = null)
     {
-        var s = await settings.ReadAsync(ct);
+        // only the two day limits: reading every setting of the proxy asks the database seven times (PERF-02)
+        var (warn, critical) = DomainQueries.Days(await db.QueryAsync(DomainQueries.SettingsSql, DomainQueries.Setting, ct));
         var snapshot = known ?? await store.SnapshotAsync(ct);   // a caller that has the snapshot already hands it in (one read less)
         var stored = (await db.QueryAsync("select subject, issuer, not_before, not_after, names, error, checked_at from certificate_checks",
             r => new Stored(r.GetString(0), r.TextOrNull(1), r.IsDBNull(2) ? null : r.Time(2), r.IsDBNull(3) ? null : r.Time(3), r.GetFieldValue<string[]>(4), r.TextOrNull(5), r.Time(6)), ct)).ToDictionary(x => x.Subject);
@@ -129,7 +131,7 @@ public sealed class CertificateService(NpgsqlDataSource db, ProxyStore store, IP
         {
             stored.TryGetValue(subject, out var c);
             var info = c is null ? null : new CertificateInfo(c.Issuer, c.NotBefore, c.NotAfter, c.Names, c.Error);
-            var state = CertificateRules.State(info, subject, now, s.WarnDays, s.CriticalDays);
+            var state = CertificateRules.State(info, subject, now, warn, critical);
             var showCert = state != CertificateRules.Missing && c is not null;
             rows.Add(new CertificateRow(subject, showCert ? c!.Names : [], state, showCert ? c!.Issuer : null, showCert ? c!.NotBefore : null, showCert ? c!.NotAfter : null,
                 showCert ? CertificateRules.DaysLeft(c!.NotAfter, now) : null, c?.Error, c?.CheckedAt));
@@ -137,9 +139,9 @@ public sealed class CertificateService(NpgsqlDataSource db, ProxyStore store, IP
         return rows;
     }
 
-    public async Task<CertificateSummary> SummaryAsync(CancellationToken ct)
+    public async Task<CertificateSummary> SummaryAsync(CancellationToken ct, Snapshot? known = null)
     {
-        var rows = await ListAsync(ct);
+        var rows = await ListAsync(ct, known);
         return new(rows.Count(r => r.State == CertificateRules.Warning), rows.Count(r => r.State is CertificateRules.Critical or CertificateRules.Expired), rows.Count(r => r.State == CertificateRules.Missing));
     }
 }

@@ -58,6 +58,5 @@ public class LiveRowsTests
         var row = RevisionFeed.Item(Sets["en"], Revision(state: state));
         Assert.Equal(tone, row.Tone);
         Assert.StartsWith("Test Admin · ", Text(row.Sub));
-        Assert.Equal("01.12.2026 09:05", RevisionFeed.Time(Sets["de"], At));
     }
 }

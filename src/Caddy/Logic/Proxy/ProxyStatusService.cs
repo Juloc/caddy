@@ -15,14 +15,14 @@ public sealed class ProxyStatusService(ProxyStore data, RevisionStore revisions,
     {
         var read = await gateway.ReadConfigAsync(ct);
         var live = await revisions.LiveAsync(ct);
-        var liveData = await revisions.LiveDataAsync(ct);
+        var liveData = live is { RevisionId: { } dataOf, Adopt: false } ? await revisions.DataAsync(dataOf, ct) : null;      // what LiveDataAsync answers, without asking for the live state a second time
         var current = await data.SnapshotAsync(ct);
         var drift = read.Ok && live.Digest is not null && !(read.Value.Trim() == "null") && Canonical.Digest(Canonical.Normalize(read.Value)) != live.Digest;
         var latest = (await revisions.ListAsync(new PageRequest(1, null), ct)).Items.FirstOrDefault();
         var banner = Banner(latest?.State, LiveEmpty(read, live.Digest));
         var applied = live.RevisionId is { } id ? (await revisions.FindAsync(id, ct))?.AppliedAt : null;
         var changes = Changes.Compute(liveData, current);
-        var status = new ProxyStatus(read.Ok, live.RevisionId, applied, changes.Count, drift, banner, changes, await certificates.SummaryAsync(ct), (await ddns.JobsAsync(ct)).Count(j => j.State is "uncertain" or "flapping" or "stopped" or "changed_elsewhere" or "error"),
+        var status = new ProxyStatus(read.Ok, live.RevisionId, applied, changes.Count, drift, banner, changes, await certificates.SummaryAsync(ct, current), (await ddns.JobsAsync(ct)).Count(j => j.State is "uncertain" or "flapping" or "stopped" or "changed_elsewhere" or "error"),
             freshness?.Behind(live.Digest) == true && changes.Count == 0 && !drift);
         return new ProxyStatusPlus(status, current.Routes.Count, current.Domains.Count, current.Routes.Count(r => r.MadeBy is not null));
     }

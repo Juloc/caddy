@@ -17,12 +17,6 @@ public static class RevisionFeed
         return new FeedItem(Words.Data(Title(texts, r)), tone, Words.Data(Pages.RevisionWords.Actor(texts, r.ActorName) + " · " + state), r.CreatedAt);
     }
 
-    public static string Time(TextSet texts, DateTimeOffset at)
-    {
-        Span<char> buffer = stackalloc char[Format.BufferSize];
-        return new string(buffer[..Format.DateTime(buffer, at, TimeZoneInfo.Utc, texts.Format)]);
-    }
-
     private static string Title(TextSet texts, Revision r)
     {
         if (r.Reason.Length > 0 && Pages.RevisionWords.Reason(texts, r.Reason) is { Length: > 0 } reason) return reason;
