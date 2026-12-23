@@ -47,26 +47,21 @@ const cut = (p, t, keepRight) => {
   return keepRight ? [s, r1, q2, p[3]] : [p[0], q0, r0, s];
 };
 
-// a plate of an area chart: the top curve with a rounded shoulder at both ends, down to the bottom line and back (ChartMath.PlatePath)
-export function platePath(top, bottom, ry) {
-  const rx = 2.5, first = top[0], last = top[top.length - 1];
+// a plate of an area chart: the top curve with a rounded shoulder at both ends, down to the floor (100) with rounded corners (ChartMath.PlatePath)
+export function platePath(top, ry) {
+  const rx = 2.5, low = 1.2, first = top[0], last = top[top.length - 1];
   let from = top[0];
   const segs = curve(top).map((c) => { const g = [from, [c[0], c[1]], [c[2], c[3]], [c[4], c[5]]]; from = [c[4], c[5]]; return g; });
   segs[0] = cut(segs[0], Math.min(0.5, rx / (segs[0][3][0] - segs[0][0][0])), true);
   const end = segs.length - 1;
   segs[end] = cut(segs[end], 1 - Math.min(0.5, rx / (segs[end][3][0] - segs[end][0][0])), false);
-  const down = Math.max(0, Math.min(ry, bottom[0][1] - first[1])), downEnd = Math.max(0, Math.min(ry, bottom[bottom.length - 1][1] - last[1]));
+  const down = Math.max(0, Math.min(ry, 100 - first[1])), downEnd = Math.max(0, Math.min(ry, 100 - last[1]));
+  const round = Math.max(0, Math.min(ry / 2, 100 - first[1] - down)), roundEnd = Math.max(0, Math.min(ry / 2, 100 - last[1] - downEnd));
   let d = 'M' + num(first[0]) + ' ' + num(first[1] + down) + 'Q' + [first[0], first[1], segs[0][0][0], segs[0][0][1]].map(num).join(' ');
   for (const g of segs) d += 'C' + [...g[1], ...g[2], ...g[3]].map(num).join(' ');
   d += 'Q' + [last[0], last[1], last[0], last[1] + downEnd].map(num).join(' ');
-  const low = bottom[bottom.length - 1];
-  d += 'L' + num(low[0]) + ' ' + num(low[1]);
-  const back = curve(bottom);
-  for (let i = back.length - 1; i >= 0; i--) {
-    const s = back[i], to = bottom[i];
-    d += 'C' + [s[2], s[3], s[0], s[1], to[0], to[1]].map(num).join(' ');
-  }
-  return d + 'Z';
+  d += 'L' + num(last[0]) + ' ' + num(100 - roundEnd) + 'Q' + num(last[0]) + ' 100 ' + num(last[0] - low) + ' 100';
+  return d + 'L' + num(first[0] + low) + ' 100Q' + num(first[0]) + ' 100 ' + num(first[0]) + ' ' + num(100 - round) + 'Z';
 }
 
 // values: one array per series (bottom first), one number per point; top: the highest value of the scale; visible: a series that is not hidden.
@@ -86,6 +81,6 @@ export function stackPaths(values, top, visible, ry = null) {
       if (n === 1) { lower.push([0, y0], [100, y0]); upper.push([0, y1], [100, y1]); }
       else { lower.push([x, y0]); upper.push([x, y1]); }
     }
-    return ry === null ? layerPath(upper, lower) : platePath(upper, lower.map((p) => [p[0], 100]), ry);
+    return ry === null ? layerPath(upper, lower) : platePath(upper, ry);
   });
 }

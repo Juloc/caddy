@@ -132,7 +132,7 @@
 /* ---------- horizontal bars, form A: names in a column, raised bars with the value at their end, in the set-in plot ---------- */
 .ch-body.ch-bars-h { padding-left: 0; }
 .ch-plot.ch-fit { height: auto; }
-.ch-rows { position: relative; display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr); gap: 10px; align-items: center; padding: 12px; --room: calc(var(--ch-y-w, 26px) + 8px); }
+.ch-rows { position: relative; isolation: isolate; display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr); gap: 10px; align-items: center; padding: 12px; --room: calc(var(--ch-y-w, 26px) + 8px); }
 .ch-row { display: contents; }
 .ch-name { min-width: 56px; overflow-wrap: anywhere; color: var(--text-2); font: 600 var(--text-xs)/1.2 var(--font); }
 .ch-hbars { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
@@ -168,14 +168,16 @@
 .ch-rows.ch-goals-4 { padding-top: 59px; } .ch-rows.ch-goals-5 { padding-top: 72px; } .ch-rows.ch-goals-6 { padding-top: 85px; }
 
 /* ---------- areas: full colour with a light upper and a darker lower edge of the colour itself, a short neutral shadow ---------- */
-.ch-layers { position: absolute; inset: 0 12px 0 8px; }
+.ch-layers { position: absolute; inset: 0 12px 0 8px; isolation: isolate; }      /* the plates order themselves inside: the cursor and the tip stay in front */
 .ch-layers > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; --hi: color-mix(in oklab, var(--ch-c), var(--chart-white) 32%); --lo: color-mix(in oklab, var(--ch-c), black 24%); }
 .ch-layers path { fill: none; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; }
-.ch-plate { clip-path: inset(-12px -4px 0 round 0 0 5px 5px); filter: drop-shadow(0 -2px 2px var(--chart-shade)); }
 .ch-plate:nth-child(1) { z-index: 9; } .ch-plate:nth-child(2) { z-index: 8; } .ch-plate:nth-child(3) { z-index: 7; } .ch-plate:nth-child(4) { z-index: 6; } .ch-plate:nth-child(5) { z-index: 5; } .ch-plate:nth-child(6) { z-index: 4; } .ch-plate:nth-child(7) { z-index: 3; } .ch-plate:nth-child(8) { z-index: 2; } .ch-plate:nth-child(9) { z-index: 1; }      /* the first series lies in front, the sum at the back */
 .ch-plate .ch-face { fill: var(--ch-c); stroke: none; }
-.ch-plate .ch-edge { fill: none; stroke: var(--lo); stroke-width: 3; stroke-linecap: butt; }
+.ch-plate .ch-edge { fill: var(--lo); stroke: none; }
 .ch-plate .ch-rim { fill: none; stroke: var(--hi); stroke-width: 2; }
+/* the short shade a plate throws upwards on what lies behind: two faint strokes along its top, drawn as shapes (no filter on a clipped element, which flickered in a window) */
+.ch-plate .ch-shade { fill: none; stroke: var(--chart-shade); stroke-width: 5; opacity: 0.55; }
+.ch-plate .ch-shade + .ch-shade { stroke-width: 2.5; opacity: 0.8; }
 .ch-band { filter: drop-shadow(0 3px 2px var(--chart-shade)); }
 .ch-band .ch-face { stroke: var(--ch-c); stroke-width: 8; }
 .ch-band .ch-lo { stroke: var(--lo); stroke-width: 8; }

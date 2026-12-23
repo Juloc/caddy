@@ -27,3 +27,11 @@
   body .shell.docked-acts .shell-main { padding-bottom: calc(var(--s5) * 2 + var(--pill-h)); }     /* the last row scrolls clear of the dock */
   .actions-dock .menu.act-menu[popover] { inset: auto; position-area: top; margin: 0 0 var(--s2); min-width: 200px; }
 }
+
+/* the pill of chosen rows on a computer is one line (decision 977): what does not fit goes into its "⋮" (ActionPill.js), which opens upward as the dock's does */
+@media (min-width: 900px) {
+  .action-pill b-pillsel.pill-sel:not(.top-sel) { flex-wrap: nowrap; justify-content: safe center; }
+  .action-pill b-pillsel.pill-sel:not(.top-sel) > :not(.menu) { flex: none; white-space: nowrap; }
+  .action-pill:has(> b-pillsel) { justify-content: safe center; }
+  .action-pill b-pillsel .menu.act-menu[popover] { inset: auto; position-area: top; margin: 0 0 var(--s2); min-width: 200px; }
+}

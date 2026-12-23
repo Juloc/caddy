@@ -227,12 +227,12 @@ public static class ChartMath
     }
 
     /// <summary>
-    /// A plate (form Plate of an area, decision 953): along the top curve with a rounded shoulder at both ends (2.5 wide, <paramref name="ry"/> high, in the 0 to 100 of the plot), straight down to the bottom line and back.
-    /// <c>ChartStack.js</c> draws the same.
+    /// A plate (form Plate of an area, decision 953): along the top curve with a rounded shoulder at both ends (2.5 wide, <paramref name="ry"/> high, in the 0 to 100 of the plot), down to the floor (100) with rounded corners
+    /// (1.2 wide, half as high). <c>ChartStack.js</c> draws the same.
     /// </summary>
-    public static string PlatePath(ReadOnlySpan<(double X, double Y)> top, ReadOnlySpan<(double X, double Y)> bottom, double ry)
+    public static string PlatePath(ReadOnlySpan<(double X, double Y)> top, double ry)
     {
-        const double rx = 2.5;
+        const double rx = 2.5, low = 1.2;
         var curve = Curve(top);
         var segs = new (double X, double Y)[curve.Length][];
         var from = top[0];
@@ -246,21 +246,19 @@ public static class ChartMath
         var last = top[^1];
         segs[0] = Cut(segs[0], Math.Min(0.5, rx / (segs[0][3].X - segs[0][0].X)), keepRight: true);
         segs[^1] = Cut(segs[^1], 1 - Math.Min(0.5, rx / (segs[^1][3].X - segs[^1][0].X)), keepRight: false);
-        var down = Math.Max(0, Math.Min(ry, bottom[0].Y - first.Y));
-        var downEnd = Math.Max(0, Math.Min(ry, bottom[^1].Y - last.Y));
-        var sb = new StringBuilder(128 + top.Length * 48);
+        var down = Math.Max(0, Math.Min(ry, 100 - first.Y));
+        var downEnd = Math.Max(0, Math.Min(ry, 100 - last.Y));
+        var round = Math.Max(0, Math.Min(ry / 2, 100 - first.Y - down));
+        var roundEnd = Math.Max(0, Math.Min(ry / 2, 100 - last.Y - downEnd));
+        var sb = new StringBuilder(160 + top.Length * 48);
         sb.Append('M').Append(Num(first.X)).Append(' ').Append(Num(first.Y + down));
         sb.Append('Q').Append(Num(first.X)).Append(' ').Append(Num(first.Y)).Append(' ').Append(Num(segs[0][0].X)).Append(' ').Append(Num(segs[0][0].Y));
         foreach (var g in segs) { sb.Append('C'); for (var k = 1; k < 4; k++) { if (k > 1) sb.Append(' '); sb.Append(Num(g[k].X)).Append(' ').Append(Num(g[k].Y)); } }
         sb.Append('Q').Append(Num(last.X)).Append(' ').Append(Num(last.Y)).Append(' ').Append(Num(last.X)).Append(' ').Append(Num(last.Y + downEnd));
-        sb.Append('L').Append(Num(bottom[^1].X)).Append(' ').Append(Num(bottom[^1].Y));
-        var back = Curve(bottom);
-        for (var i = back.Length - 1; i >= 0; i--)
-        {
-            var s = back[i];
-            var to = bottom[i];
-            sb.Append('C').Append(Num(s[2])).Append(' ').Append(Num(s[3])).Append(' ').Append(Num(s[0])).Append(' ').Append(Num(s[1])).Append(' ').Append(Num(to.X)).Append(' ').Append(Num(to.Y));
-        }
+        sb.Append('L').Append(Num(last.X)).Append(' ').Append(Num(100 - roundEnd));
+        sb.Append('Q').Append(Num(last.X)).Append(" 100 ").Append(Num(last.X - low)).Append(" 100");
+        sb.Append('L').Append(Num(first.X + low)).Append(" 100");
+        sb.Append('Q').Append(Num(first.X)).Append(" 100 ").Append(Num(first.X)).Append(' ').Append(Num(100 - round));
         return sb.Append('Z').ToString();
     }
 
@@ -772,6 +770,14 @@ public sealed partial class Chart(string id, IReadOnlyList<ChartSeries> series, 
         h.Set(Attr.Viewbox, "0 0 100 100"); h.Set(PreserveAspectRatio, "none"); h.Set(Attr.Focusable, "false");
     }
 
+    // the top line once more, moved up by some px: a part of the shade of a plate
+    private void Shade(ref Html h, string d, int up)
+    {
+        h.Open(Tag.Path); h.Class("ch-shade"u8); h.Set(Transform, "translate(0," + ChartMath.Num(-100.0 * up / Height) + ")"); h.Set(Attr.D, d); h.Close(Tag.Path);
+    }
+
+    private static readonly Attr Transform = Attr.Of("transform");
+
     private static void Stroke(ref Html h, string cls, string d) { h.Open(Tag.Path); h.Class(cls); h.Set(Attr.D, d); h.Close(Tag.Path); }
 
     private (double X, double Y)[] Curve(int n, Func<int, double> value, double top, double down = 0)
@@ -789,17 +795,21 @@ public sealed partial class Chart(string id, IReadOnlyList<ChartSeries> series, 
     private void WritePlates(ref Html h, double top, int n)
     {
         var sums = new double[n];
-        var floor = Curve(n, _ => 0, top);
-        var edge = "M0 " + ChartMath.Num(100 - 150.0 / Height) + "H100";
+        // the darker lower edge: the lowest 3 px of the plate itself, a shape along its bottom corners (1.2 wide, 5 px high), so nothing of it stands out beside the plate
+        var edge = ChartMath.Num(100 - 300.0 / Height);
+        var low = "M.06 " + edge + "Q.27 100 1.2 100H98.8Q99.73 100 99.94 " + edge + "Z";
         h.Open(Tag.Div); h.Class("ch-layers"u8); h.Set(Attr.AriaHidden, "true");
         for (var s = 0; s < series.Count; s++)
         {
             for (var i = 0; i < n; i++) sums[i] += points[i].Values[s];
-            var d = ChartMath.PlatePath(Curve(n, i => sums[i], top), floor, ShoulderY);
+            var d = ChartMath.PlatePath(Curve(n, i => sums[i], top), ShoulderY);
+            var rim = d[..d.IndexOf('L')];
             OpenLayer(ref h, "ch-plate", s);
+            Shade(ref h, rim, 2);
+            Shade(ref h, rim, 1);
             h.Open(Tag.Path); h.Class("ch-face"u8); h.Set(DataValues, string.Join(',', Enumerable.Range(0, n).Select(i => points[i].Values[s].ToString("R", CultureInfo.InvariantCulture)))); h.Set(Attr.D, d); h.Close(Tag.Path);
-            Stroke(ref h, "ch-edge", edge);
-            Stroke(ref h, "ch-rim", d[..d.IndexOf('L')]);
+            Stroke(ref h, "ch-edge", low);
+            Stroke(ref h, "ch-rim", rim);
             h.Close(Tag.Svg);
         }
         h.Close(Tag.Div);

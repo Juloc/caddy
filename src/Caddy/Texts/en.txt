@@ -8,7 +8,6 @@ routes.empty.text = A route sends a name to a service, a redirect or a fixed ans
 routes.empty.no_domain = Add a domain first: a route belongs to one.
 routes.none.title = No matches
 list.reset = Reset the filter
-routes.none.text = No route matches this filter.
 route.filter = Show
 route.filter.all = All
 route.filter.off = Off

@@ -36,4 +36,6 @@
   :is(.shell.with-split-title, .shell:has(.split-view.two .split-entry > .split-title)) > .shell-body > .shell-head > .shell-title { display: none; }
   :is(.shell.with-split-title, .shell:has(.split-view.two .split-entry > .split-title)) .shell-main > .page-head .page-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   :is(.shell.with-split-title, .shell:has(.split-view.two .split-entry > .split-title)).docked > .shell-body > .shell-head:not(:has(> .top-slot > :not(.slot-phone))) { display: none; }
+  /* the page's way back leads to the list, which stands beside: not drawn and not focusable (it lay unseen under the list's heading), as under the settings (.page-back-list) */
+  .shell.with-split-title .shell-main > .page-head .page-back, .shell:has(.split-view.two) .shell-main > .page-head .page-back { display: none; }
 }

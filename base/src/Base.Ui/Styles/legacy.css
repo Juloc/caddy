@@ -696,8 +696,8 @@ body:has(.selection-bar) .action-bar, body:has(.selection-bar) .float-bar { disp
 .ch-axis span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
 .ch-axis span.first { transform: none; }
 .ch-axis span.last { transform: translateX(-100%); }
-.ch-cursor { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed color-mix(in oklab, var(--text) 35%, transparent); pointer-events: none; }
-.ch-tip { position: absolute; z-index: 5; top: 6px; min-width: 160px; padding: var(--s2) 12px; border-radius: calc(12px * var(--r-k)); background: var(--text); color: var(--bg); font-size: var(--text-xs); line-height: 1.5; pointer-events: none; box-shadow: var(--shadow-float); transition: none; }
+.ch-cursor { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed color-mix(in oklab, var(--text) 35%, transparent); pointer-events: none; z-index: 5; }
+.ch-tip { position: absolute; z-index: 6; top: 6px; min-width: 160px; padding: var(--s2) 12px; border-radius: calc(12px * var(--r-k)); background: var(--text); color: var(--bg); font-size: var(--text-xs); line-height: 1.5; pointer-events: none; box-shadow: var(--shadow-float); transition: none; }
 .ch-tip b { display: block; font-size: var(--text-s); }
 .ch-tip-row { display: flex; align-items: center; gap: 6px; }
 .ch-tip-row span:last-child { margin-left: auto; padding-left: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }

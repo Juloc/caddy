@@ -44,7 +44,7 @@ internal sealed class PageActions
     }
 
     /// <summary>A button or link that is not destructive and not marked <c>InMenu</c> (a rare action): the dock shows it as a key of its own.</summary>
-    private static bool IsInline(IComponent a) => a is LinkButton { InMenu: false, Kind: not (ButtonKind.Danger or ButtonKind.QuietDanger) } or Button { InMenu: false, Kind: not (ButtonKind.Danger or ButtonKind.QuietDanger) };
+    private static bool IsInline(IComponent a) => a is PageKey or LinkButton { InMenu: false, Kind: not (ButtonKind.Danger or ButtonKind.QuietDanger) } or Button { InMenu: false, Kind: not (ButtonKind.Danger or ButtonKind.QuietDanger) };
 
     private static bool IsKey(IComponent a) => IsInline(a) && a is LinkButton { IconName: not null } or Button { IconName: not null };
 
@@ -95,6 +95,7 @@ internal sealed class PageActions
         {
             case LinkButton l: l.WriteSlot(ref h, false, l.IconName is null ? cls + " no-icon" : cls, true); break;
             case Button b: b.WriteSlot(ref h, false, b.IconName is null ? cls + " no-icon" : cls, true); break;
+            case PageKey k: k.WriteKey(ref h, cls); break;
             default: a.Write(ref h); break;
         }
     }
@@ -184,6 +185,7 @@ internal sealed class PageActions
                 case LinkButton l: l.WriteSlot(ref h, false, twin, menu: true); break;
                 case Button b: b.WriteSlot(ref h, false, twin, menu: true); break;
                 case PostButton p: p.WriteAsMenuItem(ref h); break;
+                case PageKey k: k.WriteMenu(ref h); break;
                 default: a.Write(ref h); break;
             }
         }

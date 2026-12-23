@@ -164,9 +164,9 @@ public class NotifyTests
         Assert.NotEqual(HttpStatusCode.OK, (await kit.Client.SendAsync(anonymous)).StatusCode);
 
         Outage(kit, Guid.NewGuid(), "photos.example.com", answers: false);
-        foreach (var size in new[] { "1x1", "2x1", "2x2" })
+        foreach (var (cells, size) in new[] { ("2x2", "1x1"), ("4x2", "2x1"), ("4x4", "2x2") })              // the frame asks for its cells, the widget draws the preset for them
         {
-            var request = kit.Get("/widgets/status?size=" + size, anna.Token);
+            var request = kit.Get("/widgets/status?size=" + cells, anna.Token);
             request.Headers.Add("Accept", "text/html");
             var response = await kit.Client.SendAsync(request);
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);

@@ -116,6 +116,9 @@ public sealed class ShellInfo
     /// <summary>The app's bar at the bottom of the frame (<c>BaseAppOptions.FrameBar</c>), made for each page; null: nothing is written and no file of it is linked.</summary>
     public Func<IComponent>? FrameBar { get; init; }
 
+    /// <summary>The page gets smaller when the keyboard of a phone opens (<c>BaseAppOptions.KeyboardResizes</c>).</summary>
+    public bool KeyboardResizes { get; init; }
+
     /// <summary>The app serves designed icons (<c>BaseAppOptions.AppIcon</c>): its pages also link <c>/favicon.svg</c>, <c>/favicon-32.png</c> and <c>/favicon.ico</c>.</summary>
     public bool DesignedIcons { get; init; }
 

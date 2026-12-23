@@ -108,4 +108,29 @@ internal static partial class CatalogueExamples
         // show
         new PanelRow((1, FormRings(PartForm.A)), (1, FormRings(PartForm.B)));
         // end
+
+    // the words are the page's: here made in English for the sample; an app makes them with its formats in the person's language and time zone
+    private static SparkMoment[] FormMoments(int n, Func<int, string> at, Func<int, string> span, IReadOnlyList<double> values, string word) =>
+        [.. Enumerable.Range(0, n).Select(i => new SparkMoment(at(i), values[i] + " " + word, span(i)))];
+
+    private static IComponent FormTimes(PartForm form)
+    {
+        double[] day = [261, 302, 288, 308, 275, 235, 236, 195, 156, 170, 151, 141, 184, 191, 246, 251, 280, 312, 340, 322, 298, 270, 244, 230];
+        double[] month = [.. Enumerable.Range(0, 30).Select(i => (double)(40 + (i * 37 + 11) % 45))];
+        double[] few = [3, 7, 11];
+        var hours = FormMoments(day.Length, i => $"{i:00}:00", i => $"{i:00}:00 to {(i + 1) % 24:00}:00", day, "requests");
+        var days = FormMoments(month.Length, i => $"{i + 1} Nov", i => $"{i + 1} November", month, "visits");
+        var short3 = FormMoments(few.Length, i => $"{i + 9:00}:00", i => $"{i + 9:00}:00 to {i + 10:00}:00", few, "refused");
+        return new El(Tag.Div,
+            new NumberStrip("catalog.chart.now",
+                new NumberBox(Ic.Activity, 246, "catalog.chart.now") { ShowIcon = true, Spark = day, SparkLabel = "Requests of the day", SparkMoments = hours, SparkForm = form },
+                new NumberBox(Ic.Alert, 11, "catalog.chart.before", "/base/catalog?group=charts") { ShowIcon = true, Spark = few, SparkLabel = "Refused this morning", SparkMoments = short3, SparkForm = form }),
+            new Card("catalog.chart.now", new Spark(month) { Moments = days, Label = "Visits of the month", Form = form })).Class("stack");
+    }
+
+    [Example("Charts", "Spark with its times", "A spark that is given one SparkMoment per value names the first, middle and last time under it; a mouse, a finger or the arrow keys show the time and the value: a day by hours, a month by days and three points, in both forms, one of them in a link.", typeof(Spark), typeof(SparkMoment), typeof(NumberBox), Wide = true)]
+    private static IComponent FormTimesExample() =>
+        // show
+        new PanelRow((1, FormTimes(PartForm.A)), (1, FormTimes(PartForm.B)));
+        // end
 }

@@ -13,7 +13,19 @@
 .spark.f-b i:nth-last-child(2) { opacity: 0.8; }
 .spark.f-b i:last-child { opacity: 1; }
 .spark.f-b.sp-n1 { gap: 1px; } .spark.f-b.sp-n2 { gap: 0; }
-.number-spark > .spark { height: 40px; }
+.number-spark .spark { height: 40px; }
+/* a spark that names its times (decision 973): the labels under it, a line and a point at the chosen value, the chart's tip above (below where the card has no room) */
+.spark-wrap { display: block; position: relative; touch-action: pan-y; --sp-c: var(--accent); }
+.spark-wrap:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 4px; border-radius: var(--r-xs); }
+.spark-x { display: flex; justify-content: space-between; gap: var(--s1); white-space: nowrap; margin-top: 5px; color: var(--text-2); font: 600 11px/1.2 var(--font); font-variant-numeric: tabular-nums; }
+.spark-mark { bottom: auto; height: 100%; max-height: calc(100% - 18px); }
+.spark-point { position: absolute; box-sizing: border-box; width: 14px; height: 14px; margin: -7px; border: 2.5px solid var(--surface); border-radius: 50%; --own: var(--sp-c, var(--accent)); background: var(--own); box-shadow: var(--raised-small); pointer-events: none; }
+.spark-wrap > .ch-tip { min-width: 0; white-space: nowrap; pointer-events: none; }      /* Spark.js places it */
+/* the words of the tip are the tip's, not the number's of the tile around it */
+.spark-wrap > .ch-tip b { display: block; font: 700 var(--text-s)/1.4 var(--font); white-space: nowrap; }
+.spark-wrap > .ch-tip .ch-tip-row span { color: inherit; font-size: inherit; font-weight: 700; }
+.spark-wrap[class*="cat-"] { --sp-c: var(--cat); }
+.spark-wrap.ok { --sp-c: var(--ok); } .spark-wrap.warn { --sp-c: var(--warn); } .spark-wrap.danger { --sp-c: var(--danger); }
 @media (forced-colors: active) { .spark .sp-line { stroke: CanvasText; } .spark.f-b i { forced-color-adjust: none; background: CanvasText; } }
 .sp-v-0 { --v: 0; }
 .sp-v-1 { --v: 1; }
