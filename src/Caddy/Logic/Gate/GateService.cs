@@ -101,9 +101,9 @@ public sealed class GateService(NpgsqlDataSource db, SecretBox box, IProxySettin
 
     /// <summary>
     /// The whole check, for one request: a valid gate session of this host (not expired, the base session alive, the person an active administrator)
-    /// lets it pass; no session sends the browser to sign in; anything that does not fit is closed.
+    /// lets it pass when the request comes from the host's own pages (<see cref="GateRules.FromOwnPages"/>); no session sends the browser to sign in; anything that does not fit is closed.
     /// </summary>
-    public async Task<GateDecision> CheckAsync(string? routeId, string? hostport, string? uri, string? sessionCookie, CancellationToken ct, string? nonceCookie = null)
+    public async Task<GateDecision> CheckAsync(string? routeId, string? hostport, string? uri, string? sessionCookie, CancellationToken ct, string? nonceCookie = null, RequestSource source = default)
     {
         if (!Ids.TryParse(routeId, out var rid) || GateRules.SplitAuthority(hostport) is not { } authority) return new GateDecision.Closed(400, "gate.bad_request");
         var s = await settings.ReadAsync(ct);
@@ -125,6 +125,7 @@ public sealed class GateService(NpgsqlDataSource db, SecretBox box, IProxySettin
                 """, ct, hash, authority.Host, clock.GetUtcNow());
             if (user is not null)
             {
+                if (!GateRules.FromOwnPages(source, authority.Host, authority.Port)) return new GateDecision.Closed(403, "gate.other_site");
                 await db.ExecAsync("update gate_sessions set last_seen_at = $2 where token_hash = $1 and last_seen_at < $2 - interval '1 minute'", ct, hash, clock.GetUtcNow());
                 return new GateDecision.Allow(user);
             }

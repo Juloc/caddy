@@ -232,6 +232,31 @@ public class GatePageTests
     }
 
     [Fact]
+    public async Task The_gates_door_reads_where_a_request_comes_from()
+    {
+        await using var kit = await StartAsync();
+        var gate = kit.App.Services.GetRequiredService<GateService>();
+        var secret = await gate.SecretAsync(default);
+        var route = await kit.Data.ScalarAsync<Guid>("select id from routes where protected", default);
+        var (_, html) = await kit.VisitAsync("/gate/" + Packed(Host, "/", Nonce()), await kit.AdminAsync());
+        var accepted = await gate.AcceptAsync(System.Web.HttpUtility.ParseQueryString(new Uri(Ticket(html)).Query)["t"]!, Host, Nonce(), default);
+        Assert.True(accepted.Ok);
+        async Task<HttpStatusCode> Ask(params (string Name, string Value)[] headers)
+        {
+            var r = new HttpRequestMessage(HttpMethod.Get, "/api/gate/check?route=" + route);
+            r.Headers.Add("X-Gate-Secret", secret); r.Headers.Add("X-Gate-Host", Host); r.Headers.Add("X-Forwarded-Uri", "/"); r.Headers.Add("Cookie", GateRules.SessionCookie + "=" + accepted.Value.SessionToken);
+            foreach (var (name, value) in headers) r.Headers.TryAddWithoutValidation(name, value);
+            return (await kit.Client.SendAsync(r, TestContext.Current.CancellationToken)).StatusCode;
+        }
+        Assert.Equal(HttpStatusCode.OK, await Ask());                                                                                        // a program, a link
+        Assert.Equal(HttpStatusCode.OK, await Ask(("Sec-Fetch-Site", "same-site"), ("Sec-Fetch-Mode", "navigate"), ("Sec-Fetch-Dest", "iframe")));      // a window of the desk
+        Assert.Equal(HttpStatusCode.OK, await Ask(("Origin", "https://" + Host), ("Sec-Fetch-Site", "same-origin")));
+        Assert.Equal(HttpStatusCode.OK, await Ask(("Origin", "https://" + Host), ("Sec-WebSocket-Key", "x")));
+        Assert.Equal(HttpStatusCode.Forbidden, await Ask(("Origin", "https://q.example.com"), ("Sec-Fetch-Site", "same-site")));
+        Assert.Equal(HttpStatusCode.Forbidden, await Ask(("Origin", "null"), ("Sec-WebSocket-Key", "x")));
+    }
+
+    [Fact]
     public void The_packed_request_is_read_back_whole_and_anything_else_is_nothing()
     {
         var packed = GateRules.Unpack(GateRules.Pack("p.example.com:18443", "/a?b=c", "nonce-nonce-nonce-nonce-nonce"));

@@ -211,6 +211,53 @@ public sealed class GateFlowTests : IClassFixture<TestDb>
         Assert.IsType<GateDecision.SignIn>(await _gate.CheckAsync(second.ToString(), "q.example.com", "/", token, default));
     }
 
+    public static TheoryData<string, string?, string?, bool, bool> Sources => new()
+    {
+        // what must go on working
+        { "a link, a redirect, the way back from a sign-in, a frame in the desk, a picture", null, "same-site", false, true },
+        { "a link from another website", null, "cross-site", false, true },
+        { "an address typed in", null, "none", false, true },
+        { "the app's own form or script", "https://p.example.com", "same-origin", false, true },
+        { "the app's own form in a browser without Sec-Fetch-Site", "https://p.example.com", null, false, true },
+        { "the app's own socket", "https://p.example.com", null, true, true },
+        { "the app's own form under a strict referrer policy", "null", "same-origin", false, true },
+        { "the same in an old browser", "null", null, false, true },
+        { "a program that is no browser", null, null, false, true },
+        { "a program that opens a socket", null, null, true, true },
+        // a page of another address
+        { "a form or script of a neighbour", "https://q.example.com", "same-site", false, false },
+        { "the same without Sec-Fetch-Site", "https://q.example.com", null, false, false },
+        { "a socket of a neighbour", "https://q.example.com", null, true, false },
+        { "a page of another website", "https://evil.example.net", "cross-site", false, false },
+        { "a sealed frame", "null", "cross-site", false, false },
+        { "a socket of a sealed frame", "null", null, true, false },
+        { "the same host without encryption", "http://p.example.com", "cross-site", false, false },
+        { "the same host on another port", "https://p.example.com:8443", "same-site", false, false },
+        { "a host that only begins the same", "https://p.example.com.evil.example.net", "cross-site", false, false },
+        { "no address at all", "not an address", null, false, false },
+    };
+
+    [Theory, MemberData(nameof(Sources))]
+    public async Task A_valid_session_passes_from_the_hosts_own_pages_from_links_and_from_programs(string what, string? origin, string? site, bool socket, bool passes)
+    {
+        await Setup();
+        var token = await Passed();
+        var d = await _gate.CheckAsync(_route.ToString(), Host, "/", token, default, null, new RequestSource(origin, site, socket));
+        if (passes) Assert.True(d is GateDecision.Allow, what);
+        else Assert.True(Code(d) == "gate.other_site", what);
+    }
+
+    [Fact]
+    public async Task Without_a_session_the_sign_in_comes_first_wherever_the_request_is_from()
+    {
+        await Setup();
+        Assert.IsType<GateDecision.SignIn>(await _gate.CheckAsync(_route.ToString(), Host, "/", null, default, null, new RequestSource("https://q.example.com", "same-site")));
+    }
+
+    [Theory]
+    [InlineData("https://p.example.com:18443", 18443, true)] [InlineData("https://p.example.com", 18443, false)] [InlineData("https://P.example.com", null, true)] [InlineData("https://p.example.com:443", 443, true)]
+    public void The_port_of_the_page_counts(string origin, int? port, bool own) => Assert.Equal(own, GateRules.FromOwnPages(new(origin), "p.example.com", port));
+
     [Fact]
     public async Task A_gate_session_runs_out_after_twelve_hours()
     {

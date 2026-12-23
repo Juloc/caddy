@@ -3,6 +3,9 @@ using System.Text;
 
 namespace Caddy.Gate;
 
+/// <summary>What a browser says about the page a request comes from: <c>Origin</c>, <c>Sec-Fetch-Site</c> and whether it opens a WebSocket. A program that is no browser says nothing.</summary>
+public readonly record struct RequestSource(string? Origin = null, string? FetchSite = null, bool Socket = false);
+
 /// <summary>The pure rules of the gate (ARCHITECTURE.md, section 4): which return paths and hosts are safe, how secrets are compared.</summary>
 public static class GateRules
 {
@@ -14,6 +17,19 @@ public static class GateRules
 
     /// <summary>May a GET at <c>/__gate/out</c> end the session? Only when the browser says it is not cross-site: <c>Sec-Fetch-Site</c> missing (an old client, a plain link typed by hand), <c>same-origin</c> or <c>none</c> (typed or bookmarked). <c>cross-site</c> and <c>same-site</c> only get the redirect, so another page cannot sign the person out with an image or a link.</summary>
     public static bool MayEndSession(string? secFetchSite) => string.IsNullOrEmpty(secFetchSite) || secFetchSite is "same-origin" or "none";
+
+    /// <summary>
+    /// Does this request belong to the protected host itself? Refused is only what the browser itself marks as coming from a page of another address: a request with an <c>Origin</c> that is not this host (a form that sends, a script, a socket). A link, a
+    /// redirect, a frame and a picture carry no <c>Origin</c> and pass; so does a program that is no browser. An <c>Origin</c> of <c>null</c> (a page with a strict referrer policy sends it to itself too) counts as foreign when the browser says so or when a
+    /// socket is opened (for a socket not every browser sends the rest).
+    /// </summary>
+    public static bool FromOwnPages(RequestSource source, string host, int? port)
+    {
+        if (source.FetchSite is "same-origin" or "none") return true;
+        if (string.IsNullOrEmpty(source.Origin)) return true;
+        if (source.Origin == "null") return string.IsNullOrEmpty(source.FetchSite) && !source.Socket;
+        return Uri.TryCreate(source.Origin, UriKind.Absolute, out var o) && o.Scheme == "https" && string.Equals(o.Host, host, StringComparison.OrdinalIgnoreCase) && o.Port == (port ?? 443);
+    }
 
     /// <summary>
     /// The path to continue to after the sign-in. It must be a plain path of this host: it starts with one '/', not with '//' or '/\', has no

@@ -34,7 +34,8 @@ internal static class GateEndpoints
         app.MapGet(Prefix + "/check", async (string? route, GateService gate, HttpContext ctx) =>
         {
             var h = ctx.Request.Headers;
-            var decision = await gate.CheckAsync(route, h["X-Gate-Host"].FirstOrDefault(), h["X-Forwarded-Uri"].FirstOrDefault(), Cookie(ctx, GateRules.SessionCookie), ctx.RequestAborted, Cookie(ctx, GateRules.NonceCookie));
+            var decision = await gate.CheckAsync(route, h["X-Gate-Host"].FirstOrDefault(), h["X-Forwarded-Uri"].FirstOrDefault(), Cookie(ctx, GateRules.SessionCookie), ctx.RequestAborted, Cookie(ctx, GateRules.NonceCookie),
+                new RequestSource(h.Origin.FirstOrDefault(), h["Sec-Fetch-Site"].FirstOrDefault(), h.ContainsKey("Sec-WebSocket-Key") || h["Sec-Fetch-Mode"].FirstOrDefault() == "websocket"));
             switch (decision)
             {
                 case GateDecision.Allow allow:
