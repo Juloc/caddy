@@ -1,4 +1,3 @@
-using System.Globalization;
 using Base.Ui;
 using Caddy.Proxy;
 using Caddy.Services;
@@ -20,14 +19,12 @@ internal sealed class RequestsChart(TodayNumbers today) : IComponent
         var points = new List<ChartPoint>();
         if (today.Requests > 0)
         {
-            var day = h.Context.Now.UtcDateTime.Date;
             for (var hour = 0; hour <= h.Context.Now.UtcDateTime.Hour; hour++)
             {
                 var values = new double[series.Count];
                 for (var i = 0; i < today.Series.Count; i++) values[i] = today.Series[i].Hours[hour];
                 if (hasRest) values[^1] = rest[hour];
-                var local = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(day.AddHours(hour), DateTimeKind.Utc), h.Context.Zone);
-                points.Add(new ChartPoint(local.ToString("HH:mm", CultureInfo.InvariantCulture), values));
+                points.Add(new ChartPoint(LocalHour.Of(h.Context.Now, hour, h.Context.Zone), values));
             }
         }
 

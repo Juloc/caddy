@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using Base.Ui;
 using Caddy.Proxy;
 using Caddy.Services;
@@ -8,18 +9,54 @@ namespace Caddy.Pages;
 /// <summary>A card of the overview: the number tile of the base (icon, number, name, curve) with its tag at the right, and under it raised rows that lead on.</summary>
 internal static class OverviewCard
 {
-    public static void Write(ref Html h, string labelKey, NumberBox box, IComponent? tag, double[]? curve, IReadOnlyList<IComponent> rows, string emptyKey) =>
+    public static void Write(ref Html h, string labelKey, NumberBox box, IComponent? tag, HourCurve? curve, IReadOnlyList<IComponent> rows, string emptyKey) =>
         new RowWell(labelKey, rows)
         {
             Head = new El(Tag.Div,
                 new El(Tag.Div, new El(Tag.Div, new NumberStrip(labelKey, box)).Class("grow"), tag ?? new Piece(static (ref Html w) => { })).Class("line"),
-                curve is null ? new Piece(static (ref Html w) => { }) : new Spark(curve)).Class("stack"),
+                curve ?? (IComponent)new Piece(static (ref Html w) => { })).Class("stack"),
             OnPhone = 2, InPairs = 3,
             Empty = new Muted(emptyKey),
         }.Write(ref h);
 
     /// <summary>One row, one line: an icon tile, the name (it ends in dots, the whole name is the tooltip) and the value as a tag.</summary>
-    public static ListRow Row(string icon, string name, IComponent tag, string href) => new(new Lead(icon), new El(Tag.Span, new Text(name)).Set(Attr.Title, name), null, tag) { Href = href };
+    public static ListRow Row(string icon, string name, IComponent tag, string href) => Row(new Lead(icon), name, tag, href);
+
+    public static ListRow Row(IComponent lead, string name, IComponent tag, string href) => new(lead, new El(Tag.Span, new Text(name)).Set(Attr.Title, name), null, tag) { Href = href };
+}
+
+/// <summary>
+/// The curve of a card: the hours of the day (UTC) up to the one it is now. The hours stand under the line in the person's time zone, and a mouse, a finger or the arrow keys say the hour and its number (<paramref name="wordKey"/>: "156 requests").
+/// </summary>
+internal sealed class HourCurve(IReadOnlyList<double> hours, string wordKey) : IComponent
+{
+    /// <summary>The curve of these hours, or null while there is nothing to draw.</summary>
+    public static HourCurve? Of(IEnumerable<long> hours, DateTimeOffset now, string wordKey)
+    {
+        var values = hours.Take(now.UtcDateTime.Hour + 1).Select(static v => (double)v).ToList();
+        return values.Any(static v => v > 0) ? new(values, wordKey) : null;
+    }
+
+    public void Write(ref Html h) => new Spark(hours) { Moments = Moments(h.Texts, h.Context.Zone, h.Context.Now) }.Write(ref h);
+
+    internal IReadOnlyList<SparkMoment> Moments(TextSet texts, TimeZoneInfo zone, DateTimeOffset now)
+    {
+        var moments = new List<SparkMoment>(hours.Count);
+        for (var i = 0; i < hours.Count; i++)
+        {
+            string from = LocalHour.Of(now, i, zone), to = LocalHour.Of(now, i + 1, zone);
+            var value = Encoding.UTF8.GetString(texts.GetPlural(wordKey, (int)hours[i])).Replace("{n}", ChartMath.Format(hours[i], texts.Language), StringComparison.Ordinal);
+            moments.Add(new(from, value, Encoding.UTF8.GetString(texts.Get("ov.hour.span")).Replace("{from}", from, StringComparison.Ordinal).Replace("{to}", to, StringComparison.Ordinal)));
+        }
+        return moments;
+    }
+}
+
+/// <summary>An hour of the UTC day as the person's clock shows it: the numbers of the day are counted in UTC.</summary>
+internal static class LocalHour
+{
+    public static string Of(DateTimeOffset now, int hour, TimeZoneInfo zone) =>
+        TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(now.UtcDateTime.Date.AddHours(hour), DateTimeKind.Utc), zone).ToString("HH:mm", CultureInfo.InvariantCulture);
 }
 
 /// <summary>The card "requests today": the number, the share of errors, the curve of the hours so far and the busiest hosts.</summary>
@@ -36,7 +73,7 @@ internal sealed class RequestsCard(TodayNumbers today) : IComponent
         var language = h.Texts.Language;
         var rows = today.Hosts.Select(host => (IComponent)OverviewCard.Row(Ic.Globe, host.Host,
             Badge.OfText(ChartMath.Format(host.Requests, language), BadgeKind.Info), "/statistics?host=" + Uri.EscapeDataString(host.Host))).ToList();
-        OverviewCard.Write(ref h, "ov.req.title", box, tag, HoursSoFar(today.Hours, h.Context.Now) is { } so && so.Any(static v => v > 0) ? so : null, rows, "ov.req.none");
+        OverviewCard.Write(ref h, "ov.req.title", box, tag, HourCurve.Of(today.Hours, h.Context.Now, "ov.hour.requests"), rows, "ov.req.none");
     }
 
     /// <summary>The share of errors as the number of a text ("3,5"): one decimal below ten percent, none above.</summary>
@@ -45,15 +82,6 @@ internal sealed class RequestsCard(TodayNumbers today) : IComponent
         Span<char> b = stackalloc char[Format.BufferSize];
         var value = rate * 100;
         return new string(b[..Format.Number(b, value, rate > 0 && rate < 0.1 ? 1 : 0, texts.Format)]);
-    }
-
-    /// <summary>The hours of the day up to the one it is now.</summary>
-    internal static double[] HoursSoFar(IReadOnlyList<long> hours, DateTimeOffset now)
-    {
-        var n = Math.Min(hours.Count, now.UtcDateTime.Hour + 1);
-        var values = new double[n];
-        for (var i = 0; i < n; i++) values[i] = hours[i];
-        return values;
     }
 }
 
@@ -69,8 +97,6 @@ internal sealed class DataCards(OverviewData data) : IComponent
 
     private void Protection(ref Html h)
     {
-        var turned = new double[Math.Min(data.TurnedAwayHours.Count, h.Context.Now.UtcDateTime.Hour + 1)];
-        for (var i = 0; i < turned.Length; i++) turned[i] = data.TurnedAwayHours[i];
         IComponent? tag = Badge.Of(new Piece((ref Html w) => w.Plural("ov.prot.active", data.ActiveBlocks)), BadgeKind.Info);
         var box = new NumberBox(Ic.Shield, data.TurnedAway, "ov.prot.limited", "/protection")
         {
@@ -78,7 +104,7 @@ internal sealed class DataCards(OverviewData data) : IComponent
         };
         var rows = data.LastBlocks.Select(static b => (IComponent)OverviewCard.Row(Ic.Shield, b.Address,
             Badge.Of(new Piece((ref Html w) => TimeLeft(ref w, b.ExpiresAt)), BadgeKind.Wait), "/protection")).ToList();
-        OverviewCard.Write(ref h, "ov.prot.title", box, tag, turned.Any(static v => v > 0) ? turned : null, rows, "ov.prot.none");
+        OverviewCard.Write(ref h, "ov.prot.title", box, tag, HourCurve.Of(data.TurnedAwayHours.Select(static n => (long)n), h.Context.Now, "ov.hour.refused"), rows, "ov.prot.none");
     }
 
     /// <summary>"23 min left": the time until the end of a block in the smallest unit that says it ("no end" for a block for ever).</summary>
@@ -88,7 +114,7 @@ internal sealed class DataCards(OverviewData data) : IComponent
         var minutes = (int)Math.Max(0, Math.Round((until - h.Context.Now).TotalMinutes));
         if (minutes >= 1440) { h.Plural("ov.days_left", (int)Math.Round(minutes / 1440.0)); return; }
         var (key, n) = minutes < 60 ? ("dur.min", minutes) : ("dur.hour", (int)Math.Round(minutes / 60.0));
-        h.T("ov.left", ("v", System.Text.Encoding.UTF8.GetString(h.Texts.Get(key)).Replace("{n}", n.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)));
+        h.T("ov.left", ("v", Encoding.UTF8.GetString(h.Texts.Get(key)).Replace("{n}", n.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)));
     }
 
     private void Certificates(ref Html h)
