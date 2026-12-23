@@ -24,7 +24,7 @@
   .rw-m6 > .ur-list > li:nth-child(n + 7) { display: none; }
 }
 /* the cards of a grid are equal in height: rows share what is left, up to 84 px each */
-.panel-grid .row-well > .ur-list { flex: 1; grid-auto-rows: minmax(68px, auto); }
-.panel-grid .row-well > .ur-list > li > .row { height: auto; max-height: 84px; }
+.panel-grid .row-well > .ur-list { flex: 1; grid-auto-rows: minmax(68px, 84px); align-content: start; }
+.panel-grid .row-well > .ur-list > li > .row { height: auto; }
 /* a narrow list has 4 px between its pieces: the icon keeps 10 to the name, as the picture of an update has */
 @container ur-list (max-width: 379px) { .row-well .row > .dot { margin-right: 6px; } }
