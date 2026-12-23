@@ -6,6 +6,11 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 The first full release. What is new since 0.5.0, in plain words:
 
+- **A new start page.** One line under the heading says how things are: green when all is well, amber when something waits or runs out, red when something is wrong, with the one button that helps. Under it stands a list of what needs you, and only when something does.
+- The start page shows today's requests by the hour for your busiest addresses, beside it what was changed last, and four cards: requests, protection, certificates and your own address.
+- The small curves on the start page name their hours. Point at one, or touch it, and it says the hour and the number.
+- Blocked addresses on the start page show the flag of their country.
+- The colour of the app is baby blue.
 - **Routes in levels.** Under each domain stand its hosts with the subdomain in bold, a path or a deeper host under the one it belongs to. Every route says in the same kind of tag whether its target answers. The name has the most room; a sign-in, an app it came from, a certificate that runs out soon or an apply it waits for stand quietly under it.
 - **Domains at a glance.** Each domain is a card with its certificate, its numbers and its first hosts.
 - **A new, calmer look, the same as in the other apps of the family.** The actions of a page are in one place: at the bottom of the page on a computer, in the top bar on a phone. Long addresses break at their dots instead of being cut. Forms of the protection pages are dialogs with "Cancel" and "Save".

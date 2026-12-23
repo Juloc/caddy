@@ -7,10 +7,10 @@ namespace Caddy.Pages;
 /// <summary>What the overview shows, as the reads answer it.</summary>
 internal sealed record OverviewModel(HeadAnswer Head, OverviewData Data, TodayNumbers Today, bool CanApply);
 
-/// <summary>The page from top to bottom. <paramref name="stream"/> names the live channel the regions follow; null for a page that follows nothing.</summary>
+/// <summary>The page from top to bottom. <paramref name="stream"/> names the live channel the regions follow.</summary>
 internal static class OverviewLayout
 {
-    public static void Add(PageBody page, OverviewModel m, string? stream) =>
+    public static void Add(PageBody page, OverviewModel m, string stream) =>
         page.Add(new El(Tag.Div,
             new LiveRegion("head", "/overview/head", stream, new OverviewState(m.Head, m.Data, m.CanApply)),
             new PanelRow(
@@ -77,7 +77,7 @@ internal sealed class AttentionTray(IReadOnlyList<Attention> rows, bool more = f
         if (a.Kind == AttentionKind.Certificate || a.When is not { } at) return Fact(a);
         return new Piece((ref Html h) =>
         {
-            new OnlyWide(new Piece((ref Html w) => { Fact(a).Write(ref w); w.Text(" · "); w.Ago(at); })).Write(ref h);
+            new OnlyWide(new Piece((ref Html w) => { if (a.Detail.Length > 0) { Fact(a).Write(ref w); w.Text(" · "); } w.Ago(at); })).Write(ref h);
             new OnlyPhone(new Piece((ref Html w) => w.Ago(at))).Write(ref h);
         });
     }

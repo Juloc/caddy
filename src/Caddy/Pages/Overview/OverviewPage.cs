@@ -7,7 +7,7 @@ using Caddy.Services;
 namespace Caddy.Pages;
 
 /// <summary>
-/// The overview, the start page of the app: the state of the proxy in the head, under it (only when something does) the rows that need the person, today's requests by hour beside the last changes and four cards (requests, protection, certificates, own address).
+/// The overview, the start page of the app: the state in one line under the heading, under it (only when something does) the list of what needs the person, today's requests by hour beside the last changes and four cards (requests, protection, certificates, own address).
 /// Everything is in the page's own answer (nothing arrives later). With script the page follows the live channel (<see cref="CaddyLive.OverviewPath"/>): a region that changed asks its own part for new markup (the same component as at load, in the person's language) and puts it in place.
 /// The menu's badges are on every page, from the counts Caddy keeps in memory (<see cref="Caddy.Live.MenuCounts"/>); this page's read keeps them current too.
 /// The trips of the budget: the head asks the proxy when its view is not good any more (the queries of the status, each on its own connection).
@@ -36,7 +36,7 @@ public sealed class OverviewPage(ReadOverview overview, ReadTodayNumbers today, 
     }
 }
 
-/// <summary>The head's own address: the state and the rows that need the person.</summary>
+/// <summary>The head's own address: the state line and the list of what needs the person.</summary>
 [Budget(Trips = 19)]
 [Part("/overview/head", "proxy.read")]
 public sealed class OverviewHeadPart(ReadHead head, ReadOverview overview) : Part

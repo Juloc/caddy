@@ -98,7 +98,7 @@ internal sealed class DataCards(OverviewData data) : IComponent
     private void Protection(ref Html h)
     {
         IComponent? tag = Badge.Of(new Piece((ref Html w) => w.Plural("ov.prot.active", data.ActiveBlocks)), BadgeKind.Info);
-        var box = new NumberBox(Ic.Shield, data.TurnedAway, "ov.prot.limited", "/protection")
+        var box = new NumberBox(Ic.Shield, ChartMath.Format(data.TurnedAway, h.Texts.Language), "ov.prot.limited", "/protection")
         {
             ShowIcon = true,
         };
