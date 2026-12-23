@@ -5,11 +5,18 @@ using Caddy.Services;
 
 namespace Caddy.Pages;
 
-/// <summary>A card of the overview: the number tile of the base (icon, number, name, tag, curve) and in the same card its rows.</summary>
+/// <summary>A card of the overview: the number tile of the base (icon, number, name, curve) with its tag at the right, and under it raised rows that lead on.</summary>
 internal static class OverviewCard
 {
-    public static void Write(ref Html h, string labelKey, NumberBox box, IReadOnlyList<IComponent> rows, string emptyKey) =>
-        new Card(null, new NumberStrip(labelKey, box), rows.Count == 0 ? new Muted(emptyKey) : new RowList([.. rows])).Write(ref h);
+    public static void Write(ref Html h, string labelKey, NumberBox box, IComponent? tag, double[]? curve, IReadOnlyList<IComponent> rows, string emptyKey) =>
+        new RowWell(labelKey, rows)
+        {
+            Head = new El(Tag.Div,
+                new El(Tag.Div, new El(Tag.Div, new NumberStrip(labelKey, box)).Class("g"), tag ?? new Piece(static (ref Html w) => { })).Class("line"),
+                curve is null ? new Piece(static (ref Html w) => { }) : new Spark(curve)).Class("stack"),
+            OnPhone = 2, InPairs = 3,
+            Empty = new Muted(emptyKey),
+        }.Write(ref h);
 
     /// <summary>One row, one line: an icon tile, the name (it ends in dots, the whole name is the tooltip) and the value as a tag.</summary>
     public static ListRow Row(string icon, string name, IComponent tag, string href) => new(new Lead(icon), new El(Tag.Span, new Text(name)).Set(Attr.Title, name), null, tag) { Href = href };
@@ -21,16 +28,15 @@ internal sealed class RequestsCard(TodayNumbers today) : IComponent
     public void Write(ref Html h)
     {
         var errors = Pct(h.Texts, today.ErrorRate);
+        IComponent? tag = today.Requests > 0 ? Badge.Of(new Say("ov.req.errors", ("pct", errors)), today.ErrorRate >= 0.05 ? BadgeKind.Danger : BadgeKind.Ok) : null;
         var box = new NumberBox(Ic.Activity, ChartMath.Format(today.Requests, h.Texts.Language), "ov.req.title", "/statistics")
         {
             ShowIcon = true,
-            Badge = today.Requests > 0 ? Badge.Of(new Say("ov.req.errors", ("pct", errors)), today.ErrorRate >= 0.05 ? BadgeKind.Danger : BadgeKind.Ok) : null,
-            Spark = HoursSoFar(today.Hours, h.Context.Now) is { } so && so.Any(static v => v > 0) ? so : null,
         };
         var language = h.Texts.Language;
         var rows = today.Hosts.Select(host => (IComponent)OverviewCard.Row(Ic.Globe, host.Host,
             Badge.OfText(ChartMath.Format(host.Requests, language), BadgeKind.Info), "/statistics?host=" + Uri.EscapeDataString(host.Host))).ToList();
-        OverviewCard.Write(ref h, "ov.req.title", box, rows, "ov.req.none");
+        OverviewCard.Write(ref h, "ov.req.title", box, tag, HoursSoFar(today.Hours, h.Context.Now) is { } so && so.Any(static v => v > 0) ? so : null, rows, "ov.req.none");
     }
 
     /// <summary>The share of errors as the number of a text ("3,5"): one decimal below ten percent, none above.</summary>
@@ -65,15 +71,14 @@ internal sealed class DataCards(OverviewData data) : IComponent
     {
         var turned = new double[Math.Min(data.TurnedAwayHours.Count, h.Context.Now.UtcDateTime.Hour + 1)];
         for (var i = 0; i < turned.Length; i++) turned[i] = data.TurnedAwayHours[i];
+        IComponent? tag = Badge.Of(new Piece((ref Html w) => w.Plural("ov.prot.active", data.ActiveBlocks)), data.ActiveBlocks > 0 ? BadgeKind.Gone : BadgeKind.Ok);
         var box = new NumberBox(Ic.Shield, data.TurnedAway, "ov.prot.limited", "/protection")
         {
             ShowIcon = true,
-            Badge = Badge.Of(new Piece((ref Html w) => w.Plural("ov.prot.active", data.ActiveBlocks)), data.ActiveBlocks > 0 ? BadgeKind.Gone : BadgeKind.Ok),
-            Spark = turned.Any(static v => v > 0) ? turned : null,
         };
         var rows = data.LastBlocks.Select(static b => (IComponent)OverviewCard.Row(Ic.Shield, b.Address,
             Badge.Of(new Piece((ref Html w) => TimeLeft(ref w, b.ExpiresAt)), BadgeKind.Wait), "/protection")).ToList();
-        OverviewCard.Write(ref h, "ov.prot.title", box, rows, "ov.prot.none");
+        OverviewCard.Write(ref h, "ov.prot.title", box, tag, turned.Any(static v => v > 0) ? turned : null, rows, "ov.prot.none");
     }
 
     /// <summary>"23 min left": the time until the end of a block in the smallest unit that says it ("no end" for a block for ever).</summary>
@@ -88,12 +93,12 @@ internal sealed class DataCards(OverviewData data) : IComponent
 
     private void Certificates(ref Html h)
     {
+        IComponent? tag = data.CertsExpiring > 0 ? Badge.Of(new Piece((ref Html w) => w.Plural("ov.cert.expiring", data.CertsExpiring)), BadgeKind.Gone)
+                : data.CertsMissing > 0 ? Badge.Of(new Say("ov.cert.missing", ("n", data.CertsMissing.ToString(CultureInfo.InvariantCulture))), BadgeKind.Wait)
+                : data.CertsDelivered > 0 ? Badge.Ok("ov.cert.all_valid") : null;
         var box = new NumberBox(Ic.Lock, data.CertsDelivered, "ov.cert.title", "/certificates")
         {
             ShowIcon = true,
-            Badge = data.CertsExpiring > 0 ? Badge.Of(new Piece((ref Html w) => w.Plural("ov.cert.expiring", data.CertsExpiring)), BadgeKind.Gone)
-                : data.CertsMissing > 0 ? Badge.Of(new Say("ov.cert.missing", ("n", data.CertsMissing.ToString(CultureInfo.InvariantCulture))), BadgeKind.Wait)
-                : data.CertsDelivered > 0 ? Badge.Ok("ov.cert.all_valid") : null,
         };
         var rows = data.CertsNext.Select(static c => (IComponent)OverviewCard.Row(Ic.Lock, c.Subject,
             new Piece((ref Html w) =>
@@ -104,20 +109,21 @@ internal sealed class DataCards(OverviewData data) : IComponent
                 var kind = c.State is CertificateRules.Warning or CertificateRules.Critical ? BadgeKind.Gone : BadgeKind.Ok;
                 Badge.Of(new Say("ov.cert.until", ("date", date)), kind).Write(ref w);
             }), "/certificates")).ToList();
-        OverviewCard.Write(ref h, "ov.cert.title", box, rows, data.CertsDelivered + data.CertsMissing > 0 ? "ov.cert.waiting" : "ov.cert.none");
+        OverviewCard.Write(ref h, "ov.cert.title", box, tag, null, rows, data.CertsDelivered + data.CertsMissing > 0 ? "ov.cert.waiting" : "ov.cert.none");
     }
 
     private void Address(ref Html h)
     {
         var first = data.Jobs.Count > 0 ? data.Jobs[0] : null;
         var value = data.Jobs.FirstOrDefault(static j => j.LastValue is { Length: > 0 and <= 15 })?.LastValue ?? "–";
+        var trouble = data.Jobs.Count(static j => OverviewData.InTrouble(j.State));
+        IComponent? tag = first is null ? null : trouble > 0 ? Badge.Of(new Piece((ref Html w) => w.Plural("ov.addr.trouble", trouble)), BadgeKind.Gone) : Badge.Ok("ddns.state.ok");
         var box = new NumberBox(Ic.Globe, value, "ov.ddns.title", "/domains")
         {
             ShowIcon = true,
-            Badge = first is null ? null : OverviewData.InTrouble(first.State) ? Badge.Of(new T("ddns.state." + first.State), BadgeKind.Gone) : Badge.Ok("ov.addr.ok"),
         };
-        var rows = data.Jobs.Take(3).Select(static j => (IComponent)OverviewCard.Row(Ic.Refresh, j.FullName,
-            Badge.Of(new T("ddns.state." + j.State), OverviewData.InTrouble(j.State) ? BadgeKind.Gone : BadgeKind.Ok), "/domains/" + j.DomainId.ToString("D") + "/ddns")).ToList();
-        OverviewCard.Write(ref h, "ov.ddns.title", box, rows, "ov.ddns.setup");
+        var rows = data.Jobs.Take(ReadOverview.RowsShown).Select(static j => (IComponent)OverviewCard.Row(Ic.Refresh, j.FullName,
+            OverviewData.InTrouble(j.State) ? Badge.Of(new T("ov.addr.bad"), BadgeKind.Gone) : Badge.Of(new T("ddns.state." + j.State), BadgeKind.Ok), "/domains/" + j.DomainId.ToString("D") + "/ddns")).ToList();
+        OverviewCard.Write(ref h, "ov.ddns.title", box, tag, null, rows, "ov.ddns.setup");
     }
 }

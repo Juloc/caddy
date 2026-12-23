@@ -16,12 +16,12 @@ internal static class OverviewLayout
         page.Add(new El(Tag.Div,
             new LiveRegion("head", "/overview/head", stream, new OverviewState(m.Head, m.Data, m.CanApply)),
             new PanelRow(
-                (2, new LiveRegion("requests", "/overview/chart", stream, new RequestsChart(m.Today))),
-                (1, new LiveRegion("tiles", "/overview/recent", stream, new RecentChanges(m.Data.Recent)))),
-            // the four cards: two by two on a wide screen (a region takes no box of its own, so the cards are the grid's cells), one under the other on a phone
-            new El(Tag.Div,
+                (3, new LiveRegion("requests", "/overview/chart", stream, new RequestsChart(m.Today))),
+                (2, new LiveRegion("tiles", "/overview/recent", stream, new RecentChanges(m.Data.Recent)))),
+            // the four cards: two by two on a laptop, four in a row on a big screen, one under the other on a phone (a region takes no box of its own, so the cards are the grid's cells)
+            new PanelGrid(
                 new LiveRegion("requests", "/overview/requests", stream, new RequestsCard(m.Today)),
-                new LiveRegion("tiles", "/overview/tiles", stream, new DataCards(m.Data))).Class("page").Class("columns")).Class("stack").Class("l"));
+                new LiveRegion("tiles", "/overview/tiles", stream, new DataCards(m.Data)))).Class("stack").Class("l"));
 }
 
 /// <summary>
@@ -51,9 +51,9 @@ internal sealed class OverviewState(HeadAnswer head, OverviewData data, bool can
             tags.Add(Badge.Of(new Say("ov.tag.reach", ("ok", (head.Probed - down).ToString(CultureInfo.InvariantCulture)), ("all", head.Probed.ToString(CultureInfo.InvariantCulture))), down == 0 ? BadgeKind.Ok : BadgeKind.Danger));
         if (expiring > 0) tags.Add(Badge.Of(new Piece((ref Html w) => w.Plural("ov.expiring", expiring)), BadgeKind.Gone));
         else if (data.CertsDelivered > 0) tags.Add(Badge.Of(new Piece((ref Html w) => w.Plural("ov.tag.certs", data.CertsDelivered)), BadgeKind.Ok));
-        if (data.Jobs.FirstOrDefault(j => j.LastValue is { Length: > 0 }) is { LastValue: { } ip } job)
-            tags.Add(Badge.OfText(ip, OverviewData.InTrouble(job.State) ? BadgeKind.Gone : BadgeKind.Info));
-        Actions(tags, s);
+        if (data.Jobs.Count > 0 && !data.Jobs.Any(static j => OverviewData.InTrouble(j.State)) && data.Jobs.FirstOrDefault(static j => j.LastValue is { Length: > 0 }) is { LastValue: { } ip })     // one in trouble has a row of its own
+            tags.Add(Badge.OfText(ip, BadgeKind.Info));
+        Actions(tags, s, down);
 
         var parts = new List<IComponent> { new BigHeader(icon, tone, title, sub) };
         if (tags.Count > 0) parts.Add(new El(Tag.Div, [.. tags]).Class("cluster"));
@@ -90,12 +90,13 @@ internal sealed class OverviewState(HeadAnswer head, OverviewData data, bool can
         if (down > 0 && s.PendingChanges > 0) { h.Plural("ov.pending", s.PendingChanges); h.Text(" · "); }     // the title says the routes, the line says what waits
         h.Plural("ov.routes", view.Routes);
         h.Text(" · "); h.Plural("ov.domains", view.Domains);
-        if (s.AppliedAt is { } at) { h.Text(" · "); h.Ago(at); }
+        if (s.AppliedAt is { } at) { h.Text(" · "); h.T("ov.changed"); h.Text(" "); h.Ago(at); }
     }
 
     /// <summary>The one step of the state that has no row of its own below (a fault, an empty proxy, changes that wait).</summary>
-    private void Actions(List<IComponent> into, ProxyStatus s)
+    private void Actions(List<IComponent> into, ProxyStatus s, int down)
     {
+        if (s.Reachable && s.Banner is not ("failed" or "unknown") && down > 0) into.Add(new PostButton("/overview/recheck", "ov.recheck") { Kind = ButtonKind.Primary, Mini = false, IconName = Ic.Refresh });
         if (!s.Reachable || s.Banner is "failed" or "unknown")
         {
             into.Add(new PostButton("/overview/recheck", "ov.recheck") { Kind = ButtonKind.Primary, Mini = false, IconName = Ic.Refresh });
@@ -139,28 +140,34 @@ internal sealed class AttentionTray(IReadOnlyList<Attention> rows) : IComponent
         new("ov.attn.act", static (ref Html h, Attention a) => Buttons(ref h, a)) { OwnLine = true, End = true },
     ];
 
-    public void Write(ref Html h) => new Table<Attention>(rows, Columns, "ov.attn.none")
+    /// <summary>A table with a button per row on a wide screen; on a phone raised rows that are the link themselves, so the list stays short.</summary>
+    public void Write(ref Html h)
     {
-        Explorer = true,
-        LabelKey = "ov.attn.what",
-    }.Write(ref h);
+        new OnlyWide(new Table<Attention>(rows, Columns, "ov.attn.none") { Explorer = true, LabelKey = "ov.attn.what" }).Write(ref h);
+        new OnlyPhone(new RowWell("ov.attn.what", [.. rows.Select(Phone)])).Write(ref h);
+    }
+
+    private static ListRow Phone(Attention a) => new(Tile(a), new El(Tag.Span, new Text(a.Title)).Set(Attr.Title, a.Title),
+        new Piece((ref Html h) =>
+        {
+            if (a.Kind != AttentionKind.Certificate && a.When is { } at) h.Ago(at); else Fact(a).Write(ref h);      // the target is on the page of the route
+        }),
+        new Piece((ref Html h) => { if (a.Kind == AttentionKind.Address) Badge.Of(new T("ov.addr.bad"), BadgeKind.Danger).Write(ref h); else State(ref h, a); })) { Href = a.Href };
 
     private static void Buttons(ref Html h, Attention a) =>
         new El(Tag.Div,
-            a.Kind == AttentionKind.Route ? new PostButton("/overview/recheck", "ov.recheck") { Kind = ButtonKind.Tonal, IconName = Ic.Refresh } : new Piece(static (ref Html w) => { }),
             new LinkButton(a.Href, a.Kind == AttentionKind.Route ? "ov.attn.route" : "ov.attn.view", ButtonKind.Tonal) { IconName = Ic.Right }).Class("cluster").Write(ref h);
 
-    private static void What(ref Html h, Attention a)
+    private static void What(ref Html h, Attention a) => Named.Write(ref h, Tile(a), a.Title, Fact(a));
+
+    private static Lead Tile(Attention a) => a.Kind switch { AttentionKind.Route => new(Ic.Globe, "d"), AttentionKind.Certificate => new(Ic.Lock, "f"), _ => new(Ic.Refresh, "d") };
+
+    private static IComponent Fact(Attention a) => a.Kind switch
     {
-        var (icon, tone) = a.Kind switch { AttentionKind.Route => (Ic.Globe, "d"), AttentionKind.Certificate => (Ic.Lock, "f"), _ => (Ic.Refresh, "d") };
-        IComponent sub = a.Kind switch
-        {
-            AttentionKind.Route => new Say("ov.attn.target", ("target", a.Detail)),
-            AttentionKind.Certificate => new T("ov.attn.cert"),
-            _ => new Say("ov.attn.ddns", ("ip", a.Detail.Length > 0 ? a.Detail : "–")),
-        };
-        Named.Write(ref h, icon, tone, a.Title, sub);
-    }
+        AttentionKind.Route => new Say("ov.attn.target", ("target", a.Detail)),
+        AttentionKind.Certificate => new T("ov.attn.cert"),
+        _ => new Say("ov.attn.ddns", ("ip", a.Detail.Length > 0 ? a.Detail : "–")),
+    };
 
     private static void State(ref Html h, Attention a)
     {
@@ -181,9 +188,9 @@ internal sealed class AttentionTray(IReadOnlyList<Attention> rows) : IComponent
 /// <summary>The title cell of a table row on the overview: the icon tile, the name in bold and a second line under it. Both lines end in dots rather than break; the whole name is the tooltip.</summary>
 internal static class Named
 {
-    public static void Write(ref Html h, string icon, string tone, string name, IComponent sub) =>
+    public static void Write(ref Html h, Lead lead, string name, IComponent sub) =>
         new El(Tag.Div,
-            new Lead(icon, tone),
+            lead,
             new El(Tag.Div,
                 new El(Tag.Span, new Text(name)).Class("rn"),
                 new El(Tag.Span, sub).Class("rm")).Class("g").Set(Attr.Title, name)).Class("line").Write(ref h);

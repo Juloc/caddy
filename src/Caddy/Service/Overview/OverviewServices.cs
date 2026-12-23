@@ -31,7 +31,7 @@ public sealed record OverviewData(
 [Tool(Main = true)]
 public sealed class ReadOverview(TimeProvider clock, Caddy.Live.MenuCounts menu) : Service<None, OverviewData>
 {
-    public const int RecentCount = 7, CertsListed = 3, JobsListed = 8, BlocksListed = 3, CertRows = 2000;
+    public const int RecentCount = 7, RowsShown = 5, CertsListed = RowsShown, JobsListed = 8, BlocksListed = RowsShown, CertRows = 2000;
 
     /// <summary>The statements behind the menu's badges (<see cref="Caddy.Live.MenuCounts"/> asks the same).</summary>
     internal const string JobCountsSql = "select count(*), count(*) filter (where state in ('uncertain', 'flapping', 'stopped', 'changed_elsewhere', 'error')) from ddns_jobs",
@@ -89,7 +89,7 @@ public sealed class ReadTodayNumbers(AccessLogReader reader) : Service<None, Tod
     {
         await reader.EnsureTodayAsync(c.Ct);
         var today = reader.Today.Snapshot();
-        var top = reader.Today.TopHosts(3);
+        var top = reader.Today.TopHosts(ReadOverview.RowsShown);
         return new TodayNumbers(today.Requests, today.ErrorRate, today.Hours, top, reader.Today.HoursOf(top));
     }
 }

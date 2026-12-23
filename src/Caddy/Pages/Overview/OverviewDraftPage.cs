@@ -50,18 +50,23 @@ public sealed class OverviewDraftPage(ReadOverview read, TargetProbes probes) : 
             R(32, 190, "Sam Beispiel", new Change("route.added", "musik.example.com", [], Id(42))),
         ];
         OverviewCert[] certs = problem
-            ? [new("www.example.com", CertificateRules.Warning, now.AddDays(6.5)), new("example.com", CertificateRules.Ok, now.AddDays(41)), new("cloud.example.com", CertificateRules.Ok, now.AddDays(58))]
-            : [new("www.example.com", CertificateRules.Ok, now.AddDays(36)), new("example.com", CertificateRules.Ok, now.AddDays(41)), new("cloud.example.com", CertificateRules.Ok, now.AddDays(58))];
+            ? [new("www.example.com", CertificateRules.Warning, now.AddDays(6.5)), new("example.com", CertificateRules.Ok, now.AddDays(41)), new("cloud.example.com", CertificateRules.Ok, now.AddDays(58)), new("fotos.example.com", CertificateRules.Ok, now.AddDays(63)), new("medien.example.com", CertificateRules.Ok, now.AddDays(71))]
+            : [new("www.example.com", CertificateRules.Ok, now.AddDays(36)), new("example.com", CertificateRules.Ok, now.AddDays(41)), new("cloud.example.com", CertificateRules.Ok, now.AddDays(58)), new("fotos.example.com", CertificateRules.Ok, now.AddDays(63)), new("medien.example.com", CertificateRules.Ok, now.AddDays(71))];
         OverviewJob[] jobs =
         [
             new("haus.example.com", problem ? "error" : "ok", "203.0.113.5", now.AddMinutes(-4), DomainId(0)),
             new("vpn.example.com", "ok", "203.0.113.5", now.AddMinutes(-4), DomainId(0)),
+            new("example.org", "ok", "203.0.113.5", now.AddMinutes(-4), DomainId(0)),
+            new("example.net", "ok", "203.0.113.5", now.AddMinutes(-4), DomainId(0)),
+            new("kamera.example.com", "ok", "203.0.113.5", now.AddMinutes(-4), DomainId(0)),
         ];
         OverviewBlock[] blocks =
         [
             new(Id(51), "198.51.100.9", "Scanning", now.AddDays(6), "manual"),
             new(Id(52), "198.51.100.44", "Zu viele Anmeldeversuche", now.AddHours(5), "manual"),
             new(Id(53), "198.51.100.171", "Anfragen auf fremde Pfade", now.AddMinutes(35), "manual"),
+            new(Id(54), "203.0.113.77", "Scanning", now.AddDays(2), "manual"),
+            new(Id(55), "203.0.113.180", "Zu viele Anmeldeversuche", now.AddHours(11), "manual"),
         ];
         var hour = now.Hour;
         long[] Curve(int scale, int shift) => [.. Enumerable.Range(0, 24).Select(i => i <= hour ? (long)(scale * (1.4 + Math.Sin((i + shift) / 2.6))) + (i * 7 % 11) : 0)];
@@ -69,10 +74,10 @@ public sealed class OverviewDraftPage(ReadOverview read, TargetProbes probes) : 
         var rest = Curve(16, 9);
         var total = new long[24];
         for (var i = 0; i < 24; i++) total[i] = series.Sum(s => s.Hours[i]) + rest[i];
-        var hosts = series.Select(s => new TodayCounters.HostCount(s.Host, s.Hours.Sum(), 0)).ToArray();
+        TodayCounters.HostCount[] hosts = [.. series.Select(s => new TodayCounters.HostCount(s.Host, s.Hours.Sum(), 0)), new("notizen.example.net", rest.Sum() / 2, 0), new("rezepte.example.com", rest.Sum() / 3, 0)];
         var numbers = new TodayNumbers(total.Sum(), problem ? 0.072 : 0.004, total, hosts, series);
         int[] turned = [.. Enumerable.Range(0, 24).Select(i => i <= hour ? (i * 5 % 13) + 2 : 0)];
-        var data = new OverviewData(recent, 8, problem ? 1 : 0, 0, 0, certs, jobs, problem ? 1 : 0, 2, 3, 1, turned.Sum(), turned, blocks) { CertsSoon = problem ? [certs[0]] : [] };
+        var data = new OverviewData(recent, 8, problem ? 1 : 0, 0, 0, certs, jobs, problem ? 1 : 0, 5, 5, 1, turned.Sum(), turned, blocks) { CertsSoon = problem ? [certs[0]] : [] };
         _model = new OverviewModel(new HeadAnswer(view, down, 20), data, numbers, true);
     }
 
