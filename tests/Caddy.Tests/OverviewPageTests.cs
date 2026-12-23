@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.RegularExpressions;
 using Base.Data;
+using Caddy.Pages;
 using Caddy.Proxy;
 using Caddy.Statistics;
 using Microsoft.Extensions.DependencyInjection;
@@ -154,6 +155,51 @@ public class OverviewPageTests
         var text = PageKit.Plain(html);
         Assert.Contains("1 route does not answer", text); Assert.Contains("photos.example.com", text); Assert.Contains("192.0.2.21:2283", text);
         Assert.Contains($"href=\"/routes/{id}\"", html); Assert.Contains("action=\"/overview/recheck\"", html);
+    }
+
+    [Fact]
+    public async Task What_needs_the_person_is_a_list_whose_rows_are_the_links_and_no_table_and_there_is_none_when_nothing_does()
+    {
+        var (kit, _) = await ProxyKit.StartAsync();
+        await using var _k = kit;
+        var admin = await kit.AdminAsync();
+        var (_, calm) = await kit.PartAsync("/overview/head", admin);
+        Assert.DoesNotContain("Needs you", calm); Assert.DoesNotContain("<ul", calm);
+        // more routes than rows: the way to all of them stands under the list
+        var probes = kit.App.Services.GetRequiredService<TargetProbes>();
+        var routes = Enumerable.Range(1, AttentionTray.MaxRoutes + 1).Select(i => new ProbedRoute(Guid.CreateVersion7(), $"h{i}.example.com", $"192.0.2.{i}:80")).ToList();
+        probes.SetRoutes([.. routes]);
+        var now = DateTimeOffset.UtcNow;
+        foreach (var r in routes) { probes.Record(r.Target, ProbeResult.Failed, 0, now.AddMinutes(-23)); probes.Record(r.Target, ProbeResult.Failed, 0, now); }
+        await kit.Data.ExecAsync("insert into certificate_checks (subject, probed_host, issuer, not_before, not_after, names, error, checked_at) values ('www.example.com', 'www.example.com', 'Test CA', now() - interval '80 days', now() + interval '7 days 1 hour', '{www.example.com}', null, now())", default);
+        var (_, html) = await kit.PartAsync("/overview/head", admin);
+        Assert.DoesNotContain("<table", html);
+        var rows = Regex.Matches(html, "<li>(.*?)</li>", RegexOptions.Singleline).Select(m => m.Groups[1].Value).ToList();
+        Assert.Equal(AttentionTray.MaxRoutes + 1, rows.Count);
+        Assert.All(rows, r => { Assert.StartsWith("<a class=\"row", r); Assert.Single(Regex.Matches(r, "<a ")); Assert.DoesNotContain("<button", r); Assert.Contains("class=\"badge", r); });
+        for (var i = 0; i < AttentionTray.MaxRoutes; i++) Assert.Contains($"href=\"/routes/{routes[i].Id}\"", rows[i]);
+        Assert.Contains("href=\"/certificates\"", rows[^1]); Assert.Contains("7 days left", PageKit.Plain(rows[^1]));
+        // the target is on a wide screen only; the time stands at both widths
+        var phone = rows[0][rows[0].IndexOf("only-phone", StringComparison.Ordinal)..];
+        Assert.Contains("only-wide", rows[0]); Assert.Contains("192.0.2.1:80", rows[0]); Assert.DoesNotContain("192.0.2.1:80", phone); Assert.Contains("<time", phone);
+        Assert.Contains("href=\"/routes?f=down\"", html);
+    }
+
+    [Fact]
+    public async Task The_state_line_has_no_tag_and_no_address_and_the_page_says_the_state_once()
+    {
+        await using var kit = await StartAsync();
+        var admin = await kit.AdminAsync();
+        var d = await kit.DomainAsync("example.com");
+        await kit.Data.ExecAsync("insert into dns_providers (id, kind, label, customer_number, endpoint, secret_box) values ('00000000-0000-7000-8000-0000000000b1', 'netcup', 'Main', '1', '', '\\x00')", default);
+        await kit.Data.ExecAsync("insert into ddns_jobs (id, domain_id, provider_id, name, record_type, interval_seconds, enabled, keep_on_my_address, state, last_value, last_run_at, next_run_at) values ($1, $2, '00000000-0000-7000-8000-0000000000b1', 'home', 'A', 300, true, false, 'ok', '203.0.113.5', now(), now())", default, Guid.CreateVersion7(), d);
+        await kit.Data.ExecAsync("insert into certificate_checks (subject, probed_host, issuer, not_before, not_after, names, error, checked_at) values ('www.example.com', 'www.example.com', 'Test CA', now(), now() + interval '60 days', '{www.example.com}', null, now())", default);
+        var (_, head) = await kit.PartAsync("/overview/head", admin);
+        Assert.Contains("notice-state", head); Assert.Contains("1 certificate valid", PageKit.Plain(head));
+        Assert.DoesNotContain("class=\"badge", head); Assert.DoesNotContain("203.0.113.5", head);
+        var (_, page) = await kit.VisitAsync("/overview", admin);
+        Assert.Contains("203.0.113.5", page);                                // in its card
+        Assert.Single(Regex.Matches(page, "notice-state"));
     }
 
     [Fact]

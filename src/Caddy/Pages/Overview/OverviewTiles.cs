@@ -12,7 +12,7 @@ internal static class OverviewCard
         new RowWell(labelKey, rows)
         {
             Head = new El(Tag.Div,
-                new El(Tag.Div, new El(Tag.Div, new NumberStrip(labelKey, box)).Class("g"), tag ?? new Piece(static (ref Html w) => { })).Class("line"),
+                new El(Tag.Div, new El(Tag.Div, new NumberStrip(labelKey, box)).Class("grow"), tag ?? new Piece(static (ref Html w) => { })).Class("line"),
                 curve is null ? new Piece(static (ref Html w) => { }) : new Spark(curve)).Class("stack"),
             OnPhone = 2, InPairs = 3,
             Empty = new Muted(emptyKey),

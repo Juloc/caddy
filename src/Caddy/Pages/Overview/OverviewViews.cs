@@ -35,8 +35,7 @@ internal sealed class OverviewState(HeadAnswer head, OverviewData data, bool can
         if (line.Second is { } second) new El(Tag.Div, state, new El(Tag.Div, second).Class("cluster")).Class("stack").Write(ref h);
         else state.Write(ref h);
 
-        if (AttentionTray.Of(head.Down, data) is { Count: > 0 } rows) new AttentionTray(rows).Write(ref h);
-        if (head.Down.Count > AttentionTray.MaxRoutes) new El(Tag.Div, new LinkButton("/routes?f=down", "ov.attn.all", ButtonKind.Tonal) { IconName = Ic.Right }).Class("cluster").Write(ref h);
+        if (AttentionTray.Of(head.Down, data) is { Count: > 0 } rows) new AttentionTray(rows, more: head.Down.Count > AttentionTray.MaxRoutes).Write(ref h);
     }
 }
 
@@ -45,8 +44,11 @@ internal enum AttentionKind { Route, Certificate, Address }
 /// <summary>One thing that needs the person: what it is about, the second fact (target, date, address), since or until when, and where it leads.</summary>
 internal sealed record Attention(AttentionKind Kind, string Title, string Detail, DateTimeOffset? When, string Href, string State = "");
 
-/// <summary>The rows of what needs the person: a route that does not answer, a certificate that runs out, a DDNS job that failed. Each with its tag and its buttons, the first on the page.</summary>
-internal sealed class AttentionTray(IReadOnlyList<Attention> rows) : IComponent
+/// <summary>
+/// The list of what needs the person, the first on the page: a route that does not answer, a certificate that runs out, a DDNS job that failed. The same raised rows as "recently changed", at every width: the name, under it the target and the time (on a phone the time alone),
+/// the state as a tag; the whole row is the link. <paramref name="more"/>: more routes do not answer than fit, so the way to all of them stands under the rows.
+/// </summary>
+internal sealed class AttentionTray(IReadOnlyList<Attention> rows, bool more = false) : IComponent
 {
     /// <summary>At most so many routes are rows of their own; the rest is behind the list of routes that do not answer (the page keeps its size).</summary>
     public const int MaxRoutes = 6, MaxOther = 4;
@@ -61,37 +63,24 @@ internal sealed class AttentionTray(IReadOnlyList<Attention> rows) : IComponent
         return rows;
     }
 
-    private static readonly Column<Attention>[] Columns =
-    [
-        new("ov.attn.what", static (ref Html h, Attention a) => What(ref h, a)) { KeepWide = true },
-        new("ov.attn.since", static (ref Html h, Attention a) =>
+    public void Write(ref Html h) =>
+        new RowWell("ov.attn.what", [.. rows.Select(Row)])
         {
-            if (a.When is not { } at) return;
-            if (a.Kind == AttentionKind.Certificate) h.On(at); else h.Ago(at);
-        }) { Width = ColumnWidth.Medium },
-        new("ov.attn.state", static (ref Html h, Attention a) => State(ref h, a)),
-        new("ov.attn.act", static (ref Html h, Attention a) => Buttons(ref h, a)) { OwnLine = true, End = true },
-    ];
+            Foot = more ? new LinkButton("/routes?f=down", "ov.attn.all", ButtonKind.Tonal) { IconName = Ic.Right } : null,
+        }.Write(ref h);
 
-    /// <summary>A table with a button per row on a wide screen; on a phone raised rows that are the link themselves, so the list stays short.</summary>
-    public void Write(ref Html h)
+    private static ListRow Row(Attention a) => new(Tile(a), new El(Tag.Span, new Text(a.Title)).Set(Attr.Title, a.Title), Second(a), new Piece((ref Html h) => State(ref h, a))) { Href = a.Href };
+
+    /// <summary>The second line: the fact and since when; a certificate has its days in the tag. Each width has a box with the whole line of its own (<see cref="OnlyWide"/> writes a box, so never a part of a sentence).</summary>
+    private static IComponent Second(Attention a)
     {
-        new OnlyWide(new Table<Attention>(rows, Columns, "ov.attn.none") { Explorer = true, LabelKey = "ov.attn.what" }).Write(ref h);
-        new OnlyPhone(new RowWell("ov.attn.what", [.. rows.Select(Phone)])).Write(ref h);
-    }
-
-    private static ListRow Phone(Attention a) => new(Tile(a), new El(Tag.Span, new Text(a.Title)).Set(Attr.Title, a.Title),
-        new Piece((ref Html h) =>
+        if (a.Kind == AttentionKind.Certificate || a.When is not { } at) return Fact(a);
+        return new Piece((ref Html h) =>
         {
-            if (a.Kind != AttentionKind.Certificate && a.When is { } at) h.Ago(at); else Fact(a).Write(ref h);      // the target is on the page of the route
-        }),
-        new Piece((ref Html h) => State(ref h, a))) { Href = a.Href };
-
-    private static void Buttons(ref Html h, Attention a) =>
-        new El(Tag.Div,
-            new LinkButton(a.Href, a.Kind == AttentionKind.Route ? "ov.attn.route" : "ov.attn.view", ButtonKind.Tonal) { IconName = Ic.Right }).Class("cluster").Write(ref h);
-
-    private static void What(ref Html h, Attention a) => Named.Write(ref h, Tile(a), a.Title, Fact(a));
+            new OnlyWide(new Piece((ref Html w) => { Fact(a).Write(ref w); w.Text(" · "); w.Ago(at); })).Write(ref h);
+            new OnlyPhone(new Piece((ref Html w) => w.Ago(at))).Write(ref h);
+        });
+    }
 
     private static Lead Tile(Attention a) => a.Kind switch { AttentionKind.Route => new(Ic.Globe, "d"), AttentionKind.Certificate => new(Ic.Lock, "f"), _ => new(Ic.Refresh, "d") };
 
@@ -116,15 +105,4 @@ internal sealed class AttentionTray(IReadOnlyList<Attention> rows) : IComponent
             default: StateTag.Write(ref h, "blocked", "ov.addr.bad", icon: Ic.XCircle, even: false); break;
         }
     }
-}
-
-/// <summary>The title cell of a table row on the overview: the icon tile, the name in bold and a second line under it. Both lines end in dots rather than break; the whole name is the tooltip.</summary>
-internal static class Named
-{
-    public static void Write(ref Html h, Lead lead, string name, IComponent sub) =>
-        new El(Tag.Div,
-            lead,
-            new El(Tag.Div,
-                new El(Tag.Span, new Text(name)).Class("rn"),
-                new El(Tag.Span, sub).Class("rm")).Class("g").Set(Attr.Title, name)).Class("line").Write(ref h);
 }
