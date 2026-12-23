@@ -8,6 +8,7 @@ namespace Caddy.Pages;
 /// The domains: strips with the head on top (docs/REDESIGN.md): the ring of the days until the certificate that runs out first, the plan and the proof, the certificate and its date, the routes and the DDNS jobs of each. One service call reads a page of twenty-five with all of it (no call per row);
 /// a longer list is more pages by cursor. A strip leads to the page of the domain, "Edit" to its form.
 /// </summary>
+[Budget(Kb = 110)]       // 25 domains with their cards; the parts of base 2.0.1-dev.82 write about 3 kB more than before
 [Page("/domains", "proxy.read")]
 public sealed class DomainsPage(ReadDomainList read) : Page
 {
