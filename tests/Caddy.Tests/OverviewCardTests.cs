@@ -48,4 +48,15 @@ public class OverviewCardTests
         Assert.Null(HourCurve.Of(new long[24], Now, "ov.hour.requests"));
         Assert.Null(HourCurve.Of([.. Enumerable.Range(0, 24).Select(i => i == 12 ? 7L : 0L)], Now, "ov.hour.requests"));     // an hour that has not come yet
     }
+
+    [Fact]
+    public void A_blocked_address_shows_the_flag_of_its_country_and_the_shield_when_that_is_not_known()
+    {
+        OverviewBlock Block(string address, string? country) => new(Guid.CreateVersion7(), address, "Scanning", Now.AddHours(5), Country: country);
+        var data = new OverviewData([], 0, 0, 0, 0, [], [], 0, 0, 3, 0, 0, [], [Block("198.51.100.9", "NL"), Block("198.51.100.44", null), Block("203.0.113.77", "XX")]);
+        var rows = Regex.Matches(Write("de", "Europe/Berlin", new DataCards(data)), "<li>(.*?)</li>", RegexOptions.Singleline).Select(m => m.Groups[1].Value).ToList();
+        Assert.Equal(3, rows.Count);
+        Assert.Contains("flag-lead", rows[0]); Assert.Contains("flags/nl.svg", rows[0]);
+        foreach (var plain in rows.Skip(1)) { Assert.DoesNotContain("flag-lead", plain); Assert.Contains("<svg", plain); }     // not loaded yet, or no country of the list
+    }
 }

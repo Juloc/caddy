@@ -102,7 +102,7 @@ internal sealed class DataCards(OverviewData data) : IComponent
         {
             ShowIcon = true,
         };
-        var rows = data.LastBlocks.Select(static b => (IComponent)OverviewCard.Row(Ic.Shield, b.Address,
+        var rows = data.LastBlocks.Select(static b => (IComponent)OverviewCard.Row(new FlagLead(b.Country, Ic.Shield), b.Address,
             Badge.Of(new Piece((ref Html w) => TimeLeft(ref w, b.ExpiresAt)), BadgeKind.Wait), "/protection")).ToList();
         OverviewCard.Write(ref h, "ov.prot.title", box, tag, HourCurve.Of(data.TurnedAwayHours.Select(static n => (long)n), h.Context.Now, "ov.hour.refused"), rows, "ov.prot.none");
     }

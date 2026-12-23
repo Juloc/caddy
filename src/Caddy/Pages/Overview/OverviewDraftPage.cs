@@ -62,11 +62,11 @@ public sealed class OverviewDraftPage(ReadOverview read, TargetProbes probes) : 
         ];
         OverviewBlock[] blocks =
         [
-            new(Id(51), "198.51.100.9", "Scanning", now.AddDays(6), "manual"),
-            new(Id(52), "198.51.100.44", "Zu viele Anmeldeversuche", now.AddHours(5), "manual"),
-            new(Id(53), "198.51.100.171", "Anfragen auf fremde Pfade", now.AddMinutes(35), "manual"),
-            new(Id(54), "203.0.113.77", "Scanning", now.AddDays(2), "manual"),
-            new(Id(55), "203.0.113.180", "Zu viele Anmeldeversuche", now.AddHours(11), "manual"),
+            new(Id(51), "198.51.100.9", "Scanning", now.AddDays(6), "manual", Country: "NL"),
+            new(Id(52), "198.51.100.44", "Zu viele Anmeldeversuche", now.AddHours(5), "manual", Country: "US"),
+            new(Id(53), "198.51.100.171", "Anfragen auf fremde Pfade", now.AddMinutes(35), "manual", Country: "RU"),
+            new(Id(54), "203.0.113.77", "Scanning", now.AddDays(2), "manual", Country: "CN"),
+            new(Id(55), "203.0.113.180", "Zu viele Anmeldeversuche", now.AddHours(11), "manual", Country: "BR"),
         ];
         var hour = now.Hour;
         long[] Curve(int scale, int shift) => [.. Enumerable.Range(0, 24).Select(i => i <= hour ? (long)(scale * (1.4 + Math.Sin((i + shift) / 2.6))) + (i * 7 % 11) : 0)];
