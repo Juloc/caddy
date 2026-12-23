@@ -196,7 +196,7 @@ public class StatisticsPageTests
         Assert.Matches("<th scope=\"row\"[^>]*>" + next + "</th><td>0</td><td>0</td><td>0</td><td>1</td><td>0</td><td>1</td>", html);
         var text = PageKit.Plain(html);
         Assert.Contains("6", text);                                                                                  // the requests
-        Assert.Matches("50\\s?%", text);                                                                            // 404, 500 and 503 are three of six: half of them are errors
+        Assert.Matches("33\\s?%", text);                                                                             // 500 and 503 are two of six; the 404 is no fault of an app
     }
 
     [Fact]

@@ -57,7 +57,7 @@ tk=$(ticket "$loc")
 case "$tk" in "https://p.example.com:18443/__gate/accept?t="*) pass "a ticket for the protected host";; *) fail "ticket: $tk";; esac
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/gate/${loc#*/gate/}")" = "303" ] && pass "without a session the gate page leads to the sign-in and makes no ticket" || fail "ticket page without session"
 evil=$(python3 -c 'import base64,json; print(base64.urlsafe_b64encode(json.dumps({"host":"evil.example.net","ret":"/","n":"01234567890123456789012345"}).encode()).decode().rstrip("="))')
-c=$(curl -s -o "$W/evil" -w '%{http_code}' -b "$JAR" -H 'Accept-Language: en' "$BASE/gate/$evil"); [ "$c" = "403" ] && grep -q 'not a protected page' "$W/evil" && ! grep -q '__gate/accept' "$W/evil" && pass "no ticket for a host that is not protected here (the card says so)" || fail "ticket for a foreign host: $c"
+c=$(curl -s -o "$W/evil" -w '%{http_code}' -b "$JAR" -H 'Accept-Language: en' "$BASE/gate/$evil"); [ "$c" = "403" ] && grep -q 'not a page of this installation' "$W/evil" && ! grep -q '__gate/accept' "$W/evil" && pass "no ticket for a host that is not protected here (the card says so)" || fail "ticket for a foreign host: $c"
 back=$(proxy v1 p.example.com "${tk#https://p.example.com:18443}" -o /dev/null -D - | tr -d '\r')
 echo "$back" | grep -iq '^location: /deep/path?q=1' && pass "the ticket is taken and the browser returns to the original path" || fail "accept: $back"
 echo "$back" | grep -i '^set-cookie: __Host-gate=' | grep -iq 'secure' && echo "$back" | grep -i '^set-cookie: __Host-gate=' | grep -iq 'httponly' && echo "$back" | grep -i '^set-cookie: __Host-gate=' | grep -iq 'samesite=lax' && pass "the gate cookie is Secure, HttpOnly, SameSite=Lax" || fail "cookie flags: $back"
@@ -96,7 +96,7 @@ case "$wrong" in "$BASE/gate-denied/"*) pass "a ticket with the wrong nonce is r
 
 echo "== the doors of the gate are closed from outside"
 [ "$(status v8 p.example.com /api/gate/check?route=$R)" = "404" ] && [ "$(status v8 open.example.com /api/gate/accept)" = "404" ] && pass "through the proxy /api/gate/* answers 404 on every host" || fail "gate door reachable through the proxy"
-SECRET=$(docker compose exec -T caddy-test cat /run/caddy/secrets/GATE_SECRET)
+SECRET=$(docker compose exec -T caddy-test cat /run/caddy/secrets/GATE_SECRET); R=$(docker compose exec -T db psql -U app -d app -Atc 'select id from routes where protected limit 1')
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/gate/check?route=$R")" = "401" ] && [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Gate-Secret: nope' "$BASE/api/gate/check?route=$R")" = "401" ] && pass "straight at the app, without or with a wrong secret: 401" || fail "gate door open at the app"
 [ "$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -H 'X-Base: 1' "$BASE/api/gate/check?route=$R")" = "401" ] && pass "a signed-in session does not open the door (the cookie never counts there)" || fail "session opened the gate door"
 [ "$(curl -s -o /dev/null -w '%{http_code}' -H "X-Gate-Secret: $SECRET" -H 'X-Gate-Host: p.example.com:18443' "$BASE/api/gate/check?route=$R")" = "302" ] && pass "with the secret (what only the proxy has) the door answers" || fail "door with the secret"
@@ -119,6 +119,7 @@ c=$(status w1 p.example.com /); [ "$c" != "200" ] && pass "with the app down the
 docker compose start caddy-app >/dev/null 2>&1; sleep 7
 
 echo "== failed hand-offs are limited"
+for i in $(seq 1 40); do [ "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/sign-in")" = 200 ] && break; sleep 3; done   # the app was started again just before
 # the hand-off sends the browser it refuses to the page that says why (/gate-denied/<code>): a limited address is sent to the page of gate.too_many, which answers 429
 n=0; for i in $(seq 1 25); do l=$(location v9 p.example.com "/__gate/accept?t=wrong$i"); case "$l" in */gate-denied/gate.too_many) n=$((n+1));; esac; done
 [ $n -gt 0 ] && pass "failed hand-offs are limited per address ($n of 25 were sent to the page of gate.too_many)" || fail "no rate limit on accept"
