@@ -25,6 +25,9 @@ public sealed record OverviewData(
     /// <summary>Every certificate that runs out or has run out, the soonest first (the rows that need a person).</summary>
     public IReadOnlyList<OverviewCert> CertsSoon { get; init; } = [];
 
+    /// <summary>How many of <see cref="CertsExpiring"/> have run out already.</summary>
+    public int CertsExpired { get; init; }
+
     /// <summary>A job that needs a look (what the proxy status counts as DDNS trouble).</summary>
     public static bool InTrouble(string state) => state is "uncertain" or "flapping" or "stopped" or "changed_elsewhere" or "error";
 }
@@ -71,7 +74,7 @@ public sealed class ReadOverview(TimeProvider clock, Caddy.Live.MenuCounts menu)
         var data = new OverviewData([.. recent.Items], rows.Count(r => r.State != CertificateRules.Missing), soon.Count, rows.Count(r => r.State is CertificateRules.Critical or CertificateRules.Expired), rows.Count(r => r.State == CertificateRules.Missing), next,
             [.. jobs.Items.Select(j => new OverviewJob(Caddy.Dns.DnsRules.FullName(j.Domain, j.Name), j.State, j.Last, j.At, j.DomainId))], jobCounts.Items[0].Item2, jobCounts.Items[0].Item1,
             blocks.Items[0].Item1, blocks.Items[0].Item2, hours.Sum(), hours, last.Items)
-        { CertsSoon = [.. soon.Where(r => r.NotAfter is not null).OrderBy(r => r.NotAfter).ThenBy(r => r.Subject, StringComparer.Ordinal).Take(JobsListed).Select(r => new OverviewCert(r.Subject, r.State, r.NotAfter))] };
+        { CertsExpired = soon.Count(r => r.State == CertificateRules.Expired), CertsSoon = [.. soon.Where(r => r.NotAfter is not null).OrderBy(r => r.NotAfter).ThenBy(r => r.Subject, StringComparer.Ordinal).Take(JobsListed).Select(r => new OverviewCert(r.Subject, r.State, r.NotAfter))] };
         menu.Update(data);      // the menu's badges keep what this read found (memory only)
         return data;
     }

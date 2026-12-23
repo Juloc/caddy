@@ -16,7 +16,7 @@ internal sealed record OverviewStateLine(NoticeKind Kind, IComponent Title, ICom
         if (head.View is not { } view) return null;
         var s = view.Status;
         var down = head.Down.Count;
-        var expiring = data.CertsExpiring;      // the number of the card and of the rows below, so the page never says two things
+        var certs = Certificates(data);         // the numbers of the card and of the rows below, so the page never says two things
 
         // the proxy itself: nothing is said about routes and certificates while it is not known what it does
         if (!s.Reachable || s.Banner is "failed" or "unknown")
@@ -26,15 +26,17 @@ internal sealed record OverviewStateLine(NoticeKind Kind, IComponent Title, ICom
         if (s.Banner == "empty") return new(NoticeKind.Danger, new T("ov.empty"), new T("ov.empty.sub"), canApply ? Apply("ov.restore", ButtonKind.Primary) : null);
 
         if (down > 0)
-            return new(NoticeKind.Danger, Count("ov.down", down), Join(Reach(head), Soon(expiring), s.PendingChanges > 0 ? Count("ov.pending", s.PendingChanges) : null), Recheck(),
+            return new(NoticeKind.Danger, Count("ov.down", down), Join(Reach(head), certs, s.PendingChanges > 0 ? Count("ov.pending", s.PendingChanges) : null), Recheck(),
                 canApply && (s.PendingChanges > 0 || s.Drift || s.ConfigBehind) ? Apply("ov.apply", ButtonKind.Quiet) : null);
 
         var apply = canApply ? Apply("ov.apply", ButtonKind.Primary) : null;
-        var facts = Join(Reach(head), expiring > 0 ? Soon(expiring) : Valid(data.CertsDelivered));
+        var facts = Join(Reach(head), certs ?? Valid(data.CertsDelivered));
         if (s.PendingChanges > 0) return new(NoticeKind.Warn, Count("ov.pending", s.PendingChanges), facts, apply);
         if (s.Drift) return new(NoticeKind.Warn, new T("ov.drift"), facts, apply);
         if (s.ConfigBehind) return new(NoticeKind.Warn, new T("ov.config_behind"), new T("ov.config_behind.sub"), apply);
-        if (expiring > 0) return new(NoticeKind.Warn, Count("ov.expiring", expiring), Reach(head), null);
+        if (data.CertsExpired > 0) return new(NoticeKind.Warn, Count("ov.expired", data.CertsExpired), Join(Reach(head), Soon(data.CertsExpiring - data.CertsExpired)), null);
+        if (data.CertsExpiring > 0) return new(NoticeKind.Warn, Count("ov.expiring", data.CertsExpiring), Reach(head), null);
+        if (data.JobsTrouble > 0) return new(NoticeKind.Warn, new T("ov.ddns_trouble"), facts, null);
         if (s.LiveRevisionId is null && view.Routes == 0) return new(NoticeKind.Ok, new T("ov.ready"), new T("ov.no_route"), null);
         return new(NoticeKind.Ok, new T("ov.ok"), facts, null);
     }
@@ -50,6 +52,10 @@ internal sealed record OverviewStateLine(NoticeKind Kind, IComponent Title, ICom
         return ok <= 0 ? null : head.Down.Count == 0 ? Count("ov.state.reach", ok)
             : new Say("ov.state.reach_some", ("ok", ok.ToString(CultureInfo.InvariantCulture)), ("all", head.Probed.ToString(CultureInfo.InvariantCulture)));
     }
+
+    /// <summary>What is to be said of certificates that have run out or will soon; null when there is none.</summary>
+    private static IComponent? Certificates(OverviewData data) =>
+        Join(data.CertsExpired > 0 ? Count("ov.expired", data.CertsExpired) : null, Soon(data.CertsExpiring - data.CertsExpired));
 
     private static IComponent? Soon(int n) => n > 0 ? Count("ov.state.expiring", n) : null;
 

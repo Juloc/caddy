@@ -119,7 +119,8 @@ internal sealed class DataCards(OverviewData data) : IComponent
 
     private void Certificates(ref Html h)
     {
-        IComponent? tag = data.CertsExpiring > 0 ? Badge.Of(new Piece((ref Html w) => w.Plural("ov.cert.expiring", data.CertsExpiring)), BadgeKind.Gone)
+        IComponent? tag = data.CertsExpired > 0 ? Badge.Of(new Say("ov.cert.expired_count", ("n", data.CertsExpired.ToString(CultureInfo.InvariantCulture))), BadgeKind.Danger)
+                : data.CertsExpiring > 0 ? Badge.Of(new Piece((ref Html w) => w.Plural("ov.cert.expiring", data.CertsExpiring)), BadgeKind.Gone)
                 : data.CertsMissing > 0 ? Badge.Of(new Say("ov.cert.missing", ("n", data.CertsMissing.ToString(CultureInfo.InvariantCulture))), BadgeKind.Wait)
                 : data.CertsDelivered > 0 ? Badge.Ok("ov.cert.all_valid") : null;
         var box = new NumberBox(Ic.Lock, data.CertsDelivered, "ov.cert.title", "/certificates")

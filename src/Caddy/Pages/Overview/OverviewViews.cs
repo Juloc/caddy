@@ -87,7 +87,7 @@ internal sealed class AttentionTray(IReadOnlyList<Attention> rows, bool more = f
     private static IComponent Fact(Attention a) => a.Kind switch
     {
         AttentionKind.Route => new Say("ov.attn.target", ("target", a.Detail)),
-        AttentionKind.Certificate => new T("ov.attn.cert"),
+        AttentionKind.Certificate => new T(a.State == CertificateRules.Expired ? "ov.attn.cert_expired" : "ov.attn.cert"),
         _ => new Say("ov.attn.ddns", ("ip", a.Detail.Length > 0 ? a.Detail : "–")),
     };
 

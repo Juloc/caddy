@@ -30,10 +30,10 @@ public class OverviewStateLineTests
     private static ProxyStatus Status(bool reachable = true, string banner = "none", int pending = 0, bool drift = false, bool behind = false, bool live = true) =>
         new(reachable, live ? Live : null, live ? At : null, pending, drift, banner, [], new CertificateSummary(0, 0, 0), 0, behind);
 
-    private static OverviewStateLine Line(ProxyStatus s, int down = 0, int probed = 20, int certs = 8, int expiring = 0, int routes = 20, bool canApply = true) =>
+    private static OverviewStateLine Line(ProxyStatus s, int down = 0, int probed = 20, int certs = 8, int expiring = 0, int routes = 20, bool canApply = true, int expired = 0, int trouble = 0) =>
         OverviewStateLine.Of(
             new HeadAnswer(new ProxyLiveView(s, routes, 4, false), [.. Enumerable.Range(0, down).Select(i => new DownRoute(Guid.CreateVersion7(), $"h{i}.example.com", "192.0.2.21:80", At))], probed),
-            new OverviewData([], certs, expiring, 0, 0, [], [], 0, 0, 0, 0, 0, [], []), canApply)!;
+            new OverviewData([], certs, expiring, 0, 0, [], [], trouble, 0, 0, 0, 0, [], []) { CertsExpired = expired }, canApply)!;
 
     private static void Says(OverviewStateLine line, NoticeKind kind, (string De, string En) title, (string De, string En) detail, string? action, string? second = null)
     {
@@ -108,6 +108,20 @@ public class OverviewStateLineTests
             ("Anwenden übernimmt die Neuerung dieser Version, an den Routen ändert sich nichts", "Applying takes over what is new in this version; no route changes"), "/apply");
         Says(Line(Status(), expiring: 2), NoticeKind.Warn, ("2 Zertifikate laufen ab", "2 certificates are running out"), ("20 Routen erreichbar", "20 routes reachable"), null);
         Assert.Null(Line(Status(pending: 1), canApply: false).Action);
+    }
+
+    [Fact]
+    public void A_certificate_that_has_run_out_is_not_said_to_run_out()
+    {
+        Says(Line(Status(), expiring: 1, expired: 1), NoticeKind.Warn, ("1 Zertifikat ist abgelaufen", "1 certificate has run out"), ("20 Routen erreichbar", "20 routes reachable"), null);
+        Says(Line(Status(), expiring: 3, expired: 2), NoticeKind.Warn, ("2 Zertifikate sind abgelaufen", "2 certificates have run out"), ("20 Routen erreichbar, 1 Zertifikat läuft bald ab", "20 routes reachable, 1 certificate runs out soon"), null);
+        Assert.Equal("19 of 20 reachable, 1 certificate has run out", Plain("en", Line(Status(), down: 1, expiring: 1, expired: 1).Detail));
+    }
+
+    [Fact]
+    public void An_own_address_in_trouble_is_amber_and_never_all_is_well()
+    {
+        Says(Line(Status(), trouble: 1), NoticeKind.Warn, ("Deine eigene Adresse wird gerade nicht aktuell gehalten", "Your own address is not being kept up to date"), ("20 Routen erreichbar, 8 Zertifikate gültig", "20 routes reachable, 8 certificates valid"), null);
     }
 
     [Fact]
