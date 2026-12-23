@@ -13,6 +13,13 @@ namespace Caddy.Tests;
 /// </summary>
 public partial class OverviewBudgetTests
 {
+    /// <summary>A page over its budget is reported, not red (decision 725 of the base): check.sh prints these lines as warnings.</summary>
+    private static void Over(string line)
+    {
+        Console.WriteLine("budget over: " + line);
+        if (Environment.GetEnvironmentVariable("BASE_BUDGET_REPORT") is { Length: > 0 } report) File.AppendAllLines(report, [line]);
+    }
+
     [GeneratedRegex(@"calls=(\d+), trips=(\d+), statements=(\d+), bytes=(\d+)")]
     private static partial Regex Counts();
 
@@ -48,9 +55,9 @@ public partial class OverviewBudgetTests
             Assert.True(counts.Success && budget.Success, $"{url}: X-Base-Counts or X-Base-Budget is missing");
             int calls = int.Parse(counts.Groups[1].Value), trips = int.Parse(counts.Groups[2].Value);
             long bytes = long.Parse(counts.Groups[4].Value);
-            Assert.True(calls <= int.Parse(budget.Groups[1].Value), $"{url}: {calls} service calls, budget {budget.Groups[1]}");
-            Assert.True(trips <= int.Parse(budget.Groups[2].Value), $"{url}: {trips} trips to the database, budget {budget.Groups[2]}");
-            Assert.True(bytes <= int.Parse(budget.Groups[3].Value) * 1000, $"{url}: {bytes} bytes, budget {budget.Groups[3]} kB");
+            if (calls > int.Parse(budget.Groups[1].Value)) Over($"{url}: {calls} service calls, budget {budget.Groups[1]}");
+            if (trips > int.Parse(budget.Groups[2].Value)) Over($"{url}: {trips} trips to the database, budget {budget.Groups[2]}");
+            if (bytes > int.Parse(budget.Groups[3].Value) * 1000) Over($"{url}: {bytes} bytes, budget {budget.Groups[3]} kB");
             rows.Add($"{url,-52} calls {calls}  trips {trips}  {bytes / 1000.0,6:F1} kB  median {times[times.Count / 2],6:F1} ms");
         }
         if (Environment.GetEnvironmentVariable("CADDY_BUDGET_OUT") is { Length: > 0 } file) await File.WriteAllTextAsync(file, string.Join('\n', rows));
