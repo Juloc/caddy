@@ -207,12 +207,12 @@ public class OverviewPageTests
         await menu.RefreshAsync(default);
         var (_, routes) = await kit.VisitAsync("/routes", admin);
         Assert.Matches("href=\"/domains\"[^>]*>.*?nav-badge count", routes.Replace("\n", ""));          // the certificate in trouble: a mark
-        Assert.Matches("href=\"/protection\"[^>]*>.*?nav-badge dot", routes.Replace("\n", ""));          // the block of the last day: a dot
-        // the numbers of a read of the overview are the newest: the block is released, the overview is read, and the dot is gone on the next page
+        Assert.Matches("href=\"/protection\"[^>]*>.*?nav-badge count glyph", routes.Replace("\n", ""));          // the block of the last day: the small info icon
+        // the numbers of a read of the overview are the newest: the block is released, the overview is read, and the icon is gone on the next page
         await kit.Data.ExecAsync("update blocks set released_at = now()", default);
         await kit.VisitAsync("/overview", admin);
         var (_, after) = await kit.VisitAsync("/routes", admin);
-        Assert.DoesNotContain("nav-badge dot", after);
+        Assert.DoesNotContain("nav-badge count glyph", after);
         Assert.Contains("nav-badge count", after);
     }
 }
