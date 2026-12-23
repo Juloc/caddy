@@ -253,7 +253,9 @@ public class GatePageTests
         Assert.Equal(HttpStatusCode.OK, await Ask(("Origin", "https://" + Host), ("Sec-Fetch-Site", "same-origin")));
         Assert.Equal(HttpStatusCode.OK, await Ask(("Origin", "https://" + Host), ("Sec-WebSocket-Key", "x")));
         Assert.Equal(HttpStatusCode.Forbidden, await Ask(("Origin", "https://q.example.com"), ("Sec-Fetch-Site", "same-site")));
+        Assert.Equal(HttpStatusCode.OK, await Ask(("Origin", "null")));                                                                      // an old browser, its own page
         Assert.Equal(HttpStatusCode.Forbidden, await Ask(("Origin", "null"), ("Sec-WebSocket-Key", "x")));
+        Assert.Equal(HttpStatusCode.Forbidden, await Ask(("Origin", "null"), ("Sec-Fetch-Mode", "websocket")));
     }
 
     [Fact]
