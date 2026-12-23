@@ -67,6 +67,20 @@ echo "$p1" | grep -q 'remote-user="dev"' && pass "the upstream gets Remote-User 
 echo "$p1" | grep -q '__Host-gate' && fail "the gate cookie reached the upstream: $p1" || pass "the gate cookie never reaches the upstream"
 echo "$p1" | grep -q 'gate-secret=""' && pass "the gate secret never reaches the upstream" || fail "secret leaked: $p1"
 
+echo "== where a request comes from: the host's own pages, links and programs pass, a page of another address does not"
+own="https://p.example.com:18443"; other="https://open.example.com:18443"
+from() { local want=$1 what=$2; shift 2; local c; c=$(status v1 p.example.com /x "$@"); [ "$c" = "$want" ] && pass "$what: $c" || fail "$what: $c instead of $want"; }
+from 200 "a program that says nothing" -X POST -d a=b
+from 200 "a window of the desk" -H 'Sec-Fetch-Site: same-site' -H 'Sec-Fetch-Mode: navigate' -H 'Sec-Fetch-Dest: iframe'
+from 200 "the app's own form" -X POST -d a=b -H "Origin: $own" -H 'Sec-Fetch-Site: same-origin'
+from 200 "the app's own script" -H "Origin: $own" -H 'Sec-Fetch-Mode: cors'
+from 403 "a form of a neighbour" -X POST -d a=b -H "Origin: $other" -H 'Sec-Fetch-Site: same-site'
+from 403 "a script of a neighbour" -H "Origin: $other" -H 'Sec-Fetch-Site: same-site' -H 'Sec-Fetch-Mode: cors'
+ws=(--http1.1 -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==')
+from 200 "the app's own socket (the stub answers it as a page)" "${ws[@]}" -H "Origin: $own"
+from 403 "a socket of a neighbour" "${ws[@]}" -H "Origin: $other"
+from 403 "a socket of a sealed frame" "${ws[@]}" -H 'Origin: null'
+
 echo "== a second browser, a replayed ticket, a ticket planted in another browser"
 [ "$(status v3 p.example.com /)" = "302" ] && pass "a second browser without a session does not pass" || fail "second browser passed"
 rp=$(proxy v4 p.example.com "${tk#https://p.example.com:18443}" -o /dev/null -D - | tr -d '\r' | grep -i '^location:' | cut -d' ' -f2-)
