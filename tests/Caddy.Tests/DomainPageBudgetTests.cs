@@ -12,6 +12,13 @@ namespace Caddy.Tests;
 /// </summary>
 public sealed partial class DomainPageBudgetTests
 {
+    /// <summary>A page over its budget is reported, not red (decision 725 of the base): check.sh prints these lines as warnings.</summary>
+    private static void Over(string line)
+    {
+        Console.WriteLine("budget over: " + line);
+        if (Environment.GetEnvironmentVariable("BASE_BUDGET_REPORT") is { Length: > 0 } report) File.AppendAllLines(report, [line]);
+    }
+
     [GeneratedRegex(@"calls=(\d+), trips=(\d+), statements=(\d+), bytes=(\d+)")]
     private static partial Regex Counts();
 
@@ -49,9 +56,9 @@ public sealed partial class DomainPageBudgetTests
             Assert.True(counts.Success && budget.Success, $"{url}: X-Base-Counts or X-Base-Budget is missing");
             var (calls, trips, bytes) = (int.Parse(counts.Groups[1].Value), int.Parse(counts.Groups[2].Value), int.Parse(counts.Groups[4].Value));
             report.Add($"{url.Split('?')[0].Replace(d1, "{d}").Replace(job, "{job}"),-44} calls={calls} trips={trips} statements={counts.Groups[3].Value} kB={bytes / 1000.0:0.0}");
-            Assert.True(calls <= int.Parse(budget.Groups[1].Value), $"{url}: {calls} service calls, budget {budget.Groups[1]}");
-            Assert.True(trips <= int.Parse(budget.Groups[2].Value), $"{url}: {trips} trips to the database, budget {budget.Groups[2]}");
-            Assert.True(bytes <= int.Parse(budget.Groups[3].Value) * 1000, $"{url}: {bytes} bytes of HTML, budget {budget.Groups[3]} kB");
+            if (calls > int.Parse(budget.Groups[1].Value)) Over($"{url}: {calls} service calls, budget {budget.Groups[1]}");
+            if (trips > int.Parse(budget.Groups[2].Value)) Over($"{url}: {trips} trips to the database, budget {budget.Groups[2]}");
+            if (bytes > int.Parse(budget.Groups[3].Value) * 1000) Over($"{url}: {bytes} bytes of HTML, budget {budget.Groups[3]} kB");
             if (contains is not null) Assert.Contains(contains, await response.Content.ReadAsStringAsync());
         }
 
