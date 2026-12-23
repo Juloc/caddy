@@ -68,6 +68,14 @@ internal static partial class CatalogueExamples
         // end
     }
 
+    [Example("Frame", "Bar at the bottom of the frame", "BaseAppOptions.FrameBar: a bar of the app at the bottom of every page of its frame (a player). On a phone it is one plate with the places, on a wide screen a plate of its own over the content. The app's script shows it (takes hidden away) and, while it must live on, sets data-keep-on: links, back and forward then change the page softly and the bar keeps running. The demo at /base/catalog/bar has a number that goes on counting over a page change.", typeof(PageBody))]
+    private static IComponent FrameBarExample()
+    {
+        // show
+        return new LinkButton("/base/catalog/bar", "catalog.bardemo.open", ButtonKind.Quiet);
+        // end
+    }
+
     [Example("Frame", "Foot bar of a step flow", "The bar at the foot of a step flow (decision 768): the first action on the left (the way back), an optional text in the middle, the step's main action on the right. On a phone it is fixed above the tab pill, on a computer at the foot of the content, so the main button is never below long content; the frame leaves it where the page wrote it (it is no ActionBar, which the frame moves into the top bar), and a spacer lets the page's last line scroll clear of it. Here the bar is held in its box.", typeof(FootBar))]
     private static IComponent FootBarExample()
     {
@@ -78,23 +86,27 @@ internal static partial class CatalogueExamples
         // end
     }
 
-    [Example("Frame", "List of settings areas", "On a phone the settings are a list of areas (icon, name, a line, an arrow) and an area is a page of its own with a way back; a wide screen has the same areas in the side menu, which the settings switch to (decision 422). A page puts SettingsAreas first on its settings page; the frame writes it from the places that have a SettingsGroup. Here the markup is shown with made-up areas.", typeof(SettingsAreas))]
+    [Example("Frame", "List of settings areas", "On a phone the settings are a list of areas (icon, name, a line, an arrow) and an area is a page of its own with a way back; a wide screen has the same areas, with the same lines, in the side menu, which the settings switch to (decision 859), and goes from this list to the first area. A page puts SettingsAreas first on its settings page (SettingsAreas { Admin = true } is the administration's list); the frame writes it from the places that have a SettingsGroup. Here the markup is shown with made-up areas.", typeof(SettingsAreas))]
     private static IComponent SettingsAreasExample()
     {
         // show
         static IComponent Area(string icon, string title, string sub) =>
-            new El(Tag.A, new El(Tag.Span, new Icon(icon)).Class("area-mark"), new El(Tag.Span, new El(Tag.B, new T(title)), new El(Tag.Span, new T(sub))).Class("area-text"), new Icon(Ic.Right)).Class("area-item").Set(Attr.Href, "/base/catalog");
+            new El(Tag.A, new El(Tag.Span, new Icon(icon)).Class("dot"), new El(Tag.Span, new El(Tag.B, new T(title)), new El(Tag.Span, new T(sub))).Class("area-text"), new Icon(Ic.Right)).Class("area-item").Set(Attr.Href, "/base/catalog");
         return new El(Tag.Nav, Area(Ic.Eye, "settings.appearance", "settings.sub.appearance"), Area(Ic.Shield, "account.title", "settings.sub.account"), Area(Ic.Sliders, "install.title", "settings.sub.install")).Class("area-list");
         // end
     }
 
-    [Example("Frame", "Settings layout", "The areas beside the section (UI-12); a phone shows the list, then the section with a way back. The frame writes it when the app sets SettingsBeside.", typeof(SettingsLayout))]
-    private static IComponent SettingsLayoutExample()
+    [Example("Frame", "Settings menu entry", "An area in the side menu that the settings and the administration swap to (decision 859): icon, name, the line under it (Place.SubKey, two lines at most) and an arrow; the area that holds the page is the white raised key. The frame writes it; here the markup is shown.", typeof(SettingsAreas))]
+    private static IComponent SettingsMenuEntryExample()
     {
         // show
-        var area = new El(Tag.A, new T("settings.appearance")).Class("area-item").Set(Attr.Href, "/base/catalog").Set(Attr.AriaCurrent, "page");
-        var section = new El(Tag.Div, new Text("settings.sub.appearance")).Class("settings-section");
-        return new El(Tag.Div, new El(Tag.Nav, area).Class("area-list"), section).Class("settings-layout has-section");
+        static IComponent Entry(string icon, string title, string sub, bool current)
+        {
+            var entry = new El(Tag.A, new Icon(icon), new El(Tag.Span, new El(Tag.Span, new T(title)).Class("nav-area-name"), new El(Tag.Span, new T(sub)).Class("nav-area-sub")).Class("nav-area-text"), new Icon(Ic.Right))
+                .Class("nav-item nav-area").Set(Attr.Href, "/base/catalog");
+            return current ? entry.Set(Attr.AriaCurrent, "page") : entry;
+        }
+        return new El(Tag.Nav, Entry(Ic.Eye, "settings.appearance", "settings.sub.appearance", true), Entry(Ic.Shield, "account.title", "settings.sub.account", false)).Class("nav");
         // end
     }
 
@@ -432,7 +444,7 @@ internal static partial class CatalogueExamples
         // end
     }
 
-    [Example("Lists", "Progress and numbers", "A card with a tag and a line, the number trio (a number and its label, three side by side) and a meter under it. Markup and CSS only (card hero2, trio, meter, mfill).", typeof(El))]
+    [Example("Lists", "Progress and numbers", "A card with a tag and a line, the number trio (a number and its label, three side by side) and a meter under it. Markup and CSS only (card hero2, trio, meter, mfill).", typeof(El), Files = ["c/Meter.css"])]
     private static IComponent ProgressExample()
     {
         // show
@@ -456,7 +468,7 @@ internal static partial class CatalogueExamples
         // end
     }
 
-    [Example("Frame", "Pill", "The bar of a phone: one floating box with the places as round icon buttons, the current one in the colour. The real bar is fixed at the bottom of the page; this one lies in the flow (pill inline). A place has its name for a screen reader.", typeof(Icon))]
+    [Example("Frame", "Pill", "The bar of a phone: one floating box with the places as round icon buttons, the current one in the colour. The real bar is fixed at the bottom of the page; this one lies in the flow (pill inline). A place has its name for a screen reader.", typeof(Icon), Files = ["c/Dock.css"])]
     private static IComponent PillExample()
     {
         // show
@@ -551,6 +563,17 @@ internal static partial class CatalogueExamples
             new(1, "Calendar", "The calendar could not be read", "", "https://calendar.example/status", "danger", now.AddDays(-1), true),
         };
         return new El(Tag.Div, new NoticeList(entries, "/base/catalog"), new El(Tag.Div, new NoticeToast(entries[0])).Class("toast-demo")).Class("stack");
+        // end
+    }
+
+    [Example("Messages", "Notification buttons", "An app's own notification may carry up to two buttons (decision 949): each is a form of its own that posts to a page of the app with the session's token, in the list of the bell, the centre of the desk, the sheet of the phone and the toast. A card with buttons is not a link as a whole; its title is.", typeof(NoticeAction))]
+    private static IComponent NoticeButtonsExample()
+    {
+        // show
+        var now = new DateTimeOffset(2026, 12, 7, 10, 0, 0, TimeSpan.Zero);
+        var ask = new NoticeEntry(7, "Remote", "Test Ann asks to use this computer", "For 30 minutes, to install an update.", "/base/catalog", "info", now.AddMinutes(-2), false,
+            [new("Allow", "/base/catalog", true, Ic.Check), new("Refuse", "/base/catalog", false, Ic.X)]);
+        return new El(Tag.Div, new NoticeList([ask], "/base/catalog") { Bulk = false }, new NoticeTray([], [], [ask]), new El(Tag.Div, new NoticeToast(ask)).Class("toast-demo")).Class("stack");
         // end
     }
 
@@ -660,7 +683,7 @@ internal static partial class CatalogueExamples
 
     // ---- Icons and marks ----
 
-    [Example("Icons and marks", "Icons", "One icon per name from the sprite, in two packs (outline and filled); an app picks one for the whole app. Larger with the class l. Names are checked: an unknown one stops the start.", typeof(Icon), typeof(Ic), typeof(IconSprite), typeof(IconSet))]
+    [Example("Icons and marks", "Icons", "One icon per name from the sprite, drawn in two sizes: the 24 px drawing and one for 18 px and less. Larger with the class l. Names are checked: an unknown one stops the start.", typeof(Icon), typeof(Ic), typeof(IconSprite), typeof(IconSet))]
     private static IComponent IconsExample()
     {
         // show
@@ -788,20 +811,20 @@ internal sealed class CatalogueNumbersPart : Part
             new NumberBox(Ic.List, 17, "catalog.nav.all", "/base/catalog"));
 }
 
-/// <summary>Every icon of the sprite with its name, in the outline pack and in the filled one. A part of the catalogue, not of the kit.</summary>
+/// <summary>Every icon of the sprite with its name, as the 24 px drawing and as the small one. A part of the catalogue, not of the kit.</summary>
 internal sealed class IconGrid : IComponent
 {
     public void Write(ref Html h)
     {
         var names = IconSprite.Names.Where(n => !n.EndsWith("-filled", StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToArray();
-        foreach (var filled in new[] { false, true })
+        foreach (var small in new[] { false, true })
         {
-            h.Open(Tag.H3); h.Class("cat-sub"u8); h.T(filled ? "catalog.icons.filled" : "catalog.icons.outline"); h.Close(Tag.H3);
+            h.Open(Tag.H3); h.Class("cat-sub"u8); h.T(small ? "catalog.icons.small" : "catalog.icons.large"); h.Close(Tag.H3);
             h.Open(Tag.Div); h.Class("icon-grid"u8);
             foreach (var name in names)
             {
                 h.Open(Tag.Div); h.Class("icon-cell"u8);
-                Icon.Write(ref h, name, "l", filled);
+                if (small) Icon.WriteSmall(ref h, name, "s16"); else Icon.Write(ref h, name, "l");
                 h.Open(Tag.Span); h.Text(name); h.Close(Tag.Span);
                 h.Close(Tag.Div);
             }

@@ -81,6 +81,7 @@ public sealed class MediaItem(string title, string href) : IComponent
 
     public void Write(ref Html h)
     {
+        MediaStyles.Use(ref h);
         if (Progress is { } p && (p < 0 || p > 100)) throw new ArgumentOutOfRangeException(nameof(Progress), "A progress is a whole percent from 0 to 100.");
         if (AvailabilityPercent is { } ap && (ap < 0 || ap > 100)) throw new ArgumentOutOfRangeException(nameof(AvailabilityPercent), "An availability is a whole percent from 0 to 100.");
         MediaState.CheckCount(AvailabilityCount, nameof(AvailabilityCount));
@@ -134,7 +135,7 @@ public sealed class MediaItem(string title, string href) : IComponent
         if (Year is not null) { h.Text((before ? " \u00b7 " : "") + Year); before = true; }
         if (genre is not null) h.Text((before ? " \u00b7 " : "") + genre);
         h.Close(Tag.Span);
-        if (Rating is not null) { h.Open(Tag.Span); h.Class("media-item-rating"u8); Icon.Write(ref h, Ic.Star); h.Text(Rating); h.Close(Tag.Span); }
+        if (Rating is not null) { h.Open(Tag.Span); h.Class("media-item-rating"u8); Icon.WriteSmall(ref h, Ic.Star); h.Text(Rating); h.Close(Tag.Span); }
         h.Close(Tag.P);
     }
 
@@ -157,7 +158,7 @@ public sealed class MediaItem(string title, string href) : IComponent
         h.Open(Tag.Span); h.Class("media-state"u8); h.Class(cls);
         h.Open(Tag.Span); h.Class("media-state-ic"u8); h.Set(Attr.AriaHidden, "true");
         if (arc >= 0) MediaCard.WriteRing(ref h, arc);
-        Icon.Write(ref h, icon);
+        Icon.WriteSmall(ref h, icon);
         h.Close(Tag.Span);
         h.Open(Tag.Span); MediaState.Words(ref h, Availability, AvailabilityPercent, AvailabilityCount); h.Close(Tag.Span);
         h.Close(Tag.Span);
@@ -228,6 +229,7 @@ public sealed class MediaItemList(params MediaItem[] items) : IComponent
 
     public void Write(ref Html h)
     {
+        MediaStyles.Use(ref h);
         MediaCard.CheckId(ListId, nameof(ListId));
         if (Size is { } size && (size < 1 || size > MediaView.Steps)) throw new ArgumentOutOfRangeException(nameof(Size), "A size is a step from 1 to " + MediaView.Steps + ".");
         h.Open(Tag.Section); h.Class("media-row"u8); h.Class("media-item-list"u8); h.Class("stack"u8); h.Class("s"u8);
@@ -237,7 +239,7 @@ public sealed class MediaItemList(params MediaItem[] items) : IComponent
             h.Open(Tag.Div); h.Class("cluster"u8); h.Class("between"u8);
             h.Open(Tag.H2); h.Class("ct"u8); if (TitleKey is not null) h.T(TitleKey); else if (Title is not null) h.Text(Title); h.Close(Tag.H2);
             h.Open(Tag.Div); h.Class("cluster"u8); h.Class("media-row-tools"u8);
-            if (AllHref is not null) { h.Open(Tag.A); h.Class("media-all"u8); h.Set(Attr.Href, AllHref); h.Open(Tag.Span); h.T(AllKey); h.Close(Tag.Span); Icon.Write(ref h, Ic.Right); h.Close(Tag.A); }
+            if (AllHref is not null) { h.Open(Tag.A); h.Class("media-all"u8); h.Set(Attr.Href, AllHref); h.Open(Tag.Span); h.T(AllKey); h.Close(Tag.Span); Icon.WriteSmall(ref h, Ic.Right); h.Close(Tag.A); }
             h.Close(Tag.Div);
             h.Close(Tag.Div);
         }

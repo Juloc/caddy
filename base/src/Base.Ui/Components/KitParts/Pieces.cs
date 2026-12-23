@@ -31,10 +31,13 @@ public sealed class TitleRow(IComponent lead, string? titleKey, string? titleTex
 /// <summary>The way back above a page: an arrow and a word, one link to the page it came from (<c>back-link</c>). The desktop shell has none; a phone has no side menu, so it shows it.</summary>
 public sealed class BackLink(string href, string labelKey = "common.back") : IComponent
 {
+    /// <summary>Only from 900 px: for a link in the page's body where a phone's bar has its own arrow already (the page also says <see cref="PageBody.Back"/>). Default false.</summary>
+    public bool WideOnly { get; init; }
+
     public void Write(ref Html h)
     {
-        h.Open(Tag.A); h.Class("back-link"u8); h.Set(Attr.Href, href);
-        Icon.Write(ref h, Ic.Left);
+        h.Open(Tag.A); h.Class("back-link"u8); if (WideOnly) h.Class("wide-only"u8); h.Set(Attr.Href, href);
+        Icon.WriteSmall(ref h, Ic.Left);
         h.Open(Tag.Span); h.T(labelKey); h.Close(Tag.Span);
         h.Close(Tag.A);
     }
@@ -112,7 +115,7 @@ public sealed class StateChip : IComponent
         if (_state is not ("wait" or "ok" or "fail" or "paused")) throw new ArgumentException("A state chip has no state '" + _state + "' (wait, ok, fail or paused).", "state");
         h.Gap(); h.Open(Tag.Span); h.Class("schip"u8); h.Class(_state);
         if (_state == "wait") { h.Open(Tag.I); h.Close(Tag.I); }
-        else Icon.Write(ref h, _state switch { "ok" => Ic.Check, "paused" => Ic.Pause, _ => Ic.X });
+        else Icon.WriteSmall(ref h, _state switch { "ok" => Ic.Check, "paused" => Ic.Pause, _ => Ic.X });
         PartWords.Put(ref h, _textKey, _text);
         h.Close(Tag.Span); h.Gap();
     }
@@ -134,7 +137,7 @@ public sealed class CountdownTag(DateTimeOffset at) : IComponent
         var now = Now ?? h.Context.Now;
         var tone = ToneOf(at - now);
         h.Gap(); h.Open(Tag.Span); h.Class("badge"u8); h.Class("countdown"u8); h.Class(Badge.ClassOf(tone.Length > 0 ? tone : "accent"));
-        Icon.Write(ref h, Ic.Clock);
+        Icon.WriteSmall(ref h, Ic.Clock);
         h.Ago(at, now);
         h.Close(Tag.Span); h.Gap();
     }

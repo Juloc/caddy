@@ -42,7 +42,7 @@ public sealed class ErrorPages(TextCatalog texts, Assets assets, ShellInfo? shel
         using var content = new PooledBuffer(4 * 1024);
         using var head = new PooledBuffer(1024);
         var uses = new PageUses();
-        var icons = new IconSet(assets.Url("icons.svg"), shell?.FilledIcons ?? false);
+        var icons = new IconSet(assets.Url("icons.svg"), shell?.FilledIcons ?? false, assets.Url);
         var h = new Html(content, set, null, icons, uses);
         h.Open(Tag.Body);
         h.Open(Tag.Main); h.Class("auth"u8);
@@ -50,7 +50,7 @@ public sealed class ErrorPages(TextCatalog texts, Assets assets, ShellInfo? shel
         h.Close(Tag.Main);
         h.Close(Tag.Body);
         h.Close(Tag.Html);
-        PageDocument.WriteHead(new Html(head, set), "error." + key + ".title", null, shell?.AppName, set, caller, assets, uses, look: shell?.Look);
+        PageDocument.WriteHead(new Html(head, set), "error." + key + ".title", null, shell?.AppName, set, caller, assets, uses, look: shell?.Look, keyboardResizes: shell?.KeyboardResizes ?? false);
 
         response.ContentType = "text/html; charset=utf-8";
         response.ContentLength = head.WrittenCount + content.WrittenCount;

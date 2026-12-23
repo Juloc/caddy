@@ -391,6 +391,8 @@ public static class AiTabs
             new(AiActivityPage.Address, "aimenu.activity", current == AiActivityPage.Address, Ic.Activity),
         });
         if (options.BaseApp.HasFlag(BasePageSet.Settings)) items.Add(new NavLink(AccessTokensPage.Address, "aimenu.tokens", current == AccessTokensPage.Address, Ic.Key));
+        // the person's own switch for the AI and its calls a day (AiCard) is a tab of the area, not a block an app writes on its settings page (decision 859: the list page holds only entries)
+        if (options.BaseApp.HasFlag(BasePageSet.Ai)) items.Add(new NavLink(AiCard.Address, "aimenu.use", current == AiCard.Address, Ic.Spark));
         return new Tabs("aimenu.title", [.. items]);
     }
 }
@@ -420,7 +422,7 @@ internal sealed class FlatRow(string? href, IComponent lead, IComponent title, I
         if (sub is not null) { h.Open(Tag.Span); h.Class("rm"u8); sub.Write(ref h); h.Close(Tag.Span); }
         h.Close(Tag.Div);
         foreach (var e in end) e.Write(ref h);
-        if (href is not null) { Icon.Write(ref h, Ic.Right, "chev"); h.Close(Tag.A); } else h.Close(Tag.Div);
+        if (href is not null) { Icon.WriteSmall(ref h, Ic.Right, "chev"); h.Close(Tag.A); } else h.Close(Tag.Div);
         h.Close(Tag.Li);
     }
 }

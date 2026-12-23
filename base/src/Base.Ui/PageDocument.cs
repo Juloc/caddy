@@ -6,14 +6,14 @@ namespace Base.Ui;
 /// <summary>The parts of an HTML document that every answer of the base shares: the head with the files of the look, the language and the person's light or dark.</summary>
 internal static class PageDocument
 {
-    /// <summary>The always loaded files of the look, in this order: the tokens, the classes of 0.x, the few rules the server's markup needs, and the app's own stylesheet when it has one (COLOR-01: one variable in it).</summary>
+    /// <summary>The always loaded files of the look, in this order: the tokens, the classes of 0.x, the few rules the server's markup needs, the one button, and the app's own stylesheet when it has one (COLOR-01: one variable in it).</summary>
     private static string FontFile(Font font) => font switch
     {
         Font.Manrope => "fonts/ManropeVariable.woff2",
         Font.Plex => "fonts/IBMPlexSansVariable.woff2",
         _ => "fonts/InterTightVariable.woff2",
     };
-    private static readonly string[] Always = ["tokens.css", "kit.css"];
+    private static readonly string[] Always = ["tokens.css", "kit.css", .. KitCss.CoreParts.Select(c => c.File)];      // the button and the other parts with a definition of their own belong to the core every page links (layer parts: they win over the legacy text whatever the order)
 
     /// <summary>
     /// The person's colour as the file name of a stylesheet: six hex digits in lower case, or null (no colour of their own, or a value that is none). Only these six characters ever reach the address.
@@ -28,7 +28,7 @@ internal static class PageDocument
     /// <summary>Whether the client asks for a page: a browser's <c>Accept</c> names <c>text/html</c>. A script or a tool that does not keeps the short plain text.</summary>
     public static bool AcceptsHtml(HttpRequest request) => request.Headers.Accept.ToString().Contains("text/html", StringComparison.OrdinalIgnoreCase);
 
-    public static void WriteHead(Html h, string? titleKey, string? titleText, string? appName, TextSet set, Caller? caller, Assets assets, PageUses uses, bool installable = false, Look? look = null, string? styleNonce = null, string? deskOrigin = null, bool designedIcons = false, string? scheme = null)
+    public static void WriteHead(Html h, string? titleKey, string? titleText, string? appName, TextSet set, Caller? caller, Assets assets, PageUses uses, bool installable = false, Look? look = null, string? styleNonce = null, string? deskOrigin = null, bool designedIcons = false, string? scheme = null, bool keyboardResizes = false)
     {
         h.Raw("<!doctype html>"u8);
         h.Open(Tag.Html); h.Set(Attr.Lang, set.Language);
@@ -44,7 +44,7 @@ internal static class PageDocument
         if (steps.Side == Side.Narrow) h.Set(Attr.DataSide, Look.Word(steps.Side));      // opt-in: written only for an app that names it
         h.Open(Tag.Head);
         h.Open(Tag.Meta); h.Set(Attr.Charset, "utf-8");
-        h.Open(Tag.Meta); h.Set(Attr.NameOf, "viewport"); h.Set(Attr.Content, "width=device-width, initial-scale=1");
+        h.Open(Tag.Meta); h.Set(Attr.NameOf, "viewport"); h.Set(Attr.Content, keyboardResizes ? "width=device-width, initial-scale=1, interactive-widget=resizes-content" : "width=device-width, initial-scale=1");
         // the nonce of a page that declared StyleNonce, for its script to read (SEC-02); no other page has the element
         if (styleNonce is not null) { h.Open(Tag.Meta); h.Set(Attr.NameOf, "style-nonce"); h.Set(Attr.Content, styleNonce); }
         // an app that opted in to the dock (decision 475) names the origin of the desk that frames it, taken from its own settings by the server (the one it allows in frame-ancestors), never from a request; dock.js posts to that origin only
@@ -88,10 +88,12 @@ internal static class PageDocument
         }
         // the modules last: a module is deferred by the browser anyway, and a page that used no scripted part links none (CODE-06, PAGE-01)
         if (deskOrigin is not null && assets.Has("dock.js")) { h.Open(Tag.Script); h.Set(Attr.Type, "module"); h.Set(Attr.Src, assets.Url("dock.js")); h.Close(Tag.Script); }      // first, so the page's own modules find baseDock
-        foreach (var file in uses.Files)
+        // a live region keeps a copy of the markup the server wrote, so its module runs before any other changes it (module scripts run in the order they are linked)
+        foreach (var file in uses.Files.OrderByDescending(static f => f == "c/LiveRegion.js"))
             if (file.EndsWith(".js", StringComparison.Ordinal))
             {
-                h.Open(Tag.Script); h.Set(Attr.Type, "module"); h.Set(Attr.Src, assets.Url(file)); h.Close(Tag.Script);
+                // a "*.first.js" file is a classic script that the head waits for: it must have run before the first paint (SplitList: the list stands where it was); everything else is a module
+                h.Open(Tag.Script); if (!file.EndsWith(".first.js", StringComparison.Ordinal)) h.Set(Attr.Type, "module"); h.Set(Attr.Src, assets.Url(file)); h.Close(Tag.Script);
             }
         if (installable && caller is not null)
         {
@@ -99,6 +101,29 @@ internal static class PageDocument
             h.Open(Tag.Script); h.Set(Attr.Type, "module"); h.Set(Attr.Src, assets.Url("pwa.js")); h.Close(Tag.Script);
         }
         h.Close(Tag.Head);
+    }
+
+    /// <summary>The name of the header that lists the stylesheets of the parts an answer holds (addresses, comma separated).</summary>
+    public const string StylesHeader = "X-Base-Styles";
+
+    /// <summary>The name of the header that lists the scripts of the parts an answer holds (addresses, comma separated).</summary>
+    public const string ScriptsHeader = "X-Base-Scripts";
+
+    /// <summary>
+    /// A part that arrives after the page (a deferred part, a swap, a stream, a dialog fetched by script) brings its stylesheets: the answer names them in this header, and the script of the part waits for them before it
+    /// shows the part (<c>styled()</c> in dom.js), so nothing ever appears without its look. A file the page has linked is not linked twice (the script looks), a page that holds the part itself links it in its head.
+    /// </summary>
+    public static void WriteStylesHeader(HttpResponse response, Assets assets, PageUses uses)
+    {
+        string? list = null;
+        foreach (var file in uses.Files)
+            if (IsStyle(file) && assets.Has(file)) list = list is null ? assets.Url(file) : list + "," + assets.Url(file);
+        if (list is not null) response.Headers[StylesHeader] = list;
+        // its modules too: a part the page did not hold (a button of a dialog that copies) would otherwise never start. Not a "*.first.js" file: that runs before the first paint or not at all
+        string? scripts = null;
+        foreach (var file in uses.Files)
+            if (file.EndsWith(".js", StringComparison.Ordinal) && !file.EndsWith(".first.js", StringComparison.Ordinal) && assets.Has(file)) scripts = scripts is null ? assets.Url(file) : scripts + "," + assets.Url(file);
+        if (scripts is not null) response.Headers[ScriptsHeader] = scripts;
     }
 
     private static bool IsStyle(string file) => file.EndsWith(".css", StringComparison.Ordinal);

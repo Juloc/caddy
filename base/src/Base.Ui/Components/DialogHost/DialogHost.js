@@ -4,6 +4,9 @@
 // shows there; a card that comes back (a mistake in a field, the next step) replaces the content of the dialog, and closing it after that loads the page again. Without this script the address is a page of the shell (PAGE-01). A card that is already a page (the address typed or reloaded)
 // posts the same way and replaces its history entry, so Back never returns to a form that was saved (A32). Focus goes into the dialog and back to what opened it.
 import { dialogUrl } from './DialogUrl.js';
+import { styled, onPage } from './dom.js';
+import './LeaveGuard.js';        // an edit in the dialog asks before it is closed unsaved
+import './FoldRow.js';           // a row of an entry sheet in a dialog keeps its head in step: a card brings no scripts of its own
 
 const ASK = { 'X-Base': '1', 'X-Base-Dialog': '1' };
 let host = null;
@@ -18,6 +21,7 @@ const send = async (url, init) => {
   const to = r.headers.get('X-Base-Location');
   if (r.status === 204 && to) return { to };
   if (!(r.headers.get('content-type') || '').includes('text/html')) return {};
+  await styled(r);        // the stylesheets of the dialog's parts come first: the card is never shown without its look
   const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
   const cards = doc.querySelectorAll('dialog.sheet.as-page');
   const card = doc.querySelector('dialog.sheet:has(form#really-form)') || cards[cards.length - 1];
@@ -84,17 +88,19 @@ const show = (card) => {
 
 const close = () => { if (host && host.open) host.close(); };
 
+// what came of it: 'card' (a card is shown), 'to' (the post was taken: the page loads again), '' (nothing: refused without a card, or no network)
 const open = async (from, href, init) => {
   const url = dialogUrl(href, location.href);
-  if (!url) { if (!init) location.assign(href); return; }
+  if (!url) { if (!init) location.assign(href); return ''; }
   if (!host) opener = from;
   try {
     const got = await send(url, init);
-    if (got.card) { show(got.card); return; }
-    if (got.say && host && host.open) { tell(host, got.say); return; }
-    if (got.to) { await done(got.to); return; }
+    if (got.card) { show(got.card); return 'card'; }
+    if (got.say && host && host.open) { tell(host, got.say); return ''; }
+    if (got.to) { await done(got.to); return 'to'; }
   } catch { /* the network failed: the plain way below */ }
   if (!init) location.assign(url);
+  return '';
 };
 
 const done = async (to) => {
@@ -164,8 +170,14 @@ document.addEventListener('submit', (e) => {
   if (!(form instanceof HTMLFormElement) || !form.hasAttribute('data-dialog') || e.defaultPrevented) return;
   e.preventDefault();
   opener = e.submitter || null;
-  open(opener, form.action, { method: 'POST', body: new URLSearchParams(new FormData(form, e.submitter)) });
+  // the form hears what came of it (a dragged block goes back unless its post was taken)
+  open(opener, form.action, { method: 'POST', body: new URLSearchParams(new FormData(form, e.submitter)) })
+    .then((got) => form.dispatchEvent(new CustomEvent('base:answered', { detail: got })));
 });
 
 // a dialog that is the page itself: the same post, and the saved form is replaced in the history
-for (const page of document.querySelectorAll('dialog.sheet.as-page, dialog.sheet:has(form#really-form)')) page.addEventListener('submit', post);
+onPage(() => {
+  // a soft page change takes the dialog away with the old body, without a close: it is forgotten, so the next one is made new
+  if (host && !host.isConnected) { host = null; opener = null; posted = false; leaveTo = null; }
+  for (const page of document.querySelectorAll('dialog.sheet.as-page, dialog.sheet:has(form#really-form)')) page.addEventListener('submit', post);
+});

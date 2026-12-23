@@ -13,6 +13,7 @@ public sealed class HeroCarousel(string id, params MediaHero[] slides) : ICompon
 
     public void Write(ref Html h)
     {
+        MediaStyles.Use(ref h);
         if (!BottomSheet.IsId(id)) throw new ArgumentException("A carousel id is 1 to 40 characters of a-z, 0-9, dash, underscore.", nameof(id));
         if (slides.Length == 0) throw new ArgumentException("A carousel has at least one slide.", nameof(slides));
         if (Seconds != 0 && Seconds is < 3 or > 60) throw new ArgumentOutOfRangeException(nameof(Seconds), "A slide waits 3 to 60 seconds, or 0 for no advance.");
@@ -40,7 +41,7 @@ public sealed class HeroCarousel(string id, params MediaHero[] slides) : ICompon
             {
                 h.Open(Tag.Button); ButtonLook.Classes(ref h, ButtonKind.Quiet, iconOnly: true, wide: false); h.Class("hero-pause"u8); h.Set(Attr.Type, "button"); h.Flag(Attr.Hidden);
                 h.AttrT(Attr.AriaLabel, "media.hero.pause"); h.AttrT(Attr.Data("pause"), "media.hero.pause"); h.AttrT(Attr.Data("resume"), "media.hero.resume"); h.Set(Attr.AriaPressed, "false");
-                Icon.Write(ref h, Ic.Pause);
+                Icon.WriteSmall(ref h, Ic.Pause);
                 h.Close(Tag.Button);
             }
             h.Open(Tag.Ol); h.Class("hero-dots"u8);

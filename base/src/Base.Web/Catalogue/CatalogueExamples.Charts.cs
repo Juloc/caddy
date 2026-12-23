@@ -83,6 +83,40 @@ internal static partial class CatalogueExamples
         Demo("catalog-lines", "catalog.chart.lines", ChartKind.Lines, 220);
         // end
 
+    [Example("Charts", "Chart close to its values", "A course that would be a flat line from zero: a chart of lines with Scale = ChartScale.Close (round steps around the values, the numbers at the bottom and the top written too) and a target line with its name (Targets). The other kinds take target lines as well, but always start at zero. A series may take a category colour (Cat).", typeof(Chart), typeof(ChartScale), typeof(ChartTarget), typeof(ChartSeries))]
+    private static IComponent ChartScaleExample()
+    {
+        // show
+        double[] weight = [84.3, 83.8, 84.0, 83.1, 82.4, 82.6, 81.7, 81.2, 80.9, 80.1];
+        var points = weight.Select((kg, i) => new ChartPoint("", [kg]) { Day = ChartSample.Today.AddDays(i - weight.Length + 1) }).ToArray();
+        return new Chart("catalog-scale", [ChartSeries.Keyed("catalog.chart.weight") with { Cat = 2 }], points)
+        {
+            TitleKey = "catalog.chart.scale",
+            Kind = ChartKind.Lines,
+            Height = 220,
+            Scale = ChartScale.Close,
+            Targets = [ChartTarget.Keyed("catalog.chart.goal", 80)],
+        };
+        // end
+    }
+
+    [Example("Charts", "Chart with gaps", "Two lines on one axis where a series has days without a value (double.NaN): the line ends and begins again, a day alone is a dot, the hidden table says \"no value\" and the scale ignores it. Only a chart of lines.", typeof(Chart), typeof(ChartSeries), typeof(ChartPoint))]
+    private static IComponent ChartGapsExample()
+    {
+        // show
+        var no = double.NaN;
+        double[] file = [84.3, 83.8, 84.0, 83.1, no, no, 82.0, no, 80.9, 80.4];
+        double[] there = [no, no, no, 83.4, 82.9, 82.6, 81.9, 81.3, no, no];
+        var points = file.Select((kg, i) => new ChartPoint("", [kg, there[i]]) { Day = ChartSample.Today.AddDays(i - file.Length + 1) }).ToArray();
+        return new Chart("catalog-gaps", [ChartSeries.Keyed("catalog.gaps.file") with { Cat = 1 }, ChartSeries.Keyed("catalog.gaps.there") with { Cat = 0 }], points)
+        {
+            TitleKey = "catalog.gaps.title",
+            Kind = ChartKind.Lines,
+            Scale = ChartScale.Close,
+        };
+        // end
+    }
+
     [Example("Charts", "Chart donut", "A ring (Kind = ChartKind.Donut): each series is a raised slice of its total over the places, on a set-in track, the sum in the middle and a legend with the value and the share of each.", typeof(Chart), typeof(ChartKind))]
     private static IComponent ChartDonutExample() =>
         // show
