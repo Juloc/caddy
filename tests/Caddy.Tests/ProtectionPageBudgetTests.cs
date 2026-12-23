@@ -11,6 +11,13 @@ namespace Caddy.Tests;
 /// </summary>
 public sealed partial class ProtectionPageBudgetTests
 {
+    /// <summary>A page over its budget is reported, not red (decision 725 of the base): check.sh prints these lines as warnings.</summary>
+    private static void Over(string line)
+    {
+        Console.WriteLine("budget over: " + line);
+        if (Environment.GetEnvironmentVariable("BASE_BUDGET_REPORT") is { Length: > 0 } report) File.AppendAllLines(report, [line]);
+    }
+
     [GeneratedRegex(@"calls=(\d+), trips=(\d+), statements=(\d+), bytes=(\d+)")]
     private static partial Regex Counts();
 
@@ -43,9 +50,9 @@ public sealed partial class ProtectionPageBudgetTests
             for (var i = 0; i < 7; i++) { var t = Stopwatch.StartNew(); using var again = await kit.Client.SendAsync(Make()); await again.Content.ReadAsStringAsync(); times.Add(t.Elapsed.TotalMilliseconds); }
             times.Sort();
             report.Add($"{url.Split('?')[0],-36} {(url.Contains('?') ? url[url.IndexOf('?')..][..Math.Min(url.Length - url.IndexOf('?'), 22)] : ""),-22} calls={calls} trips={trips} statements={counts.Groups[3].Value} kB={bytes / 1000.0:0.0} ms={times[3]:0.0}");
-            Assert.True(calls <= int.Parse(budget.Groups[1].Value), $"{url}: {calls} service calls, budget {budget.Groups[1]}");
-            Assert.True(trips <= int.Parse(budget.Groups[2].Value), $"{url}: {trips} trips to the database, budget {budget.Groups[2]}");
-            Assert.True(bytes <= int.Parse(budget.Groups[3].Value) * 1000, $"{url}: {bytes} bytes of HTML, budget {budget.Groups[3]} kB");
+            if (calls > int.Parse(budget.Groups[1].Value)) Over($"{url}: {calls} service calls, budget {budget.Groups[1]}");
+            if (trips > int.Parse(budget.Groups[2].Value)) Over($"{url}: {trips} trips to the database, budget {budget.Groups[2]}");
+            if (bytes > int.Parse(budget.Groups[3].Value) * 1000) Over($"{url}: {bytes} bytes of HTML, budget {budget.Groups[3]} kB");
             var html = PageKit.Dump("budget-" + Regex.Replace(url, "[^a-z0-9]+", "-"), await response.Content.ReadAsStringAsync());
             if (contains is not null) Assert.Contains(contains, html);
             if (absent is not null) Assert.DoesNotContain(absent, html);

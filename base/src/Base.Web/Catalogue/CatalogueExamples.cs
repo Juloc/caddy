@@ -404,7 +404,7 @@ internal static partial class CatalogueExamples
         // end
     }
 
-    [Example("Lists", "Cards of an overview", "RowWell is a short list in a set-in well with raised rows: a title or a head of its own (Head), the rows (ListRow), a foot (the way to the whole list) and words when it is empty; every line ends in dots. OnPhone and InPairs say how many rows show where there is little room. PanelGrid puts two or four such cards under each other on a phone, two in a row on a computer and all four on a big screen, equal in height. FlagLead puts a country's flag in the place of a row's round tile, or its icon while the country is not known. No script.", typeof(RowWell), typeof(PanelGrid), typeof(FlagLead))]
+    [Example("Records and totals", "Cards of an overview", "RowWell is a short list in a set-in well with raised rows: a title or a head of its own (Head), the rows (ListRow), a foot (the way to the whole list) and words when it is empty; every line ends in dots. OnPhone and InPairs say how many rows show where there is little room. PanelGrid puts two or four such cards under each other on a phone, two in a row on a computer and all four on a big screen, equal in height. FlagLead puts a country's flag in the place of a row's round tile, or its icon while the country is not known. No script.", typeof(RowWell), typeof(PanelGrid), typeof(FlagLead))]
     private static IComponent OverviewCardsExample()
     {
         // show

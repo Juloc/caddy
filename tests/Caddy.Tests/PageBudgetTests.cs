@@ -1,4 +1,4 @@
-// Made from the base (templates/app/tests/PageBudgetTests.cs): the budgets of every page of the app, by count (the gate of CI).
+// Made from the base (templates/app/tests/PageBudgetTests.cs): the budgets of every page of the app, by count (reported, decision 725 of the base).
 using System.Net;
 using System.Reflection;
 using System.Text.RegularExpressions;
@@ -15,6 +15,13 @@ namespace Caddy.Tests;
 /// </summary>
 public partial class PageBudgetTests
 {
+    /// <summary>A page over its budget is reported, not red (decision 725 of the base): check.sh prints these lines as warnings.</summary>
+    private static void Over(string line)
+    {
+        Console.WriteLine("budget over: " + line);
+        if (Environment.GetEnvironmentVariable("BASE_BUDGET_REPORT") is { Length: > 0 } report) File.AppendAllLines(report, [line]);
+    }
+
     [GeneratedRegex(@"calls=(\d+), trips=(\d+), statements=(\d+), bytes=(\d+)")]
     private static partial Regex Counts();
 
@@ -43,9 +50,9 @@ public partial class PageBudgetTests
             var counts = Counts().Match(response.Headers.GetValues("X-Base-Counts").Single());
             var budget = Budget().Match(response.Headers.GetValues("X-Base-Budget").Single());
             Assert.True(counts.Success && budget.Success, $"{route}: X-Base-Counts or X-Base-Budget is missing");
-            Assert.True(int.Parse(counts.Groups[1].Value) <= int.Parse(budget.Groups[1].Value), $"{route}: {counts.Groups[1]} service calls, budget {budget.Groups[1]}");
-            Assert.True(int.Parse(counts.Groups[2].Value) <= int.Parse(budget.Groups[2].Value), $"{route}: {counts.Groups[2]} trips to the database, budget {budget.Groups[2]}");
-            Assert.True(int.Parse(counts.Groups[4].Value) <= int.Parse(budget.Groups[3].Value) * 1000, $"{route}: {counts.Groups[4]} bytes of HTML, budget {budget.Groups[3]} kB");
+            if (int.Parse(counts.Groups[1].Value) > int.Parse(budget.Groups[1].Value)) Over($"{route}: {counts.Groups[1]} service calls, budget {budget.Groups[1]}");
+            if (int.Parse(counts.Groups[2].Value) > int.Parse(budget.Groups[2].Value)) Over($"{route}: {counts.Groups[2]} trips to the database, budget {budget.Groups[2]}");
+            if (int.Parse(counts.Groups[4].Value) > int.Parse(budget.Groups[3].Value) * 1000) Over($"{route}: {counts.Groups[4]} bytes of HTML, budget {budget.Groups[3]} kB");
         }
         Assert.True(asked > 0, "no page answered 200: the test asked nothing");
     }
