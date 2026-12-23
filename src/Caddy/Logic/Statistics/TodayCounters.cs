@@ -61,6 +61,7 @@ public sealed class TodayCounters(TimeProvider clock)
         }
     }
 
+    /// <param name="ErrorRate">The share of server errors (5xx). What was turned away or not found (4xx: a scanner, a missing sign-in) is the visitor's, not a fault of an app.</param>
     public sealed record View(long Requests, long PageViews, long Bytes, long S2, long S3, long S4, long S5, double ErrorRate, int? P50Ms, int? P95Ms, long[] Hours);
     public sealed record HostCount(string Host, long Requests, long Errors);
     /// <summary>The requests of one host by the hour of the day (the layers of the overview's chart).</summary>
@@ -80,7 +81,7 @@ public sealed class TodayCounters(TimeProvider clock)
                 for (var i = 0; i < 24; i++) hours[i] += one.Hours[i];
             }
             var lat = v.Skip(7).ToArray();
-            return new View(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[0] == 0 ? 0 : Math.Round((v[5] + v[6]) / (double)v[0], 4), StatsQuery.Percentile(lat, 0.5), StatsQuery.Percentile(lat, 0.95), hours);
+            return new View(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[0] == 0 ? 0 : Math.Round(v[6] / (double)v[0], 4), StatsQuery.Percentile(lat, 0.5), StatsQuery.Percentile(lat, 0.95), hours);
         }
     }
 
@@ -89,7 +90,7 @@ public sealed class TodayCounters(TimeProvider clock)
         lock (_gate)
         {
             Roll();
-            return [.. _hosts.OrderByDescending(h => h.Value.V[0]).ThenBy(h => h.Key).Take(n).Select(h => new HostCount(h.Key, h.Value.V[0], h.Value.V[5] + h.Value.V[6]))];
+            return [.. _hosts.OrderByDescending(h => h.Value.V[0]).ThenBy(h => h.Key).Take(n).Select(h => new HostCount(h.Key, h.Value.V[0], h.Value.V[6]))];
         }
     }
 

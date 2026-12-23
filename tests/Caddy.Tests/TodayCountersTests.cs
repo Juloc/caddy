@@ -20,7 +20,8 @@ public class TodayCountersTests
         c.Add([Ev(), Ev(status: 500), Ev(host: "b.example.com", status: 404), Ev(at: _clock.GetUtcNow().AddDays(-1))]);   // the last one is not today
         var all = c.Snapshot(); var a = c.Snapshot("a.example.com");
         Assert.Equal((8L, 1L, 1L), (all.Requests, all.S5, all.S4)); Assert.Equal(7, a.Requests); Assert.Equal(2, a.Hours[12]);
-        Assert.Equal(0.25, all.ErrorRate); Assert.Equal(["a.example.com", "b.example.com"], c.Hosts().ToArray());
+        Assert.Equal(0.125, all.ErrorRate);      // the 404 is no fault of an app
+        Assert.Equal(["a.example.com", "b.example.com"], c.Hosts().ToArray());
         Assert.Equal("a.example.com", c.TopHosts(1)[0].Host);
         Assert.Equal(0, c.Snapshot("nobody.example.com").Requests);
     }

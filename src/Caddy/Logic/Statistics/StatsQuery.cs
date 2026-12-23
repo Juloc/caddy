@@ -2,7 +2,7 @@ using DuckDB.NET.Data;
 
 namespace Caddy.Statistics;
 
-/// <summary>S4 is the client errors without the blocked requests (those are their own type, <paramref name="Blocked"/>), so the types still add up; the error rate leaves the blocked out too.</summary>
+/// <summary>S4 is the client errors without the blocked requests (those are their own type, <paramref name="Blocked"/>), so the types still add up. An error is a server error (5xx) everywhere: what was turned away or not found is no fault of an app.</summary>
 public sealed record Totals(long Requests, long PageViews, long Bytes, long S2, long S3, long S4, long S5, double ErrorRate, int? P50Ms, int? P95Ms, long Blocked = 0);
 public sealed record Point(DateTimeOffset At, long Requests, long PageViews, long Bytes, long Errors, long S3 = 0, long S4 = 0, long S5 = 0, long Blocked = 0);
 public sealed record HostRow(string Host, long Requests, long PageViews, long Bytes, long Errors);
@@ -63,7 +63,7 @@ public sealed class StatsQuery(StatsStore store, TimeProvider clock)
     {
         var byDay = period is not ("24h" or "7d");
         var (src, args) = Source(byDay, from, null, h, hideOwn, hideBlocked);
-        var series = StatsStore.Query(c, $"select d, sum(requests)::bigint, sum(page_views)::bigint, sum(bytes)::bigint, sum(s5 + s4)::bigint, sum(s3)::bigint, sum(s4)::bigint, sum(s5)::bigint, sum(sb)::bigint from {src} group by d order by d",
+        var series = StatsStore.Query(c, $"select d, sum(requests)::bigint, sum(page_views)::bigint, sum(bytes)::bigint, sum(s5)::bigint, sum(s3)::bigint, sum(s4)::bigint, sum(s5)::bigint, sum(sb)::bigint from {src} group by d order by d",
             r => new Point(StatsStore.At(r.GetValue(0)), r.GetInt64(1), r.GetInt64(2), r.GetInt64(3), r.GetInt64(4), r.GetInt64(5), r.GetInt64(6), r.GetInt64(7), r.GetInt64(8)), [.. args]);
         Totals Totals(DateTimeOffset f, DateTimeOffset? to)
         {
@@ -71,12 +71,12 @@ public sealed class StatsQuery(StatsStore store, TimeProvider clock)
             var x = StatsStore.Query(c, "select " + string.Join(", ", new[] { "requests", "page_views", "bytes", "s2", "s3", "s4", "s5" }.Concat(Enumerable.Range(0, 12).Select(i => "l" + i)).Append("sb").Select(col => $"coalesce(sum({col}),0)::bigint")) + $" from {s}",
                 r => Enumerable.Range(0, 20).Select(i => r.GetInt64(i)).ToArray(), [.. a]).FirstOrDefault() ?? new long[20];
             var lat = x.Skip(7).Take(12).ToArray();
-            return new Totals(x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[0] == 0 ? 0 : (x[5] + x[6]) / (double)x[0], Percentile(lat, 0.5), Percentile(lat, 0.95), x[19]);
+            return new Totals(x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[0] == 0 ? 0 : x[6] / (double)x[0], Percentile(lat, 0.5), Percentile(lat, 0.95), x[19]);
         }
         var total = Totals(from, null);
         Totals? previous = period == "all" ? null : Totals(from - (now - from), from);
         var (hs, ha) = Source(byDay, from, null, h, hideOwn, hideBlocked);
-        var hosts = StatsStore.Query(c, $"select host, sum(requests)::bigint, sum(page_views)::bigint, sum(bytes)::bigint, sum(s4 + s5)::bigint from {hs} group by host order by 2 desc, 1 limit 50",
+        var hosts = StatsStore.Query(c, $"select host, sum(requests)::bigint, sum(page_views)::bigint, sum(bytes)::bigint, sum(s5)::bigint from {hs} group by host order by 2 desc, 1 limit 50",
             r => new HostRow(r.GetString(0), r.GetInt64(1), r.GetInt64(2), r.GetInt64(3), r.GetInt64(4)), [.. ha]);
 
         List<TopRow> paths, clients, slow; string topSource;

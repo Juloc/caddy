@@ -207,7 +207,7 @@ public sealed class StatsStoreTests : IClassFixture<TestDb>, IDisposable
         await _store.WriteAsync([Ev(ms: 20), Ev(ms: 20, status: 404, path: "/gone"), Ev(host: "b.example.com", status: 500, ms: 700, path: "/p/*"), Ev(path: "/a", type: "application/json")], Cp, true, default);
         var v = (await _query.ViewAsync("24h", null, default))!;
         Assert.Equal((4L, 1L, 1L, 1L), (v.Totals.Requests, v.Totals.PageViews, v.Totals.S4, v.Totals.S5));
-        Assert.Equal(0.5, v.Totals.ErrorRate); Assert.Equal(25, v.Totals.P50Ms);
+        Assert.Equal(0.25, v.Totals.ErrorRate); Assert.Equal(25, v.Totals.P50Ms);
         Assert.Equal(["a.example.com", "b.example.com"], v.Hosts.Select(h => h.Host).Order().ToArray());
         Assert.Equal(4, v.Paths.Count); Assert.Contains(v.Paths, p => p is { Key: "/p/*", Host: "b.example.com", Requests: 1 });          // a path comes with its host: the same path of two hosts is two lines
         Assert.Equal(700, v.Slowest[0].Millis); Assert.Equal("requests", v.TopSource); Assert.Equal("hour", v.Granularity);
@@ -332,7 +332,7 @@ public sealed class StatsStoreTests : IClassFixture<TestDb>, IDisposable
         var v = (await _query.ViewAsync("24h", null, default))!;
         Assert.Equal(8, v.Totals.Requests); Assert.Equal(4, v.Totals.Blocked); Assert.Equal(1, v.Totals.S4); Assert.Equal(1, v.Totals.S5); Assert.Equal(2, v.Totals.S2);
         Assert.Equal(v.Totals.Requests, v.Totals.S2 + v.Totals.S3 + v.Totals.S4 + v.Totals.S5 + v.Totals.Blocked);          // the types add up
-        Assert.Equal(4, v.Series.Sum(p => p.Blocked)); Assert.Equal(1, v.Series.Sum(p => p.S4)); Assert.Equal(2, v.Series.Sum(p => p.Errors)); Assert.Equal(0.25, v.Totals.ErrorRate);   // the blocked are not errors of the apps
+        Assert.Equal(4, v.Series.Sum(p => p.Blocked)); Assert.Equal(1, v.Series.Sum(p => p.S4)); Assert.Equal(1, v.Series.Sum(p => p.Errors)); Assert.Equal(0.125, v.Totals.ErrorRate);   // the blocked are not errors of the apps
         var hidden = (await _query.ViewAsync("24h", null, default, hideBlocked: true))!;
         Assert.Equal(4, hidden.Totals.Requests); Assert.Equal(0, hidden.Totals.Blocked); Assert.Equal(4, hidden.Series.Sum(p => p.Requests)); Assert.Equal(4, hidden.Hosts.Sum(h => h.Requests));
         Assert.DoesNotContain(hidden.Paths, p => p.Key is "/r" or "/b" or "/l" or "/c"); Assert.Equal(3, hidden.Paths.Count); Assert.DoesNotContain(hidden.Clients, c => c.Key == "203.0.113.7");
