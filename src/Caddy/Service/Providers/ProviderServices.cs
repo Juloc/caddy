@@ -173,7 +173,7 @@ public sealed class CreateProvider(SecretBox box) : Service<NewProvider, Provide
 [Tool]
 public sealed class UpdateProvider : Service<ProviderChange, ProviderView>
 {
-    public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin);
+    public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin) { GoesOut = true };
 
     protected override Error? Validate(ProviderChange input) => ProviderInput.Fields(input.Kind, input.Label, input.CustomerNumber, input.Endpoint).Check.Error;
 
@@ -243,7 +243,7 @@ public sealed class DeleteProvider : Service<ById, None>
 [Tool]
 public sealed class TestProvider(ProviderChecks checks) : Service<ById, ProviderTestResult>
 {
-    public override ServiceInfo Info => new(Op.Execute, "dns.write", Area.Admin);
+    public override ServiceInfo Info => new(Op.Execute, "dns.write", Area.Admin) { GoesOut = false };
     protected override async ValueTask<Result<ProviderTestResult>> Run(Call<ById> c) => await checks.TestAsync(c.In.Id, c.Ct) is { } result ? result : Error.NotFound();
 }
 

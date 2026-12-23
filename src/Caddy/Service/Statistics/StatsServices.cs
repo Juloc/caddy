@@ -11,7 +11,7 @@ namespace Caddy.Services;
 [Tool(Main = true)]
 public sealed class ReadStats(StatsQuery query) : Service<StatsIn, StatsView>
 {
-    public override ServiceInfo Info => new(Op.Read, "stats.read", Area.Admin);
+    public override ServiceInfo Info => new(Op.Read, "stats.read", Area.Admin) { GoesOut = false, ForeignText = true };
     protected override async ValueTask<Result<StatsView>> Run(Call<StatsIn> c) =>
         await query.ViewAsync(c.In.Period ?? "24h", c.In.Host, c.Ct, c.In.HideOwn ?? false, c.In.HideBlocked ?? false) is { } v ? v : Error.Invalid("stats.period", "Unknown period.");
 }
@@ -21,7 +21,7 @@ public sealed record StatsHosts(IReadOnlyList<string> Items);
 [Tool]
 public sealed class ReadStatsHosts(StatsQuery query) : Service<None, StatsHosts>
 {
-    public override ServiceInfo Info => new(Op.Read, "stats.read");
+    public override ServiceInfo Info => new(Op.Read, "stats.read") { ForeignText = true };
     protected override async ValueTask<Result<StatsHosts>> Run(Call<None> c) => new StatsHosts(await query.HostsAsync(c.Ct));
 }
 
@@ -32,7 +32,7 @@ public sealed record ReaderStatus(ReaderMeters Meters, StatsSizes Sizes, bool Wr
 [Tool]
 public sealed class ReadReaderStatus(AccessLogReader reader, StatsStore store, SettingsStore settings) : Service<None, ReaderStatus>
 {
-    public override ServiceInfo Info => new(Op.Read, "stats.read", Area.Admin);
+    public override ServiceInfo Info => new(Op.Read, "stats.read", Area.Admin) { ForeignText = true };
     protected override async ValueTask<Result<ReaderStatus>> Run(Call<None> c)
     {
         var s = StatsSettings.Read(await settings.GetInstanceAsync(c.Ct));
@@ -49,7 +49,7 @@ public sealed record MaintainResult(long Ms, long CpuMs);
 [Tool]
 public sealed class MaintainStats(StatsMaintenance maintenance) : Service<None, MaintainResult>
 {
-    public override ServiceInfo Info => new(Op.Execute, "stats.write", Area.Admin);
+    public override ServiceInfo Info => new(Op.Execute, "stats.write", Area.Admin) { GoesOut = false };
     protected override async ValueTask<Result<MaintainResult>> Run(Call<None> c)
     {
         var proc = System.Diagnostics.Process.GetCurrentProcess(); var cpu0 = proc.TotalProcessorTime; var t0 = System.Diagnostics.Stopwatch.GetTimestamp();

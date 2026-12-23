@@ -13,7 +13,7 @@ namespace Caddy.Services;
 [Tool(Main = true)]
 public sealed class ReadProtection(ProtectionService protection, IProxyGateway gateway) : Service<None, ProtectionStatus>
 {
-    public override ServiceInfo Info => new(Op.Read, "protection.read", Area.Admin);
+    public override ServiceInfo Info => new(Op.Read, "protection.read", Area.Admin) { ForeignText = true };
     protected override async ValueTask<Result<ProtectionStatus>> Run(Call<None> c)
     {
         var status = await protection.StatusAsync(c.Ct);
@@ -49,7 +49,7 @@ public sealed class ReadBlocks(BlockService blocks) : Service<PageIn, BlockLists
 [Tool]
 public sealed class CreateBlock(BlockService blocks) : Service<BlockIn, BlockView>
 {
-    public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin) { Danger = Danger.Dangerous, GoesOut = false };
     // the refusal "you block yourself" needs the address the request came from (after the proxy headers): c.Client.Ip
     protected override async ValueTask<Result<BlockView>> Run(Call<BlockIn> c) =>
         await blocks.CreateManualAsync(c.In.Address, c.In.Reason, c.In.Minutes, System.Net.IPAddress.TryParse(c.Client.Ip, out var ip) ? ip : null, c.UserId, c.Caller.Name, c.Ct, c.In.Forever == true);
@@ -66,7 +66,7 @@ public sealed class ReleaseBlock(BlockService blocks) : Service<ById, None>
 [Tool]
 public sealed class ReopenBlock(BlockService blocks) : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin);
+    public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin) { Danger = Danger.Dangerous, GoesOut = false };
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
         var result = await blocks.ReopenAsync(c.In.Id, c.Ct);
@@ -78,7 +78,7 @@ public sealed class ReopenBlock(BlockService blocks) : Service<ById, None>
 [Tool]
 public sealed class TrustBlockedAddress(BlockService blocks) : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin) { Danger = Danger.Dangerous, GoesOut = true };
     protected override async ValueTask<Result<None>> Run(Call<ById> c) => await blocks.TrustAsync(c.In.Id, "after a block", c.Ct) ? default(None) : Error.NotFound();
 }
 
@@ -109,7 +109,7 @@ public sealed class ReadTrusted(BlockService blocks) : Service<None, TrustedList
 [Tool]
 public sealed class AddTrusted(BlockService blocks) : Service<TrustedIn, None>
 {
-    public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin) { Danger = Danger.Dangerous, GoesOut = true };
     protected override async ValueTask<Result<None>> Run(Call<TrustedIn> c)
     {
         var r = await blocks.AddTrustedAsync(c.In.Address, c.In.Note, c.Ct);
@@ -120,7 +120,7 @@ public sealed class AddTrusted(BlockService blocks) : Service<TrustedIn, None>
 [Tool]
 public sealed class RemoveTrusted(BlockService blocks) : Service<AddressIn, None>
 {
-    public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin);
+    public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin) { Danger = Danger.Dangerous, GoesOut = false };
     protected override async ValueTask<Result<None>> Run(Call<AddressIn> c) => await blocks.RemoveTrustedAsync(c.In.Address ?? "", c.Ct) ? default(None) : Error.NotFound();
 }
 
@@ -132,7 +132,7 @@ public sealed record ShieldView(IReadOnlyList<ShieldListView> Lists, ShieldCount
 [Tool]
 public sealed class ReadShield(ShieldService shield, ShieldApplier applier, SettingRules rules) : Service<None, ShieldView>
 {
-    public override ServiceInfo Info => new(Op.Read, "shield.read", Area.Admin);
+    public override ServiceInfo Info => new(Op.Read, "shield.read", Area.Admin) { ForeignText = true };
     protected override async ValueTask<Result<ShieldView>> Run(Call<None> c)
     {
         // everything the status needs travels in ONE trip over the request's connection (the first read of a list that is not in memory yet takes its networks with it)
@@ -150,7 +150,7 @@ public sealed class ReadShield(ShieldService shield, ShieldApplier applier, Sett
 [Tool]
 public sealed class RefreshShield(ShieldService shield, ShieldApplier applier) : Service<None, ShieldView>
 {
-    public override ServiceInfo Info => new(Op.Execute, "shield.write", Area.Admin);
+    public override ServiceInfo Info => new(Op.Execute, "shield.write", Area.Admin) { GoesOut = false, ForeignText = true };
     protected override async ValueTask<Result<ShieldView>> Run(Call<None> c)
     {
         var lists = await shield.RefreshListsAsync(true, c.Ct);
@@ -168,6 +168,6 @@ public sealed record CountryOf(string? Country);
 [Tool]
 public sealed class LookupCountry : Service<AddressIn, CountryOf>
 {
-    public override ServiceInfo Info => new(Op.Read, "shield.read", Area.Admin);
+    public override ServiceInfo Info => new(Op.Read, "shield.read", Area.Admin) { GoesOut = false };
     protected override ValueTask<Result<CountryOf>> Run(Call<AddressIn> c) => ValueTask.FromResult<Result<CountryOf>>(new CountryOf(CountryLookup.Of(c.In.Address)));
 }

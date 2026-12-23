@@ -11,6 +11,7 @@ The first full release. What is new since 0.5.0, in plain words:
 - The small curves on the start page name their hours. Point at one, or touch it, and it says the hour and the number.
 - Blocked addresses on the start page show the flag of their country.
 - The colour of the app is baby blue.
+- For an AI: what opens a way from outside, changes DNS or changes the protection always asks you, also when a route is only staged. Answers that hold text of strangers (names in the log, addresses) are marked as such.
 - "Errors" on the start page and in the statistics are faults of an app (5xx) only. What was turned away or not found no longer counts.
 - Protected addresses: a request that sends something, or opens a socket, has to come from the address's own pages. Links, windows in the desk, programs and sign-ins that return as an address work as before; a sign-in whose answer is a form sent from another address does not.
 - **Routes in levels.** Under each domain stand its hosts with the subdomain in bold, a path or a deeper host under the one it belongs to. Every route says in the same kind of tag whether its target answers. The name has the most room; a sign-in, an app it came from, a certificate that runs out soon or an apply it waits for stand quietly under it.

@@ -44,6 +44,7 @@ public sealed class AiToolTests : IDisposable
         var main = tools.Where(t => t.Main).Select(t => t.Name).Order().ToList();
         Assert.True(main.Count <= 15, $"{main.Count} main tools: {string.Join(", ", main)}");
         foreach (var route in new[] { "stage_route_create", "stage_route_update", "stage_route_delete", "stage_route_enabled" }) Assert.Contains(route, main);
+        Assert.Empty(ToolMarks.UnsaidOut(services));  // every tool that names an address says whether it goes out
         Assert.Empty(ToolMarks.Unmarked(services));   // every service of the areas User and Admin carries exactly one of [Tool] and [NoTool]
     }
 
@@ -57,11 +58,24 @@ public sealed class AiToolTests : IDisposable
             Assert.True(t.Op == Op.Read && t.Danger == Danger.None, $"{t.Name} is {t.Op} {t.Danger}");
     }
 
+    [Fact]
+    public void What_opens_a_way_from_outside_or_loosens_the_protection_always_asks_and_what_strangers_wrote_is_marked()
+    {
+        var (services, _, _) = Load();
+        ServiceInfo Of(string name) => services.Single(s => ToolMarks.IsTool(s.GetType()) && ToolMarks.Name(s.GetType()) == name).Info;
+        // a staged route too: the target check connects to it before anything is applied
+        foreach (var name in new[] { "stage_route_create", "stage_route_update", "stage_route_enabled", "update_provider", "add_allowed", "add_trusted", "add_fixed_address", "trust_blocked_address", "mark_sign_in_own", "remove_allowed", "remove_trusted",
+            "remove_fixed_address", "reopen_block", "create_block", "block_sign_in", "apply_staged", "apply_dns_change", "save_protection_settings", "save_shield_settings" })
+            Assert.True(Of(name).AlwaysAsks, name);
+        foreach (var name in new[] { "check_certificates", "create_domain", "refresh_shield", "test_provider", "stage_dns_record", "stage_route_delete" }) Assert.False(Of(name).AlwaysAsks, name);
+        foreach (var name in new[] { "read_events_page", "read_stats", "read_stats_hosts", "read_today_numbers", "read_protection", "read_sign_ins", "read_shield", "refresh_shield", "read_reader_status" }) Assert.True(Of(name).ForeignText, name);
+    }
+
     // ---------- what is dangerous
 
     private static readonly string[] ApplyGroup = ["apply_staged", "apply_staged_with_approval", "rollback_to_last_good", "rollback_to_last_good_with_approval", "discard_staged"];
     private static readonly string[] DomainDnsGroup = ["delete_domain", "update_domain", "set_domain_enabled", "delete_ddns_job", "create_ddns_job", "update_ddns_job", "resume_ddns_job", "clear_staged_dns", "apply_dns_change", "undo_dns_change"];
-    private static readonly string[] ProtectionGroup = ["create_block", "release_block", "release_blocks", "reload_limiter", "trust_blocked_address", "add_trusted", "add_allowed", "mark_sign_in_own", "block_sign_in", "add_fixed_address", "save_protection_settings", "save_shield_settings"];
+    private static readonly string[] ProtectionGroup = ["create_block", "release_block", "release_blocks", "reload_limiter", "trust_blocked_address", "remove_trusted", "remove_allowed", "remove_fixed_address", "reopen_block", "add_trusted", "add_allowed", "mark_sign_in_own", "block_sign_in", "add_fixed_address", "save_protection_settings", "save_shield_settings"];
     private static readonly string[] ProviderAppGroup = ["delete_provider", "test_provider_write", "delete_grant", "disable_grant"];
 
     [Fact]

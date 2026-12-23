@@ -225,7 +225,7 @@ internal static class DomainWrites
 [Tool]
 public sealed class CreateDomain : Service<DomainRequest, DomainData>
 {
-    public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
+    public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin) { GoesOut = false };
 
     protected override async ValueTask<Result<DomainData>> Run(Call<DomainRequest> c)
     {

@@ -157,7 +157,7 @@ public sealed class ReadEventsPage : Service<PageIn, EventsPageData>
 {
     public const int PerPage = 10;
 
-    public override ServiceInfo Info => new(Op.Read, "protection.read", Area.Admin);
+    public override ServiceInfo Info => new(Op.Read, "protection.read", Area.Admin) { ForeignText = true };
 
     protected override async ValueTask<Result<EventsPageData>> Run(Call<PageIn> c)
     {
@@ -401,7 +401,7 @@ public sealed class ReadBlock(TimeProvider clock) : Service<ById, BlockView>
 [Tool]
 public sealed class RemoveAllowed(SettingsStore store, BlockService blocks) : Service<AddressIn, None>
 {
-    public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin);
+    public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin) { Danger = Danger.Dangerous, GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<AddressIn> c)
     {
@@ -425,7 +425,7 @@ public sealed class RemoveAllowed(SettingsStore store, BlockService blocks) : Se
 [Tool]
 public sealed class AddAllowed(SettingRules rules, SettingsStore store, BlockService blocks, Caddy.Proxy.GatewaySource gateways) : Service<AddressIn, None>
 {
-    public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin) { Danger = Danger.Dangerous, GoesOut = true };
 
     protected override async ValueTask<Result<None>> Run(Call<AddressIn> c)
     {

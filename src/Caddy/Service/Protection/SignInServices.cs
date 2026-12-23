@@ -12,7 +12,7 @@ public sealed record SignInsData(IReadOnlyList<SignInView> Rows, IReadOnlyList<F
 [Tool]
 public sealed class ReadSignIns : Service<None, SignInsData>
 {
-    public override ServiceInfo Info => new(Op.Read, "protection.read", Area.Admin);
+    public override ServiceInfo Info => new(Op.Read, "protection.read", Area.Admin) { ForeignText = true };
     protected override async ValueTask<Result<SignInsData>> Run(Call<None> c)
     {
         var batch = c.Sql.Batch();
@@ -28,7 +28,7 @@ public sealed class ReadSignIns : Service<None, SignInsData>
 [Tool]
 public sealed class MarkSignInOwn(BlockService blocks, SignIns signIns) : Service<SignInKeyIn, None>
 {
-    public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin) { Danger = Danger.Dangerous, GoesOut = true };
     protected override async ValueTask<Result<None>> Run(Call<SignInKeyIn> c)
     {
         if (await signIns.AddressOfAsync(c.In.Host ?? "", c.In.Key ?? "", c.Ct) is not { } address) return Error.NotFound();
@@ -42,7 +42,7 @@ public sealed class MarkSignInOwn(BlockService blocks, SignIns signIns) : Servic
 public sealed class BlockSignIn(BlockService blocks) : Service<SignInKeyIn, None>
 {
     public const int Minutes = 24 * 60;
-    public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin) { Danger = Danger.Dangerous, GoesOut = false };
     protected override async ValueTask<Result<None>> Run(Call<SignInKeyIn> c)
     {
         var r = await blocks.BlockSignInAsync(c.In.Host ?? "", c.In.Key ?? "", Minutes, c.UserId, c.Caller.Name, c.Ct);
@@ -53,7 +53,7 @@ public sealed class BlockSignIn(BlockService blocks) : Service<SignInKeyIn, None
 [Tool]
 public sealed class AddFixedAddress(BlockService blocks) : Service<TrustedIn, None>
 {
-    public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin) { Danger = Danger.Dangerous, GoesOut = true };
     protected override async ValueTask<Result<None>> Run(Call<TrustedIn> c)
     {
         var r = await blocks.AddFixedAsync(c.In.Address, c.In.Note, c.Ct);
@@ -64,6 +64,6 @@ public sealed class AddFixedAddress(BlockService blocks) : Service<TrustedIn, No
 [Tool]
 public sealed class RemoveFixedAddress(BlockService blocks) : Service<AddressIn, None>
 {
-    public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin);
+    public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin) { Danger = Danger.Dangerous, GoesOut = false };
     protected override async ValueTask<Result<None>> Run(Call<AddressIn> c) => await blocks.RemoveFixedAsync(c.In.Address ?? "", c.Ct) ? default(None) : Error.NotFound();
 }

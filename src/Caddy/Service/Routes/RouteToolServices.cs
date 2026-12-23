@@ -73,7 +73,7 @@ internal static class RouteToolRules
 [Tool(Main = true)]
 public sealed class StageRouteCreate(IProxySettingsSource settings) : Service<StageRouteIn, RouteData>
 {
-    public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
+    public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin) { GoesOut = true };
 
     protected override async ValueTask<Result<RouteData>> Run(Call<StageRouteIn> c)
     {
@@ -94,7 +94,7 @@ public sealed class StageRouteCreate(IProxySettingsSource settings) : Service<St
 [Tool(Main = true)]
 public sealed class StageRouteUpdate(IProxySettingsSource settings) : Service<StageRouteIn, RouteData>
 {
-    public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
+    public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin) { GoesOut = true };
     protected override Error? Validate(StageRouteIn input) => input.Id is null ? Error.Invalid("invalid", "The id is missing.") : null;
 
     protected override async ValueTask<Result<RouteData>> Run(Call<StageRouteIn> c)
@@ -122,7 +122,7 @@ public sealed class StageRouteUpdate(IProxySettingsSource settings) : Service<St
 [Tool(Main = true)]
 public sealed class StageRouteEnabled(IProxySettingsSource settings) : Service<ActiveChange, RouteData>
 {
-    public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
+    public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin) { GoesOut = true };
 
     protected override async ValueTask<Result<RouteData>> Run(Call<ActiveChange> c)
     {
@@ -141,7 +141,7 @@ public sealed class StageRouteEnabled(IProxySettingsSource settings) : Service<A
 [Tool(Main = true)]
 public sealed class StageRouteDelete(IProxySettingsSource settings) : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
+    public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin) { GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {

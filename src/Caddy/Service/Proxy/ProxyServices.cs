@@ -71,7 +71,7 @@ public sealed class ReadCertificates(CertificateService certificates) : Service<
 [Tool]
 public sealed class CheckCertificates(CertificateService certificates) : Service<None, CertificateList>
 {
-    public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin);
+    public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin) { GoesOut = false };
     protected override async ValueTask<Result<CertificateList>> Run(Call<None> c)
     {
         await certificates.CheckAllAsync(c.Ct);

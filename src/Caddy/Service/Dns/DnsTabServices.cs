@@ -229,7 +229,7 @@ internal static class Staging
 [Tool]
 public sealed class StageDnsRecord(DnsService dns, TimeProvider clock, IProxySettingsSource settings) : Service<StageRecordIn, StagedItem>
 {
-    public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin);
+    public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin) { GoesOut = false };
 
     protected override Error? Validate(StageRecordIn input) => Staging.CheckRecord(input.Name, input.Type, input.Destination);
 
@@ -258,7 +258,7 @@ public sealed class StageDnsRecord(DnsService dns, TimeProvider clock, IProxySet
 [Tool]
 public sealed class StageDnsDelete(DnsService dns, TimeProvider clock, IProxySettingsSource settings) : Service<StageDeleteIn, StagedItem>
 {
-    public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin);
+    public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin) { GoesOut = false };
 
     protected override Error? Validate(StageDeleteIn input) => string.IsNullOrEmpty(input.RecordId) ? Error.Invalid("invalid", "The record is missing.") : null;
 
@@ -280,7 +280,7 @@ public sealed class StageDnsDelete(DnsService dns, TimeProvider clock, IProxySet
 [Tool]
 public sealed class UnstageDns : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin);
+    public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin) { GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
@@ -308,7 +308,7 @@ public sealed class ClearStagedDns : Service<ById, None>
 [Tool]
 public sealed class RestageDnsChange(DnsService dns, TimeProvider clock, IProxySettingsSource settings) : Service<ById, StagedList>
 {
-    public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin);
+    public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin) { GoesOut = false };
 
     protected override async ValueTask<Result<StagedList>> Run(Call<ById> c)
     {
@@ -339,7 +339,7 @@ public sealed class RestageDnsChange(DnsService dns, TimeProvider clock, IProxyS
 [Tool]
 public sealed class DismissDnsChange : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin);
+    public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin) { GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c) =>
         await c.Tx.ExecAsync("update dns_changes set dismissed = true where id = $1", c.Ct, c.In.Id) == 1 ? default(None) : Error.NotFound();

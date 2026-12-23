@@ -88,7 +88,7 @@ public sealed record TodayNumbers(long Requests, double ErrorRate, IReadOnlyList
 [Tool]
 public sealed class ReadTodayNumbers(AccessLogReader reader) : Service<None, TodayNumbers>
 {
-    public override ServiceInfo Info => new(Op.Read, "proxy.read", Area.Admin);   // host names
+    public override ServiceInfo Info => new(Op.Read, "proxy.read", Area.Admin) { ForeignText = true };   // host names
 
     protected override async ValueTask<Result<TodayNumbers>> Run(Call<None> c)
     {
@@ -129,7 +129,7 @@ public sealed class ReadHead(ProxyLive live, TargetView targets) : Service<HeadI
 [Tool]
 public sealed class RecheckProxy(ProxyLive live) : Service<None, None>
 {
-    public override ServiceInfo Info => new(Op.Execute, "proxy.read", Area.Admin);
+    public override ServiceInfo Info => new(Op.Execute, "proxy.read", Area.Admin) { GoesOut = false };
 
     protected override ValueTask<Result<None>> Run(Call<None> c)
     {
