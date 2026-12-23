@@ -239,6 +239,7 @@ state-disabled
 state-empty
 state-error
 state-loading
+state-of-a-page
 state-tag
 state-tiles-and-a-row-of-panels
 step-card

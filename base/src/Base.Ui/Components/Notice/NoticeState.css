@@ -1,0 +1,17 @@
+/* ---------- the state of a page in one wide line (Notice.State, decision 974): linked only where a page has one ----------
+   A form of the notice: its icon tile, tone and role are Notice.css; here only the shape. */
+.notice.notice-state { align-items: center; box-sizing: border-box; min-height: 48px; padding: var(--s1) var(--s2) var(--s1) var(--s3); border-radius: var(--r-card); background: color-mix(in oklab, var(--tone) 13%, var(--surface)); color: var(--text); font-size: var(--text-m); box-shadow: var(--sh); }
+.notice.notice-state > .icon { margin-top: 0; }
+.notice-state > .notice-text { overflow-wrap: anywhere; }
+.notice-state .notice-say { font-size: var(--text-ml); font-weight: 700; }
+.notice-state .notice-more { margin-inline-start: var(--s2); color: var(--text-2); }
+.notice-state > .notice-act { flex: none; }
+/* a phone: a card; the icon beside the two lines, the button in full width under them */
+@media (max-width: 899px) {
+  .notice.notice-state { flex-wrap: wrap; row-gap: var(--s2); padding: var(--s2) var(--s3); }
+  .notice-state > .notice-text { flex: 1 1 0; }
+  .notice-state .notice-say { display: block; }
+  .notice-state .notice-more { display: block; margin-inline-start: 0; font-size: var(--text-s); }
+  .notice-state > .notice-act { flex: 0 0 100%; }
+  .notice-state > .notice-act .btn { box-sizing: border-box; width: 100%; }
+}

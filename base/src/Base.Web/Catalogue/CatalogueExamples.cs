@@ -535,6 +535,19 @@ internal static partial class CatalogueExamples
         // end
     }
 
+    [Example("Messages", "State of a page", "The state of a whole page in one wide line under its title: Notice.State with a bold sentence, a quiet addition and at most one button (a form, or a link button). On a phone it is a card with the button in full width.", typeof(Notice), Wide = true)]
+    private static IComponent NoticeStateExample()
+    {
+        // show
+        return new El(Tag.Div,
+            Notice.State(NoticeKind.Ok, "catalog.state.ok", "catalog.state.ok_more"),
+            Notice.State(NoticeKind.Danger, "catalog.state.bad", "catalog.state.bad_more", new Form("/base/catalog", new Button("catalog.state.retry", ButtonKind.Primary))),
+            // words of the data are a Text (encoded); a long sentence wraps
+            Notice.State(NoticeKind.Warn, new T("catalog.state.long"), new Text("backup.example.com has not answered since last night, the copies of the pictures, the documents and the database of every app are waiting on this machine until it does"),
+                new LinkButton("/base/catalog", "catalog.state.look", ButtonKind.Quiet))).Class("stack");
+        // end
+    }
+
     [Example("Frame", "Search results and sources", "The search of the desk (SHELL-03, decision 398): a field (a GET form, so it works without script), the hits grouped by source, and the form that switches the sources of the person. The live panel of the desk fetches the same groups from the server.", typeof(SearchField), typeof(SearchResults), typeof(SearchSourceForm))]
     private static IComponent SearchExample()
     {
