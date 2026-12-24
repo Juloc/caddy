@@ -50,7 +50,7 @@ internal sealed partial class PagesKit : IAsyncDisposable
             b.Services.AddTransient<IStartupFilter, ClientFilter>();
             b.Services.AddSingleton<IDnsClient>(kit.Dns);          // the app keeps these two (TryAdd): no provider and no address service is ever called
             b.Services.AddSingleton<IAddressFinder>(kit.Finder);
-            if (!background) b.Host.UseServiceProviderFactory(new AppKit.WithoutBackgroundWork(AppKit.BackgroundWork));
+            b.Host.UseServiceProviderFactory(new AppKit.WithoutBackgroundWork(background ? [typeof(Caddy.Dns.DnsListBackground)] : AppKit.BackgroundWork));   // the DNS lists are filled only where a test asks
         });
         await CaddyHost.StartAsync(kit.App);
         kit.Client = kit.App.GetTestClient();

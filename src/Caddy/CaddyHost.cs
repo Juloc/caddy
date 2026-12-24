@@ -147,6 +147,8 @@ public static class CaddyHost
         services.AddSingleton<DdnsStore>();
         services.AddSingleton<DdnsRunner>();
         services.AddHostedService<DdnsBackground>();
+        services.AddSingleton<DnsListBackground>(sp => ActivatorUtilities.CreateInstance<DnsListBackground>(sp));
+        services.AddHostedService(sp => sp.GetRequiredService<DnsListBackground>());
         services.AddSingleton<GateService>();
         services.AddSingleton<ISettingsReader, SettingsReader>();
         services.AddSingleton<CustomRouteChecker>();

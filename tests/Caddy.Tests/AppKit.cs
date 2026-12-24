@@ -29,7 +29,7 @@ internal sealed class AppKit : IAsyncDisposable
     /// </summary>
     internal static readonly Type[] BackgroundWork =
     [
-        typeof(Caddy.Protection.ProtectionBackground), typeof(Caddy.Statistics.AccessLogReader), typeof(Caddy.Statistics.StatsMaintenance), typeof(Caddy.Dns.DdnsBackground), typeof(Caddy.Dns.AcmeDnsTokenWriter),
+        typeof(Caddy.Protection.ProtectionBackground), typeof(Caddy.Statistics.AccessLogReader), typeof(Caddy.Statistics.StatsMaintenance), typeof(Caddy.Dns.DdnsBackground), typeof(Caddy.Dns.DnsListBackground), typeof(Caddy.Dns.AcmeDnsTokenWriter),
         typeof(Caddy.Proxy.CertificateBackground), typeof(Caddy.Shield.ShieldApplier), typeof(Caddy.Shield.ShieldBackground), typeof(Caddy.Proxy.ProxyBackground), typeof(Caddy.Apps.AppApplier), typeof(Caddy.Apps.MaintenanceExpiry), typeof(Caddy.Live.MenuCountsBackground), typeof(Caddy.Notify.NotifyBackground),
     ];
 
@@ -63,7 +63,8 @@ internal sealed class AppKit : IAsyncDisposable
             b.WebHost.UseTestServer();
             // the test server knows no client address: every request comes from the same made-up one, as it would from one browser
             b.Services.AddTransient<IStartupFilter, ClientFilter>();
-            if (!background) b.Host.UseServiceProviderFactory(new WithoutBackgroundWork(BackgroundWork));
+            // the DNS lists are filled only where a test asks for it (it calls the provider by itself)
+            b.Host.UseServiceProviderFactory(new WithoutBackgroundWork(background ? [typeof(Caddy.Dns.DnsListBackground)] : BackgroundWork));
         }, replace: replace);
         before?.Invoke(kit);   // a test that needs a file in the data folder before the start (install.json)
         await CaddyHost.StartAsync(kit.App);

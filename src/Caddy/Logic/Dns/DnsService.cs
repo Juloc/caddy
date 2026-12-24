@@ -23,11 +23,11 @@ public sealed class DnsService(NpgsqlDataSource db, ProxyStore store, IDnsClient
     private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
 
     // The list of records the pages show: the last one that was read from the provider (slow, a login), kept in memory with its time. Loading a page never reads it: the domain page shows what is held, however old, and only "Read again"
-    // asks the provider (at most once a minute without it, for the tool). The pages that edit one record take it from here too; an entry older than five minutes is not used for that. A change or undo of the domain puts the read-back
+    // asks the provider (and DnsListBackground, which fills the lists; at most once a minute without it, for the tool). The pages that edit one record take it from here too; an entry older than five minutes is not used for that. A change or undo of the domain puts the read-back
     // here; a preview and an apply always read the live zone, never this list.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, (DateTimeOffset At, RecordsResult Result, Guid Provider, string Domain)> _listed = new();
     public static readonly TimeSpan ListFresh = TimeSpan.FromMinutes(1), ListKept = TimeSpan.FromMinutes(5);
-    private const int ListedDomains = 20;
+    public const int ListedDomains = 20;
 
     /// <summary>The records of a domain, from the last read when it is under a minute old (and <paramref name="refresh"/> is not set), else read live now and kept.</summary>
     public async Task<Result<(RecordsResult Result, DateTimeOffset At)>> RecordsCachedAsync(Guid domainId, bool refresh, CancellationToken ct)
