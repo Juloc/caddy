@@ -90,7 +90,8 @@ public class RoutePageTests
         Assert.Contains("method=\"get\" action=\"/routes\"", html);
         Assert.Contains("href=\"/routes?f=login\"", html);
         Assert.DoesNotContain("<script", html.Replace("<script type=\"module\"", ""), StringComparison.Ordinal);
-        Assert.Contains("<b-deferred", html);                                                           // what waits for an apply arrives after the page
+        Assert.Contains("href=\"/apply\"", html);                                                          // what waits for an apply is in the page, with the way to review it
+        Assert.Contains("Review", html);
     }
 
     [Theory]

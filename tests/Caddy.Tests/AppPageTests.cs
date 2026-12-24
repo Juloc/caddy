@@ -147,6 +147,7 @@ public sealed partial class AppPageTests
         var (response, html) = await kit.PostAsync("/apps/new", admin, ("name", "Pages"), ("label", "Pages"), ("upstreamHost", "pages-host"), ("upstreamPort", "8081"), ("domainIds", domain.ToString()), ("names", "list"),
             ("patterns", "preview, site-*"), ("mode", "public"), ("maxRoutes", "5"), ("newNamesPerDay", ""), ("changesPerDay", "50"));
         PageKit.Dump("apps-key", html);
+        html = html.Replace("<wbr>", "");                                                       // the copy part breaks long texts at / . - _ (base 2.0.1-dev.89), nothing is added to what is copied
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Contains("no-store", response.Headers.CacheControl!.ToString());
         var key = Key().Match(html).Value;

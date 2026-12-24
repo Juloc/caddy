@@ -5,9 +5,9 @@ using Caddy.Services;
 namespace Caddy.Pages;
 
 /// <summary>
-/// The page of an apply before it is made (0.x: a dialog that ran the steps in place): what will change in words, the warnings, and a part that arrives after the page with what only the proxy can say (whether it answers, whether it runs something
+/// The page of an apply before it is made (0.x: a dialog that ran the steps in place): what will change in words, the warnings, and a part, written with the page, with what only the proxy can say (whether it answers, whether it runs something
 /// else, the technical change). "Apply" posts the digest of what was shown; the answer is the page of the revision that was made. A change that was made after the look is refused by the engine (<c>apply.changed_since_preview</c>) and the page shows the new state.
-/// The page itself asks the proxy nothing: it is the data and the rules, so it answers fast whatever the proxy does.
+/// The page itself asks the proxy nothing; the part does, on this machine, and is cut off after 2 s into one error line.
 /// </summary>
 public abstract class ApplyPreviewBase(PlanApply plan, StartApply start) : Page
 {

@@ -61,7 +61,7 @@ public class ApplyPageTests
     private static async Task<string> Preview(AppKit kit, Person who, string url = "/apply") => (await kit.VisitAsync(url, who)).Html;
 
     [Fact]
-    public async Task The_preview_says_what_will_change_in_words_and_asks_the_proxy_nothing_and_its_part_asks_it_once()
+    public async Task The_preview_says_what_will_change_in_words_and_asks_the_proxy_once_through_its_part()
     {
         var (kit, proxy) = await ProxyKit.StartAsync();
         await using var _ = kit;
@@ -73,7 +73,7 @@ public class ApplyPageTests
         var (response, html) = await kit.VisitAsync("/apply", admin);
         PageKit.Dump("apply", html);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(reads, proxy.Reads);                                                                    // the page itself never reaches the proxy: it is the data and the rules
+        Assert.Equal(reads + 1, proxy.Reads);                                                                // one look at the proxy (same machine): the part that asks it is written with the page (base 2.0.1-dev.89), cut off after 2 s into an error line
         Assert.Contains("1 domain added, 1 route added", html);                                           // the counts stand on top; the full list is a closed fold
         Assert.Contains("class=\"panel fold-card\"", html);
         Assert.Contains("Domain example.com added", html);
@@ -81,10 +81,10 @@ public class ApplyPageTests
         Assert.Contains("wiki-up:8081", html);                                                           // the target of a new route stands beside its change
         Assert.Matches("name=\"expect\" value=\"[0-9a-f]{16,}\"", html);                                 // the digest of what was shown goes back with the post
         Assert.Contains("action=\"/apply\"", html); Assert.Contains("id=\"apply-form\"", html);
-        Assert.Contains("<b-deferred data-src=\"/apply/live\"", html);
-        // what only the proxy can say arrives as a part: here the proxy answers with nothing, so it runs nothing at all
+        Assert.Contains("Technical change (JSON,", html);                                                  // what only the proxy can say is in the page
+        // the part has its own address too: here the proxy answers with nothing, so it runs nothing at all
         var part = (await kit.PartAsync("/apply/live", admin)).Html;
-        Assert.Equal(reads + 1, proxy.Reads);
+        Assert.Equal(reads + 2, proxy.Reads);
         Assert.Contains("Technical change (JSON,", part);                                                // folded; the diff is what the new configuration adds
         Assert.DoesNotContain("name=\"acceptDrift\"", part);                                             // nothing foreign runs: nothing to accept
         proxy.Fake.Reachable = false;

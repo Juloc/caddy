@@ -139,7 +139,7 @@ public class StatisticsPageTests
         Assert.Contains("<form class=\"cluster\" method=\"get\" action=\"/statistics\"", html);
         Assert.Contains("<option value=\"a.example.com\">a.example.com</option>", html); Assert.Contains("<option value=\"b.example.com\">b.example.com</option>", html);
         // what is read from the file is a part in a box of its height, with the same state of the address; the live log follows the stream that hides the owner's own requests
-        Assert.Contains("<b-deferred data-src=\"/statistics/view\"", html);
+        Assert.Contains("<h2 class=\"ct\">Hosts</h2>", html);                                               // the view of the file is in the page
         Assert.DoesNotContain("data-stream=\"/api/live/log\"", html);                                            // the live requests are on "Protokoll" only (C6)
         Assert.Contains("href=\"/statistics/log?cat=requests\"", html);                                          // and the head leads there
     }
@@ -150,15 +150,17 @@ public class StatisticsPageTests
         await using var kit = await StartAsync();
         var admin = await kit.AdminAsync();
         await kit.DomainWithRoutesAsync("example.com");
+        var now = DateTimeOffset.UtcNow;
+        await WriteAsync(kit, Ev("a.example.com", "/only-a", 200, now.AddMinutes(-5)), Ev("b.example.com", "/only-b", 200, now.AddMinutes(-4)));
         var (_, html) = await kit.VisitAsync("/statistics?span=7d&host=a.example.com&own=1", admin);
-        Assert.Contains("<b-deferred data-src=\"/statistics/view?span=7d&amp;host=a.example.com&amp;own=1\"", html);
+        Assert.Contains("/only-a", html); Assert.DoesNotContain("/only-b", html);                               // the view in the page is the one of the host
         Assert.Contains("href=\"/statistics?span=7d&amp;host=a.example.com\"", html);                          // the chip "hide my requests" leads back to hiding them
         Assert.Contains("href=\"/statistics?span=7d&amp;own=1\"", html);                                       // and the way out of the host
         Assert.Contains("<option value=\"a.example.com\" selected>", html);                                      // a host without a row is the one that was asked for all the same
         // an address that is not valid is the default, never an error page
         var (response, bad) = await kit.VisitAsync("/statistics?span=bogus&host=%3Cscript%3E&own=yes", admin);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Contains("<b-deferred data-src=\"/statistics/view\"", bad); Assert.DoesNotContain("<script>", bad.Replace("<script type=\"module\"", ""));
+        Assert.Contains("/only-a", bad); Assert.Contains("/only-b", bad); Assert.DoesNotContain("<script>", bad.Replace("<script type=\"module\"", ""));
     }
 
     [Fact]
@@ -171,9 +173,10 @@ public class StatisticsPageTests
         Assert.Contains("href=\"/statistics?span=7d&amp;own=1&amp;hideblocked=1\"", html);                       // the chip that switches it on
         Assert.DoesNotContain("name=\"hideblocked\"", html);
         var (_, hidden) = await kit.VisitAsync("/statistics?span=7d&own=1&hideblocked=1", admin);
-        Assert.Contains("<b-deferred data-src=\"/statistics/view?span=7d&amp;own=1&amp;hideblocked=1\"", hidden);   // the numbers are asked for with it
-        Assert.Contains("href=\"/statistics?span=7d&amp;own=1\"", hidden);                                          // the chip that switches it off again
+                Assert.Contains("href=\"/statistics?span=7d&amp;own=1\"", hidden);                                          // the chip that switches it off again
         Assert.Contains("name=\"hideblocked\" value=\"1\"", hidden);                                               // the host form keeps it
+        var (_, empty) = await kit.VisitAsync("/statistics?own=1&hideblocked=1", admin);
+        Assert.Contains("Nothing has been counted without the blocked requests.", empty);                           // the view in the page was asked with it
     }
 
     [Fact]

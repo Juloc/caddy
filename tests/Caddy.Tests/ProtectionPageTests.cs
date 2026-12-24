@@ -106,8 +106,8 @@ public class ProtectionPageTests
         // the four tabs are links to pages of their own; the span is a choice in the address
         foreach (var tab in new[] { "/protection/events", "/protection/rules", "/protection/exceptions" }) Assert.Contains($"href=\"{tab}\"", html);
         Assert.Contains("href=\"/protection?span=30d\"", html);
-        Assert.Contains("<b-deferred data-src=\"/protection/chart\"", html);                           // the chart and the proxy's guard arrive after the page, in boxes of a fixed height
-        Assert.Contains("<b-deferred data-src=\"/protection/guard\"", html);
+        Assert.Contains("class=\"panel chart\"", html);                                                  // the chart and the proxy's guard are in the page
+        Assert.Matches("The proxy runs the guard|could not be checked|has no guard", html);
         // the blocks: each has its release button (a form that posts), an automatic one the way to "never block again", and a box for the bulk release
         foreach (var id in new[] { auto, manual, forever }) Assert.Contains($"action=\"/protection/blocks/{id}/release\"", html);
         Assert.Contains($"href=\"/protection/blocks/{auto}/never\"", html);
@@ -146,7 +146,7 @@ public class ProtectionPageTests
         var second = (await kit.VisitAsync(next, admin)).Html;
         Assert.Contains("198.51.100.26<", second); Assert.DoesNotContain("198.51.100.25<", second);
         Assert.DoesNotContain("pr-limiter", second);                                                   // the head belongs to the first page only
-        Assert.DoesNotContain("<b-deferred", second);
+        Assert.DoesNotContain("class=\"panel chart\"", second);
         var third = Regex.Match(second, "href=\"(/protection\\?after=[^\"]+)\"").Groups[1].Value.Replace("&amp;", "&");
         var last = (await kit.VisitAsync(third, admin)).Html;
         Assert.Contains("198.51.100.60<", last);
@@ -475,7 +475,7 @@ public class ProtectionPageTests
         await using var kit = await AppKit.StartAsync(background: false);
         var admin = await kit.AdminAsync();
         var rules = (await kit.VisitAsync("/protection/rules", admin)).Html;
-        Assert.Contains("Front proxies", rules); Assert.Contains("href=\"/protection/proxies\"", rules); Assert.Contains("/protection/guard", rules);
+        Assert.Contains("Front proxies", rules); Assert.Contains("href=\"/protection/proxies\"", rules); Assert.Matches("The proxy runs the guard|could not be checked|has no guard", rules);             // the guard's state is written with the page
         Assert.Contains("None: the address the guard sees", Flat(rules));
         // wrong lines: each is refused as a whole at the one field, with what was typed; nothing stored (a wide network, a word, twenty-one lines)
         foreach (var bad in new[] { "192.0.2.10\n0.0.0.0/0", "proxy.example.com", string.Join('\n', Enumerable.Range(1, 21).Select(i => "192.0.2." + i)) })

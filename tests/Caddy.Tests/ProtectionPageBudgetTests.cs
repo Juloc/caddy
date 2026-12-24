@@ -59,12 +59,12 @@ public sealed partial class ProtectionPageBudgetTests
             return html;
         }
 
-        var first = await Ask("/protection", contains: "<b-deferred data-src=\"/protection/chart\"");
+        var first = await Ask("/protection", contains: "class=\"panel chart\"");
         Assert.Contains("href=\"/protection?all=1\"", first);                                  // the first page shows five rows and the way to all of them
         var all = await Ask("/protection?all=1");
         var next = Next().Match(all).Groups[1].Value.Replace("&amp;", "&");
         Assert.NotEmpty(next);
-        await Ask(next, absent: "<b-deferred");
+        await Ask(next, absent: "class=\"panel chart\"");
         await Ask("/protection?span=7d"); await Ask("/protection?span=90d");
         await Ask("/protection/chart", part: true, contains: "class=\"panel chart\"");
         await Ask("/protection/chart?span=90d", part: true, contains: "class=\"panel chart\"");
