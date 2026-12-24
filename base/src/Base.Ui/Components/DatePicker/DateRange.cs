@@ -47,6 +47,10 @@ public sealed class DateRange(string fromName, string toName, string labelKey, s
 
     private static string Day(TextSet set, DateOnly d) => Numeric(set) ? Two(d.Day) + "." + Two(d.Month) + "." + Number(d.Year) : Number(d.Day) + " " + set.Format.Months[d.Month - 1] + " " + Number(d.Year);
 
+    /// <summary>A day in few words ("Do, 24. Dez", "Thu, 24 Dec"; the year only when it is not <paramref name="year"/>), as DatePicker.js writes it for <c>data-day</c> (WhenRow).</summary>
+    internal static string ShortDay(TextSet set, DateOnly d, int year) =>
+        set.Format.Weekdays[((int)d.DayOfWeek + 6) % 7].TrimEnd('.') + ", " + Number(d.Day) + (Numeric(set) ? ". " : " ") + set.Format.Months[d.Month - 1].TrimEnd('.') + (d.Year == year ? "" : " " + Number(d.Year));
+
     /// <summary>The words of the field, the same as DatePicker.js writes them: a day, a range ("1 – 30 Dec 2026"), or "any"/"choose" (<paramref name="empty"/>) for none.</summary>
     internal static (string Text, bool None) Say(TextSet set, string from, string to, bool range, string empty)
     {
@@ -63,9 +67,10 @@ public sealed class DateRange(string fromName, string toName, string labelKey, s
     }
 
     /// <summary>The button of the field, written finished (DatePicker.js only wires it); without script the stylesheet shows the native fields instead.</summary>
-    internal static void WriteButton(ref Html h, string from, string to, bool range, string emptyKey, string? prefix, string? id, string? hintKey, string? error, string? label = null, string? iconName = null)
+    internal static void WriteButton(ref Html h, string from, string to, bool range, string emptyKey, string? prefix, string? id, string? hintKey, string? error, string? label = null, string? iconName = null, bool shortDay = false)
     {
         var (text, none) = Say(h.Texts, from, to, range, h.Plain(emptyKey));
+        if (shortDay && Parse(from) is { } day) text = ShortDay(h.Texts, day, TimeZoneInfo.ConvertTime(h.Context.Now, h.Context.Zone).Year);
         h.Open(Tag.Button); h.Class("input"u8); h.Class("bd-button"u8); h.Set(Attr.Type, "button");     // the dialog attributes come with the script (DatePicker.js)
         if (id is not null) FieldFrame.Described(ref h, id, hintKey, error);
         if (label is not null) { var full = none ? label : label + ": " + text; h.Set(Attr.Title, full); h.Set(Attr.AriaLabel, full); }
@@ -78,7 +83,7 @@ public sealed class DateRange(string fromName, string toName, string labelKey, s
         }
         else h.Text(text);
         h.Close(Tag.Span);
-        Icon.WriteSmall(ref h, Ic.Calendar);
+        Icon.WriteSmall(ref h, shortDay ? Ic.Down : Ic.Calendar);
         h.Close(Tag.Button);
     }
 

@@ -6,6 +6,8 @@
 import { dialogUrl } from './DialogUrl.js';
 import { styled, onPage, inert } from './dom.js';
 import './LeaveGuard.js';        // an edit in the dialog asks before it is closed unsaved
+import './DatePicker.js';        // the server writes the button of a date finished: without this script it would be dead in a dialog, a card brings none
+import './WhenRow.js';           // and the end of day, from and to follows the start there too
 import './FoldRow.js';           // a row of an entry sheet in a dialog keeps its head in step: a card brings no scripts of its own
 
 const ASK = { 'X-Base': '1', 'X-Base-Dialog': '1' };
