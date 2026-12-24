@@ -40,6 +40,26 @@ public class DnsListBackgroundTests
     }
 
     [Fact]
+    public async Task A_provider_out_of_reach_is_asked_again_after_a_quarter_of_an_hour()
+    {
+        await using var kit = await PagesKit.StartAsync();
+        var (_, id) = await kit.AddDomainAsync("example.com");
+        var clock = new Clock();
+        var worker = Worker(kit, clock);
+        kit.Dns.Failure = new Error(ErrorKind.Failed, "dns.unreachable", "x");
+        await worker.RoundAsync(default);
+        var asked = kit.Dns.Lists;
+        kit.Dns.Failure = null;
+        clock.Now += TimeSpan.FromMinutes(14);
+        await worker.RoundAsync(default);
+        Assert.Equal(asked, kit.Dns.Lists);                                                      // no loop
+        clock.Now += TimeSpan.FromMinutes(2);
+        await worker.RoundAsync(default);
+        Assert.Equal(asked + 1, kit.Dns.Lists);
+        Assert.NotNull(await kit.App.Services.GetRequiredService<DnsService>().HeldAsync(id, default));
+    }
+
+    [Fact]
     public async Task A_failing_domain_does_not_stop_the_others_and_is_asked_again_only_at_the_next_round()
     {
         await using var kit = await PagesKit.StartAsync();
@@ -50,7 +70,7 @@ public class DnsListBackgroundTests
         var held = kit.App.Services.GetRequiredService<DnsService>();
 
         // the first one in the order fails, the second is read all the same
-        kit.Dns.OnList = () => { kit.Dns.Failure = new Error(ErrorKind.Failed, "dns.unreachable", "x"); return Task.CompletedTask; };
+        kit.Dns.OnList = () => { kit.Dns.Failure = new Error(ErrorKind.Failed, "dns.login_failed", "x"); return Task.CompletedTask; };
         kit.Dns.OnListed = () => kit.Dns.Failure = null;
         await worker.RoundAsync(default);
         Assert.Null(await held.HeldAsync(broken, default));
