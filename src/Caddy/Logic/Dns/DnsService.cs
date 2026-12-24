@@ -22,9 +22,10 @@ public sealed class DnsService(NpgsqlDataSource db, ProxyStore store, IDnsClient
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
 
-    // The list of records the pages show: read from the provider (slow, a login), so a page of 1.0 never reads it itself (it is a part) and the part reads it at most once a minute (0.x kept the same minute in the browser). The pages that edit
-    // one record take it from here too (a GET never calls the provider); an entry older than five minutes is not used for that. A change or undo of the domain drops its entry; a preview and an apply always read the live zone, never this list.
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, (DateTimeOffset At, RecordsResult Result)> _listed = new();
+    // The list of records the pages show: the last one that was read from the provider (slow, a login), kept in memory with its time. Loading a page never reads it: the domain page shows what is held, however old, and only "Read again"
+    // asks the provider (at most once a minute without it, for the tool). The pages that edit one record take it from here too; an entry older than five minutes is not used for that. A change or undo of the domain puts the read-back
+    // here; a preview and an apply always read the live zone, never this list.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, (DateTimeOffset At, RecordsResult Result, Guid Provider, string Domain)> _listed = new();
     public static readonly TimeSpan ListFresh = TimeSpan.FromMinutes(1), ListKept = TimeSpan.FromMinutes(5);
     private const int ListedDomains = 20;
 
@@ -32,13 +33,22 @@ public sealed class DnsService(NpgsqlDataSource db, ProxyStore store, IDnsClient
     public async Task<Result<(RecordsResult Result, DateTimeOffset At)>> RecordsCachedAsync(Guid domainId, bool refresh, CancellationToken ct)
     {
         if (!refresh && _listed.TryGetValue(domainId, out var held) && _clock.GetUtcNow() - held.At < ListFresh) return (held.Result, held.At);
-        var live = await RecordsAsync(domainId, ct);
-        if (!live.Ok) { _listed.TryRemove(domainId, out _); return live.Error!; }
-        var now = _clock.GetUtcNow();
-        _listed[domainId] = (now, live.Value);
-        if (_listed.Count > ListedDomains) foreach (var old in _listed.OrderBy(x => x.Value.At).Take(_listed.Count - ListedDomains)) _listed.TryRemove(old.Key, out _);
-        return (live.Value, now);
+        var live = await ReadAsync(domainId, ct);
+        if (!live.Ok) return live.Error!;              // the last list stays: it says when it was read
+        return (live.Value.Result, Keep(domainId, live.Value.Result, live.Value.Provider, live.Value.Domain));
     }
+
+    private DateTimeOffset Keep(Guid domainId, RecordsResult result, Guid provider, string domain)
+    {
+        var now = _clock.GetUtcNow();
+        _listed[domainId] = (now, result, provider, domain);
+        if (_listed.Count > ListedDomains) foreach (var old in _listed.OrderBy(x => x.Value.At).Take(_listed.Count - ListedDomains)) _listed.TryRemove(old.Key, out _);
+        return now;
+    }
+
+    /// <summary>The last list of a domain, however old, with the time it was read; null when none was read since the start, or the domain has another name or provider since. Never calls the provider.</summary>
+    public async Task<(RecordsResult Result, DateTimeOffset At)?> HeldAsync(Guid domainId, CancellationToken ct) =>
+        _listed.TryGetValue(domainId, out var held) && await store.FindDomainAsync(domainId, ct) is { } d && d.DnsProviderId == held.Provider && d.Name == held.Domain ? (held.Result, held.At) : null;
 
     /// <summary>One record of the last list (at most five minutes old), or null: the page that edits or deletes a record starts from it, so its GET never calls the provider; the preview checks it against the live zone.</summary>
     public RecordView? ListedRecord(Guid domainId, string recordId) => Listed(domainId)?.FirstOrDefault(r => r.Id == recordId);
@@ -85,6 +95,12 @@ public sealed class DnsService(NpgsqlDataSource db, ProxyStore store, IDnsClient
 
     public async Task<Result<RecordsResult>> RecordsAsync(Guid domainId, CancellationToken ct)
     {
+        var read = await ReadAsync(domainId, ct);
+        return read.Ok ? read.Value.Result : read.Error!;
+    }
+
+    private async Task<Result<(RecordsResult Result, Guid Provider, string Domain)>> ReadAsync(Guid domainId, CancellationToken ct)
+    {
         var acct = await AccountAsync(domainId, ct);
         if (!acct.Ok) return acct.Error!;
         var (account, domain) = acct.Value;
@@ -97,11 +113,15 @@ public sealed class DnsService(NpgsqlDataSource db, ProxyStore store, IDnsClient
             return (l.Value, z.Ok ? z.Value : null);
         }, ct);
         if (!got.Ok) return got.Error!;
-        var list = (Records: got.Value.Records, Zone: got.Value.Zone);
-        var owned = await OwnedByJobsAsync(domainId, ct); var hosts = await RouteHostsAsync(domain, ct);
-        var visible = list.Records.Where(r => !DnsRules.IsHidden(r)).Select(r =>
+        return (await ViewAsync(domain, got.Value.Records, got.Value.Zone?.Ttl, ct), account.ProviderId, domain.Name);
+    }
+
+    private async Task<RecordsResult> ViewAsync(DomainData domain, DnsRecord[] records, int? ttl, CancellationToken ct)
+    {
+        var owned = await OwnedByJobsAsync(domain.Id, ct); var hosts = await RouteHostsAsync(domain, ct);
+        var visible = records.Where(r => !DnsRules.IsHidden(r)).Select(r =>
             new RecordView(r.Id, r.Name, DnsRules.FullName(domain.Name, r.Name), r.Type, r.Priority, r.Destination, DnsRules.IsEditable(r.Type) && !owned.Contains($"{r.Name}|{r.Type}"), owned.Contains($"{r.Name}|{r.Type}"), CarriesRoute(hosts, DnsRules.FullName(domain.Name, r.Name))));
-        return new RecordsResult(DnsRules.Digest(list.Records), DnsRows.Order(visible), list.Zone?.Ttl);
+        return new RecordsResult(DnsRules.Digest(records), DnsRows.Order(visible), ttl);
     }
 
     private sealed record Plan(IReadOnlyList<DnsRecord> Current, IReadOnlyList<DnsRecord> Expected, IReadOnlyList<RecordOp> Ops, IReadOnlyList<DnsChange> Changes, IReadOnlyList<DnsWarning> Warnings, IReadOnlyList<string> Confirm, string Digest);
@@ -150,14 +170,13 @@ public sealed class DnsService(NpgsqlDataSource db, ProxyStore store, IDnsClient
         if (!acct.Ok) return acct.Error!;
         var (account, domain) = acct.Value;
         // the whole of read, compare, write and read back is one hold of the account's lock with one login: two applies with the same digest cannot both send
-        try { return await client.ExclusiveAsync(account, c => ApplyLocked(c, account, domain, ops, expect, confirm, kind, undoes, actorId, actorName, ct), ct); }
-        finally { ForgetListed(domainId); }   // the list the pages hold is not the zone any more
+        return await client.ExclusiveAsync(account, c => ApplyLocked(c, account, domain, ops, expect, confirm, kind, undoes, actorId, actorName, ct), ct);
     }
 
     private async Task<Result<DnsApplied>> ApplyLocked(IDnsClient c, DnsAccount account, DomainData domain, IReadOnlyList<RecordOp> ops, string? expect, IReadOnlyList<string>? confirm, string kind, Guid? undoes, Guid? actorId, string actorName, CancellationToken ct)
     {
         var p = await PlanAsync(c, account, domain, domain.Id, ops, expect ?? "", ct);
-        if (!p.Ok) return p.Error!;
+        if (!p.Ok) { if (p.Error!.Code == "dns.changed_since_preview") ForgetListed(domain.Id); return p.Error!; }   // the held list is not the zone any more
         var plan = p.Value;
         if (string.IsNullOrEmpty(expect) || expect != plan.Digest) return Error.Conflict("dns.changed_since_preview", "The zone changed after the preview.");
         var typed = (confirm ?? []).Select(n => n.Trim().ToLowerInvariant()).ToHashSet();
@@ -170,6 +189,8 @@ public sealed class DnsService(NpgsqlDataSource db, ProxyStore store, IDnsClient
         var id = Ids.New();
         await db.ExecAsync("insert into dns_changes (id, actor_id, actor_name, provider_id, domain_id, domain_name, kind, ops, before_digest, result) values ($1, $2, $3, $4, $5, $6, $7, $8::text::jsonb, $9, 'sending')",
             CancellationToken.None, id, actorId, actorName, account.ProviderId, domain.Id, domain.Name, kind, JsonSerializer.Serialize(ops, Json), plan.Digest);
+        var ttl = _listed.TryGetValue(domain.Id, out var before) ? before.Result.Ttl : null;
+        ForgetListed(domain.Id);                                   // the held list is not the zone any more; the read-back takes its place
         var sent = await c.UpdateAsync(account, domain.Name, ops, CancellationToken.None);
         var result = "failed"; string? code = sent.Ok ? null : sent.Error!.Code; var differing = new List<string>();
         var after = await c.RecordsAsync(account, domain.Name, CancellationToken.None);   // the read-back: what is really there
@@ -189,6 +210,7 @@ public sealed class DnsService(NpgsqlDataSource db, ProxyStore store, IDnsClient
         var stored = ops.Select(o => o.Kind == RecordOpKind.Create && after.Ok ? o with { After = o.After! with { Id = after.Value.FirstOrDefault(r => r.Name.Equals(o.After.Name, StringComparison.OrdinalIgnoreCase) && r.Type == o.After.Type && r.Destination == o.After.Destination)?.Id } } : o).ToList();
         await db.ExecAsync("update dns_changes set ops = $2::text::jsonb, result = $3, error_code = $4 where id = $1", CancellationToken.None, id, JsonSerializer.Serialize(stored, Json), result, code);
         if (undoes is { } original && result == "applied") await db.ExecAsync("update dns_changes set undone_by = $2 where id = $1", CancellationToken.None, original, id);
+        if (after.Ok) Keep(domain.Id, await ViewAsync(domain, after.Value, ttl, CancellationToken.None), account.ProviderId, domain.Name);
         return new DnsApplied(result, after.Ok ? DnsRules.Digest(after.Value) : plan.Digest, id, differing);
     }
 

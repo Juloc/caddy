@@ -115,7 +115,7 @@ public sealed class DdnsPageTests
         var tab = $"/domains/{id}/dns";
 
         // the table flags the name the job keeps (a row stands for it when the provider holds nothing under that name) and leads to the job
-        var part = await Part(kit, tab + "/records", admin);
+        var part = await Part(kit, tab + "/records?refresh=1", admin);
         Assert.Contains("changed elsewhere", part);
         Assert.Contains($"href=\"/ddns/{job}\"", part);
         var edit = await kit.PageAsync($"/ddns/{job}", admin);

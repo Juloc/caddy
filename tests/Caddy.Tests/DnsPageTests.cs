@@ -36,20 +36,22 @@ public sealed partial class DnsPageTests
     private static partial Regex Expect();
 
     [Fact]
-    public async Task No_get_calls_the_provider_the_part_reads_it_once_a_minute_and_the_edit_page_starts_from_that_list()
+    public async Task Loading_a_page_never_calls_the_provider_only_read_again_does_and_the_edit_page_starts_from_that_list()
     {
         var (kit, admin, id) = await StartAsync();
         await using var _ = kit;
 
         var tab = await kit.PageAsync($"/domains/{id}", admin);
-        Assert.Contains($"data-src=\"/domains/{id}/dns/records\"", tab);                      // the records arrive after the page, in a place of fixed height
+        Assert.Contains("have not been read from the provider yet", tab);                    // nothing is held: a quiet line and "Read again", the page does not ask the provider
+        Assert.Contains($"href=\"/domains/{id}?refresh=1\"", tab);
         Assert.Contains($"href=\"/domains/{id}/dns/new\"", tab);
+        Assert.Contains("have not been read", await Part(kit, $"/domains/{id}/dns/records", admin));
         Assert.Equal(0, kit.Dns.Lists);
 
-        // the part reads the provider: the records with their edit links, the hidden challenge record is not there, the others are read-only
+        // "Read again" reads the provider: the records with their edit links, the hidden challenge record is not there, the others are read-only
         kit.Dns.Zone.Add(new("3", "_acme-challenge", "TXT", null, "token"));
         kit.Dns.Zone.Add(new("4", "@", "MX", 10, "mail.example.com"));
-        var part = await Part(kit, $"/domains/{id}/dns/records", admin);
+        var part = await Part(kit, $"/domains/{id}/dns/records?refresh=1", admin);
         Assert.Equal(1, kit.Dns.Lists);
         Assert.Contains("app.example.com", part);
         Assert.Contains("203.0.113.21", part);
@@ -59,8 +61,11 @@ public sealed partial class DnsPageTests
         Assert.DoesNotContain("/records/4/edit", part);                                         // MX: shown, not edited
         Assert.Contains("10 mail.example.com", part);
         Assert.Contains("read only", part);
+        var shown = await kit.PageAsync($"/domains/{id}", admin);                               // the page holds the last list, with the time it was read
+        Assert.Contains("203.0.113.21", shown);
+        Assert.Contains("read ", shown);
         await Part(kit, $"/domains/{id}/dns/records", admin);
-        Assert.Equal(1, kit.Dns.Lists);                                                         // the list of the last minute
+        Assert.Equal(1, kit.Dns.Lists);                                                         // no load asks again
         await Part(kit, $"/domains/{id}/dns/records?refresh=1", admin);
         Assert.Equal(2, kit.Dns.Lists);
 
@@ -80,6 +85,9 @@ public sealed partial class DnsPageTests
         var down = await Part(kit, $"/domains/{id}/dns/records?refresh=1", admin);
         Assert.Contains("The provider cannot be reached", down);
         Assert.Contains("Try again", down);
+        var kept = await kit.PageAsync($"/domains/{id}", admin);                                 // the last list that was read stays
+        Assert.Contains("203.0.113.21", kept);
+        Assert.Equal(3, kit.Dns.Lists);
     }
 
     [Fact]
@@ -87,7 +95,7 @@ public sealed partial class DnsPageTests
     {
         var (kit, admin, id) = await StartAsync();
         await using var _ = kit;
-        await Part(kit, $"/domains/{id}/dns/records", admin);
+        await Part(kit, $"/domains/{id}/dns/records?refresh=1", admin);
         var tab = $"/domains/{id}/dns";
 
         // stage a change of a record, a new record and the deletion of the apex record: three changes wait, nothing is sent
@@ -170,7 +178,7 @@ public sealed partial class DnsPageTests
         await using var _ = kit;
         var other = await kit.AddPersonAsync("Other Admin", "admin");
         var (_, domain2) = await kit.AddDomainAsync("example.org");
-        await Part(kit, $"/domains/{id}/dns/records", admin);
+        await Part(kit, $"/domains/{id}/dns/records?refresh=1", admin);
         await kit.SendAsync($"/domains/{id}/dns/new", admin, ("type", "A"), ("name", "one"), ("destination", "203.0.113.1"));
         var mine = await kit.PageAsync($"/domains/{id}", admin);
         Assert.Contains("1 change waiting", mine);
@@ -213,7 +221,7 @@ public sealed partial class DnsPageTests
         var (kit, admin, id) = await StartAsync();
         await using var _ = kit;
         await kit.ExecAsync("insert into routes (id, domain_id, label, kind, upstream_host, upstream_port) values (gen_random_uuid(), $1, 'app', 'proxy', 'upstream', 8080)", id);
-        var part = await Part(kit, $"/domains/{id}/dns/records", admin);
+        var part = await Part(kit, $"/domains/{id}/dns/records?refresh=1", admin);
         Assert.Contains("Route", part);                                                         // the row says what hangs on it
         var edit = await kit.PageAsync($"/domains/{id}/dns/records/2/edit", admin);
         Assert.Contains("name=\"ack\"", edit);
@@ -240,7 +248,7 @@ public sealed partial class DnsPageTests
         var (kit, admin, id) = await StartAsync();
         await using var _ = kit;
         var tab = $"/domains/{id}/dns";
-        await Part(kit, tab + "/records", admin);
+        await Part(kit, tab + "/records?refresh=1", admin);
         await kit.SendAsync($"{tab}/new", admin, ("type", "TXT"), ("name", "note"), ("destination", "hello"));
         var preview = await PagesKit.Text(await kit.SendAsync($"{tab}/review", admin));
         await kit.SendAsync($"{tab}/review", admin, ("do", "apply"), ("expect", Expect().Match(preview).Groups[1].Value));
@@ -281,7 +289,7 @@ public sealed partial class DnsPageTests
         var (kit, admin, id) = await StartAsync();
         await using var _ = kit;
         var tab = $"/domains/{id}/dns";
-        await Part(kit, tab + "/records", admin);
+        await Part(kit, tab + "/records?refresh=1", admin);
         await kit.SendAsync($"{tab}/new", admin, ("type", "A"), ("name", "blog"), ("destination", "203.0.113.30"));
         var preview = await PagesKit.Text(await kit.SendAsync($"{tab}/review", admin));
         kit.Dns.FailReads = true;                                                               // the write goes through, the read-back fails: it is not known what the provider holds
@@ -323,12 +331,12 @@ public sealed partial class DnsPageTests
         var (kit, admin, id) = await StartAsync();
         await using var _ = kit;
         var tab = $"/domains/{id}/dns";
-        await Part(kit, tab + "/records", admin);
+        await Part(kit, tab + "/records?refresh=1", admin);
         await kit.SendAsync($"{tab}/records/2/delete", admin);
         var preview = await PagesKit.Text(await kit.SendAsync($"{tab}/review", admin));
         await kit.SendAsync($"{tab}/review", admin, ("do", "apply"), ("expect", Expect().Match(preview).Groups[1].Value));
         var change = await kit.ScalarAsync<Guid>("select id from dns_changes order by id desc limit 1");
-        var part = await Part(kit, tab + "/records", admin);
+        var part = await Part(kit, tab + "/records?refresh=1", admin);
         Assert.Contains("deleted", part);                                                      // a deleted record says so beside its name
         Assert.Contains($"href=\"{tab}/undo/{change}\"", part);
         await kit.ExecAsync("update dns_changes set at = now() - interval '25 hours'");

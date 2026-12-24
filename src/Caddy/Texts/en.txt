@@ -714,6 +714,7 @@ ddns.save_confirm = Save the job
 dn.search = Search records
 dn.refresh = Read again
 dn.read_at = read
+dn.not_read = The records have not been read from the provider yet.
 dn.gone = deleted
 dn.retry = Try again
 dn.name.ph2 = empty = the domain itself

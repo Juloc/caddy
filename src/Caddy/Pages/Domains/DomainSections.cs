@@ -123,7 +123,7 @@ internal static class DomainCertsSection
         new PageSection("certs", "dm.part.certs", new LinkButton("/certificates?domain=" + Uri.EscapeDataString(head.Domain.Name), "dp.certs.open", ButtonKind.Tonal) { IconName = Ic.Lock });
 }
 
-/// <summary>The DNS records of a domain as a section of its page. The section itself is fast and holds no call to the provider: the search, the changes that wait and, in its place at a fixed height, the records, which are a part (DnsRecordsPart) because reading them is a login at the provider. Without script the place is a link to the part. A domain without a provider, or one that lives in the zone of another domain, says so and leads to what to do.</summary>
+/// <summary>The DNS records of a domain as a section of its page. The section holds the search, the changes that wait and the records, which are a part (DnsRecordsPart) written with the page: the last list that was read, never a call to the provider unless "Read again" asked for it. A domain without a provider, or one that lives in the zone of another domain, says so and leads to what to do.</summary>
 internal static class DomainDnsSection
 {
     public static IComponent Build(DnsTab tab, bool canWrite, bool canEdit, FormState form, string query, string after, bool refresh)

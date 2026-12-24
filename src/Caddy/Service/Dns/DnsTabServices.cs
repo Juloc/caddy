@@ -352,8 +352,8 @@ public sealed record DnsListed(RecordsResult Zone, DateTimeOffset At);
 public sealed record DnsListIn(Guid Id, bool? Refresh);
 
 /// <summary>
-/// The records of a domain for the part of the DNS tab: read at the provider (a login: slow), or the list of the last minute. The whole list stays in the process; the part cuts a page out of it. Execute: it must not hold a connection while the provider answers, and
-/// it is only ever asked by a part (never by a page's own GET).
+/// The records of a domain, read at the provider (a login: slow), or the list of the last minute. The whole list stays in the process; the part cuts a page out of it. Execute: it must not hold a connection while the provider answers.
+/// A page asks it only for "Read again"; loading a page takes <see cref="ReadDnsHeld"/>.
 /// </summary>
 [Tool]
 public sealed class ReadDnsListed(DnsService dns) : Service<DnsListIn, DnsListed>
@@ -365,6 +365,18 @@ public sealed class ReadDnsListed(DnsService dns) : Service<DnsListIn, DnsListed
         var got = await dns.RecordsCachedAsync(c.In.Id, c.In.Refresh == true, c.Ct);
         return got.Ok ? new DnsListed(got.Value.Result, got.Value.At) : got.Error!;
     }
+}
+
+public sealed record DnsHeld(DnsListed? List);
+
+/// <summary>The last list of a domain as it is held in memory, however old, or none: what the domain page shows while it loads. Never calls the provider.</summary>
+[NoTool("covered by read_dns_listed")]
+public sealed class ReadDnsHeld(DnsService dns) : Service<ById, DnsHeld>
+{
+    public override ServiceInfo Info => new(Op.Read, "dns.read", Area.Admin);
+
+    protected override async ValueTask<Result<DnsHeld>> Run(Call<ById> c) =>
+        new DnsHeld(await dns.HeldAsync(c.In.Id, c.Ct) is { } held ? new DnsListed(held.Result, held.At) : null);
 }
 
 /// <summary>One record of the last list (at most five minutes old) and the time to live of the zone: what the page that edits or deletes a record starts from. In memory only: no connection, no call to the provider.</summary>

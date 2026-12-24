@@ -74,6 +74,7 @@ public sealed partial class DomainPageBudgetTests
         Assert.Contains("j10.d001.example.com", whole); Assert.Contains("r1", whole); Assert.Contains("/certificates?domain=d001.example.com", whole);
         await Ask("/certificates?domain=d001.example.com");
         await Ask($"/domains/{d1}/dns/history", contains: "h1 ");
+        await Ask($"/domains/{d1}/dns/records?refresh=1", part: true, contains: "h0001.d001.example.com");   // "Read again": the one look at the provider
         await Ask($"/domains/{d1}/dns/records", part: true, contains: "h0001.d001.example.com");
         Assert.Equal(1, kit.Dns.Lists);
         await Ask($"/domains/{d1}/dns/records?after=" + Uri.EscapeDataString(DnsRows.CursorOf(new RecordView("r50", "h0050", "h0050.d001.example.com", "A", null, "x", true, false, false))), part: true, contains: "h0051.");

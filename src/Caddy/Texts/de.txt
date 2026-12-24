@@ -714,6 +714,7 @@ ddns.save_confirm = Auftrag speichern
 dn.search = Einträge suchen
 dn.refresh = Neu lesen
 dn.read_at = gelesen
+dn.not_read = Die Einträge wurden noch nicht beim Anbieter gelesen.
 dn.gone = gelöscht
 dn.retry = Noch einmal versuchen
 dn.name.ph2 = leer = die Domain selbst
