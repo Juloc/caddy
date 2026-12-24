@@ -67,6 +67,12 @@ public sealed class TextCatalog(IReadOnlyDictionary<string, TextSet> sets)
 public static class PageHost
 {
     /// <summary>
+    /// The files of the look that the base makes at start instead of shipping them: <c>swatches.css</c> (the classes of the colour swatches) and <c>zone-flags.css</c> (the flags of the time zones), by the name
+    /// a page asks for with <c>h.Use</c>. <see cref="AddUi(IServiceCollection, Assembly[])"/> serves them by itself; a host that serves the look without it (a preview of drafts) takes them from here.
+    /// </summary>
+    public static IReadOnlyDictionary<string, byte[]> MadeFiles() => new Dictionary<string, byte[]> { [AccentPresets.SwatchFile] = AccentPresets.SwatchCss(), [Flag.ZoneFile] = Flag.ZoneCss() };
+
+    /// <summary>
     /// Registers what pages need: the texts and the files of the base and of the app (read and compressed once, now), and the compression of
     /// pages (Brotli at the fastest level, else gzip). Services come from <c>AddServices</c> of Base.Service.
     /// </summary>
@@ -78,7 +84,7 @@ public static class PageHost
         Assembly[] all = [typeof(Page).Assembly, .. appAssemblies];
         services.AddSingleton(new TextCatalog(Texts.Load(languages, all)));
         services.AddSingleton<InlineParts>();
-        services.AddSingleton(new Assets(all, new Dictionary<string, byte[]> { [AccentPresets.SwatchFile] = AccentPresets.SwatchCss(), [Flag.ZoneFile] = Flag.ZoneCss() }));
+        services.AddSingleton(new Assets(all, MadeFiles()));
         services.AddSingleton(sp => new ErrorPages(sp.GetRequiredService<TextCatalog>(), sp.GetRequiredService<Assets>(), sp.GetService<ShellInfo>(), sp.GetService<AppId>()));
         services.AddResponseCompression(o =>
         {

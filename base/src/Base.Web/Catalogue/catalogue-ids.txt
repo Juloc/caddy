@@ -113,6 +113,7 @@ form-dialog
 form-keys
 form-with-fields
 forms-of-an-area
+forms-of-the-chart-of-parts
 forms-of-the-choice-chips
 forms-of-the-columns
 forms-of-the-copy-text
@@ -149,6 +150,7 @@ job-panel
 job-with-steps
 keyboard-shortcuts
 language-flags
+large-amount
 learning-card
 line-editor
 list-and-entry-side-by-side
@@ -188,6 +190,7 @@ meter-with-a-threshold-mark
 money
 monotext
 month-grid
+month-with-bars-and-times
 more-link
 move-and-new-in-a-time-grid
 notices-and-badges

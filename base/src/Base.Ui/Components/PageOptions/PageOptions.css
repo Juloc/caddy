@@ -15,7 +15,7 @@
 }
 @media (max-width: 899px) {
   .page-head.with-tabs > .page-tabs { flex: 1 1 100%; }
-  .page-tabs > .capsule.swipe { width: 100%; padding-inline-end: 3px; --fade-r: 0px; }
+  .page-tabs > .capsule.swipe { width: 100%; }
   .page-tabs > .capsule > .capsule-item { flex: 1 1 0; }
   /* one line after another, 10 px apart, from 10 px under the bar; the search of the bar (FilterBar.Strip) opens above the tabs */
   .shell.head-tabs > .shell-body > .shell-main { display: flex; flex-direction: column; gap: 10px; padding-top: 10px; }

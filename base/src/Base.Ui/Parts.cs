@@ -480,6 +480,7 @@ public sealed class ActionBar(string? textKey, string? iconName, params ICompone
         switch (a)
         {
             case Button b: b.WriteSlot(ref h, b.IconOnly, "lg", slot, as_: b.Kind is ButtonKind.Quiet or ButtonKind.Outline or ButtonKind.Neutral ? ButtonKind.Tonal : null); break;
+            case JobKey j: j.WriteBar(ref h, null, j.Kind, "lg"); break;
             case LinkButton l: l.WriteSlot(ref h, l.IconOnly, "lg", slot, as_: l.Kind is ButtonKind.Quiet or ButtonKind.Outline or ButtonKind.Neutral ? ButtonKind.Tonal : null); break;
             default: a.Write(ref h); break;
         }
@@ -620,7 +621,7 @@ public sealed class LinkButton(string href, string labelKey, ButtonKind kind) : 
         if (OffKey is { } why)
         {
             h.Open(Tag.Button);
-            if (menu) ButtonLook.MenuClasses(ref h, kind); else { ButtonLook.Classes(ref h, as_ ?? kind, iconOnly, Wide); if (!Wide) ButtonLook.SizeClass(ref h, Size); if (Mini) h.Class("sm"u8); if (PhoneRound) h.Class("phone-round"u8); }
+            if (menu) ButtonLook.MenuClasses(ref h, kind); else { ButtonLook.Classes(ref h, as_ ?? kind, iconOnly, Wide); if (!Wide) ButtonLook.SizeClass(ref h, Size); if (Mini) h.Class("sm"u8); if (PhoneRound) { h.Class("phone-round"u8); h.Use("c/RowKeys.css"); } }
             if (extra is not null) h.Class(extra);
             h.Set(Attr.Type, "button"); h.Flag(Attr.Disabled); h.AttrT(Attr.Title, why);
             if (menu) ButtonLook.MenuInside(ref h, labelKey, IconName, Words); else ButtonLook.Inside(ref h, labelKey, IconName, iconOnly, Words, slot);
@@ -628,7 +629,7 @@ public sealed class LinkButton(string href, string labelKey, ButtonKind kind) : 
             return;
         }
         h.Open(Tag.A); if (Id is not null) h.Set(Attr.Id, Id);
-        if (menu) { ButtonLook.MenuClasses(ref h, kind); if (extra is not null) h.Class(extra); } else { ButtonLook.Classes(ref h, as_ ?? kind, iconOnly, Wide); if (!Wide) ButtonLook.SizeClass(ref h, Size); if (extra is not null) h.Class(extra); if (Mini) h.Class("sm"u8); if (PhoneRound) h.Class("phone-round"u8); } if (NativeApp) h.SetHandBack(Attr.Href, href); else h.Set(Attr.Href, href); if (NewTab) h.NewTab();
+        if (menu) { ButtonLook.MenuClasses(ref h, kind); if (extra is not null) h.Class(extra); } else { ButtonLook.Classes(ref h, as_ ?? kind, iconOnly, Wide); if (!Wide) ButtonLook.SizeClass(ref h, Size); if (extra is not null) h.Class(extra); if (Mini) h.Class("sm"u8); if (PhoneRound) { h.Class("phone-round"u8); h.Use("c/RowKeys.css"); } } if (NativeApp) h.SetHandBack(Attr.Href, href); else h.Set(Attr.Href, href); if (NewTab) h.NewTab();
         if (OwnWindow)
         {
             if (NewTab || !href.StartsWith('/') || href.StartsWith("//", StringComparison.Ordinal) || href.StartsWith("/\\", StringComparison.Ordinal)) throw new ArgumentException("A window that keeps its opener is an address of this server (/path), and not a NewTab.", nameof(OwnWindow));
@@ -654,7 +655,7 @@ public sealed class LinkButton(string href, string labelKey, ButtonKind kind) : 
 /// </summary>
 public sealed class Pager(string? nextHref) : IComponent
 {
-    private static readonly Attr DataPart = Attr.UrlOf("data-part"), DataInto = Attr.Data("into"), DataWhole = Attr.Data("whole"), DataBack = Attr.Data("back");
+    private static readonly Attr DataPart = Attr.UrlOf("data-part"), DataInto = Attr.Data("into"), DataWhole = Attr.Data("whole"), DataBack = Attr.Data("back"), DataKeep = Attr.Data("keep");
 
     /// <summary>
     /// The pager of a list that knows its number of rows (<see cref="ListPlace.Of"/>): the rows go on as with <see cref="Endless"/> (or <see cref="Part"/>, asked with <c>page</c> and <c>size</c>), a jump opens <c>?page=n</c> and the rows before it come
@@ -673,7 +674,11 @@ public sealed class Pager(string? nextHref) : IComponent
     internal ListPlace? Place { get; private init; }
 
     /// <summary>What names the list for the way back to a row, when the address of the page does not (a list beside an entry).</summary>
-    internal string? Back { get; init; }
+    public string? Back { get; init; }
+
+    /// <summary>For the list of a <see cref="SplitView"/> whose entry stands beside it: the list also keeps its place after a press in the split view or in a window over it (choose, edit, save, delete), not only on the way back. Any other
+    /// way to the page (its bar's "Today", the menu) begins at the top as always. Give the list a name with <see cref="Back"/> when the chosen entry stands in the address.</summary>
+    public bool Keep { get; init; }
 
     /// <summary>The address of the part that answers the next rows; null is the plain link of the cursor.</summary>
     public string? Part { get; init; }
@@ -697,6 +702,7 @@ public sealed class Pager(string? nextHref) : IComponent
         {
             h.Use("c/ListBack.first.js"); h.Use("c/Pager.js"); h.Use("c/PagerFlow.css"); h.Open(Tag.BPager);
             if (Back is not null) h.Set(DataBack, Back);
+            if (Keep) h.Set(DataKeep, "");
             if (Into is not null) h.Set(DataInto, Into);
             if (Part is null) h.Set(DataWhole, Into ?? "table");
         }

@@ -872,6 +872,7 @@ internal static class ShellFrame
             h.Open(Tag.Span); h.Class("grow"u8); h.T("shell.ask_ai"); h.Close(Tag.Span);
             h.Close(Tag.A);
         }
+        acts?.WriteDelete(ref h);      // last of all (decision 1015)
         h.Close(Tag.Div);
     }
 

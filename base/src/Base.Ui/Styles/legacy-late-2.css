@@ -267,8 +267,11 @@ b-table .c-sel .t-check:checked::before { background: var(--accent); border-colo
 .side.inline { display: flex; flex-direction: column; position: static; width: 230px; height: auto; border-radius: var(--r-xl); background: var(--side-fill); box-shadow: var(--shadow-field); padding: 22px 14px; gap: 4px; }
 .side.inline .nav-foot { margin-top: auto; }
 .field > label:has(.rv) { display: flex; justify-content: space-between; }
-.row:hover { background: color-mix(in oklab, var(--accent-ink) 6%, transparent); }
-.row:hover .dot { transform: scale(1.05); }
+/* only a row that can be pressed answers to the pointer, and only where there is one to hover with (decision 1011) */
+@media (hover: hover) {
+  .row:where(a, button, label, summary, .link, [tabindex], :has(.ur-name)):hover { background: color-mix(in oklab, var(--accent-ink) 6%, transparent); }
+  .row:where(a, button, label, summary, .link, [tabindex], :has(.ur-name)):hover .dot { transform: scale(1.05); }
+}
 
 /* ---- what the reference inherits and the old rules above did not: the line height of the page (1.45), and the small fixes found by the comparison with it ---- */
 .kv, .bt, .block, .field-hint { line-height: 1.45; }
@@ -871,7 +874,7 @@ a.ftile:focus-visible { outline: none; box-shadow: var(--focus-soft); }
 .grid-title { margin: var(--s2) var(--s1) 0; font: 600 var(--text-s)/1.4 var(--font); color: var(--text-2); }
 /* tiles: a grid of soft tiles with a symbol in a tinted round ground (quick actions); a button or a link */
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: var(--s1); }
-.tl { display: grid; justify-items: center; align-content: start; gap: var(--s2); padding: var(--s3) var(--s1) var(--s2); border: 0; border-radius: var(--r-l); background: none; color: var(--text); font: 400 var(--text-xs)/1.3 var(--font); text-align: center; text-decoration: none; cursor: pointer; }
+.tl { display: grid; justify-items: center; align-content: start; gap: var(--s2); padding: var(--s3) 8px var(--s2); border: 0; border-radius: var(--r-l); background: none; color: var(--text); font: 400 var(--text-xs)/1.3 var(--font); text-align: center; text-decoration: none; cursor: pointer; }
 .tl > span:last-child { max-width: 100%; overflow-wrap: break-word; }     /* break-word, not anywhere: the minimum width of a tile is its longest word, so a narrow grid never cuts "Calendar" in two (decision 509) */
 .tl:hover, .tl:focus-visible { background: var(--surface-1); }
 .tl .ico { --i: 46px; }
