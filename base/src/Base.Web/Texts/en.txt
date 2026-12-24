@@ -1832,3 +1832,7 @@ catalog.sf.backups_sub = last and next run
 catalog.sf.activity = Activity
 catalog.sf.activity_sub = sign-ins and changes
 catalog.sf.repeat = Repeat on
+catalog.task.steps = Steps
+catalog.task.new_step = Add a step
+catalog.task.title = Title
+catalog.task.note = Note
