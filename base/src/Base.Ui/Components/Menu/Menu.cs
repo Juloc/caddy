@@ -7,6 +7,9 @@ public enum MenuKind { Link, Post, Separator, Heading, Submit }
 /// </summary>
 public readonly record struct MenuItem(MenuKind Kind, string? TextKey = null, string? Target = null, string? IconName = null, bool Danger = false, bool Current = false, string? Text = null, (string Name, string Value)[]? Fields = null, bool Dialog = false, bool Disabled = false, string? Needs = null, string? If = null, string? Unless = null, bool InRow = false, string? FormId = null, string? Name = null, string? Value = null, bool NewTab = false)
 {
+    /// <summary>A link only: the same as <see cref="LinkButton.InDesk"/> (decision 1049). Default false.</summary>
+    public bool InDesk { get; init; }
+
     /// <summary>The key of <see cref="PageKeys"/> that presses this entry's action, shown at its end on a computer (decision 950); not written where the person turned the keys off.</summary>
     public string? Key { get; init; }
 
@@ -61,6 +64,9 @@ public sealed class Menu(string labelKey, params MenuItem[] items) : IComponent
     /// <summary>The size or look of the button that opens the menu, as classes of the button (<c>tbl</c> in a row of a table, <c>dot chrome</c> on the desk); null: the normal size.</summary>
     public string? KeyClasses { get; internal set; }
 
+    /// <summary>A class for a box round each entry, by its place (null: none): <see cref="RowKeys"/> leaves out of its "⋯" what stands as a key at the row's width.</summary>
+    internal string?[]? LineClasses { get; init; }
+
     /// <summary>The entries, for a frame that shows them in another place (a page's toolbar on a phone: they move into the top bar's one "⋮").</summary>
     internal MenuItem[] Entries => items;
 
@@ -76,7 +82,14 @@ public sealed class Menu(string labelKey, params MenuItem[] items) : IComponent
         h.Close(Tag.Summary);
         h.Open(Tag.Div); h.Class("menu"u8);
         if (RowName is not null) { h.Open(Tag.Div); h.Class("menu-label"u8); h.Class("menu-row-name"u8); h.Text(RowName); h.Close(Tag.Div); }
-        Lines(ref h, items);
+        if (LineClasses is null) Lines(ref h, items);
+        else
+            for (var i = 0; i < items.Length; i++)
+            {
+                if (LineClasses[i] is { } at) { h.Open(Tag.Div); h.Class("rks-at"u8); h.Class(at); }
+                Lines(ref h, [items[i]]);
+                if (LineClasses[i] is not null) h.Close(Tag.Div);
+            }
         h.Close(Tag.Div);
         h.Close(Tag.Details);
         h.Close(Tag.BMenu);
@@ -122,7 +135,7 @@ public sealed class Menu(string labelKey, params MenuItem[] items) : IComponent
                 case MenuKind.Separator: h.Open(Tag.Div); h.Class("menu-sep"u8); h.Set(Attr.Role, "separator"); h.Close(Tag.Div); break;
                 case MenuKind.Heading: h.Open(Tag.Div); h.Class("menu-label"u8); h.T(it.TextKey!); h.Close(Tag.Div); break;
                 case MenuKind.Link:
-                    h.Open(Tag.A); Look(ref h, it); Row(ref h, it); if (it.Disabled) h.Set(Attr.AriaDisabled, "true"); else h.Set(Attr.Href, it.Target!); if (it.Dialog && !it.Disabled) { h.Use("c/DialogHost.js"); h.Flag(Attr.DataDialog); } if (it.Current) h.Set(Attr.AriaCurrent, "true"); if (it.NewTab && !it.Disabled) h.NewTab();
+                    h.Open(Tag.A); Look(ref h, it); Row(ref h, it); if (it.Disabled) h.Set(Attr.AriaDisabled, "true"); else h.Set(Attr.Href, it.Target!); if (it.Dialog && !it.Disabled) { h.Use("c/DialogHost.js"); h.Flag(Attr.DataDialog); } if (it.Current) h.Set(Attr.AriaCurrent, "true"); if (it.NewTab && !it.Disabled) h.NewTab(); if (it.InDesk && !it.Disabled) DeskLink.Mark(ref h);
                     Inside(ref h, it);
                     h.Close(Tag.A);
                     break;

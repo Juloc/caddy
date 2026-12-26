@@ -293,7 +293,7 @@ public static class Ic
     public const string Alert = "alert", Check = "check", CheckCircle = "check-circle", Clock = "clock", Down = "down", Edit = "edit", Eye = "eye", Globe = "globe", Info = "info",
         Inbox = "inbox", Left = "left", List = "list", Lock = "lock", Logout = "logout", Monitor = "monitor", Moon = "moon", More = "more", Plus = "plus", Refresh = "refresh",
         Right = "right", Search = "search", Sliders = "sliders", Sun = "sun", Trash = "trash", User = "user", X = "x", XCircle = "x-circle", Bookmark = "bookmark", Shield = "shield", ShieldUser = "shield-user", Help = "help", Phone = "phone", Laptop = "laptop", Key = "key", Copy = "copy", Bolt = "bolt", Activity = "activity",
-        Bot = "bot", Coin = "coin", Calendar = "calendar", Book = "book", Cpu = "cpu", Memory = "memory", Disk = "disk", Grid = "grid", Bell = "bell", External = "external", Star = "star", Folder = "folder", Minus = "minus", EyeOff = "eye-off", Pause = "pause", Scissors = "scissors", Sort = "sort", Sidebar = "sidebar",
+        Bot = "bot", Coin = "coin", Calendar = "calendar", Book = "book", Cpu = "cpu", Memory = "memory", Plug = "plug", Disk = "disk", Grid = "grid", Bell = "bell", External = "external", Star = "star", Folder = "folder", Minus = "minus", EyeOff = "eye-off", Pause = "pause", Scissors = "scissors", Sort = "sort", Sidebar = "sidebar",
         Image = "image", Video = "video", Music = "music", Archive = "archive", Share = "share", Spark = "spark", Link = "link", Reply = "reply", ReplyAll = "reply-all", Forward = "forward", Send = "send", Paperclip = "paperclip", Draft = "draft",
         Bang = "bang", CheckAll = "check-all", Keyboard = "keyboard", Terminal = "terminal", Volume = "volume", Clipboard = "clipboard", ZoomIn = "zoom-in", ZoomOut = "zoom-out", Gamepad = "gamepad", Headphones = "headphones", Manga = "manga", Novel = "novel", ArrowUp = "arrow-up", ArrowDown = "arrow-down", Filter = "filter", Menu = "menu", Subtitles = "subtitles", Up = "up", Download = "download";
 
@@ -308,6 +308,9 @@ public static class Ic
         TrendUp = "trend-up", Trophy = "trophy", Tv = "tv", Undo = "undo", Update = "update", UserPlus = "user-plus", Users = "users", VolumeOff = "volume-off", WifiOff = "wifi-off", Window =
         "window", Expand = "expand", Collapse = "collapse", Bug = "bug", Heart = "heart", HeartLine = "heart-line", StarLine = "star-line", BookmarkLine = "bookmark-line",
         Wifi = "wifi", PinOff = "pin-off", Restore = "restore", Square = "square", Restart = "restart", PaneRight = "pane-right", PaneBelow = "pane-below", PaneOff = "pane-off";
+
+    // two arrows against each other: change the width of a card (decision 1064)
+    public const string Arrows = "arrows";
 }
 
 /// <summary>

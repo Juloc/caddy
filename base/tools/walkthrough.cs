@@ -1008,7 +1008,7 @@ var skippedBehaviours = new List<string>();
         // an address nobody answers: the card of the 404, in the look of the others
         await WalkAsync("unknown-address", "/this-address-is-not-a-page", expect: 404, measure: false);
         walkedPages = pages.Where(p => p.StartsWith('/')).Distinct().ToList();
-        if (Environment.GetEnvironmentVariable("WALK_ONLY") is not { Length: > 0 } || Environment.GetEnvironmentVariable("WALK_BEHAVE") is { Length: > 0 }) { await BehaveAsync(); await BehaveFieldsAsync(); await BehaveAppTouchAsync(); await BehaveUnderAsync(); await BehaveFilterChipAsync(); await BehaveCalendarFormsAsync(); await BehaveDoorAsync(); await BehaveJobKeyAsync(); await BehaveRowAirAsync(); await BehaveTabsFitAsync(); await BehaveFilterBackAsync(); }
+        if (Environment.GetEnvironmentVariable("WALK_ONLY") is not { Length: > 0 } || Environment.GetEnvironmentVariable("WALK_BEHAVE") is { Length: > 0 }) { await BehaveAsync(); await BehaveFieldsAsync(); await BehaveAppTouchAsync(); await BehaveUnderAsync(); await BehaveFilterChipAsync(); await BehaveCalendarFormsAsync(); await BehaveDoorAsync(); await BehaveJobKeyAsync(); await BehaveRowAirAsync(); await BehaveTabsFitAsync(); await BehaveFilterBackAsync(); await BehaveBoardsAsync(); }
         if (!pageList.OwnBehaviours) behaviourNote = "The behaviours of the start app's own pages (rows, the head over a long list, a filter bar) are not run: they belong to the base repository; an app that has such pages says so with @behaviours in scripts/walkthrough-pages.txt.";
         return null;
 
@@ -1163,6 +1163,40 @@ var skippedBehaviours = new List<string>();
     }
 
     // tabs on a phone (the catalogue's capsule and tab bar, filled with two, three and nine tabs): tabs that fit share the whole bar and nothing is pale; with more tabs than fit only the side where something is left is soft
+    // a page with a board of cards (decision 1073): at every width from the phone to the owner's screen no text covers another, leaves its card or box, lies under a key or is cut unsaid; looked at and arranged, both devices
+    async Task BehaveBoardsAsync()
+    {
+        var measure = File.ReadAllText(Path.Combine(Path.GetDirectoryName(SourceFile())!, "overlap.js"));
+        await SetView(1440, 900);
+        var boards = new List<string>();
+        await OpenCatalogWith(".wb-board");
+        if (await Eval("!!document.querySelector('.wb-board')") == "true") boards.Add(await Eval("location.pathname + location.search"));
+        foreach (var path in walkedPages)
+        {
+            await Open(address + path);
+            if (await Eval("!!document.querySelector('.wb-board')") == "true" && !boards.Contains(path)) boards.Add(path);
+        }
+        foreach (var board in boards)
+            await Behave($"the board of {board}: no text covers another, leaves its card or lies under a key at any width (MOBILE-02)", async expect =>
+            {
+                var and = board + (board.Contains('?') ? "&" : "?") + "edit=1";
+                foreach (var width in new[] { 375, 600, 760, 900, 1040, 1180, 1300, 1440, 2560 })
+                {
+                    await SetView(width, width == 375 ? 812 : width == 2560 ? 1440 : 900);
+                    foreach (var path in new[] { board, and, and + "&device=phone" })
+                    {
+                        await Open(address + path);
+                        var found = JsonNode.Parse(await Eval("JSON.stringify(" + measure + ")"))!.AsArray();
+                        // a page of the catalogue shows many other parts: of it only the cards count
+                        var lines = found.Select(x => (string)x!).Where(x => !path.StartsWith("/base/catalog", StringComparison.Ordinal) || x.StartsWith("card ", StringComparison.Ordinal)).ToList();
+                        expect(lines.Count == 0, $"at {width} px, {path}: {string.Join("; ", lines.Take(4))} ({lines.Count} found)");
+                    }
+                }
+            });
+    }
+
+    static string SourceFile([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;
+
     async Task BehaveTabsFitAsync()
     {
         await BehaveOwn("tabs that fit fill their bar with no soft edge, and only a side with something left is soft, tabs look (375 and 390 px)", async expect =>
@@ -1330,18 +1364,19 @@ var skippedBehaviours = new List<string>();
                     expect(await Eval("window.__mark === 1") == "true", $"{width}: the page was loaded again");
                 }
             });
-            await Behave("job key: a fault stands under the key, try again starts it anew, nothing moves", async expect =>
+            await Behave("job key: a fault takes its own line under the key, covers no other key, and try again starts it anew", async expect =>
             {
                 foreach (var width in new[] { 375, 1440 })
                 {
                     await Fresh(width);
                     await Eval("window.__mark = 1");
-                    var before = await Eval(Places);
                     await Press("c");
                     expect(await Until(State("c") + " === 'failed'", 8000), $"{width}: the job did not fail");
                     expect(await Eval($"{Key("c")}.querySelector('.jk-say').textContent.length > 0 && {Key("c")}.querySelector('.jk-say').getBoundingClientRect().height > 10") == "true", $"{width}: the sentence of the fault is not seen");
                     expect(await Eval($"(() => {{ const s = {Key("c")}.querySelector('.jk-say').getBoundingClientRect(); return s.left >= 0 && s.right <= innerWidth; }})()") == "true", $"{width}: the sentence of the fault reaches out of the window");
-                    expect(await Eval(Places) == before, $"{width}: the fault moved something");
+                    // decision 1038: the sentence takes a line of its own, so what follows moves down by it; what must hold is that it lies on no other key
+                    var others = await Q($"(() => {{ const s = {Key("c")}.querySelector('.jk-say').getBoundingClientRect(); return [...document.querySelectorAll('b-jobkey .jk-key, .btn')].filter((e) => !{Key("c")}.contains(e)).filter((e) => {{ const b = e.getBoundingClientRect(); return b.width && b.left < s.right && b.right > s.left && b.top < s.bottom && b.bottom > s.top; }}).length; }})()");
+                    expect((int)others! == 0, $"{width}: the sentence of the fault covers {others} other keys");
                     await Shot($"jobkey-{width}-failed");
                     await Press("c");
                     expect(await Until(State("c") + " === 'done'", 12000), $"{width}: try again did not end as done: " + await Eval(State("c")));
@@ -3021,9 +3056,13 @@ await BehaveOwn("the bar's button sends the chosen rows to the confirmation, a d
             }
             await Eval($"(() => {{ const a = document.querySelector('{next}'); a.click(); a.click(); a.click(); return 1; }})()");       // from slide 3: 4, 1, 2
             expect(await Until($"{shown} === 1 && {dot} === 1"), "three fast clicks did not land three slides on");
+            expect(await Eval("scrollY === 0 && location.hash === ''") == "true", "the page or its address moved with the arrows");
+            // Click first centres what it clicks, which may scroll the page by itself (the dots stand under the middle of this window): the dot must not move the page on from there
+            await Center(".hero-dot", 3);
+            var scrolled = await Eval("scrollY");
             await Click(".hero-dot", 3);
             expect(await Until($"{shown} === 3 && {dot} === 3"), "the last dot did not lead to the last slide");
-            expect(await Eval("scrollY === 0 && location.hash === ''") == "true", "the page or its address moved with the hero");
+            expect(await Eval($"scrollY === {scrolled} && location.hash === ''") == "true", "the page or its address moved with the hero");
             await Task.Delay(1500);
             expect(await Eval($"{shown} === 3 && {dot} === 3") == "true", "the hero did not stay on the slide it had come to");
             // a finger: from the last slide on to the first, and back again
@@ -3765,7 +3804,7 @@ await BehaveOwn("the bar's button sends the chosen rows to the confirmation, a d
 
         var failed = 0;
         foreach (var flow in flows)
-            foreach (var (width, height) in new[] { (375, 812), (1440, 900) })
+            foreach (var (width, height) in FlowSizes())
             {
                 await cdp.Send("Emulation.setDeviceMetricsOverride", new JsonObject { ["width"] = width, ["height"] = height, ["deviceScaleFactor"] = 1, ["mobile"] = false });
                 await cdp.Send("Page.navigate", new JsonObject { ["url"] = "about:blank" });
@@ -3788,8 +3827,16 @@ await BehaveOwn("the bar's button sends the chosen rows to the confirmation, a d
                     File.AppendAllText(Path.Combine(output, "failures.txt"), line + " | " + picture + "\n");
                 }
             }
-        Console.WriteLine(failed == 0 ? $"flows: green ({flows.Count} flow(s) at 375 and 1440 px)" : $"flows: red ({failed} failed; screenshots and failures.txt in {output})");
+        Console.WriteLine(failed == 0 ? $"flows: green ({flows.Count} flow(s) at {string.Join(", ", FlowSizes().Select(s => s.Width))} px)" : $"flows: red ({failed} failed; screenshots and failures.txt in {output})");
         return failed == 0 ? 0 : 1;
+    }
+
+    // the window sizes of the flows: 375 and 1440, or WIDTHS="600x900 760x900" (to look at one thing at other widths)
+    (int Width, int Height)[] FlowSizes()
+    {
+        var sizes = (Environment.GetEnvironmentVariable("WIDTHS") ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(s => s.Split('x'))
+            .Where(s => s.Length == 2 && int.TryParse(s[0], out _) && int.TryParse(s[1], out _)).Select(s => (int.Parse(s[0]), int.Parse(s[1]))).ToArray();
+        return sizes.Length > 0 ? sizes : [(375, 812), (1440, 900)];
     }
 
     // a real click on the marked element of the flow's document (the mouse goes to where it is on the screen, a frame's own offset added)
