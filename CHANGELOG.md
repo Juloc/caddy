@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased (1.0.0)
 
+- The newest shared base (2.0.1-dev.135): one look with the other apps, back leads where you came from, and a refused permission says why.
 The first full release. What is new since 0.5.0, in plain words:
 
 - **A new start page.** One line under the heading says how things are: green when all is well, amber when something waits or runs out, red when something is wrong, with the one button that helps. Under it stands a list of what needs you, and only when something does.
