@@ -89,7 +89,8 @@ public class RoutePageTests
         // the search is a form that asks and the filters are links: the choice lives in the address
         Assert.Contains("method=\"get\" action=\"/routes\"", html);
         Assert.Contains("href=\"/routes?f=login\"", html);
-        Assert.DoesNotContain("<script", html.Replace("<script type=\"module\"", ""), StringComparison.Ordinal);
+        Assert.DoesNotContain("<script", System.Text.RegularExpressions.Regex.Replace(html,   // nothing is written into the page: only linked modules, and the base's "*.first.js" files that must run before the first paint
+            "<script type=\"module\" src=\"[^\"]+\"></script>|<script src=\"/a/[^\"]+\\.first\\.js\"></script>", ""), StringComparison.Ordinal);
         Assert.Contains("href=\"/apply\"", html);                                                          // what waits for an apply is in the page, with the way to review it
         Assert.Contains("Review", html);
     }

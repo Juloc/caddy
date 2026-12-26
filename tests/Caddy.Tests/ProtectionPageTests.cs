@@ -121,7 +121,8 @@ public class ProtectionPageTests
         // the addresses the limiter itself refuses now: the running escalation is listed, the one that ended is not
         Assert.Contains("203.0.113.6", html); Assert.DoesNotContain("203.0.113.7</span>", html.Replace("203.0.113.7</span></li>", "x"));
         Assert.Contains("href=\"/protection/reload\"", html);
-        Assert.DoesNotContain("<script", html.Replace("<script type=\"module\"", ""), StringComparison.Ordinal);
+        Assert.DoesNotContain("<script", System.Text.RegularExpressions.Regex.Replace(html,   // nothing is written into the page: only linked modules, and the base's "*.first.js" files that must run before the first paint
+            "<script type=\"module\" src=\"[^\"]+\"></script>|<script src=\"/a/[^\"]+\\.first\\.js\"></script>", ""), StringComparison.Ordinal);
 
         // a longer span counts the older events too; an unknown span is today
         var week = Flat((await kit.VisitAsync("/protection?span=30d", admin)).Html);
