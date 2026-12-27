@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased (1.0.0)
 
+- The app keeps its bar of places inside JulOS on a phone; wide windows on a computer.
 - The newest shared base (2.0.1-dev.135): one look with the other apps, back leads where you came from, and a refused permission says why.
 The first full release. What is new since 0.5.0, in plain words:
 
