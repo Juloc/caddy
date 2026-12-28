@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased (1.0.0)
 
+- The statistics page: one row of choices, one chart with its numbers in it, hosts beside pages, slowest, visitors and refused
 - The statistics page is new: one row of choices (period, host, two switches), one card with the chart and its numbers, then the hosts beside pages, slowest requests, visitors and refused; on a phone the choices are behind the filter key
 - The routes page: the name of a route has its room at every window width
 - The routes page: one calm line per route with its target, whether it answers, who reaches it and its requests; on a phone two lines
