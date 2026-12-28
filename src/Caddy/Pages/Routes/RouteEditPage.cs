@@ -26,6 +26,8 @@ public sealed class RouteEditPage(ReadRouteForm read, ReadRouteFacts factsRead, 
         _twins = result.Value.OpenTwins ?? [];
         var facts = await c.Run(factsRead, new ById(_route.Route.Id));
         if (facts.Ok) _facts = RouteFactsView.NodeOf(facts.Value);
+        // "Statistics" of a row's menu (the list): the menu knows the route's id, the statistics ask for the host
+        if (c.Query("stats") == "1" && _facts is { } node && !node.Host.Contains('*')) c.Redirect(RoutesPage.StatsOf(node.Host));
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)

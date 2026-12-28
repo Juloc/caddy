@@ -7,8 +7,9 @@ namespace Caddy;
 
 // The inputs and answers of the services of the routes and of the apply (Service/RouteServices.cs, Service/ApplyServices.cs): plain records, as the pages send and read them.
 
-/// <summary>What the list of routes is asked: a search in the host and path, a filter (<c>wait</c>, <c>login</c>, <c>apps</c>, <c>off</c>, <c>down</c>; empty = all) and the place after which the page continues.</summary>
-public sealed record RouteListQuery(string? Q = null, string? Filter = null, string? After = null);
+/// <summary>What the list of routes is asked: a search in the host and path, filters (<c>wait</c>, <c>login</c>, <c>apps</c>, <c>home</c>, <c>off</c>, <c>down</c>, several with commas; a route that fits one of them is listed; empty = all),
+/// the place after which the page continues and the domains to show (names with commas; empty = all).</summary>
+public sealed record RouteListQuery(string? Q = null, string? Filter = null, string? After = null, string? Domains = null);
 
 /// <summary>A domain as the list of routes shows it: the name, whether it is switched on, and how many routes it has in all (not only on this page).</summary>
 public sealed record RouteDomain(Guid Id, string Name, bool Enabled, int Routes);
@@ -20,7 +21,7 @@ public sealed record RouteDomain(Guid Id, string Name, bool Enabled, int Routes)
 public sealed record RouteListRow(RouteDomain Domain, RouteData? Route, string? MadeByLabel, bool Pending, int? CertDays, TargetStatus? Target = null);
 
 /// <summary>One page of the list of routes with what the bar above it needs: how many routes apps made (the filter says it), whether any route or domain exists (the empty state), and the days before a certificate counts as running out.</summary>
-public sealed record RouteList(IReadOnlyList<RouteListRow> Rows, string? Next, int FromApps, bool AnyRoute, bool AnyDomain, int WarnDays, int HomeOnly = 0, int Down = 0);
+public sealed record RouteList(IReadOnlyList<RouteListRow> Rows, string? Next, int FromApps, bool AnyRoute, bool AnyDomain, int WarnDays, int HomeOnly = 0, int Down = 0, IReadOnlyList<string>? Domains = null);
 
 /// <summary>What the form of a route needs: the route (null for a new one) and the domains to choose from.</summary>
 public sealed record RouteFormQuery(Guid? Id = null);

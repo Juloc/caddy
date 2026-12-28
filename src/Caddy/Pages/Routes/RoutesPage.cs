@@ -1,6 +1,8 @@
 using Base.Core;
+using Base.Service;
 using Base.Ui;
 using Caddy.Proxy;
+using Caddy.Statistics;
 using Caddy.Services;
 using RouteData = Caddy.Proxy.RouteData;
 
@@ -19,6 +21,13 @@ internal sealed class RouteNode(string kind, RouteDomain domain, string label, R
     public bool Pending { get; } = pending;
     public int? CertDays { get; } = certDays;
 
+    /// <summary>The requests of the last 24 hours and the server errors among them (a host row only; null when the statistics are not read).</summary>
+    public HostCount? Requests { get; set; }
+    public long MostRequests { get; set; }
+
+    /// <summary>The days the certificate of a host still holds, whether they are few or not (the column; <see cref="CertDays"/> is the mark under the name).</summary>
+    public int? Days { get; init; }
+
     public string Host => Label.Length == 0 ? Domain.Name : Label + "." + Domain.Name;
 
     /// <summary>The rows under this one: the paths of the host, and the hosts below it (<c>nas.os</c> under <c>os</c>). Null when there are none.</summary>
@@ -34,40 +43,51 @@ internal sealed class RouteNode(string kind, RouteDomain domain, string label, R
 }
 
 /// <summary>
-/// The routes (an explorer table). A folding block for every domain with its head (the name, its number of routes, an add button, a menu and the switch of the domain) and the routes under it as a tree: the domain's own host, its paths, its subdomains
-/// and theirs; each route row has its switch, and a route that is off is grey. The search and the filter are a form that asks (they live in the address), the choice of rows for the bulk actions is the table's form, and everything works without script.
-/// One trip to the database; twenty-five rows to a page by cursor, so a page stays small whatever the number of routes is: a domain with many routes goes on on the next page under its head again.
+/// The routes (an explorer table). A folding block for every domain with its head (the name, its number of routes, a menu and the switch of the domain) and the routes under it as a tree: the domain's own host, its paths, its subdomains
+/// and theirs. A row is pressed to edit the route; it shows the target, whether it answers, who reaches it, the requests of the last 24 hours, the way to its statistics and its switch; a wide window has more columns (errors, certificate, type).
+/// The switch to the history, the search and the filters are one bar (the choice lives in the address), and everything works without script. Twenty-five rows to a page by cursor, so a page stays small whatever the number of routes is:
+/// a domain with many routes goes on on the next page under its head again.
 /// </summary>
 [Page("/routes", "proxy.read")]
-public sealed class RoutesPage(ReadRoutes read) : Page
+public sealed class RoutesPage(ReadRoutes read, ReadHostRequests requests) : Page
 {
     private RouteList _list = new([], null, 0, false, false, 21);
     private string _q = "", _here = "/routes";
-    private string? _filter, _after;
-    private bool _canWrite;
+    private string[] _chosen = [], _domains = [];
+    private string? _after;
+    private bool _canWrite, _stats;
     private List<TableGroup<RouteNode>> _groups = [];
-
-    // Three columns, so the name always has the room (measured with forty long hosts at 1280, 1440 and 375): who may reach the route, where it came from, a certificate that runs out and "waits for an apply" are said under the name, and only when there
-    // is something to say; a column that is empty in most rows takes the room of the one that matters.
-    private static readonly Column<RouteNode>[] Columns =
-    [
-        new("rt.col.host", static (ref Html h, RouteNode n) => Host(ref h, n)) { Link = static (ref Html h, RouteNode n) => EditLink(ref h, n), Wrap = true, KeepWide = true },
-        new("rt.col.health", static (ref Html h, RouteNode n) => Health.Write(ref h, n.Target, h.Context.Now)) { State = true, Wrap = true },
-        new("rt.col.target", static (ref Html h, RouteNode n) => Target(ref h, n)) { Width = ColumnWidth.Medium, OwnLine = true, Wrap = true },
-    ];
 
     public override async ValueTask Load(PageContext c)
     {
+        if (c.Query("view") == "history") { c.Redirect("/routes/history"); return; }   // the switch of the bar (ViewSwitch) asks the list's own address
         _canWrite = c.Allows("proxy.write");
+        _stats = c.Allows("stats.read");
         _q = (c.Query("q") ?? "").Trim();
         if (_q.Length > 100) _q = _q[..100];
-        _filter = c.Query("f") is "wait" or "login" or "apps" or "home" or "off" or "down" ? c.Query("f") : null;
+        _chosen = [.. c.QueryAll("f").Where(f => f is "wait" or "login" or "apps" or "home" or "off" or "down").Distinct()];
+        _domains = [.. c.QueryAll("d").Where(d => d.Length is > 0 and <= 253 && !d.Contains(',')).Distinct()];
         _after = c.Query("after");
         _here = c.Here;
-        var result = await c.Run(read, new RouteListQuery(_q, _filter, _after));
+        var result = await c.Run(read, new RouteListQuery(_q, string.Join(',', _chosen), _after, string.Join(',', _domains)));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _list = result.Value;
         _groups = Groups(_list, _canWrite, _here);
+        // one read for the whole page; a person who may not read the statistics gets no columns for them
+        if (_stats && await c.Run(requests, default(None)) is { Ok: true } counted)
+        {
+            var most = counted.Value.ByHost.Count == 0 ? 0 : counted.Value.ByHost.Values.Max(static x => x.Requests);
+            foreach (var g in _groups) Count(g.Rows, counted.Value.ByHost, most);
+        }
+    }
+
+    private static void Count(IEnumerable<RouteNode> level, IReadOnlyDictionary<string, HostCount> byHost, long most)
+    {
+        foreach (var n in level)
+        {
+            if (n.Kind == "host" && !n.Host.Contains('*')) { n.Requests = byHost.GetValueOrDefault(n.Host); n.MostRequests = most; }
+            if (n.Kids is { } kids) Count(kids, byHost, most);
+        }
     }
 
     /// <summary>The rows of the page, in the order the statement gave them (a domain after a domain, a host after its paths), as the blocks of the table with their trees.</summary>
@@ -103,7 +123,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
         {
             if (row.Route is not { } r) continue;
             var host = r.PathPrefix == "/";
-            var node = new RouteNode(host ? "host" : "path", domain, r.Label, r, row.MadeByLabel, row.Pending, RoutePending.MarkedDays(row.CertDays, warnDays), row.Target);   // a certificate is marked from the days the settings say
+            var node = new RouteNode(host ? "host" : "path", domain, r.Label, r, row.MadeByLabel, row.Pending, RoutePending.MarkedDays(row.CertDays, warnDays), row.Target) { Days = host ? row.CertDays : null };   // a certificate is marked from the days the settings say
             RouteNode? above = null;
             if (host)
             {
@@ -119,8 +139,10 @@ public sealed class RoutesPage(ReadRoutes read) : Page
 
     // ---------- the cells
 
-
     private static void EditLink(ref Html h, RouteNode n) => h.SetUrl(Attr.Href, "/routes/", n.Route!.Id);
+
+    /// <summary>The statistics of one host.</summary>
+    public static string StatsOf(string host) => "/statistics?host=" + Uri.EscapeDataString(host);
 
     /// <summary>The name of a route: what is new at its level is strong ("docs", "nas", a path), the rest of the host quiet behind it, so the subdomains read at a glance and the whole address still stands there.</summary>
     private static void Host(ref Html h, RouteNode n)
@@ -142,19 +164,85 @@ public sealed class RoutesPage(ReadRoutes read) : Page
         h.Close(Tag.Span);
     }
 
-    /// <summary>What is special about a route, quiet under its name; nothing for a route that is as most are (open, made by hand, applied, with a certificate that lasts).</summary>
+    /// <summary>Who reaches a route, in the words of its form: everyone, after a sign-in, only from the home network. A long one wraps beside its icon.</summary>
+    private static void Access(ref Html h, RouteNode n)
+    {
+        var r = n.Route!;
+        h.Open(Tag.Span); h.Class("line"u8);
+        Icon.WriteSmall(ref h, r.Protected ? Ic.Lock : r.HomeOnly ? "home" : Ic.Globe);
+        h.Open(Tag.Span);
+        if (r.Protected) h.T("rt.access.login"); else if (!r.HomeOnly) h.T("rt.access.open");
+        if (r.HomeOnly) { if (r.Protected) h.Text(" · "); h.T("rt.access.home"); }
+        h.Close(Tag.Span);
+        h.Close(Tag.Span);
+    }
+
+    /// <summary>The number with its word (a card has no column head) and a bar that compares it with the busiest host.</summary>
+    private static void Requests(ref Html h, RouteNode n)
+    {
+        if (n.Requests is not { } count) return;
+        h.Text(StatsViewBody.Number(h.Texts, count.Requests) + " " + h.Plain("rt.requests.unit"));
+        new Meter((double)count.Requests, Math.Max(1, n.MostRequests)) { Bare = true, LabelKey = "rt.col.requests" }.Write(ref h);
+    }
+
+    private static void Errors(ref Html h, RouteNode n)
+    {
+        if (n.Requests is not { Requests: > 0 } count) return;
+        h.Text(StatsViewBody.Share(h.Texts, count.Errors * 1.0 / count.Requests));
+    }
+
+    private static void Certificate(ref Html h, RouteNode n)
+    {
+        if (n.Days is not { } days) return;
+        if (days < 0) h.T("rt.mark.expired"); else if (days < 1) h.T("rt.mark.less_day"); else h.Plural("cert.days_left", days);
+    }
+
+    private static void Kind(ref Html h, RouteNode n) => h.T("rt.type." + n.Route!.Kind);
+
+    private static void StatsButton(ref Html h, RouteNode n)
+    {
+        if (n.Kind != "host" || n.Host.Contains('*')) return;
+        new LinkButton(StatsOf(n.Host), "nav.stats", ButtonKind.Quiet) { IconName = Ic.Activity, IconOnly = true, Mini = true }.Write(ref h);
+    }
+
+    private static void EditButton(ref Html h, RouteNode n)
+    {
+        if (n.Route is { } r) new LinkButton("/routes/" + r.Id.ToString("D"), "rt.edit", ButtonKind.Quiet) { IconName = Ic.Edit, IconOnly = true, Mini = true }.Write(ref h);
+    }
+
+    /// <summary>The columns: host, target, reachability, access, requests, statistics (and on a wide window errors, certificate, type); edit stands in the column of the domain's menu, and the switch is the table's own last column.</summary>
+    private Column<RouteNode>[] Columns()
+    {
+        var list = new List<Column<RouteNode>>(10)
+        {
+            new("rt.col.host", static (ref Html h, RouteNode n) => Host(ref h, n)) { Link = static (ref Html h, RouteNode n) => EditLink(ref h, n), Wrap = true, Width = ColumnWidth.Wide },     // a fixed width: without it the name takes 44 % and the target nothing
+            new("rt.col.target", static (ref Html h, RouteNode n) => Target(ref h, n)) { OwnLine = true, Wrap = true },
+            new("rt.col.health", static (ref Html h, RouteNode n) => Health.Write(ref h, n.Target, h.Context.Now)) { Wrap = true },
+            new("rt.access", static (ref Html h, RouteNode n) => Access(ref h, n)) { Wrap = true, OwnLine = true },     // a line of its own on a card, so it is never cut
+        };
+        if (_stats)
+        {
+            list.Add(new("rt.col.requests", static (ref Html h, RouteNode n) => Requests(ref h, n)) { Width = ColumnWidth.Narrow, Wrap = true });
+            list.Add(new("rt.col.errors", static (ref Html h, RouteNode n) => Errors(ref h, n)) { From = ColumnFrom.Xl, Width = ColumnWidth.Small, End = true, PhoneHide = true });
+        }
+        list.Add(new("rt.note.cert", static (ref Html h, RouteNode n) => Certificate(ref h, n)) { From = ColumnFrom.Xl, Width = ColumnWidth.Narrow, PhoneHide = true });
+        list.Add(new("rt.type", static (ref Html h, RouteNode n) => Kind(ref h, n)) { From = ColumnFrom.Xl, Width = ColumnWidth.Narrow, PhoneHide = true });
+        if (_stats) list.Add(new("nav.stats", static (ref Html h, RouteNode n) => StatsButton(ref h, n)) { Width = ColumnWidth.Small, PhoneHide = true });
+        return [.. list];
+    }
+
+    /// <summary>What is special about a route, quiet under its name; nothing for a route that is as most are (made by hand, applied, with a certificate that lasts). Who reaches it has a column of its own.</summary>
     internal static void Notes(ref Html h, RouteNode n)
     {
         var r = n.Route!;
         var waits = n.Pending && r.Enabled;
         var runsOut = n.Kind == "host" && n.CertDays is not null;
-        if (!waits && !r.Protected && !r.HomeOnly && n.MadeBy is null && !runsOut) return;
+        if (!waits && n.MadeBy is null && !runsOut) return;
         h.Open(Tag.Div);
         new Muted(new Piece((ref Html w) =>
         {
             var any = false;
             if (waits) { Dot(ref w, ref any); w.T("rt.state.wait"); }
-            if (r.Protected || r.HomeOnly) { Dot(ref w, ref any); w.T(r.Protected ? "rt.protect.login" : "rt.protect.home"); }
             if (runsOut) { Dot(ref w, ref any); w.T("rt.note.cert"); w.Text(" "); Cert(ref w, n.CertDays!.Value); }
             if (n.MadeBy is { } app) { Dot(ref w, ref any); w.T("rt.note.app", "app", app); }
         })) { Inline = true }.Write(ref h);
@@ -206,52 +294,58 @@ public sealed class RoutesPage(ReadRoutes read) : Page
 
     // ---------- the page
 
-    private string Address(string? filter, string? after)
+    private string Address(string? after)
     {
         var parts = new List<string>(3);
         if (_q.Length > 0) parts.Add("q=" + Uri.EscapeDataString(_q));
-        if (filter is not null) parts.Add("f=" + filter);
+        foreach (var f in _chosen) parts.Add("f=" + f);
+        foreach (var d in _domains) parts.Add("d=" + Uri.EscapeDataString(d));
         if (after is not null) parts.Add("after=" + after);
         return parts.Count == 0 ? "/routes" : "/routes?" + string.Join('&', parts);
     }
 
     public override void Define(PageBody page)
     {
-        page.Title("nav.routes").WithoutHead();     // no heading: the marked place in the menu and the tab say it (the owner)
+        page.Title("nav.routes");     // the heading stands on a wide screen, with "New route" beside it (the owner, 22 Dec)
         if (_canWrite && _list.AnyDomain) page.Add(new ActionBar(null, null, new LinkButton("/routes/new", "route.new", ButtonKind.Primary) { IconName = Ic.Plus }));
-        page.Add(new Tabs("rt.tabs", new NavLink("/routes", "nav.routes", true), new NavLink("/routes/history", "rt.history")));
-        if (!_list.AnyDomain && _q.Length == 0 && _filter is null)
+        var filtered = _q.Length > 0 || _chosen.Length > 0 || _domains.Length > 0;
+        if (!_list.AnyDomain && !filtered)
         {
             page.Add(new EmptyState(Ic.Globe, "routes.empty.title", "routes.empty.no_domain", _canWrite ? DomainLinks.List : null, "domains.new"));
             return;
         }
-        // ONE bar above the table (UI-20): the search and the filters at the left, "Select" on a phone, and at the right end what waits for an apply with its review
-        List<Chip> chips = [new(Address(null, null), "route.filter.all", _filter is null), new(Address("wait", null), "rt.filter.wait", _filter == "wait"), new(Address("login", null), "rt.filter.login", _filter == "login", IconName: Ic.Lock)];
-        if (_list.FromApps > 0 || _filter == "apps") chips.Add(new(Address("apps", null), "rt.filter.apps", _filter == "apps", IconName: "grid"));
-        if (_list.HomeOnly > 0 || _filter == "home") chips.Add(new(Address("home", null), "rt.filter.home", _filter == "home", IconName: "home"));
-        if (_list.Down > 0 || _filter == "down") chips.Add(new(Address("down", null), "rt.filter.down", _filter == "down", IconName: Ic.Alert, Count: _list.Down));
-        chips.Add(new(Address("off", null), "route.filter.off", _filter == "off"));
-        var filtered = _q.Length > 0 || _filter is not null;
-        var head = new RoutesBar(filtered,
-            new Toolbar("rt.search", "/routes") { SearchValue = _q, SearchPlaceholderKey = "rt.search", Keep = _filter is null ? [] : [("f", _filter)] },
-            new Chips("route.filter", [.. chips]));
+        // a choice that would find nothing for want of such routes is not offered
+        List<Choice> shows = [new("wait", "rt.filter.wait"), new("login", "rt.filter.login")];
+        if (_list.FromApps > 0 || _chosen.Contains("apps")) shows.Add(new("apps", "rt.filter.apps"));
+        if (_list.HomeOnly > 0 || _chosen.Contains("home")) shows.Add(new("home", "rt.filter.home"));
+        if (_list.Down > 0 || _chosen.Contains("down")) shows.Add(new("down", "rt.filter.down"));
+        shows.Add(new("off", "route.filter.off"));
+        // ONE bar above the table (UI-20): search, domain, what to show and the switch to the history
+        var head = new FilterBar("rt.search", "/routes",
+            [FilterItem.Multi("d", "rt.filter.domain", [.. (_list.Domains ?? []).Select(d => new Choice(d, "", Text: d))], _domains), FilterItem.Multi("f", "route.filter", [.. shows], _chosen)])
+        {
+            SearchValue = _q, SearchPlaceholderKey = "rt.search",
+            Views = new ViewSwitch("view", "routes", new ViewChoice("routes", "nav.routes", "list"), new ViewChoice("history", "rt.history", Ic.Clock)),
+        };
         var here = _here;
-        page.Add(new Table<RouteNode>(new TableGroups<RouteNode>(_groups), Columns, "routes.none.title")
+        page.Add(new Table<RouteNode>(new TableGroups<RouteNode>(_groups), Columns(), "routes.none.title")
         {
             LabelKey = "nav.routes",
             Explorer = true,
             Children = static n => n.Kids,
-            Key = "routes-3",     // a new key with the new columns: widths a browser kept for the old ones would squeeze the name
+            Key = "routes-4",     // a new key with the new columns: widths a browser kept for the old ones would squeeze the name
             Head = head,
             Status = new TableStatus(RoutesPendingStatusPart.Place(), TextCh: 40),
-            Foot = new Pager(_list.Next is { } next ? Address(_filter, next) : null),
-            // a search or a filter that finds nothing keeps its bar and the head of the table; the table itself says "No matches" and leads back to all of them (RoutesBar)
+            Foot = new Pager(_list.Next is { } next ? Address(next) : null),
+            // a search or a filter that finds nothing keeps its bar and the head of the table; the table itself says "No matches" and leads back to all of them
             KeepHeadWhenEmpty = true,
-            // one "⋯" in every row (and a right click) holds edit and delete (UI-19)
-            RowMenu = _canWrite ? new TableMenu<RouteNode>(static n => n.Route!.Id,
-                MenuItem.Link("rt.edit", "/routes/" + TableMenu<RouteNode>.IdMark, Ic.Edit),
-                MenuItem.Separator(),
-                MenuItem.Post("common.delete", "/routes/" + TableMenu<RouteNode>.IdMark + "/delete", Ic.Trash, true, ("next", TableMenu<RouteNode>.HereMark))) : null,
+            // the edit key of a wide row stands in the column that holds the domain's menu; a card and a right click have the menu
+            Actions = _canWrite ? static (ref Html h, RouteNode n) => EditButton(ref h, n) : null,
+            RowMenu = _canWrite ? new TableMenu<RouteNode>(static n => n.Route!.Id, _stats
+                    ? [MenuItem.Link("rt.edit", "/routes/" + TableMenu<RouteNode>.IdMark, Ic.Edit), MenuItem.Link("nav.stats", "/routes/" + TableMenu<RouteNode>.IdMark + "?stats=1", Ic.Activity),
+                       MenuItem.Separator(), MenuItem.Post("common.delete", "/routes/" + TableMenu<RouteNode>.IdMark + "/delete", Ic.Trash, true, ("next", TableMenu<RouteNode>.HereMark))]
+                    : [MenuItem.Link("rt.edit", "/routes/" + TableMenu<RouteNode>.IdMark, Ic.Edit), MenuItem.Separator(), MenuItem.Post("common.delete", "/routes/" + TableMenu<RouteNode>.IdMark + "/delete", Ic.Trash, true, ("next", TableMenu<RouteNode>.HereMark))])
+                { PhoneOnly = true } : null,
             Active = _canWrite ? new TableActive<RouteNode>("rt.active", static n => n.Route?.Enabled ?? true, static n => n.Route?.Id ?? Guid.Empty, "/routes/", "/active", here) { Has = static n => n.Route is not null } : null,
             Selection = _canWrite ? new TableSelection<RouteNode>("/routes/bulk", "id", static (ref Html h, RouteNode n) => h.SetValue(Attr.Value, n.Route?.Id ?? Guid.Empty),
                 new BulkAction("rt.enable", "enable", Ic.Check), new BulkAction("rt.disable", "disable", "power"), new BulkAction("common.delete", "delete", Ic.Trash, ButtonKind.QuietDanger)) { Choosable = static n => n.Route is not null } : null,
@@ -259,14 +353,4 @@ public sealed class RoutesPage(ReadRoutes read) : Page
         if (!_list.AnyRoute && !filtered)
             page.Add(new EmptyState(Ic.Globe, "routes.empty.title", "routes.empty.text", _canWrite ? "/routes/new" : null, "route.new"));
     }
-}
-
-/// <summary>The bar of the routes table: the search and the filter chips, one after the other without a box of their own. It tells the table whether one of them is on and where the whole list is, so the table can offer "Reset filters".</summary>
-internal sealed class RoutesBar(bool filtered, IComponent first, IComponent second) : IComponent, IFilterHead
-{
-    public bool Filtered => filtered;
-
-    public string ResetHref => "/routes";
-
-    public void Write(ref Html h) { first.Write(ref h); second.Write(ref h); }
 }

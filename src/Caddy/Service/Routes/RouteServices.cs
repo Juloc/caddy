@@ -33,7 +33,7 @@ internal static class RouteRows
 
     /// <summary>
     /// The tree order of a domain: the domain's own host first (with its paths), then its subdomains by name ("*" last), each host followed by its paths. A domain without a route is one row of its own (the list without a search or a filter shows it).
-    /// The key of the order (<c>d_name, lk, s_label, pk, s_path, s_id</c>) is also the cursor. $1 search, $2 filter, $3 the ids that wait (for the filter), $4 to $9 the cursor, $10 the limit.
+    /// The key of the order (<c>d_name, lk, s_label, pk, s_path, s_id</c>) is also the cursor. $1 search, $2 filters (a route that fits one of them), $3 the ids of the filters "waits" and "does not answer", $4 to $9 the cursor, $10 the limit, $11 the domains.
     /// </summary>
     public static readonly string Window = $"""
         with cnt as (select domain_id, count(*)::int as n from routes group by domain_id),
@@ -50,7 +50,8 @@ internal static class RouteRows
                  and ($1::text is null or strpos(lower({Host} || r.path_prefix), lower($1)) > 0
                       or strpos(lower(coalesce(r.upstream_host, '') || ':' || coalesce(r.upstream_port::text, '')), lower($1)) > 0
                       or strpos(lower(coalesce(r.redirect_target, '')), lower($1)) > 0)
-                 and ($2::text is null or ($2 = 'login' and r.protected) or ($2 = 'apps' and r.made_by is not null) or ($2 = 'home' and r.home_only) or ($2 = 'off' and (not r.enabled or not d.enabled)) or ($2 = 'wait' and r.id = any($3::uuid[]))))
+                 and ($2::text[] is null or ('login' = any($2::text[]) and r.protected) or ('apps' = any($2::text[]) and r.made_by is not null) or ('home' = any($2::text[]) and r.home_only) or ('off' = any($2::text[]) and (not r.enabled or not d.enabled)) or r.id = any($3::uuid[]))
+                 and ($11::text[] is null or d.name = any($11)))
         select {Cols}, d.id as d_id, d.name as d_name, d.enabled as d_on, coalesce(cnt.n, 0) as d_n, g.label as made_label,
                (r.id is not null and not r.removal_asked and (r.made_by is null or coalesce(g.enabled, false))) as eligible,
                {CertDaysSql} as cert_days,
@@ -71,7 +72,7 @@ internal static class RouteRows
     private const int N = ProxyStore.RouteColumnCount;
     public const int DId = N, DName = N + 1, DOn = N + 2, DCount = N + 3, MadeLabel = N + 4, EligibleCol = N + 5, CertDays = N + 6, Lk = N + 7, SLabel = N + 8, Pk = N + 9, SPath = N + 10, SId = N + 11, LiveJson = N + 12;
 
-    public const string Meta = "select (select count(*) from routes where made_by is not null)::int, exists (select 1 from routes), exists (select 1 from domains), (select value::text from instance_settings where key = 'cert.warnDays'), (select count(*) from routes where home_only)::int";
+    public const string Meta = "select (select count(*) from routes where made_by is not null)::int, exists (select 1 from routes), exists (select 1 from domains), (select value::text from instance_settings where key = 'cert.warnDays'), (select count(*) from routes where home_only)::int, (select coalesce(string_agg(name, ',' order by name), '') from domains)";
 
     /// <summary>The routes an apply would take (not those an app asked to delete, not those of an app that is switched off): what "waiting" is measured on.</summary>
     public static readonly string EligibleRoutes = $"select {ProxyStore.RouteColumns} from routes where not removal_asked and (made_by is null or exists (select 1 from app_grants g where g.id = routes.made_by and g.enabled))";
@@ -103,10 +104,11 @@ public sealed class ReadRoutes(TargetView targets) : Service<RouteListQuery, Rou
     {
         var q = (c.In.Q ?? "").Trim();
         if (q.Length > 100) q = q[..100];
-        var filter = c.In.Filter is "wait" or "login" or "apps" or "home" or "off" or "down" ? c.In.Filter : null;
+        var chosen = (c.In.Filter ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Where(f => f is "wait" or "login" or "apps" or "home" or "off" or "down").Distinct().ToArray();
+        var domains = (c.In.Domains ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct().Take(200).ToArray();
         var down = targets.DownIds();   // memory: the routes whose target does not answer (the filter's set and its count)
         var waiting = new HashSet<Guid>();
-        if (filter == "wait")
+        if (chosen.Contains("wait"))
         {
             // what waits is a comparison of the saved routes with the live revision's: all of them are read for it (a second trip, only for this filter)
             var pre = c.Sql.Batch();
@@ -116,24 +118,27 @@ public sealed class ReadRoutes(TargetView targets) : Service<RouteListQuery, Rou
             await pre.RunAsync(c.Ct);
             waiting = RoutePending.Ids(current.Items, [.. live.Items.Select(RoutePending.FromJson).OfType<RouteData>()], names.Items);
         }
+        // "waits" and "does not answer" are sets of ids, not columns
+        var ids = waiting.Concat(chosen.Contains("down") ? down : []).Distinct().ToArray();
         // a cursor that is not one of ours (a number that is none) is no cursor: the first page, not a failure
         string?[] cursor = Cursor.TryDecode(c.In.After, 6, out var parts) && int.TryParse(parts[1], System.Globalization.CultureInfo.InvariantCulture, out _) && int.TryParse(parts[3], System.Globalization.CultureInfo.InvariantCulture, out _) ? parts : new string?[6];
         var batch = c.Sql.Batch();
         // the filter "down" is the statement's "ids that are given" filter with the ids of the routes that do not answer
-        var window = batch.Add(RouteRows.Window, RouteRows.ReadRow, q.Length == 0 ? null : q, filter == "down" ? "wait" : filter, (object)(filter == "down" ? down : waiting).ToArray(),
-            cursor[0], cursor[1] is null ? null : int.Parse(cursor[1]!, System.Globalization.CultureInfo.InvariantCulture), cursor[2], cursor[3] is null ? null : int.Parse(cursor[3]!, System.Globalization.CultureInfo.InvariantCulture), cursor[4], cursor[5], RouteRows.PerPage + 1);
-        var meta = batch.Add(RouteRows.Meta, r => (FromApps: r.GetInt32(0), AnyRoute: r.GetBoolean(1), AnyDomain: r.GetBoolean(2), Warn: r.TextOrNull(3), Home: r.GetInt32(4)));
+        var window = batch.Add(RouteRows.Window, RouteRows.ReadRow, q.Length == 0 ? null : q, chosen.Length == 0 ? null : chosen, ids,
+            cursor[0], cursor[1] is null ? null : int.Parse(cursor[1]!, System.Globalization.CultureInfo.InvariantCulture), cursor[2], cursor[3] is null ? null : int.Parse(cursor[3]!, System.Globalization.CultureInfo.InvariantCulture), cursor[4], cursor[5], RouteRows.PerPage + 1,
+            domains.Length == 0 ? null : domains);
+        var meta = batch.Add(RouteRows.Meta, r => (FromApps: r.GetInt32(0), AnyRoute: r.GetBoolean(1), AnyDomain: r.GetBoolean(2), Warn: r.TextOrNull(3), Home: r.GetInt32(4), Domains: r.GetString(5)));
         await batch.RunAsync(c.Ct);
 
         var more = window.Items.Count > RouteRows.PerPage;
         var kept = more ? window.Items.Take(RouteRows.PerPage).ToList() : window.Items;
         var next = more ? Cursor.Encode(kept[^1].Cursor) : null;
-        // what waits for an apply, per row: the one rule (RoutePending.For) against the twin the route has in the live revision (it came with the rows); for the filter, the set that was read before already holds it
-        bool Waits(RouteRows.Row x) => x.Route is not null && (filter == "wait" ? waiting.Contains(x.Route.Id) : RoutePending.For(x.Route, x.Eligible, x.LiveJson, x.Domain.Id, x.Domain.Name));
+        // what waits for an apply, per row: the one rule (RoutePending.For) against the twin the route has in the live revision (it came with the rows)
+        bool Waits(RouteRows.Row x) => x.Route is not null && RoutePending.For(x.Route, x.Eligible, x.LiveJson, x.Domain.Id, x.Domain.Name);
         var m = meta.Items[0];
         static string Host(RouteRows.Row x) => x.Route!.Label.Length == 0 ? x.Domain.Name : x.Route.Label + "." + x.Domain.Name;
         var warn = int.TryParse(m.Warn, out var days) ? days : ProxySettingRules.DefaultWarnDays;
-        return new RouteList([.. kept.Select(x => new RouteListRow(x.Domain, x.Route, x.MadeLabel, Waits(x), x.CertDays, x.Route is { } rt ? targets.Of(rt, Host(x), x.Domain.Enabled) : null))], next, m.FromApps, m.AnyRoute, m.AnyDomain, warn, m.Home, down.Count);
+        return new RouteList([.. kept.Select(x => new RouteListRow(x.Domain, x.Route, x.MadeLabel, Waits(x), x.CertDays, x.Route is { } rt ? targets.Of(rt, Host(x), x.Domain.Enabled) : null))], next, m.FromApps, m.AnyRoute, m.AnyDomain, warn, m.Home, down.Count, m.Domains.Split(',', StringSplitOptions.RemoveEmptyEntries));
     }
 }
 
