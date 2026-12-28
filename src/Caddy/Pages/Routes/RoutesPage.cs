@@ -82,7 +82,7 @@ public sealed class RoutesPage(ReadRoutes read, ReadHostRequests requests, Count
             foreach (var g in _groups) Count(g.Rows, counted.Value.ByHost, most);
         }
         // the key "Review changes (n)" of the page's pill: only for a person who may apply, and only when something waits (one trip)
-        if (c.Allows("proxy.apply") && await c.Run(pending, default(None)) is { Ok: true } waiting) _waiting = waiting.Value.Count;
+        _waiting = await PendingKey.Count(c, pending);
     }
 
     private static void Count(IEnumerable<RouteNode> level, IReadOnlyDictionary<string, HostCount> byHost, long most)
@@ -179,29 +179,7 @@ public sealed class RoutesPage(ReadRoutes read, ReadHostRequests requests, Count
     /// <summary>Whether the target answers, as ONE tag: the time when it does, else the words.</summary>
     private static void Reach(ref Html h, RouteNode n)
     {
-        if (n.Target is not { } t) return;
-        // a redirect, a fixed answer and a custom text have no target to ask; the column of the target says what they are
-        if (t.State is TargetState.Redirect or TargetState.Fixed or TargetState.Custom) { new Muted(new T("rt.short.noneed")) { Inline = true }.Write(ref h); return; }
-        if (t.State is not (TargetState.Answers or TargetState.Down or TargetState.Errors)) { Health.Tag(ref h, t); return; }
-        var ms = t.Ms is { } time ? time.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\u00a0ms" : null;
-        var (state, icon, word) = t.State switch
-        {
-            TargetState.Answers => ("ok", Ic.CheckCircle, h.Plain("rt.health.answers")),
-            TargetState.Errors => ("warn", Ic.Alert, h.Plain("rt.health.errors")),
-            _ => ("blocked", Ic.XCircle, h.Plain("rt.short.down")),
-        };
-        var title = word;
-        if (t.State != TargetState.Down && ms is not null) title = word + " · " + ms;
-        else if (t.State == TargetState.Down && t.Since is { } since) title = word + " · " + Since(h, h.Context.Now - since);
-        h.Open(Tag.Span); h.Set(Attr.Title, title);
-        StateTag.Write(ref h, state, text: t.State == TargetState.Answers ? ms ?? word : word, icon: icon, even: false);
-        h.Close(Tag.Span);
-
-        static string Since(in Html h, TimeSpan span)
-        {
-            var (key, n) = span.TotalMinutes < 60 ? ("rt.down.min", Math.Max(1, (int)span.TotalMinutes)) : span.TotalHours < 48 ? ("rt.down.hour", (int)span.TotalHours) : ("rt.down.day", (int)span.TotalDays);
-            return h.Plain(key + (n == 1 ? ".one" : ".other")).Replace("{n}", n.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
-        }
+        if (n.Target is { } t) Health.Pill(ref h, t);
     }
 
     /// <summary>The target on one line, the whole of it in the title.</summary>
@@ -354,10 +332,10 @@ public sealed class RoutesPage(ReadRoutes read, ReadHostRequests requests, Count
         page.Title("nav.routes");     // the heading stands on a wide screen, with "New route" beside it (the owner, 22 Dec)
         List<IComponent> keys = [];
         if (_canWrite && _list.AnyDomain) keys.Add(new LinkButton("/routes/new", "route.new", ButtonKind.Primary) { IconName = Ic.Plus });
-        if (_waiting > 0) keys.Add(new LinkButton("/apply", "rt.review.n", ButtonKind.Tonal) { IconName = Ic.Send, Words = [("n", _waiting.ToString(System.Globalization.CultureInfo.InvariantCulture))] });
+        if (_waiting > 0) keys.Add(PendingKey.Key(_waiting));
         if (keys.Count > 0) page.Add(new ActionBar(null, null, [.. keys]));
         // below 900 px there is no pill at the bottom and the top bar keeps to search, plus and profile: the same key floats above the phone's menu (app.css)
-        if (_waiting > 0) page.Add(new El(Tag.Div, new LinkButton("/apply", "rt.review.n", ButtonKind.Primary) { IconName = Ic.Send, Words = [("n", _waiting.ToString(System.Globalization.CultureInfo.InvariantCulture))] }).Class("rt-review"));
+        if (_waiting > 0) page.Add(PendingKey.Floating(_waiting));
         page.HeadTabs(new Capsule("nav.routes", new NavLink("/routes", "nav.routes", true), new NavLink("/routes/history", "rt.history")));
         var filtered = _q.Length > 0 || _chosen.Length > 0 || _domains.Length > 0;
         if (!_list.AnyDomain && !filtered)

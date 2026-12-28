@@ -13,10 +13,11 @@ namespace Caddy.Pages;
 // Budget (PERF-04): the stores of the certificates and the routes open their own connections (docs/migration-1.0.md, Stopgaps), and base 1.0.2 counts every connection of a request.
 [Budget(Trips = 12)]
 [Page("/certificates", "proxy.read", MaxBody = 4096)]
-public sealed class CertificatesPage(ReadAllCertificates read, CheckCertificates check) : Page
+public sealed class CertificatesPage(ReadAllCertificates read, CheckCertificates check, CountPending pending) : Page
 {
     private CertificateOverview _data = new([], false);
     private bool _canCheck;
+    private int _waiting;
     private string? _domain;
 
     private static Column<CertificateLine>[] Columns(bool attempts)
@@ -61,6 +62,7 @@ public sealed class CertificatesPage(ReadAllCertificates read, CheckCertificates
         var result = await c.Run(read, new CertificatesIn(c.Query("after"), c.Query("domain")));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _data = result.Value;
+        _waiting = await PendingKey.Count(c, pending);
         var asked = c.Query("domain");
         _domain = _data.Domains?.FirstOrDefault(n => n.Equals(asked, StringComparison.OrdinalIgnoreCase));
     }
@@ -75,11 +77,14 @@ public sealed class CertificatesPage(ReadAllCertificates read, CheckCertificates
 
     public override void Define(PageBody page)
     {
-        page.Title("nav.domains").Sub("dm.sub");
-        // the one action of the page: a button with its words in the page's bar, sent by the form at the end
-        if (_canCheck) page.Add(new ActionBar(null, null, new Button("cert.check", ButtonKind.Primary) { FormId = "check-form", IconName = Ic.Refresh }));
-        page.Add(new Tabs("dm.tabs", new NavLink("/domains", "nav.domains"), new NavLink("/certificates", "cert.title", true)));
-        page.Add(RoutesPendingPart.Bar());   // the same head as the tab Domains, so the page does not jump between the tabs
+        page.Title("nav.domains");
+        page.HeadTabs(new Capsule("dm.tabs", new NavLink("/domains", "nav.domains"), new NavLink("/certificates", "cert.title", true)));     // the same head as Domains, so nothing jumps between the two
+        // the actions of the page in its bar: "Check now" is sent by the form at the end
+        List<IComponent> keys = [];
+        if (_canCheck) keys.Add(new Button("cert.check", ButtonKind.Primary) { FormId = "check-form", IconName = Ic.Refresh });
+        if (_waiting > 0) keys.Add(PendingKey.Key(_waiting));
+        if (keys.Count > 0) page.Add(new ActionBar(null, null, [.. keys]));
+        if (_waiting > 0) page.Add(PendingKey.Floating(_waiting));
         if (_data.Domains is { Count: > 1 }) page.Add(new DomainFilter(_data.Domains, _domain));
         var keep = _domain is null ? "" : "&domain=" + Uri.EscapeDataString(_domain);
         page.Add(new Table<CertificateLine>(_data.Lines, Columns(_data.AnyAttempt), "cert.none") { LabelKey = "cert.title", Empty = _domain is null ? new EmptyState(Ic.Lock, "cert.none.title", "cert.none") : new EmptyState(Ic.Lock, "cert.none.title", "cert.none", "/certificates", "list.reset", Ic.X), Foot = new Pager(_data.Next is { } next ? "/certificates?after=" + next + keep : null) });

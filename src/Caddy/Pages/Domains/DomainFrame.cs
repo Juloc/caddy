@@ -35,20 +35,24 @@ internal static class CertBadge
         }), kind).Write(ref h);
     }
 
+    /// <summary>The tag of a card: how long the certificate that runs out first still holds, red when that is soon.</summary>
+    public static void Short(ref Html h, CertificateRow? c)
+    {
+        if (c is not { DaysLeft: { } days }) { Badge.Write(ref h, "dp.cert.none", BadgeKind.No, Ic.Clock); return; }
+        Badge.Of(new Piece((ref Html w) =>
+        {
+            if (days < 0) w.T("cert.state.expired");
+            else if (days < 1) w.T("cert.last_day");
+            else w.Plural("dm.cert.valid", days);
+        }), c.State switch { CertificateRules.Ok => BadgeKind.Ok, CertificateRules.Warning => BadgeKind.Gone, _ => BadgeKind.Danger }).Write(ref h);
+    }
+
     /// <summary>Until when the certificate that runs out first is valid, as a tag in the colour of its state ("No certificate yet" while there is none).</summary>
     public static void Until(ref Html h, CertificateRow? c)
     {
         if (c is not { NotAfter: { } until }) { Badge.Write(ref h, "dp.cert.none", BadgeKind.No, Ic.Clock); return; }
         Badge.Of(new Piece((ref Html w) => { w.T(c.DaysLeft is < 0 ? "dp.cert.expired_on" : "dp.cert.until_on"); w.Text(" "); w.On(until); }),
             c.State switch { CertificateRules.Ok => BadgeKind.Ok, CertificateRules.Warning => BadgeKind.Gone, _ => BadgeKind.Danger }).Write(ref h);
-    }
-
-    /// <summary>The ring of the list: the days until the certificate that runs out first, out of 90 (the span of a certificate), in the colour of its state; a dash while there is none.</summary>
-    public static void Ring(ref Html h, CertificateRow? c)
-    {
-        if (c is null || c.DaysLeft is not { } days) { new Ring(0, 1) { Text = "–" }.Write(ref h); return; }
-        var state = c.State switch { CertificateRules.Ok => "", CertificateRules.Warning => "warn", _ => "danger" };
-        new Ring(Math.Max(0, days), 90) { State = state, Text = days < 0 ? "!" : days.ToString(System.Globalization.CultureInfo.InvariantCulture) }.Write(ref h);
     }
 }
 

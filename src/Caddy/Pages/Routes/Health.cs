@@ -34,6 +34,33 @@ internal static class Health
         StateTag.Write(ref h, state, key, icon: icon);
     }
 
+    /// <summary>Whether the target answers, as ONE tag: the time when it does, else the words (the list of routes and the cards of the domains and apps).</summary>
+    public static void Pill(ref Html h, TargetStatus t)
+    {
+        // a redirect, a fixed answer and a custom text have no target to ask; what they are is said elsewhere
+        if (t.State is TargetState.Redirect or TargetState.Fixed or TargetState.Custom) { new Muted(new T("rt.short.noneed")) { Inline = true }.Write(ref h); return; }
+        if (t.State is not (TargetState.Answers or TargetState.Down or TargetState.Errors)) { Tag(ref h, t); return; }
+        var ms = t.Ms is { } time ? time.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\u00a0ms" : null;
+        var (state, icon, word) = t.State switch
+        {
+            TargetState.Answers => ("ok", Ic.CheckCircle, h.Plain("rt.health.answers")),
+            TargetState.Errors => ("warn", Ic.Alert, h.Plain("rt.health.errors")),
+            _ => ("blocked", Ic.XCircle, h.Plain("rt.short.down")),
+        };
+        var title = word;
+        if (t.State != TargetState.Down && ms is not null) title = word + " · " + ms;
+        else if (t.State == TargetState.Down && t.Since is { } since) title = word + " · " + Lasting(h, h.Context.Now - since);
+        h.Open(Base.Ui.Tag.Span); h.Set(Attr.Title, title);
+        StateTag.Write(ref h, state, text: t.State == TargetState.Answers ? ms ?? word : word, icon: icon, even: false);
+        h.Close(Base.Ui.Tag.Span);
+
+        static string Lasting(in Html h, TimeSpan span)
+        {
+            var (key, n) = span.TotalMinutes < 60 ? ("rt.down.min", Math.Max(1, (int)span.TotalMinutes)) : span.TotalHours < 48 ? ("rt.down.hour", (int)span.TotalHours) : ("rt.down.day", (int)span.TotalDays);
+            return h.Plain(key + (n == 1 ? ".one" : ".other")).Replace("{n}", n.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        }
+    }
+
     /// <summary>The time of the answer, or how long it has not answered: after the words, with a dot between when <paramref name="lead"/>.</summary>
     private static void Detail(ref Html h, TargetStatus t, DateTimeOffset now, bool lead)
     {

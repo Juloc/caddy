@@ -20,7 +20,7 @@ internal static class DomainRoutesSection
     private static void Host(ref Html h, RouteData r) { h.Open(Tag.Strong); h.Text(r.Label.Length == 0 ? "@" : r.Label); h.Close(Tag.Strong); if (r.PathPrefix != "/") { h.Text(" "); new MonoText(r.PathPrefix).Write(ref h); } }
 
     /// <summary>What a route does in one line: where it passes on to, where it redirects, or that it answers itself.</summary>
-    private static void Target(ref Html h, RouteData r)
+    internal static void Target(ref Html h, RouteData r)
     {
         switch (r.Kind)
         {

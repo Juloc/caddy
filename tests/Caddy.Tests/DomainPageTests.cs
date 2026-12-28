@@ -156,7 +156,7 @@ public sealed class DomainPageTests
     }
 
     [Fact]
-    public async Task The_list_of_domains_pages_by_cursor_and_shows_the_ring_and_the_certificate_of_each()
+    public async Task The_list_of_domains_pages_by_cursor_and_shows_the_certificate_of_each()
     {
         var (kit, admin, _) = await StartAsync();
         await using var _ = kit;
@@ -166,7 +166,7 @@ public sealed class DomainPageTests
         Assert.Contains("d001.example.com", first);
         Assert.Contains("d025.example.com", first);
         Assert.DoesNotContain("d026.example.com", first);                                         // twenty-five to a page
-        Assert.Contains("class=\"dial ", first);
+        Assert.Contains("data-fold-set=\"fold-domains\"", first);
         Assert.Contains("8 days left", first);                                                     // the certificate that runs out, in the colour of its state
         var next = System.Text.RegularExpressions.Regex.Match(first, "href=\"(/domains\\?after=[^\"]+)\" rel=\"next\"").Groups[1].Value.Replace("&amp;", "&");
         Assert.NotEmpty(next);
