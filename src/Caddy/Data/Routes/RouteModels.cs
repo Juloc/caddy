@@ -27,7 +27,10 @@ public sealed record RouteFormQuery(Guid? Id = null);
 
 public sealed record RouteDomainChoice(Guid Id, string Name);
 
-public sealed record RouteForm(RouteWithApp? Route, IReadOnlyList<RouteDomainChoice> Domains);
+public sealed record RouteForm(RouteWithApp? Route, IReadOnlyList<RouteDomainChoice> Domains, IReadOnlyList<RouteTwin>? OpenTwins = null);
+
+/// <summary>Another route to the same target as an app's route that is reachable without a sign-in.</summary>
+public sealed record RouteTwin(Guid Id, string Address);
 
 /// <summary>A route to save and, for a custom route, what Caddy's adapter made of its text (see <see cref="CheckCustomRoute"/>: the adapter is a call to the proxy's side and does not run inside a transaction).</summary>
 public sealed record RouteSave(RouteRequest Route, JsonNode? Adapted = null);

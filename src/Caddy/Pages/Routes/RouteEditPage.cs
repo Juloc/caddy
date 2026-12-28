@@ -15,6 +15,7 @@ public sealed class RouteEditPage(ReadRouteForm read, ReadRouteFacts factsRead, 
     private RouteWithApp _route = null!;
     private IReadOnlyList<RouteDomainChoice> _domains = [];
     private RouteNode? _facts;
+    private IReadOnlyList<RouteTwin> _twins = [];
 
     public override async ValueTask Load(PageContext c)
     {
@@ -22,6 +23,7 @@ public sealed class RouteEditPage(ReadRouteForm read, ReadRouteFacts factsRead, 
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _route = result.Value.Route!;
         _domains = result.Value.Domains;
+        _twins = result.Value.OpenTwins ?? [];
         var facts = await c.Run(factsRead, new ById(_route.Route.Id));
         if (facts.Ok) _facts = RouteFactsView.NodeOf(facts.Value);
     }
@@ -47,7 +49,7 @@ public sealed class RouteEditPage(ReadRouteForm read, ReadRouteFacts factsRead, 
         {
             // who reaches it is the one thing the administrator chooses here; the rest belongs to the app
             var access = new Form($"/routes/{r.Id}/access", RouteForm.Access(FormState.Empty, r.Protected ? "login" : "open")) { Id = "access-form" };
-            page.AddDialog(new DialogCard("route.edit", "/routes", [new AppRouteView(_route, _domains, facts ?? [], [onOff, remove], access), toggle, delete], [],
+            page.AddDialog(new DialogCard("route.edit", "/routes", [new AppRouteView(_route, _domains, _twins, facts ?? [], [onOff, remove], access), toggle, delete], [],
                 [new LinkButton("/routes", "common.close", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { FormId = "access-form", IconName = Ic.Check }]));
             return;
         }
@@ -56,7 +58,7 @@ public sealed class RouteEditPage(ReadRouteForm read, ReadRouteFacts factsRead, 
     }
 
     /// <summary>What an app's route is, in words: where it answers, what it does, who may reach it, who made it.</summary>
-    private sealed class AppRouteView(RouteWithApp route, IReadOnlyList<RouteDomainChoice> domains, IComponent[] top, IComponent[] keys, IComponent choice) : IComponent
+    private sealed class AppRouteView(RouteWithApp route, IReadOnlyList<RouteDomainChoice> domains, IReadOnlyList<RouteTwin> twins, IComponent[] top, IComponent[] keys, IComponent choice) : IComponent
     {
         public void Write(ref Html h)
         {
@@ -65,6 +67,11 @@ public sealed class RouteEditPage(ReadRouteForm read, ReadRouteFacts factsRead, 
             var host = r.Label.Length == 0 ? domain : r.Label + "." + domain;
             var node = new RouteNode(r.PathPrefix == "/" ? "host" : "path", new RouteDomain(r.DomainId, domain, true, 0), r.Label, r, null, false, null);
             h.Open(Tag.Div); h.Class("stack"u8);
+            if (twins.Count > 0) new Notice("warn", new Markup((ref Html w) =>
+            {
+                w.T("rt.app.open_too");
+                foreach (var twin in twins) { w.Text(" "); w.Open(Tag.A); w.SetUrl(Attr.Href, "/routes/", twin.Id); new AddressText(twin.Address).Write(ref w); w.Close(Tag.A); }
+            })).Write(ref h);
             choice.Write(ref h);   // first: it is what is chosen here, and on a phone it is seen without scrolling
             foreach (var part in top) part.Write(ref h);
             new Muted(new Say("rt.app.note", ("name", route.MadeByLabel ?? ""))).Write(ref h);

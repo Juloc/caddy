@@ -245,7 +245,8 @@ public sealed class AppStore(NpgsqlDataSource db, SettingsStore settings, TimePr
             foreach (var r in live.Routes.Where(r => GatedHosts.IsGated(r) && TargetOf(r) is not null && liveDomains.ContainsKey(r.DomainId)))
                 gated.Add(new GatedRoute(ProxyValidator.HostOf(liveDomains[r.DomainId], r), r.MadeBy, TargetOf(r)!));
         }
-        var choices = (await db.QueryAsync("select host, protected from app_access_choices where path_prefix = '/'", r => (Host: r.GetString(0), Protected: r.GetBoolean(1)), ct)).ToDictionary(x => x.Host, x => x.Protected, StringComparer.Ordinal);
+        var choices = (await db.QueryAsync("select case when c.label = '' then d.name else c.label || '.' || d.name end, c.protected, c.grant_id from app_access_choices c join domains d on d.id = c.domain_id where c.path_prefix = '/'",
+            r => (Host: r.GetString(0), Choice: new AccessChoice(r.GetBoolean(1), r.IsDBNull(2) ? null : r.GetGuid(2))), ct)).ToDictionary(x => x.Host, x => x.Choice, StringComparer.Ordinal);
         var since = clock.GetUtcNow() - TimeSpan.FromDays(1);
         // a "moved" (the new host of an upstream the grant held already) takes no new-name slot, but its certificate order counts against the authority's limit
         var created = await db.QueryAsync("select host, result from app_audit where grant_id = $1 and result in ('created', 'adopted', 'moved') and at > $2 and host is not null", r => (Host: r.GetString(0), Moved: r.GetString(1) == "moved"), ct, grant.Id, since);
@@ -338,14 +339,29 @@ public sealed class AppStore(NpgsqlDataSource db, SettingsStore settings, TimePr
                 await using (var r = await cmd.ExecuteReaderAsync(ct))
                     if (await r.ReadAsync(ct)) held = (r.GetGuid(0), r.GetBoolean(1), r.GetBoolean(2), r.GetBoolean(3), r.IsDBNull(4) ? null : r.GetString(4), r.IsDBNull(5) ? (int?)null : r.GetInt32(5), r.GetBoolean(6));
                 var changesToday = (long)(await conn.Cmd(tx, "select count(*) from app_audit where grant_id = $1 and at > $2 and result in ('created', 'adopted', 'moved', 'changed', 'removing', 'deleted')", grant.Id, since).ExecuteScalarAsync(ct))!;
-                var chosen = (bool?)await conn.Cmd(tx, "select protected from app_access_choices where host = $1 and path_prefix = '/'", host).ExecuteScalarAsync(ct);
+                (bool Protected, Guid? Grant)? chosen = null;
+                await using (var cmd = conn.Cmd(tx, "select protected, grant_id from app_access_choices where domain_id = $1 and label = $2 and path_prefix = '/' for update", domain.Id, label))
+                await using (var r = await cmd.ExecuteReaderAsync(ct))
+                    if (await r.ReadAsync(ct)) chosen = (r.GetBoolean(0), r.IsDBNull(1) ? null : r.GetGuid(1));
+                var signChosen = chosen is { Protected: true };
+                var openChosen = chosen is { Protected: false };
+                Task ForgetAsync() => conn.ExecAsync(tx, "delete from app_access_choices where domain_id = $1 and label = $2 and path_prefix = '/'", ct, domain.Id, label);
                 if (held is { } h)
                 {
-                    // the administrator chose who reaches this address: it stays, the app's other fields count as always (ARCHITECTURE.md, section 11)
-                    var sign = chosen ?? wantProtected;
+                    // the administrator chose who reaches this address: it stays, the app's other fields count as always (ARCHITECTURE.md, section 11; the rule is AppRules.Access)
+                    var sign = signChosen || wantProtected;
+                    if (openChosen && chosen!.Value.Grant == grant.Id)
+                    {
+                        // "Alle" does not hold against an ask with the sign-in for a target where a gated route of this grant leads
+                        var moved = (h.Host, h.Port) != (upHost, upPort);
+                        sign = wantProtected && (moved || h.Protected) && (bool)(await conn.Cmd(tx, "select exists (select 1 from routes where made_by = $1 and id <> $4 and (protected or access_group_id is not null) and lower(upstream_host) = lower($2) and upstream_port = $3)",
+                            grant.Id, upHost, upPort, h.Id).ExecuteScalarAsync(ct))!;
+                    }
+                    var forget = openChosen && (chosen!.Value.Grant != grant.Id || sign);
                     if (h.Protected == sign && h.Enabled && !h.Removing && (ask is null || (h.Host, h.Port, h.Home) == (upHost, upPort, home))) return PutResult.Unchanged;
                     if (changesToday >= lim.ChangesPerDay) return PutResult.LimitReached;
                     if (!mayChange()) return PutResult.RateLimited;
+                    if (forget) await ForgetAsync();
                     await conn.ExecAsync(tx, "update routes set protected = $2, enabled = true, removal_asked = false, upstream_host = coalesce($3, upstream_host), upstream_port = coalesce($4, upstream_port), home_only = coalesce($5, home_only), updated_at = now() where id = $1", ct,
                         h.Id, sign, ask?.UpstreamHost, ask?.UpstreamPort, ask?.HomeOnly);
                     await conn.ExecAsync(tx, "delete from app_removed where grant_id = $1 and host = $2", ct, grant.Id, host);
@@ -364,15 +380,15 @@ public sealed class AppStore(NpgsqlDataSource db, SettingsStore settings, TimePr
                 var carried = ask is not null && grant.Kind == GrantKinds.Installer && (bool)(await conn.Cmd(tx,
                     """
                     select count(*) = 1 and coalesce(bool_or(c.protected), false) from routes r join domains d on d.id = r.domain_id
-                    left join app_access_choices c on c.path_prefix = r.path_prefix and c.host = case when r.label = '' then d.name else r.label || '.' || d.name end
+                    left join app_access_choices c on c.domain_id = r.domain_id and c.label = r.label and c.path_prefix = r.path_prefix
                     where r.made_by = $1 and lower(r.upstream_host) = lower($2) and r.upstream_port = $3
                     """, grant.Id, upHost, upPort).ExecuteScalarAsync(ct))!;
-                // a new route: what was chosen for this address before counts. A route of the owner's that is taken over never loses its sign-in by an earlier "Alle"
-                var fresh = carried || (adopt is not null ? wantProtected || chosen == true : chosen ?? wantProtected);
+                // a new route: a chosen sign-in counts for whoever takes the address, else the app's word; an "Alle" goes when another app takes the address or the ask wants the sign-in
+                var fresh = carried || signChosen || wantProtected;
                 async Task RememberAsync()
                 {
-                    if (carried) await conn.ExecAsync(tx, "insert into app_access_choices (host, protected) values ($1, true) on conflict (host, path_prefix) do update set protected = true", ct, host);
-                    else if (adopt is not null && chosen == false) await conn.ExecAsync(tx, "delete from app_access_choices where host = $1 and path_prefix = '/'", ct, host);
+                    if (carried) await conn.ExecAsync(tx, "insert into app_access_choices (domain_id, label, protected) values ($1, $2, true) on conflict (domain_id, label, path_prefix) do update set protected = true, grant_id = null", ct, domain.Id, label);
+                    else if (openChosen && (chosen!.Value.Grant != grant.Id || wantProtected)) await ForgetAsync();
                 }
                 if (adopt is not null && ask is not null)
                 {

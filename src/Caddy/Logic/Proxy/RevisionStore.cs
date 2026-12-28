@@ -156,12 +156,9 @@ public sealed class RevisionStore(NpgsqlDataSource db) : IRevisionStore
                     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::text::jsonb, $18, $19, $20, $21, $22, (select id from app_grants where id = $23), $24, $25, $26)
                     """, ct, r.Id, r.DomainId, r.Label, r.PathPrefix, r.Kind, r.Position, r.Enabled, r.CertSource, r.UpstreamHost, r.UpstreamPort, r.UpstreamTls,
                     r.UpstreamTlsSkipVerify, r.PreserveHost, r.RedirectTarget, r.RedirectPermanent, r.CustomText, r.CustomAdapted?.ToJsonString(), r.AnswerStatus, r.AnswerBody, r.Note, r.Protected, r.AccessGroupId, r.MadeBy, r.HomeOnly, r.AbroadPath, r.World);
-            // the administrator's choices for apps' routes (ARCHITECTURE.md, section 11): a sign-in he chose stays chosen whatever the older data says; an "Alle" goes where the older data has the sign-in
-            await conn.ExecAsync(tx,
-                """
-                delete from app_access_choices c using routes r join domains d on d.id = r.domain_id
-                where not c.protected and r.protected and r.made_by is not null and c.path_prefix = r.path_prefix and c.host = case when r.label = '' then d.name else r.label || '.' || d.name end
-                """, ct);
+            // the administrator's choices (ARCHITECTURE.md, section 11): an address he put behind the sign-in is never written open, whatever the data says; an "Alle" goes where the data has the sign-in
+            await conn.ExecAsync(tx, "update routes r set protected = true from app_access_choices c where c.protected and not r.protected and c.domain_id = r.domain_id and c.label = r.label and c.path_prefix = r.path_prefix", ct);
+            await conn.ExecAsync(tx, "delete from app_access_choices c using routes r where not c.protected and r.protected and c.domain_id = r.domain_id and c.label = r.label and c.path_prefix = r.path_prefix", ct);
         }, ct);
         }
         // a domain a grant holds has the name of another one in the revision, or a route clashes: the restore stops with nothing changed (one transaction), and says so

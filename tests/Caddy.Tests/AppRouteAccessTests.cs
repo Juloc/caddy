@@ -42,7 +42,7 @@ public class AppRouteAccessTests
 
         public Task<Guid> IdAsync(string label = "notes") => Kit.Data.ScalarAsync<Guid>("select id from routes where domain_id = $1 and label = $2", default, Domain, label)!;
         public Task<bool> ProtectedAsync(string label = "notes") => Kit.Data.ScalarAsync<bool>("select protected from routes where domain_id = $1 and label = $2", default, Domain, label);
-        public Task<bool> ChosenAsync(string label = "notes") => Kit.Data.ScalarAsync<bool>("select count(*) > 0 from app_access_choices where host = $1", default, label + ".example.com");
+        public Task<bool> ChosenAsync(string label = "notes") => Kit.Data.ScalarAsync<bool>("select count(*) > 0 from app_access_choices where domain_id = $1 and label = $2", default, Domain, label);
 
         /// <summary>The app takes its route away and the apply makes it go.</summary>
         public async Task DeleteByAppAsync(string host = Host)
@@ -272,22 +272,24 @@ public class AppRouteAccessTests
     }
 
     [Theory]
-    [InlineData("login")]
-    [InlineData("open")]
-    public async Task The_choice_stays_when_the_app_deletes_its_route_and_puts_it_again(string choice)
+    [InlineData("login", false, true)]   // closed stays closed whatever the app asks
+    [InlineData("login", true, true)]
+    [InlineData("open", false, false)]   // "Alle": the same app may come back open
+    [InlineData("open", true, true)]     // but an app that asks for the sign-in outright after its delete gets it, and the "Alle" goes
+    public async Task The_choice_after_the_app_deletes_its_route_and_puts_it_again(string choice, bool asked, bool expected)
     {
         await using var w = await StartAsync();
-        var keep = choice == "login";
-        await w.PutAsync(!keep);
+        await w.PutAsync(choice != "login");
         await w.ChooseAsync(choice, sure: true);
         await w.DeleteByAppAsync();
-        var (status, body) = await w.PutAsync(!keep);
+        var (status, body) = await w.PutAsync(asked);
         Assert.Equal(HttpStatusCode.Created, status);
         Assert.Null(body["reason"]);
-        Assert.Equal(keep, (bool)body["protected"]!);
-        Assert.Equal(keep, await w.ProtectedAsync());
+        Assert.Equal(expected, (bool)body["protected"]!);
+        Assert.Equal(expected, await w.ProtectedAsync());
+        Assert.Equal(choice == "login" || !asked, await w.ChosenAsync());
         await w.RoundAsync();
-        Assert.Equal(keep, await w.RunsSignInAsync());
+        Assert.Equal(expected, await w.RunsSignInAsync());
     }
 
     [Fact]
@@ -370,8 +372,47 @@ public class AppRouteAccessTests
         Assert.Equal(1L, await w.Kit.CountAsync("routes"));
     }
 
+    private static async Task<HttpStatusCode> OtherPutAsync(World w, string mode, bool protect)
+    {
+        var other = await w.Kit.App.Services.GetRequiredService<AppStore>().CreateAsync(new GrantInput("pages", "Pages", "pages-app", 8081, false, mode, [w.Domain], [], true, 20, 20));
+        Assert.True(other.Ok, other.Error?.Code);
+        var request = new HttpRequestMessage(HttpMethod.Put, "/api/apps/v1/routes/" + Host) { Content = new StringContent(protect ? "{\"protected\":true}" : "{\"protected\":false}", Encoding.UTF8, "application/json") };
+        request.Headers.Add("Authorization", "Bearer " + other.Value.Key);
+        return (await w.Kit.Client.SendAsync(request, TestContext.Current.CancellationToken)).StatusCode;
+    }
+
+    // 1: back to an earlier state never runs a chosen sign-in open
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Back_to_an_open_state_keeps_a_chosen_sign_in_in_the_proxy_and_the_tables(bool tool)
+    {
+        await using var w = await StartAsync();
+        w.Proxy.Fake.Probes["locked.example.com"] = new HttpProbe(true, 200);
+        await w.Kit.RouteAsync(w.Domain, "wiki", host: "wiki-up");
+        await w.Kit.Data.ExecAsync("insert into instance_settings (key, value) values ('proxy.lockedHosts', '[\"locked.example.com\"]'::jsonb)", default);
+        var runner = w.Kit.App.Services.GetRequiredService<ApplyRunner>();
+        Assert.True((await runner.StartAsync(null, "test", new StartApplyIn(null), default)).Ok);
+        await w.PutAsync(false);
+        Assert.Equal(AppRound.Applied, await w.RoundAsync());
+        var open = await w.Kit.Data.ScalarAsync<Guid>("select id from revisions order by id desc limit 1", default);
+        await w.ChooseAsync("login");
+        Assert.True(await w.RunsSignInAsync());
+        // something else changes too, so that going back has something to load
+        await w.Kit.Data.ExecAsync("update routes set upstream_port = 9100 where label = 'wiki'", default);
+        Assert.True((await runner.StartAsync(null, "test", new StartApplyIn(null), default)).Ok);
+
+        var id = await w.IdAsync();
+        var back = tool ? await runner.StartToolAsync(null, "tool", "rollback", null, open, default) : await runner.StartAsync(null, "test", new StartApplyIn(null, Back: open), default);
+        Assert.True(back.Ok, back.Error?.Code);
+        Assert.Equal(ApplyState.Applied, back.Value.Done!.State);
+        Assert.Contains("/api/gate/check?route=" + id.ToString("D"), w.Proxy.Fake.Running);
+        Assert.True(await w.ProtectedAsync());
+    }
+
     [Fact]
-    public async Task Back_to_an_earlier_state_keeps_a_chosen_sign_in_and_drops_a_chosen_alle_where_the_state_has_the_sign_in()
+    public async Task What_only_stages_never_writes_a_chosen_sign_in_open_and_drops_an_alle_that_the_state_overrides()
     {
         await using var w = await StartAsync();
         await w.PutAsync(false);
@@ -380,13 +421,98 @@ public class AppRouteAccessTests
         var withLogin = (await revisions.LiveDataAsync(default))!;
         var open = withLogin with { Routes = [.. withLogin.Routes.Select(r => r with { Protected = false })] };
         Assert.True((await revisions.RestoreDataAsync(open, default)).Ok);
-        Assert.False(await w.ProtectedAsync());
-        Assert.True(await w.ChosenAsync());
-        await w.PutAsync(false);
         Assert.True(await w.ProtectedAsync());
-
+        Assert.True(await w.ChosenAsync());
         await w.ChooseAsync("open", sure: true);
         Assert.True((await revisions.RestoreDataAsync(withLogin, default)).Ok);
+        Assert.True(await w.ProtectedAsync());
+        Assert.False(await w.ChosenAsync());
+    }
+
+    // 2: the choice goes with the domain, not with its name
+
+    [Fact]
+    public async Task A_renamed_domain_keeps_its_choices_an_old_name_brings_none_back_and_a_deleted_domain_takes_them_with_it()
+    {
+        await using var w = await StartAsync();
+        await w.PutAsync(false);
+        await w.ChooseAsync("login");
+        await w.DeleteByAppAsync();
+        await w.Kit.Data.ExecAsync("update domains set name = 'example.net' where id = $1", default, w.Domain);
+        var (_, body) = await w.PutAsync(false, host: "notes.example.net");
+        Assert.True((bool)body["protected"]!);
+        // the old name, now another domain: nothing of the choice
+        var other = await w.Kit.DomainAsync("example.com");
+        await w.Kit.Data.ExecAsync("insert into app_grant_domains (grant_id, domain_id) values ($1, $2)", default, w.Grant.Id, other);
+        (_, body) = await w.PutAsync(false, host: Host, upstream: "other-app:80");
+        Assert.False((bool)body["protected"]!);
+        await w.Kit.Data.ExecAsync("delete from routes", default);
+        await w.Kit.Data.ExecAsync("delete from app_grant_domains where domain_id = $1", default, w.Domain);
+        await w.Kit.Data.ExecAsync("delete from domains where id = $1", default, w.Domain);
+        Assert.Equal(0L, await w.Kit.CountAsync("app_access_choices"));
+    }
+
+    // 3: "Alle" counts for the app it was chosen for
+
+    [Theory]
+    [InlineData("public", false)]
+    [InlineData("protected", true)]
+    public async Task Another_app_on_the_host_does_not_get_the_alle_of_the_first(string mode, bool protect)
+    {
+        await using var w = await StartAsync();
+        await w.PutAsync(true);
+        await w.ChooseAsync("open", sure: true);
+        await w.DeleteByAppAsync();
+        await OtherPutAsync(w, mode, protect);
+        Assert.Equal(protect, await w.ProtectedAsync());
+        Assert.False(await w.ChosenAsync());
+    }
+
+    // 4: the page says where the same service is still open
+
+    [Fact]
+    public async Task The_page_says_where_the_same_service_is_reachable_without_the_sign_in()
+    {
+        await using var w = await StartAsync();
+        await w.PutAsync(false);
+        var id = await w.IdAsync();
+        const string words = "also reachable without a sign-in";
+        await w.Kit.RouteAsync(w.Domain, "locked", host: "notes-app", port: 8080, protect: true);
+        await w.Kit.RouteAsync(w.Domain, "off", host: "notes-app", port: 8080, enabled: false);
+        await w.Kit.RouteAsync(w.Domain, "elsewhere", host: "notes-app", port: 9999);
+        Assert.DoesNotContain(words, PageKit.Plain((await w.Kit.VisitAsync($"/routes/{id}", w.Admin)).Html));
+        var twin = await w.Kit.RouteAsync(w.Domain, "second", host: "Notes-App", port: 8080);
+        var html = (await w.Kit.VisitAsync($"/routes/{id}", w.Admin)).Html;
+        Assert.Contains(words, PageKit.Plain(html));
+        Assert.Contains($"href=\"/routes/{twin}\"", html);
+        Assert.True(html.IndexOf(words, StringComparison.Ordinal) < html.IndexOf("name=\"access\"", StringComparison.Ordinal));
+    }
+
+    // 5: a choice does not stop an app with a fixed target from adding open sites
+
+    [Fact]
+    public async Task An_app_with_a_fixed_target_may_add_open_hosts_after_one_was_closed()
+    {
+        await using var w = await StartAsync(GrantKinds.App);
+        await w.PutAsync(false);
+        await w.ChooseAsync("login");
+        var (_, body) = await w.PutAsync(false, host: "second.example.com");
+        Assert.Null(body["reason"]);
+        Assert.False(await w.ProtectedAsync("second"));
+        Assert.True(await w.ProtectedAsync());
+    }
+
+    // 6: never "protected required" to an ask that says protected
+
+    [Fact]
+    public async Task An_ask_with_the_sign_in_is_not_refused_as_needing_it()
+    {
+        await using var w = await StartAsync();
+        await w.PutAsync(true);
+        await w.ChooseAsync("open", sure: true);
+        await w.PutAsync(true, host: "vault.example.com", upstream: "vault-app:80");
+        var (_, body) = await w.PutAsync(true, upstream: "vault-app:80");
+        Assert.Null(body["reason"]);
         Assert.True(await w.ProtectedAsync());
         Assert.False(await w.ChosenAsync());
     }

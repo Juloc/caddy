@@ -33,10 +33,9 @@ internal static class RouteInput
         """
         with d as (delete from routes where id = any($1) returning *),
              old as (delete from bin_items where deleted_at < now() - interval '30 days'),
-             c as (delete from app_access_choices a using d join domains dm on dm.id = d.domain_id
-                   where d.made_by is not null and a.path_prefix = d.path_prefix and a.host = case when d.label = '' then dm.name else d.label || '.' || dm.name end returning d.id, a.host, a.path_prefix, a.protected),
+             c as (delete from app_access_choices c using d r where r.made_by is not null and c.domain_id = r.domain_id and c.label = r.label and c.path_prefix = r.path_prefix returning r.id, c.*),
              b as (insert into bin_items (batch, kind, payload, extra)
-                   select $2::uuid, 'route', to_jsonb(d), (select jsonb_build_object('host', c.host, 'path', c.path_prefix, 'protected', c.protected) from c where c.id = d.id) from d),
+                   select $2::uuid, 'route', to_jsonb(d), (select to_jsonb(c) - 'id' from c where c.id = d.id) from d),
              r as (insert into app_removed (grant_id, host, reason, at)
                    select d.made_by, case when d.label = '' then dm.name else d.label || '.' || dm.name end, 'removed_by_owner', now()
                    from d join domains dm on dm.id = d.domain_id where d.made_by is not null and not d.removal_asked

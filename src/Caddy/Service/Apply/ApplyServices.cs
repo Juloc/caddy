@@ -41,6 +41,7 @@ internal static class ApplyReads
             r => (Id: r.IsDBNull(0) ? (Guid?)null : r.GetGuid(0), Digest: r.TextOrNull(1), Adopt: r.GetBoolean(2), Data: r.TextOrNull(3)));
         var old = back is { } b ? batch.Add("select data::text from revisions where id = $1", r => r.GetString(0), b) : null;
         var off = back is not null ? batch.Add("select id from app_grants where not enabled", r => r.GetGuid(0)) : null;
+        var signIn = back is not null ? batch.Add(ProxyStore.SignInChoicesSql, ProxyStore.ReadSignInChoice) : null;
         var fixedKeys = batch.Add("select key from fixed_addresses", r => r.GetString(0));   // the owner's own addresses: the same settings the apply builds from (ProxySettingsSource.Complete)
         var reads = shield.AddReads(batch);
         await batch.RunAsync(ct);
@@ -54,7 +55,7 @@ internal static class ApplyReads
 
         // "back to this one": the same rule as the apply itself (ProxyStore.BackTo)
         if (old.Items.Count == 0 || System.Text.Json.JsonSerializer.Deserialize<Snapshot>(old.Items[0], Changes.Json) is not { } data) return Error.NotFound();
-        var wanted = ProxyStore.BackTo(now, data, off!.Items.ToHashSet());
+        var wanted = ProxyStore.BackTo(now, data, off!.Items.ToHashSet(), signIn!.Items.ToHashSet());
         if (!wanted.Ok) return wanted.Error!;
         return new ApplyRead(wanted.Value, settings, before, state);
     }

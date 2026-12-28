@@ -51,6 +51,6 @@ internal static class ApplyLogic
     public static async Task<Result<Snapshot>> BackToData(Guid id, RevisionStore revisions, ProxyStore store, CancellationToken ct)
     {
         if (await revisions.FindAsync(id, ct) is null || await revisions.DataAsync(id, ct) is not { } old) return Error.NotFound();
-        return ProxyStore.BackTo(await store.SnapshotAsync(ct), old, await store.DisabledGrantsAsync(ct));
+        return ProxyStore.BackTo(await store.SnapshotAsync(ct), old, await store.DisabledGrantsAsync(ct), await store.SignInChoicesAsync(ct));
     }
 }

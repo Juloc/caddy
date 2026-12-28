@@ -190,9 +190,16 @@ public sealed class ReadRouteForm : Service<RouteFormQuery, RouteForm>
         var batch = c.Sql.Batch();
         var route = batch.Add($"select {ProxyStore.RouteColumns}, (select label from app_grants where id = routes.made_by) from routes where id = $1", r => new RouteWithApp(ProxyStore.ReadRoute(r), r.TextOrNull(ProxyStore.RouteColumnCount)), c.In.Id);
         var domains = batch.Add("select id, name from domains order by name limit 200", r => new RouteDomainChoice(r.GetGuid(0), r.GetString(1)));
+        // an app's route: the other addresses its target is open at
+        var twins = c.In.Id is null ? null : batch.Add(
+            """
+            select o.id, case when o.label = '' then d.name else o.label || '.' || d.name end || case when o.path_prefix = '/' then '' else o.path_prefix end
+            from routes me join routes o on o.id <> me.id and o.upstream_port = me.upstream_port and lower(o.upstream_host) = lower(me.upstream_host) join domains d on d.id = o.domain_id
+            where me.id = $1 and me.made_by is not null and o.enabled and d.enabled and not o.protected and o.access_group_id is null order by 2 limit 20
+            """, r => new RouteTwin(r.GetGuid(0), r.GetString(1)), c.In.Id);
         await batch.RunAsync(c.Ct);
         if (c.In.Id is not null && route.Items.Count == 0) return Error.NotFound();
-        return new RouteForm(route.Items.Count == 1 ? route.Items[0] : null, domains.Items);
+        return new RouteForm(route.Items.Count == 1 ? route.Items[0] : null, domains.Items, twins?.Items);
     }
 }
 
@@ -311,9 +318,9 @@ public sealed class SetAppRouteAccess : Service<AppRouteAccess, None>
         await c.Tx.ExecAsync("update routes set protected = $2, updated_at = now() where id = $1", c.Ct, c.In.Id, c.In.Protected);
         await c.Tx.ExecAsync(
             """
-            insert into app_access_choices (host, path_prefix, protected)
-            select case when r.label = '' then d.name else r.label || '.' || d.name end, r.path_prefix, $2 from routes r join domains d on d.id = r.domain_id where r.id = $1
-            on conflict (host, path_prefix) do update set protected = excluded.protected
+            insert into app_access_choices (domain_id, label, path_prefix, protected, grant_id)
+            select domain_id, label, path_prefix, $2, case when $2 then null else made_by end from routes where id = $1
+            on conflict (domain_id, label, path_prefix) do update set protected = excluded.protected, grant_id = excluded.grant_id
             """, c.Ct, c.In.Id, c.In.Protected);
         return default(None);
     }
@@ -393,8 +400,9 @@ public sealed class RestoreRoutes : Service<BinBatch, Changed>
             var n = (await c.Tx.QueryAsync(
                 """
                 with got as (delete from bin_items where batch = $1 and kind = 'route' and deleted_at > now() - interval '30 days' returning payload, extra),
-                     chosen as (insert into app_access_choices (host, path_prefix, protected) select extra ->> 'host', extra ->> 'path', (extra ->> 'protected')::boolean from got where extra is not null
-                                on conflict (host, path_prefix) do update set protected = app_access_choices.protected or excluded.protected returning 1),
+                     chosen as (insert into app_access_choices select (jsonb_populate_record(null::app_access_choices, extra)).* from got where extra is not null
+                                on conflict (domain_id, label, path_prefix) do update set protected = app_access_choices.protected or excluded.protected,
+                                    grant_id = case when app_access_choices.protected or excluded.protected then null else excluded.grant_id end returning 1),
                      put as (insert into routes select (jsonb_populate_record(null::routes, payload)).* from got returning id, made_by, domain_id, label),
                      gone as (delete from app_removed a using put p join domains dm on dm.id = p.domain_id
                               where p.made_by is not null and a.grant_id = p.made_by and a.host = case when p.label = '' then dm.name else p.label || '.' || dm.name end returning 1)

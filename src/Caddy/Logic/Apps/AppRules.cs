@@ -15,7 +15,10 @@ public sealed record GatedRoute(string Host, Guid? MadeBy, string Upstream);
 /// Everything besides the grant that an ask depends on: the domains, every route host, the owner's reserved labels, how many routes the grant holds already
 /// (live, asked and removing all count) and the new names of the last day.
 /// </summary>
-public sealed record AppWorld(IReadOnlyList<DomainData> Domains, IReadOnlyList<WorldRoute> Routes, IReadOnlyList<string> Reserved, int InUse, int NewNamesToday, int NewSingleCertNamesToday, IReadOnlyList<HandRoute>? Hand = null, IReadOnlyList<GatedRoute>? Gated = null, IReadOnlyDictionary<string, bool>? Choices = null);
+public sealed record AppWorld(IReadOnlyList<DomainData> Domains, IReadOnlyList<WorldRoute> Routes, IReadOnlyList<string> Reserved, int InUse, int NewNamesToday, int NewSingleCertNamesToday, IReadOnlyList<HandRoute>? Hand = null, IReadOnlyList<GatedRoute>? Gated = null, IReadOnlyDictionary<string, AccessChoice>? Choices = null);
+
+/// <summary>What the administrator chose for an address: with the sign-in, or "Alle" for the app <paramref name="Grant"/>.</summary>
+public sealed record AccessChoice(bool Protected, Guid? Grant);
 
 /// <summary>
 /// A route the owner made by hand on a host, with what the adoption rules need (ARCHITECTURE.md, section 13): only a proxy route on the path "/" is ever listed. <paramref name="AppliedAsSaved"/>: the live revision has exactly this route
@@ -99,6 +102,9 @@ public static class AppRules
     {
         if (target is null || world.Gated is not { Count: > 0 } gated) return null;
         wantProtected = Access(grant, host, wantProtected, world, target);
+        // an app with a fixed target (many sites under names of their own): a sign-in the administrator chose for one of them does not stop it adding open ones. What the app asked itself, and an installer, stay as they are
+        if (grant.Kind == GrantKinds.App)
+            gated = [.. gated.Where(g => g.MadeBy != grant.Id || world.Choices?.GetValueOrDefault(g.Host) is not { Protected: true })];
         if (world.Routes.Any(r => r.Host == host && r.MadeBy == grant.Id && r.Gated == wantProtected && string.Equals(r.Upstream, target, StringComparison.OrdinalIgnoreCase))) return null;
         var same = gated.Where(g => string.Equals(g.Upstream, target, StringComparison.OrdinalIgnoreCase)).ToList();
         if (same.Any(g => g.MadeBy != grant.Id)) return AppReasons.SameTargetAsProtected;
@@ -106,15 +112,20 @@ public static class AppRules
     }
 
     /// <summary>
-    /// Whether the route on this host gets the sign-in: what the administrator chose for the address (<see cref="AppWorld.Choices"/>), else what is asked. A move (<see cref="IsMove"/>) of a route he put behind the sign-in takes
-    /// the sign-in to the new host; "Alle" is never taken along. <see cref="AppStore.PutRouteAsync"/> applies the same rule under the grant's lock.
+    /// Whether the route on this host gets the sign-in: what is asked, unless the administrator chose for the address (<see cref="AppWorld.Choices"/>). "Anmeldung nötig" counts for every app. "Alle" only keeps a route open that the
+    /// same app still holds: a new route (another app, or after a delete) is as asked, and so is one asked "protected" for a target where a gated route of its own leads (else it would be refused as needing the sign-in it asks for).
+    /// A move (<see cref="IsMove"/>) of a route behind the chosen sign-in takes it to the new host. <see cref="AppStore.PutRouteAsync"/> applies the same rule under the grant's lock.
     /// </summary>
     public static bool Access(GrantRule grant, string host, bool asked, AppWorld world, string? upstream)
     {
         if (world.Choices is not { Count: > 0 } choices) return asked;
-        if (!world.Routes.Any(r => r.Host == host && r.MadeBy == grant.Id) && IsMove(grant, upstream, world.Routes)
-            && world.Routes.Any(r => r.MadeBy == grant.Id && string.Equals(r.Upstream, upstream, StringComparison.OrdinalIgnoreCase) && choices.TryGetValue(r.Host, out var old) && old)) return true;
-        return choices.TryGetValue(host, out var chosen) ? chosen : asked;
+        var held = world.Routes.FirstOrDefault(r => r.Host == host && r.MadeBy == grant.Id);
+        bool Same(string? other) => string.Equals(other, upstream, StringComparison.OrdinalIgnoreCase);
+        if (held is null && IsMove(grant, upstream, world.Routes) && world.Routes.Any(r => r.MadeBy == grant.Id && Same(r.Upstream) && choices.TryGetValue(r.Host, out var old) && old.Protected)) return true;
+        if (!choices.TryGetValue(host, out var chosen)) return asked;
+        if (chosen.Protected) return true;
+        if (!asked || chosen.Grant != grant.Id || held is null) return asked;
+        return world.Gated?.Any(g => g.MadeBy == grant.Id && Same(g.Upstream)) == true && !(Same(held.Upstream) && !held.Gated);
     }
 
     /// <summary>

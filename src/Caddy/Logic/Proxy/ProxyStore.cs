@@ -182,8 +182,7 @@ public sealed class ProxyStore(NpgsqlDataSource db, SecretBox box)
         await db.ScalarAsync<long>(
             """
             with d as (delete from routes where id = $1 returning made_by, removal_asked, domain_id, label, path_prefix),
-                 c as (delete from app_access_choices a using d join domains dm on dm.id = d.domain_id
-                       where d.made_by is not null and a.path_prefix = d.path_prefix and a.host = case when d.label = '' then dm.name else d.label || '.' || dm.name end),
+                 c as (delete from app_access_choices c using d r where r.made_by is not null and c.domain_id = r.domain_id and c.label = r.label and c.path_prefix = r.path_prefix),
                  r as (insert into app_removed (grant_id, host, reason, at)
                        select d.made_by, case when d.label = '' then dm.name else d.label || '.' || dm.name end, 'removed_by_owner', now()
                        from d join domains dm on dm.id = d.domain_id where d.made_by is not null and not d.removal_asked
@@ -231,13 +230,20 @@ public sealed class ProxyStore(NpgsqlDataSource db, SecretBox box)
         [.. routes.Where(r => r.MadeBy is not { } g || !disabledGrants.Contains(g)).Select(r => r with { MadeBy = null })];
 
     /// <summary>"Back to this one" (one rule for the apply and its page): the data of the older revision with the providers as they are now, and only when every provider it names still exists.</summary>
-    public static Result<Snapshot> BackTo(Snapshot now, Snapshot old, IReadOnlySet<Guid> disabledGrants)
+    public static Result<Snapshot> BackTo(Snapshot now, Snapshot old, IReadOnlySet<Guid> disabledGrants, IReadOnlySet<(Guid Domain, string Label, string Path)>? signIn = null)
     {
         if (old.Domains.Any(d => d.DnsProviderId is { } p && now.Providers.All(x => x.Id != p))) return Error.Conflict("back_to.provider_missing", "A DNS provider of that revision no longer exists.");
         // a wait page mark (section 15) belongs to the moment, not to a revision: a route that is still there keeps the mark it has now, and an old revision's mark never comes back
         var marks = now.Routes.Where(r => r.Maintenance).ToDictionary(r => r.Id);
-        return new Snapshot(now.Providers, old.Domains, [.. RestorableRoutes(old.Routes, disabledGrants).Select(r => marks.TryGetValue(r.Id, out var m) ? r with { Maintenance = true, MaintenanceDetails = m.MaintenanceDetails } : r with { Maintenance = false, MaintenanceDetails = null })]);
+        return new Snapshot(now.Providers, old.Domains, [.. RestorableRoutes(old.Routes, disabledGrants).Select(r => marks.TryGetValue(r.Id, out var m) ? r with { Maintenance = true, MaintenanceDetails = m.MaintenanceDetails } : r with { Maintenance = false, MaintenanceDetails = null })
+            // an address the administrator put behind the sign-in never runs open again, whatever the older data says (ARCHITECTURE.md, section 11)
+            .Select(r => signIn?.Contains((r.DomainId, r.Label, r.PathPrefix)) == true ? r with { Protected = true } : r)]);
     }
+
+    /// <summary>The addresses an administrator put behind the sign-in (app_access_choices).</summary>
+    public const string SignInChoicesSql = "select domain_id, label, path_prefix from app_access_choices where protected";
+    public static (Guid Domain, string Label, string Path) ReadSignInChoice(NpgsqlDataReader r) => (r.GetGuid(0), r.GetString(1), r.GetString(2));
+    public async Task<HashSet<(Guid Domain, string Label, string Path)>> SignInChoicesAsync(CancellationToken ct = default) => (await db.QueryAsync(SignInChoicesSql, ReadSignInChoice, ct)).ToHashSet();
 
     public async Task<HashSet<Guid>> DisabledGrantsAsync(CancellationToken ct = default) => (await db.QueryAsync("select id from app_grants where not enabled", r => r.GetGuid(0), ct)).ToHashSet();
 }
