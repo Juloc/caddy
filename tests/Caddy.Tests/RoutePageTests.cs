@@ -41,7 +41,7 @@ public class RoutePageTests
     }
 
     [Fact]
-    public async Task The_list_draws_a_block_for_every_domain_with_its_tree_its_marks_and_a_switch_for_every_route_and_works_without_script()
+    public async Task The_list_is_one_table_with_the_paths_under_their_host_and_the_keys_to_open_and_edit_and_works_without_script()
     {
         await using var kit = await AppKit.StartAsync();
         var admin = await kit.AdminAsync();
@@ -63,21 +63,23 @@ public class RoutePageTests
         PageKit.Dump("routes", html);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Contains("<title>Routes", html);
-        // a block for every domain, with its number of routes, its switch (a small form that posts the opposite) and its add button; a domain that is off is grey
-        Assert.Contains("<span class=\"t-gname\">example.com</span><span class=\"t-gcount\">7</span>", html);
-        Assert.Contains("<span class=\"t-gname\">example.net</span><span class=\"t-gcount\">0</span>", html);
-        Assert.Matches("<tr class=\"t-group[^\"]*off", html);
-        Assert.Contains($"action=\"/routes/domains/{a}/active\"", html);
-        Assert.Contains($"href=\"/routes/new?domain={a}\"", html);
-        // the tree: the domain itself, its paths, its subdomains and theirs; every route links to its own page and has its own switch
+        // one list, no block for a domain; every route has the key of its window and its own switch
+        Assert.DoesNotContain("t-gname", html);
         foreach (var id in new[] { apex, api, www, wwwPath, onlyPaths, locked, inOff, other }) Assert.Contains($"href=\"/routes/{id}\"", html);
         foreach (var id in new[] { apex, api, www, wwwPath, locked, inOff, other }) Assert.Contains($"action=\"/routes/{id}/active\"", html);
         Assert.Contains("site:9000", html);                                                             // what a route does is in its row
-        Assert.Contains($"href=\"/routes/new?domain=", html);                                           // the domain's menu offers the first step
-        Assert.Contains("Sign-in required", html); Assert.Contains("Everyone", html);      // who may reach a route has a column, in the words of its form
+        // the address of a route opens in a new tab, with its path; the paths stand under their host, with a key that says how many
+        Assert.Contains("href=\"https://www.example.com/docs\" target=\"_blank\"", html);
+        Assert.Contains($"href=\"/routes?closed={www}\"", html);
+        Assert.Contains($"<tr class=\"t-row t-child", html);
+        var closed = (await kit.VisitAsync($"/routes?closed={www}", admin)).Html;                        // folded away: a real page, the other paths stay
+        Assert.DoesNotContain($"action=\"/routes/{wwwPath}/active\"", closed);
+        Assert.Contains($"action=\"/routes/{www}/active\"", closed);
+        Assert.Contains("Open to all", html); Assert.Contains("Sign-in", html);                      // who reaches a route has a column
         Assert.Contains("Certificate 10 d", html);                                   // the certificate of admin.example.com runs out in ten days
         foreach (var head in new[] { "Host", "Reachability", "Target", "Access", "Requests 24 h" }) Assert.Matches($"<th[^>]*>(?:<[^>]*>)*{head}<", html);
-        Assert.Contains("href=\"/statistics?host=www.example.com\"", html);                              // a host leads to its own statistics
+        Assert.Contains("/routes/{id}?stats=1", html);                                                  // the menu of a row leads to its statistics
+        Assert.Contains("href=\"/routes/history\"", html);                                              // the history is the other tab of the same head
         Assert.Contains("table-bar", html); Assert.DoesNotContain("table-status", html);                 // ONE bar above the table holds the search and the filters (UI-20); what waits stands in the page's pill
         Assert.Contains("Waiting", html); Assert.Contains("badge no fixed", html);                                                         // the state is a tag with an icon and a word (UI-08, UI-18)
         Assert.DoesNotContain("rt-mark", html);
@@ -252,21 +254,18 @@ public class RoutePageTests
     }
 
     [Fact]
-    public async Task A_long_list_continues_after_a_cursor_with_the_head_of_its_domain_again_and_ends_without_a_link()
+    public async Task A_long_list_continues_after_the_last_row_of_a_page_and_ends_without_a_link()
     {
         await using var kit = await AppKit.StartAsync();
         var admin = await kit.AdminAsync();
         var d = await kit.DomainAsync("example.com");
         for (var i = 1; i <= 95; i++) await kit.RouteAsync(d, "s" + i.ToString("000"), port: 9000 + i);
         var first = (await kit.VisitAsync("/routes", admin)).Html;
-        Assert.Contains("<span class=\"t-gcount\">95</span>", first);                                    // the count is the domain's, not the page's
-        var rows = System.Text.RegularExpressions.Regex.Matches(first, "<tr class=\"t-row[^\"]*\"").Count;
-        Assert.InRange(rows, 20, 21);                                                                   // the domain's own line (no route of its own) and twenty routes
+        Assert.Contains("95 shown", first);
+        Assert.Equal(20, System.Text.RegularExpressions.Regex.Matches(first, "<tr class=\"t-row[^\"]*\"").Count);
         var next = System.Text.RegularExpressions.Regex.Match(first, "href=\"(/routes\\?after=[^\"]+)\"").Groups[1].Value.Replace("&amp;", "&");
         Assert.NotEmpty(next);
         var second = (await kit.VisitAsync(next, admin)).Html;
-        Assert.Contains("<span class=\"t-gname\">example.com</span>", second);                           // the head again
-        Assert.DoesNotContain("no route of its own", second);                                            // a page that continues a domain has no line for the domain itself
         Assert.Contains("s021", second);
         Assert.DoesNotContain("s020", second);
         var third = System.Text.RegularExpressions.Regex.Match(second, "href=\"(/routes\\?after=[^\"]+)\"").Groups[1].Value.Replace("&amp;", "&");

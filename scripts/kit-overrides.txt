@@ -41,42 +41,18 @@ src/Caddy/Assets/app.css	.switch.st-sw .switch-text
 src/Caddy/Assets/app.css	:is(#st-chart, #pr-refused) .ch-head
 src/Caddy/Assets/app.css	:is(#st-chart, #pr-refused) .ch-plot
 src/Caddy/Assets/app.css	b-table:is([data-key=""], [data-key=""]) .table.rich tr.t-row .t-sub-m > span:last-child, b-table[data-key=""] .table.rich tr.t-row .t-sub-m > span:first-child
-src/Caddy/Assets/app.css	b-table:is([data-key^=""], [data-key^=""]) .badge
-src/Caddy/Assets/app.css	b-table:is([data-key^=""], [data-key^=""]) .meter-row .meter
-src/Caddy/Assets/app.css	b-table:is([data-key^=""], [data-key^=""]) .table.rich :is(th, td).t-from-xl.t-from-xl
-src/Caddy/Assets/app.css	b-table:is([data-key^=""], [data-key^=""]) .table.rich td.c-title .t-text:not(.wrap), b-table:is([data-key^=""], [data-key^=""]) .table.rich td.c-title .t-text a
-src/Caddy/Assets/app.css	b-table:is([data-key^=""], [data-key^=""]) .table.rich tr.t-row .t-ln
-src/Caddy/Assets/app.css	b-table:is([data-key^=""], [data-key^=""]) .table.rich tr.t-row .t-sub-m
-src/Caddy/Assets/app.css	b-table:is([data-key^=""], [data-key^=""]) .table.rich tr.t-row .t-sub-m .meter-row
-src/Caddy/Assets/app.css	b-table:is([data-key^=""], [data-key^=""]) .table.rich tr.t-row .t-sub-m > span:empty
 src/Caddy/Assets/app.css	b-table[data-key=""] .table-bar
 src/Caddy/Assets/app.css	b-table[data-key=""] .table.rich :is(th, td).c-act
 src/Caddy/Assets/app.css	b-table[data-key=""] .table.rich th.c-title
 src/Caddy/Assets/app.css	b-table[data-key=""] .table.rich th.c-w-m
 src/Caddy/Assets/app.css	b-table[data-key=""] .table.rich th.c-w-n
 src/Caddy/Assets/app.css	b-table[data-key=""] .table.rich tr.t-row .switch
-src/Caddy/Assets/app.css	b-table[data-key^=""] .rt-host > .icon
-src/Caddy/Assets/app.css	b-table[data-key^=""] .table.rich .t-acts > :is(a[href^=""], .t-gap)
-src/Caddy/Assets/app.css	b-table[data-key^=""] .table.rich :is(th, td).c-act
-src/Caddy/Assets/app.css	b-table[data-key^=""] .table.rich :is(th, td).c-active
-src/Caddy/Assets/app.css	b-table[data-key^=""] .table.rich :is(th, td).t-from-m.t-from-m
-src/Caddy/Assets/app.css	b-table[data-key^=""] .table.rich :is(th, td).t-p-m
-src/Caddy/Assets/app.css	b-table[data-key^=""] .table.rich th.c-title
-src/Caddy/Assets/app.css	b-table[data-key^=""] .table.rich th.c-w-m
-src/Caddy/Assets/app.css	b-table[data-key^=""] .table.rich th.c-w-n
-src/Caddy/Assets/app.css	b-table[data-key^=""] .table.rich th.c-w-s
-src/Caddy/Assets/app.css	b-table[data-key^=""] .table.rich th.c-w-w
-src/Caddy/Assets/app.css	b-table[data-key^=""] .table.rich tr.t-row .t-acts > .t-gap
 src/Caddy/Assets/app.css	b-table[data-key^=""] .table.rich tr.t-row .t-name
 src/Caddy/Assets/app.css	b-table[data-key^=""] .table.rich tr.t-row .t-sub-m
 src/Caddy/Assets/app.css	b-table[data-key^=""] .table.rich tr.t-row .t-sub-m .pr-from .icon
 src/Caddy/Assets/app.css	b-table[data-key^=""] .table.rich tr.t-row .t-sub-m > span
-src/Caddy/Assets/app.css	b-table[data-key^=""] .table.rich tr.t-row > td.c-act
 src/Caddy/Assets/app.css	b-table[data-key^=""] .table.rich tr.t-row > td.c-title
-src/Caddy/Assets/app.css	b-table[data-key^=""] .table.rich tr.t-row.t-child
 src/Caddy/Assets/app.css	b-table[data-key^=""]:not([data-key=""]):not([data-key=""]) .table.rich th.c-title
-src/Caddy/Assets/app.css	body:has(.fbar.on-ask:not(.kept)) b-table[data-key^=""] .table-bar:not(:has(.list-bar-search:target))
-src/Caddy/Assets/app.css	body:has(.fbar.on-ask:not(.kept)) b-table[data-key^=""] .table-bar:not(:has(.list-bar-search:target)) > .t-select
 src/Caddy/Assets/app.css	body:has(.lg) .shell-main
 src/Caddy/Assets/app.css	body:has(.lg) .shell-main > .page:has(> .lg)
 src/Caddy/Assets/app.css	body:has(.lg) :is(.shell, .shell-body)

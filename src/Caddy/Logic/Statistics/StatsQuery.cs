@@ -11,8 +11,8 @@ public sealed record TopRow(string Key, long Requests, long Bytes, int Millis, s
 public sealed record StatsView(string Period, string? Host, string Granularity, Totals Totals, Totals? Previous, IReadOnlyList<Point> Series, IReadOnlyList<HostRow> Hosts, IReadOnlyList<TopRow> Paths, IReadOnlyList<TopRow> Clients, IReadOnlyList<TopRow> Slowest,
     string TopSource, bool CondensedEarly, string? GapAt, bool HideOwn, string? OwnSince, bool HideBlocked = false, string? BlockedSince = null);
 
-/// <summary>The requests of one host and how many of them ended in a server error.</summary>
-public readonly record struct HostCount(long Requests, long Errors);
+/// <summary>The requests of one host and how many of them ended in a server error; <c>Hours</c>: the requests of each of the last 24 hours, the oldest first (the list of routes draws them).</summary>
+public readonly record struct HostCount(long Requests, long Errors, long[]? Hours = null);
 
 /// <summary>What the page shows: totals, a series, the hosts and the top lists for a period, read from level 2 and 3 (exact sums) and, for the top lists of a short period, from level 1. All of it from the DuckDB file.</summary>
 public sealed class StatsQuery(StatsStore store, TimeProvider clock)
@@ -116,12 +116,20 @@ public sealed class StatsQuery(StatsStore store, TimeProvider clock)
         return null;
     }
 
-    /// <summary>The requests of the last 24 hours per host and how many of them ended in a server error: one read for the list of routes.</summary>
+    /// <summary>The requests of the last 24 hours per host, by the hour, and how many of them ended in a server error: one read for the list of routes.</summary>
     public Task<IReadOnlyDictionary<string, HostCount>> HostRequestsAsync(CancellationToken ct)
     {
-        var (src, args) = Source(false, From("24h", clock.GetUtcNow()), null, null, hideOwn: false, hideBlocked: false);
-        return store.ReadAsync<IReadOnlyDictionary<string, HostCount>>(c => StatsStore.Query(c, $"select host, sum(requests)::bigint, sum(s5)::bigint from {src} group by host", r => (Host: r.GetString(0), Requests: r.GetInt64(1), Errors: r.GetInt64(2)), [.. args])
-            .GroupBy(x => x.Host, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => new HostCount(g.Sum(x => x.Requests), g.Sum(x => x.Errors)), StringComparer.OrdinalIgnoreCase));
+        var from = From("24h", clock.GetUtcNow());
+        var (src, args) = Source(false, from, null, null, hideOwn: false, hideBlocked: false);
+        // the hours of the sum table that are counted start with the first full one; the running hour is the last
+        var first = new DateTimeOffset(from.UtcDateTime.Date.AddHours(from.UtcDateTime.Hour + 1), TimeSpan.Zero);
+        return store.ReadAsync<IReadOnlyDictionary<string, HostCount>>(c => StatsStore.Query(c, $"select host, d, sum(requests)::bigint, sum(s5)::bigint from {src} group by host, d", r => (Host: r.GetString(0), At: StatsStore.At(r.GetValue(1)), Requests: r.GetInt64(2), Errors: r.GetInt64(3)), [.. args])
+            .GroupBy(x => x.Host, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g =>
+            {
+                var hours = new long[24];
+                foreach (var x in g) hours[Math.Clamp((int)(x.At - first).TotalHours, 0, 23)] += x.Requests;
+                return new HostCount(g.Sum(x => x.Requests), g.Sum(x => x.Errors), hours);
+            }, StringComparer.OrdinalIgnoreCase));
     }
 
     public Task<IReadOnlyList<string>> HostsAsync(CancellationToken ct) =>

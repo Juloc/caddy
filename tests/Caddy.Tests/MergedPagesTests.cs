@@ -17,14 +17,14 @@ public partial class MergedPagesTests
         var admin = await kit.AdminAsync();
         var domain = await kit.DomainAsync("example.com");
         var route = await kit.RouteAsync(domain, "tools");
-        var start = new[] { "/routes", "/routes?f=wait", "/domains", $"/domains/{domain}/routes", $"/domains/{domain}/certs", $"/routes/{route}", "/routes/new?domain=" + domain, "/routes/history" };
+        var start = new[] { "/routes", "/routes?f=wait", "/domains", $"/domains/{domain}", $"/domains/{domain}/routes", $"/domains/{domain}/certs", $"/routes/{route}", "/routes/new?domain=" + domain, "/routes/history" };
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var page in start)
             foreach (Match m in Links().Matches((await kit.VisitAsync(page, admin)).Html))
                 seen.Add(WebUtility.HtmlDecode(m.Groups[1].Value));
         Assert.Contains($"/routes/{route}", seen);                 // a domain's routes tab and the list lead to the route's page
-        Assert.Contains("/routes/new?domain=" + domain, seen);     // and the tab and the list's "add" lead to the new-route form of that domain
-        Assert.Contains($"/domains/{domain}", seen);               // the list's domain menu leads to the domain's page
+        Assert.Contains("/routes/new?domain=" + domain, seen);     // and the domain's page leads to the new-route form of that domain
+        Assert.Contains($"/domains/{domain}", seen);               // the list of domains leads to the domain's page
         foreach (var link in seen.Where(l => !l.Contains('{')))     // the row menu of a table is a template: its "{id}" is filled in by script
         {
             var r = (await kit.VisitAsync(link, admin)).Response;

@@ -102,7 +102,9 @@ public sealed class ReadRoutes(TargetView targets) : Service<RouteListQuery, Rou
 {
     public override ServiceInfo Info => new(Op.Read, "proxy.read") { GoesOut = false };     // the domains asked for only narrow the list
 
-    protected override async ValueTask<Result<RouteList>> Run(Call<RouteListQuery> c)
+    protected override ValueTask<Result<RouteList>> Run(Call<RouteListQuery> c) => ListAsync(c, targets, RouteRows.PerPage);
+
+    internal static async ValueTask<Result<RouteList>> ListAsync(Call<RouteListQuery> c, TargetView targets, int perPage)
     {
         var q = (c.In.Q ?? "").Trim();
         if (q.Length > 100) q = q[..100];
@@ -127,13 +129,13 @@ public sealed class ReadRoutes(TargetView targets) : Service<RouteListQuery, Rou
         var batch = c.Sql.Batch();
         // the filter "down" is the statement's "ids that are given" filter with the ids of the routes that do not answer
         var window = batch.Add(RouteRows.Window, RouteRows.ReadRow, q.Length == 0 ? null : q, chosen.Length == 0 ? null : chosen, ids,
-            cursor[0], cursor[1] is null ? null : int.Parse(cursor[1]!, System.Globalization.CultureInfo.InvariantCulture), cursor[2], cursor[3] is null ? null : int.Parse(cursor[3]!, System.Globalization.CultureInfo.InvariantCulture), cursor[4], cursor[5], RouteRows.PerPage + 1,
+            cursor[0], cursor[1] is null ? null : int.Parse(cursor[1]!, System.Globalization.CultureInfo.InvariantCulture), cursor[2], cursor[3] is null ? null : int.Parse(cursor[3]!, System.Globalization.CultureInfo.InvariantCulture), cursor[4], cursor[5], perPage + 1,
             domains.Length == 0 ? null : domains);
         var meta = batch.Add(RouteRows.Meta, r => (FromApps: r.GetInt32(0), AnyRoute: r.GetBoolean(1), AnyDomain: r.GetBoolean(2), Warn: r.TextOrNull(3), Home: r.GetInt32(4), Domains: r.GetString(5)));
         await batch.RunAsync(c.Ct);
 
-        var more = window.Items.Count > RouteRows.PerPage;
-        var kept = more ? window.Items.Take(RouteRows.PerPage).ToList() : window.Items;
+        var more = window.Items.Count > perPage;
+        var kept = more ? window.Items.Take(perPage).ToList() : window.Items;
         var next = more ? Cursor.Encode(kept[^1].Cursor) : null;
         // what waits for an apply, per row: the one rule (RoutePending.For) against the twin the route has in the live revision (it came with the rows)
         bool Waits(RouteRows.Row x) => x.Route is not null && RoutePending.For(x.Route, x.Eligible, x.LiveJson, x.Domain.Id, x.Domain.Name);
@@ -142,6 +144,17 @@ public sealed class ReadRoutes(TargetView targets) : Service<RouteListQuery, Rou
         var warn = int.TryParse(m.Warn, out var days) ? days : ProxySettingRules.DefaultWarnDays;
         return new RouteList([.. kept.Select(x => new RouteListRow(x.Domain, x.Route, x.MadeLabel, Waits(x), x.CertDays, x.Route is { } rt ? targets.Of(rt, Host(x), x.Domain.Enabled) : null, x.StillOpen))], next, m.FromApps, m.AnyRoute, m.AnyDomain, warn, m.Home, down.Count, m.Domains.Split(',', StringSplitOptions.RemoveEmptyEntries));
     }
+}
+
+/// <summary>Every route that the search and the filters keep, for the list page: it sorts by any column (the requests are not in the database), builds its tree and cuts its own pages. At most <see cref="Most"/> rows.</summary>
+[NoTool("the list of the routes page; read_routes gives the data in pages")]
+public sealed class ReadRouteTable(TargetView targets) : Service<RouteListQuery, RouteList>
+{
+    public const int Most = 2000;
+
+    public override ServiceInfo Info => new(Op.Read, "proxy.read") { GoesOut = false };
+
+    protected override ValueTask<Result<RouteList>> Run(Call<RouteListQuery> c) => ReadRoutes.ListAsync(c, targets, Most);
 }
 
 [Tool(Main = true)]

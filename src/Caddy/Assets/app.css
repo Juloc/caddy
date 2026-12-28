@@ -21,80 +21,38 @@
 }
 
 /* a table of one line a row, 48 high; base's two lines on a narrow table */
-b-table:is([data-key^="routes-"], [data-key^="pr-"]) { --t-h: 48px; }
-b-table:is([data-key^="routes-"], [data-key^="pr-"]) .badge { white-space: nowrap; }
-b-table:is([data-key^="routes-"], [data-key^="pr-"]) .meter-row .meter { height: 6px; }
-b-table:is([data-key^="routes-"], [data-key^="pr-"]) .table.rich td.c-title .t-text:not(.wrap), b-table:is([data-key^="routes-"], [data-key^="pr-"]) .table.rich td.c-title .t-text a { display: block; min-width: 0; overflow: hidden; }
+b-table[data-key^="pr-"] { --t-h: 48px; }
+b-table[data-key^="pr-"] .badge { white-space: nowrap; }
+b-table[data-key^="pr-"] .meter-row .meter { height: 6px; }
+b-table[data-key^="pr-"] .table.rich td.c-title .t-text:not(.wrap), b-table[data-key^="pr-"] .table.rich td.c-title .t-text a { display: block; min-width: 0; overflow: hidden; }
 @container t-table (max-width: 639px) {
-  b-table:is([data-key^="routes-"], [data-key^="pr-"]) .table.rich tr.t-row .t-ln { display: none; }
-  b-table:is([data-key^="routes-"], [data-key^="pr-"]) .table.rich tr.t-row .t-sub-m { display: flex; align-items: center; gap: var(--s2); min-width: 0; min-height: 20px; font-size: var(--text-s); white-space: nowrap; }     /* a tag and plain words make a line of the same height */
-  b-table:is([data-key^="routes-"], [data-key^="pr-"]) .table.rich tr.t-row .t-sub-m > span:empty { display: none; }
-  b-table:is([data-key^="routes-"], [data-key^="pr-"]) .table.rich tr.t-row .t-sub-m .meter-row { display: none; }
+  b-table[data-key^="pr-"] .table.rich tr.t-row .t-ln { display: none; }
+  b-table[data-key^="pr-"] .table.rich tr.t-row .t-sub-m { display: flex; align-items: center; gap: var(--s2); min-width: 0; min-height: 20px; font-size: var(--text-s); white-space: nowrap; }     /* a tag and plain words make a line of the same height */
+  b-table[data-key^="pr-"] .table.rich tr.t-row .t-sub-m > span:empty { display: none; }
+  b-table[data-key^="pr-"] .table.rich tr.t-row .t-sub-m .meter-row { display: none; }
 }
 /* a table is wide enough for the columns of a very wide one only from 1480 px: before that they give their room to the first ones */
-@container t-table (max-width: 1479px) { b-table:is([data-key^="routes-"], [data-key^="pr-"]) .table.rich :is(th, td).t-from-xl.t-from-xl { display: none; } }
+@container t-table (max-width: 1479px) { b-table[data-key^="pr-"] .table.rich :is(th, td).t-from-xl.t-from-xl { display: none; } }
 
-/* ---------- the list of routes (/routes): one calm line per route; what base has no option for stands here ---------- */
-b-table[data-key^="routes-"] .rt-host { display: flex; align-items: center; gap: 8px; min-width: 0; }
-b-table[data-key^="routes-"] .rt-host > .icon { flex: none; }
-b-table[data-key^="routes-"] .rt-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-b-table[data-key^="routes-"] .rt-sign { display: inline-flex; flex: none; color: var(--text-2); }
-b-table[data-key^="routes-"] .rt-cut { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-b-table[data-key^="routes-"] .rt-cut wbr { display: none; }
-b-table[data-key^="routes-"] .rt-num { display: block; line-height: 1.3; font-variant-numeric: tabular-nums; }
-@container t-table (min-width: 640px) {
-  b-table[data-key^="routes-"] .table.rich th.c-title { width: auto; }     /* the name takes what the fixed columns leave */
-  b-table[data-key^="routes-"] .table.rich th.c-w-n { width: 7rem; }
-  b-table[data-key^="routes-"] .table.rich th.c-w-m { width: 11rem; }     /* the target */
-  b-table[data-key^="routes-"] .table.rich th.c-w-s { width: 10rem; }     /* the access */
-  b-table[data-key^="routes-"] .table.rich th.c-w-w { width: 9rem; }     /* the reachability */
-  b-table[data-key^="routes-"] .table.rich :is(th, td).c-act { width: 72px; }
-  b-table[data-key^="routes-"] .table.rich :is(th, td).c-active { width: 72px; }
-  b-table[data-key^="routes-"] .table.rich tr.t-row .t-acts > .t-gap { width: 40px; }     /* a path has no statistics: its pencil stands under the others */
-  b-table[data-key^="routes-"] .rt-unit { display: none; }     /* the head of the column says it */
-}
-/* narrower tables give up statistics first, then the target (Column.From), then the requests */
-@container t-table (max-width: 899px) {
-  b-table[data-key^="routes-"] .table.rich .t-acts > :is(a[href^="/statistics"], .t-gap) { display: none; }
-  b-table[data-key^="routes-"] .table.rich :is(th, td).c-act { width: 44px; }
-}
-@container t-table (min-width: 840px) and (max-width: 899px) { b-table[data-key^="routes-"] .table.rich :is(th, td).t-p-m { display: table-cell; } }
-/* base's two-line rows: name and switch, under them one line of tag, access and requests; no keys, a press opens the route */
-@container t-table (max-width: 639px) {
-  b-table[data-key^="routes-"] .table.rich tr.t-row > td.c-act { display: none; }
-  b-table[data-key^="routes-"] .table.rich tr.t-row.t-child { margin-left: var(--s4); }
-  b-table[data-key^="routes-"] .table.rich tr.t-row .t-sub-m :is(.rt-num, .rt-cut) { display: inline; }
-}
-/* a window of 600 px and more with a narrow table (the side menu takes its part): the same parts side by side, one line, without the requests */
-@media (min-width: 600px) {
-  @container t-table (max-width: 639px) {
-    b-table[data-key^="routes-"] .table.rich tr.t-row > td.c-title { display: flex; align-items: center; gap: var(--s3); }
-    b-table[data-key^="routes-"] .table.rich tr.t-row .t-name { flex: 1 1 0; min-width: 0; }
-    b-table[data-key^="routes-"] .table.rich tr.t-row .t-sub-m { flex: none; }
-    b-table[data-key^="routes-"] .table.rich tr.t-row .t-sub-m > span:has(> .rt-num) { display: none; }
-  }
-}
-/* below 900 px: what waits for an apply floats above the phone's menu, not in its top bar; choosing several stands with the opened search, not as a line of its own */
+/* ---------- the list of routes (/routes): what stands in a cell ---------- */
+.rt-host { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
+.rt-host > svg { flex: none; }
+.rt-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rt-sign { display: inline-flex; flex: none; color: var(--text-2); }
+.rt-zugang { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
+.rt-zugang > svg { flex: none; color: var(--text-2); }
+.rt-cut { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rt-cut wbr { display: none; }
+.rt-num { flex: none; min-width: 3.5rem; font-variant-numeric: tabular-nums; }
+@container t-table (max-width: 1199px) { .rt-zugang > svg { display: none; } }     /* a narrow table and a phone have room for the words only */
+
+/* below 900 px (domains, certificates): what waits for an apply floats above the phone's menu, not in its top bar */
 .rt-review { display: none; }
 @media (max-width: 899px) {
   body:has(.rt-review) .shell-head a[href="/apply"] { display: none; }
   .rt-review { display: flex; justify-content: center; position: fixed; z-index: 15; left: var(--s3); right: var(--s3); bottom: calc(88px + env(safe-area-inset-bottom)); pointer-events: none; }
   .rt-review > a { pointer-events: auto; }
   body:has(.rt-review) .shell-main { padding-bottom: 160px; }
-  @container t-table (max-width: 639px) {
-    body:has(.fbar.on-ask:not(.kept)) b-table[data-key^="routes-"] .table-bar:not(:has(.list-bar-search:target)) { padding-block: 0; }
-    body:has(.fbar.on-ask:not(.kept)) b-table[data-key^="routes-"] .table-bar:not(:has(.list-bar-search:target)) > .t-select { display: none; }
-  }
-}
-/* a wide table has room for "Anmeldung · Heimnetz", a narrow one gives the name what the access does not need */
-@container t-table (min-width: 1200px) { b-table[data-key^="routes-"] .table.rich th.c-w-s { width: 11rem; } }
-/* a window in the desktop is often 700 to 1300 px wide: the target gives way, so the name is read whole */
-@container t-table (min-width: 640px) and (max-width: 1079px) { b-table[data-key^="routes-"] .table.rich :is(th, td).t-from-m.t-from-m { display: none; } }
-@container t-table (min-width: 640px) and (max-width: 999px) {
-  b-table[data-key^="routes-"] .table.rich th.c-w-s { width: 6.75rem; }
-  b-table[data-key^="routes-"] .table.rich th.c-w-w { width: 8.25rem; }
-  b-table[data-key^="routes-"] .table.rich th.c-w-m { width: 9.5rem; }
-  b-table[data-key^="routes-"] .table.rich :is(th, td).c-active { width: 64px; }
 }
 
 /* ---------- the statistics (/statistics): one row of choices, the chart card, the lists; what base has no option for stands here ---------- */

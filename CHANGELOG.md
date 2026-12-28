@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased (1.0.0)
 
+- The routes page is one list: the paths stand indented under their host and fold away with their number, every line has a key that opens the address and one that opens the route, the requests of the last 24 hours are a number with their course, the columns sort, and "History" is the other tab of the same head. The domain lines in the list are gone (a domain is switched and edited under "Domains").
 - The shared base 2.0.1-dev.159
 - Every page has one list of actions at every width, no press changes a page by script, phone messages arrive at once
 - Editing opens as a window over the page, menus open at their key, plain links and flags in the statistics

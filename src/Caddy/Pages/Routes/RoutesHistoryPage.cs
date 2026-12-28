@@ -25,8 +25,7 @@ public sealed class RoutesHistoryPage(ReadHistory read) : Page
 
     public override void Define(PageBody page)
     {
-        page.Title("nav.routes").WithoutHead();     // as the tab "Routes" beside it
-        page.Add(new Tabs("rt.tabs", new NavLink("/routes", "nav.routes"), new NavLink("/routes/history", "rt.history", true)));
+        RoutesPage.Head(page, true);     // the same head as the list: the tabs stay where they are
         if (_history.Revisions.Items.Count == 0) { page.Add(new EmptyState(Ic.Clock, "routes_history.empty")); return; }
         page.Add(new RevisionHistory("rt.history", _history.Revisions.Items, _history.LiveId, _canApply));
         page.Add(new Pager(_history.Revisions.Next is { } next ? "/routes/history?after=" + next : null));
