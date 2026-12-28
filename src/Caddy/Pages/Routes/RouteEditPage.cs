@@ -6,7 +6,7 @@ using Caddy.Services;
 namespace Caddy.Pages;
 
 /// <summary>
-/// The ONE view of a route (C1): its facts on top (Erreichbarkeit, letzte Anfragen, Zustand), its form below, with "on or off" and "delete" bottom left (delete is at once, with "Rückgängig" in the message). A route an app made is shown, not edited: the app owns its fields, the owner may switch it off or on and delete it (the app can
+/// The ONE view of a route (C1): its facts on top (Erreichbarkeit, letzte Anfragen, Zustand), its form below, with "on or off" and "delete" bottom left (delete is at once, with "Rückgängig" in the message). A route an app made is shown, not edited: the app owns its fields, the owner chooses who reaches it (<see cref="RouteAccessPage"/>), may switch it off or on and delete it (the app can
 /// ask for it again, ARCHITECTURE.md, section 11).
 /// </summary>
 [Page("/routes/{id:guid}", "proxy.write")]
@@ -38,16 +38,17 @@ public sealed class RouteEditPage(ReadRouteForm read, ReadRouteFacts factsRead, 
         var r = _route.Route;
         page.Title("route.edit");
         var toggle = new Form($"/routes/{r.Id}/active", new HiddenField("active", r.Enabled ? "0" : "1"), new HiddenField("next", $"/routes/{r.Id}")) { Id = "toggle-form", Layout = "" };
-        IComponent[] start =
-        [
-            new Button(r.Enabled ? "rt.disable" : "rt.enable", ButtonKind.Quiet) { FormId = "toggle-form", IconName = r.Enabled ? "power" : "play" },
-            new Button("common.delete", ButtonKind.QuietDanger) { FormId = "delete-form", IconName = Ic.Trash },
-        ];
+        var onOff = new Button(r.Enabled ? "rt.disable" : "rt.enable", r.MadeBy is null ? ButtonKind.Quiet : ButtonKind.Tonal) { FormId = "toggle-form", IconName = r.Enabled ? "power" : "play" };
+        var remove = new Button("common.delete", ButtonKind.QuietDanger) { FormId = "delete-form", IconName = Ic.Trash };
+        IComponent[] start = [onOff, remove];
         var facts = _facts is null ? null : new IComponent[] { new Card("rt.facts", RouteFactsView.Of(_facts)) };
         var delete = new Form($"/routes/{r.Id}/delete", new HiddenField("next", "/routes")) { Id = "delete-form", Layout = "" };
         if (r.MadeBy is not null)
         {
-            page.AddDialog(new DialogCard("route.edit", "/routes", [.. facts ?? [], new AppRouteView(_route, _domains), toggle, delete], start, [new LinkButton("/routes", "common.close", ButtonKind.Primary) { IconName = Ic.X }]));
+            // who reaches it is the one thing the administrator chooses here; the rest belongs to the app
+            var access = new Form($"/routes/{r.Id}/access", RouteForm.Access(FormState.Empty, r.Protected ? "login" : "open")) { Id = "access-form" };
+            page.AddDialog(new DialogCard("route.edit", "/routes", [new AppRouteView(_route, _domains, facts ?? [], [onOff, remove], access), toggle, delete], [],
+                [new LinkButton("/routes", "common.close", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { FormId = "access-form", IconName = Ic.Check }]));
             return;
         }
         var dialog = RouteForm.Dialog("route.edit", $"/routes/{r.Id}", "/routes", Form, RouteDraft.Of(r), _domains, start, facts ?? [], toggle, delete);
@@ -55,7 +56,7 @@ public sealed class RouteEditPage(ReadRouteForm read, ReadRouteFacts factsRead, 
     }
 
     /// <summary>What an app's route is, in words: where it answers, what it does, who may reach it, who made it.</summary>
-    private sealed class AppRouteView(RouteWithApp route, IReadOnlyList<RouteDomainChoice> domains) : IComponent
+    private sealed class AppRouteView(RouteWithApp route, IReadOnlyList<RouteDomainChoice> domains, IComponent[] top, IComponent[] keys, IComponent choice) : IComponent
     {
         public void Write(ref Html h)
         {
@@ -64,6 +65,7 @@ public sealed class RouteEditPage(ReadRouteForm read, ReadRouteFacts factsRead, 
             var host = r.Label.Length == 0 ? domain : r.Label + "." + domain;
             var node = new RouteNode(r.PathPrefix == "/" ? "host" : "path", new RouteDomain(r.DomainId, domain, true, 0), r.Label, r, null, false, null);
             h.Open(Tag.Div); h.Class("stack"u8);
+            foreach (var part in top) part.Write(ref h);
             new Muted(new Say("rt.app.note", ("name", route.MadeByLabel ?? ""))).Write(ref h);
             new Base.Ui.Facts(
                 ("rt.col.host", new MonoText(r.PathPrefix != "/" ? host + r.PathPrefix : host)),
@@ -71,6 +73,11 @@ public sealed class RouteEditPage(ReadRouteForm read, ReadRouteFacts factsRead, 
                 ("rt.access", new T(r.Protected ? "ap.mode.protected" : "ap.mode.public")),
                 ("rt.reach", new T(r.HomeOnly ? "rt.reach.home" : "rt.reach.internet")),
                 ("rt.app.made_by", new Text(route.MadeByLabel ?? ""))).Write(ref h);
+            // on or off and delete stand in the card's body, not in its foot: four keys with their words do not fit the foot of a phone
+            h.Open(Tag.Div); h.Class("cluster"u8);
+            foreach (var key in keys) key.Write(ref h);
+            h.Close(Tag.Div);
+            choice.Write(ref h);
             h.Close(Tag.Div);
         }
     }

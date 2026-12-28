@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased (1.0.0)
 
+- **You choose who reaches a route an app made.** Its page now has the two cards "Alle" and "Anmeldung nötig" and "Speichern". Your choice stays when the app enters the route again. Opening a route that asked for a sign-in is asked first. The keys "Ausschalten" and "Löschen" show their words on a phone too.
 - Pages no longer move while they load on a slow connection, and no page goes through a service worker any more; notifications stay.
 - The app keeps its bar of places inside JulOS on a phone; wide windows on a computer.
 - The newest shared base (2.0.1-dev.135): one look with the other apps, back leads where you came from, and a refused permission says why.

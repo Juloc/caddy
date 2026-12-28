@@ -39,6 +39,9 @@ public sealed record CustomChecked(JsonNode? Adapted);
 /// <summary>Switch one thing (a route or a domain) on or off.</summary>
 public sealed record ActiveChange(Guid Id, bool Enabled);
 
+/// <summary>The administrator's choice of who reaches a route an app made: with the sign-in or without.</summary>
+public sealed record AppRouteAccess(Guid Id, bool Protected);
+
 /// <summary>Several routes together: the chosen ones of the list.</summary>
 public sealed record RouteIds(IReadOnlyList<Guid> Ids, Guid? Batch = null);
 

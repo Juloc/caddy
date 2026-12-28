@@ -254,7 +254,7 @@ public sealed class UpdateRoute : Service<RouteSave, RouteWithApp>
         var id = c.In.Route.Id!.Value;
         var held = (await c.Tx.QueryAsync($"select {ProxyStore.RouteColumns} from routes where id = $1 for update", ProxyStore.ReadRoute, c.Ct, id)).FirstOrDefault();
         if (held is null) return Error.NotFound();
-        // a route an app made belongs to the app: the owner may switch it off and delete it, nothing else (ARCHITECTURE.md, section 11)
+        // a route an app made belongs to the app: the owner may switch it off, delete it and choose its access (SetAppRouteAccess), nothing else (ARCHITECTURE.md, section 11)
         if (held.MadeBy is not null)
         {
             if (ProxyInput.ChangesMoreThanEnabled(c.In.Route, held)) return Error.Conflict("route.made_by_app", "A route made by an app can only be switched off or deleted.");
@@ -292,6 +292,24 @@ public sealed class UpdateRoute : Service<RouteSave, RouteWithApp>
             return rows.Count == 1 ? rows[0] : Error.NotFound();
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("route.duplicate", "A route for this host and prefix exists."); }
+    }
+}
+
+/// <summary>
+/// The administrator chooses who reaches a route an app made (the one field of it he may set besides on or off). The route remembers that the choice is his, so a PUT of the app keeps it (ARCHITECTURE.md, section 11).
+/// </summary>
+[NoTool("who may reach an app is chosen by a person in the page; a tool never opens a route of an app")]
+public sealed class SetAppRouteAccess : Service<AppRouteAccess, None>
+{
+    public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin);
+
+    protected override async ValueTask<Result<None>> Run(Call<AppRouteAccess> c)
+    {
+        var held = (await c.Tx.QueryAsync($"select {ProxyStore.RouteColumns} from routes where id = $1 for update", ProxyStore.ReadRoute, c.Ct, c.In.Id)).FirstOrDefault();
+        if (held is null) return Error.NotFound();
+        if (held.MadeBy is null) return Error.Conflict("route.not_app", "This route was not made by an app.");
+        await c.Tx.ExecAsync("update routes set protected = $2, access_by_owner = true, updated_at = now() where id = $1", c.Ct, c.In.Id, c.In.Protected);
+        return default(None);
     }
 }
 

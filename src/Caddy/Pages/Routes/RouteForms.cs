@@ -86,11 +86,15 @@ internal static class RouteForm
             proxy, redirect, answer, custom,
         };
         // who reaches the route: a section of its own below the two columns, so it is not read as one more detail of the address (0.x, the owner's wish of 2026-11-28)
-        var access = new ChoiceTiles("access", "rt.access", state, [new("open", "rt.access.open", "rt.access.open.line"), new("login", "rt.access.login", "rt.access.login.line")], d.Access);
+        var access = Access(state, d.Access);
         var form = new Form(action, new DialogCols(left, right), access, advanced, new HiddenField("enabled", d.Enabled ? "1" : "0"), new HiddenField("position", d.Position.ToString(System.Globalization.CultureInfo.InvariantCulture)), new HiddenField("note", d.Note)) { Id = FormId };
         return new DialogCard(titleKey, closeHref, [.. top, form, .. more], start,
             [new LinkButton(closeHref, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { FormId = FormId, IconName = Ic.Check }], 'l');
     }
+
+    /// <summary>The choice of who reaches a route, the same two cards for a route made by hand and one an app made: "open" or "login".</summary>
+    public static ChoiceTiles Access(FormState state, string value) =>
+        new("access", "rt.access", state, [new("open", "rt.access.open", "rt.access.open.line"), new("login", "rt.access.login", "rt.access.login.line")], value);
 
     /// <summary>
     /// The adapter's own words after the code, as a notice above the text (0.x added them to the line under the field; the base's field line has room for the code only). They travel in the state of the form under a name no control has
@@ -151,16 +155,22 @@ internal static class RouteForm
     {
         var (error, then) = await SaveAsync(c, form, id, check, create, update);
         if (error is not null) return (error, null);
-        if (form.Get("then") == "save" || !c.Allows("proxy.apply")) return (null, PageResult.Redirect("/routes", "hint.saved"));
+        return (null, await ApplySavedAsync(c, form.Get("then"), plan, start));
+    }
+
+    /// <summary>What follows a save of a route: applied at once when the person may apply and few changes wait (<c>then=save</c> only saves), with the message of how it went.</summary>
+    public static async ValueTask<PageResult> ApplySavedAsync(PageContext c, string then, PlanApply plan, StartApply start)
+    {
+        if (then == "save" || !c.Allows("proxy.apply")) return PageResult.Redirect("/routes", "hint.saved");
         var planned = await c.Run(plan, new PlanIn(null));
-        if (!planned.Ok) return (null, PageResult.Redirect("/routes", "route.saved_not_applied"));
-        if (planned.Value.Changes.Count > AtOnceMax) return (null, PageResult.Redirect("/apply", "route.saved_review"));
+        if (!planned.Ok) return PageResult.Redirect("/routes", "route.saved_not_applied");
+        if (planned.Value.Changes.Count > AtOnceMax) return PageResult.Redirect("/apply", "route.saved_review");
         var started = await c.Run(start, new StartApplyIn(planned.Value.Digest));
-        if (!started.Ok) return (null, PageResult.Redirect("/apply", "route.saved_review"));
-        if (started.Value.RevisionId is not { } rev) return (null, PageResult.Redirect("/routes", "hint.saved"));
+        if (!started.Ok) return PageResult.Redirect("/apply", "route.saved_review");
+        if (started.Value.RevisionId is not { } rev) return PageResult.Redirect("/routes", "hint.saved");
         if (started.Value.Done is { State: Caddy.Proxy.ApplyState.Applied } done)
-            return (null, PageResult.Redirect("/routes", done.PendingHosts.Count > 0 ? "route.applied_certs" : "route.applied"));
-        return (null, PageResult.Redirect("/apply/" + rev));   // still running, rejected or rolled back: the page of the revision says how it went
+            return PageResult.Redirect("/routes", done.PendingHosts.Count > 0 ? "route.applied_certs" : "route.applied");
+        return PageResult.Redirect("/apply/" + rev);   // still running, rejected or rolled back: the page of the revision says how it went
     }
 
     private static Error? Missing(Error? error, bool missing) =>
