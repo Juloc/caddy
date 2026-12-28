@@ -8,6 +8,7 @@
 /* ---------- the list of routes (/routes): one calm line per route; what base has no option for stands here ---------- */
 body:has(b-table[data-key^="routes-"]) .page-head.with-tabs .page-tabs { margin-left: auto; width: max-content; }     /* "Routes | History" at the right end of the heading's line */
 @media (max-width: 899px) { body:has(b-table[data-key^="routes-"]) .page-head.with-tabs .page-tabs { margin-left: 0; width: 100%; } }
+@media (min-width: 900px) { body:has(b-table[data-key^="routes-"]) .page-head.with-tabs .page-title { font-size: 22px; } }     /* as the name of every other page */
 b-table[data-key^="routes-"] { --t-h: 48px; }
 b-table[data-key^="routes-"] .table.rich td.c-title .t-text:not(.wrap), b-table[data-key^="routes-"] .table.rich td.c-title .t-text a { display: block; min-width: 0; overflow: hidden; }
 b-table[data-key^="routes-"] .rt-host { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -23,10 +24,11 @@ b-table[data-key^="routes-"] .meter-row .meter { height: 6px; }
   b-table[data-key^="routes-"] .table.rich th.c-title { width: auto; }     /* the name takes what the fixed columns leave */
   b-table[data-key^="routes-"] .table.rich th.c-w-n { width: 7rem; }
   b-table[data-key^="routes-"] .table.rich th.c-w-m { width: 11rem; }     /* the target */
-  b-table[data-key^="routes-"] .table.rich th.c-w-s { width: 8rem; }     /* the access */
-  b-table[data-key^="routes-"] .table.rich th.c-w-w { width: 9.5rem; }     /* the reachability */
+  b-table[data-key^="routes-"] .table.rich th.c-w-s { width: 10rem; }     /* the access */
+  b-table[data-key^="routes-"] .table.rich th.c-w-w { width: 9rem; }     /* the reachability */
   b-table[data-key^="routes-"] .table.rich :is(th, td).c-act { width: 72px; }
   b-table[data-key^="routes-"] .table.rich :is(th, td).c-active { width: 72px; }
+  b-table[data-key^="routes-"] .table.rich tr.t-row .t-acts > .t-gap { width: 40px; }     /* a path has no statistics: its pencil stands under the others */
   b-table[data-key^="routes-"] .rt-unit { display: none; }     /* the head of the column says it */
 }
 /* narrower tables give up statistics first, then the target (Column.From), then the requests */
