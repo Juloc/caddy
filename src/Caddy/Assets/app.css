@@ -256,3 +256,31 @@ a.fi-row:hover .fi-main > strong { color: var(--accent-ink); }
   .fi-num { min-width: 0; }
   .fi-v { font-size: var(--text-m); }
 }
+
+/* ---------- the log (/statistics/log): one row of choices, the log fills the window down to its end and scrolls in itself ---------- */
+.lg { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; gap: var(--s3); min-height: 0; }
+/* the window is the measure: the page itself does not scroll, the log box does (a very low window scrolls the page instead of squeezing the box away) */
+body:has(.lg) :is(.shell, .shell-body) { height: 100vh; height: 100dvh; min-height: 0; }
+body:has(.lg) .shell-main { display: flex; flex-direction: column; min-height: 0; overflow: auto; }
+body:has(.lg) .shell-main > .page:has(> .lg) { flex: 1 1 0; min-height: 0; }
+.lg { flex: 1 1 0; }
+@media (min-width: 900px) { body:has(.lg) .shell-main { padding-bottom: var(--s5); } body:has(.lg) .shell-main > .page:has(> .lg) { display: flex; flex-direction: column; } }
+.lg > .capsule { margin: 0; width: max-content; max-width: 100%; }
+.lg > .livelog { display: contents; }
+.lg .log-bar { min-width: 0; padding: 0; }
+.lg .log-bar > :is(.log-title, .live-dot) { display: none; }
+.lg .log-search { flex: 1 1 10rem; max-width: 24rem; }
+.lg .logv { grid-column: 1 / -1; width: 100%; height: 100%; min-height: 12rem; max-height: none; box-sizing: border-box; border-radius: var(--r-l); }
+.lg > .muted { grid-column: 1 / -1; margin: 0; }
+@media (min-width: 1200px) {
+  .lg { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; column-gap: var(--s4); }
+  .lg .log-bar { justify-content: flex-end; }
+}
+/* time and level stand in fixed columns, so the text of the lines is read one under the other; a long line breaks within its column */
+.lg .ll { display: flex; align-items: baseline; }
+.lg .ll[hidden] { display: none; }
+.lg .ll-t { flex: none; width: 8ch; }
+.lg .ll-l { flex: none; width: 6ch; }
+.lg .ll-x { flex: 1 1 0; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* a phone has no room for two columns beside the text: time and level on a line of their own, the text under them over the whole width */
+@media (max-width: 599px) { .lg .ll { flex-wrap: wrap; margin-bottom: var(--s1); } .lg .ll-x { flex-basis: 100%; } }

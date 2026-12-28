@@ -5,8 +5,8 @@ using Caddy.Services;
 namespace Caddy.Pages;
 
 /// <summary>
-/// The tab "Protokoll" of the statistics: the proxy's own log (errors, certificates, configuration) and the live requests in the base's live log (decision 447): search, times, pause and the download come from it. The chips are links (the choice is in the
-/// address, <c>?cat=</c>), so the page works without script and each chip has a stream of its own (<see cref="CaddyLive.ProxyLogPath"/>). The first lines come from memory (the readers' rings); the rest follows the stream. The download is the same service as
+/// The tab "Protokoll" of the statistics: the proxy's own log (errors, certificates, configuration) and the live requests in the base's live log (decision 447): search, times, pause and the download come from it. The kinds are links (the choice is in the
+/// address, <c>?cat=</c>), so the page works without script and each kind has a stream of its own (<see cref="CaddyLive.ProxyLogPath"/>). The first lines come from memory (the readers' rings); the rest follows the stream. The download is the same service as
 /// JSON (<c>/api/proxy/log</c>, the whole ring of the chip).
 /// </summary>
 [Page("/statistics/log", "stats.read")]
@@ -27,15 +27,17 @@ public sealed class StatisticsLogPage(ReadProxyLog read) : Page
 
     public override void Define(PageBody page)
     {
-        page.Title("nav.stats").Layout("stack l");
+        page.Title("nav.stats").Layout("stack");
         page.HeadTabs(StatisticsTabs.Bar(log: true));
-        page.Add(new Chips("st.log.chips",
-            new Chip(Href("all"), "st.log.all", _cat == "all"),
-            new Chip(Href("errors"), "st.log.errors", _cat == "errors"),
-            new Chip(Href("certs"), "st.log.certs", _cat == "certs"),
-            new Chip(Href("config"), "st.log.config", _cat == "config"),
-            new Chip(Href("requests"), "st.log.requests", _cat == "requests")));
-        page.Add(new ProxyLogBox(_cat, _rows));
+        // one row over the log: the kind, then what the log itself brings (search, times, pause, download); the log fills the window below it (app.css, .lg)
+        page.Add(new El(Tag.Div,
+            new Capsule("st.log.chips",
+                new NavLink(Href("all"), "st.log.all", _cat == "all"),
+                new NavLink(Href("errors"), "st.log.errors", _cat == "errors"),
+                new NavLink(Href("certs"), "st.log.certs", _cat == "certs"),
+                new NavLink(Href("config"), "st.log.config", _cat == "config"),
+                new NavLink(Href("requests"), "st.log.requests", _cat == "requests")),
+            new ProxyLogBox(_cat, _rows)).Class("lg"));
     }
 }
 
