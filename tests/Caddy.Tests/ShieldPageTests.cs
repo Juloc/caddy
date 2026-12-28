@@ -84,7 +84,7 @@ public class ShieldPageTests : IDisposable
         Assert.Equal("true", await StoredAsync(kit, "shield.drop.enabled")); Assert.Equal("false", await StoredAsync(kit, "shield.firehol.enabled"));
         var after = (await kit.VisitAsync("/protection/rules", admin)).Html;
         Assert.Matches("name=\"shield\\.drop\\.enabled\"[^>]*checked", after); Assert.DoesNotMatch("name=\"shield\\.firehol\\.enabled\"[^>]*checked", after);
-        Assert.Contains("Off", Flat((await kit.VisitAsync("/protection/countries", admin)).Html));
+        Assert.Matches("<input[^>]*name=\"mode\"[^>]*value=\"off\"[^>]*checked", (await kit.VisitAsync("/protection/countries", admin)).Html);          // the lists left the countries alone
         // the page writes the settings of the shield only: another key in the form changes nothing
         await kit.PostAsync("/protection/lists", admin, ("shield.drop.enabled", "1"), ("protection.allowlist", "[\"203.0.113.1\"]"), ("guard.enabled", "false"));
         Assert.Null(await StoredAsync(kit, "protection.allowlist")); Assert.Null(await StoredAsync(kit, "guard.enabled"));

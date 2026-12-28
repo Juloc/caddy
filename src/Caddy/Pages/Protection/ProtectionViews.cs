@@ -39,6 +39,8 @@ internal static class ProtectionFrame
         page.Title("nav.protection");
         page.HeadTabs(new Capsule("stats.period", [.. Spans.Select(x => new NavLink(Keep(Path(tab), x), x == "today" ? "span.today" : "stats.span." + x, x == top.Span))]));
         if (top.Head is { } head && top.Chart is { } data) page.Add(ProtectionChart.Of(data, new HeadTags(head)));
+        // whether the guard runs never depends on the chart: without it the state stands alone
+        else page.Add(top.Head is { } alone ? new HeadTags(alone) : new El(Tag.Div, new Deferred("/protection/guard", 40)).Class("st-tags"));
         NavLink To(string name, string key) => new(Keep(Path(name), top.Span), key, tab == name);
         NavLink[] tabs = top.Countries
             ? [To(Blocks, "pr.tab.blocks"), To(Events, "pr.tab.events"), To(Rules, "pr.tab.rules"), To(Countries, "sh.country.title"), To(Exceptions, "pr.tab.exceptions")]
