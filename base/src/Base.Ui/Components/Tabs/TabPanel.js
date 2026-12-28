@@ -24,7 +24,13 @@ async function show(panel, url, stay = false) {
     for (const script of copy.querySelectorAll('script')) script.remove();
     const had = panel.contains(document.activeElement) ? document.activeElement : null;
     const pressed = had?.getAttribute('href'), id = had?.id;
+    const row = (of) => of.querySelector(':scope > .tabbar'), was = row(panel)?.scrollLeft;
     panel.replaceWith(copy);
+    const bar = row(copy), now = bar?.querySelector('[aria-current]');
+    if (was && now) {      // a long row of tabs stays where it was; the chosen one is seen whole, beside the keys (RowEnds)
+      const edge = 88, end = now.offsetLeft + now.offsetWidth;
+      bar.scrollLeft = now.offsetLeft < was + edge ? now.offsetLeft - edge : end > was + bar.clientWidth - edge ? end - bar.clientWidth + edge : was;
+    }
     history.replaceState(history.state, '', url);
     for (const src of plan.scripts) {
       const script = document.createElement('script');

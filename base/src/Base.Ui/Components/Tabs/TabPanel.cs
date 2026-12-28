@@ -26,6 +26,7 @@ public sealed class TabPanel(Tabs? tabs, params IComponent[] children) : ICompon
             h.Use("c/TabPanel.js"); h.Set(Swap.PartAttr, name);
         }
         tabs?.Write(ref h);
+        if (tabs is { Wrap: false }) new RowEnds().Write(ref h);
         h.Open(Tag.Div); h.Class("tab-panel-body"u8); h.Class("stack"u8);
         foreach (var c in children) c.Write(ref h);
         h.Close(Tag.Div);

@@ -6,7 +6,14 @@ namespace Base.Accounts;
 /// What an app's code tells a person (<c>Notifier.SendAsync</c> of the web module, decision 399). <see cref="Kind"/> is the app's own word for the sort (a plain id), <see cref="Title"/> and <see cref="Body"/> are plain text in the person's language
 /// as the app chose it, <see cref="Link"/> a path of this server or an https address, <see cref="Level"/> one of <c>info</c>, <c>ok</c>, <c>warn</c>, <c>danger</c>. With a <see cref="Key"/> a later notification of the same kind and key replaces this one.
 /// </summary>
-public sealed record NotificationDraft(string Kind, string Title, string Body = "", string? Link = null, string Level = "info", string? Key = null, IReadOnlyList<NotificationAction>? Actions = null);
+public sealed record NotificationDraft(string Kind, string Title, string Body = "", string? Link = null, string Level = "info", string? Key = null, IReadOnlyList<NotificationAction>? Actions = null)
+{
+    /// <summary>
+    /// The id of the other app this message is about, so the phone shows that app's icon (decision 1089): a host with <c>DeskOptions.AppIcons</c> gives the id its icon door knows (a-z, 0-9 and dash, up to 64; anything else is left out).
+    /// Only for the push of now: it is not stored, so the summary after quiet hours shows the host's own icon.
+    /// </summary>
+    public string? IconApp { get; init; }
+}
 
 /// <summary>
 /// One button of a notification (decision 949), at most two: <see cref="Text"/> in the person's language, <see cref="Path"/> a page of THIS server that takes the post (a query may say which answer it is), <see cref="Kind"/>

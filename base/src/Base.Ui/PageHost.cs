@@ -803,6 +803,7 @@ internal sealed class PageRunner(ObjectFactory make, string[] ownFiles, PageAttr
             var path = ctx.Request.Path.ToString();
             var inDesk = InDeskWindow(ctx);
             uses.Add("c/Return.js");      // back means back (decision 1061): every page of the frame
+            uses.Add("c/DialogHost.js");  // an ordinary link to a dialog page opens as a window over this one (DIALOG-01, decision 1090)
             // a window of the desk may draw the arrow itself: also a frame without one takes its way back out of the top bar then, before the first paint
             if (DeskOrigin(ctx, shell, caller) is not null) { uses.Add("c/Return.css"); uses.Add("c/Arrow.first.js"); }
             // the action bars of the page do not stay in the page: the frame writes them in its top bar (a phone) and in the page's head (a computer), see PageActions

@@ -89,7 +89,7 @@ public sealed class Tag
     public static readonly Tag BWidgets = E("b-widgets"), Iframe = E("iframe"), BPick = E("b-pick"), BPickDlg = E("b-pickdlg"), BPickSave = E("b-picksave"), BPickDone = E("b-pickdone");
 
     // decision 392: the app grid with folders the person arranges by drag and drop (Grid.js); the grid works without it
-    public static readonly Tag BGrid = E("b-grid"), BSeasons = E("b-seasons"), BHeadText = E("b-headtext");
+    public static readonly Tag BGrid = E("b-grid"), BHeadText = E("b-headtext");
 
     // decision 469: the home screen of a phone is arranged by holding and dragging (Home.js); it works without it
     public static readonly Tag BHome = E("b-home");

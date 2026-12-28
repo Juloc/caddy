@@ -1,0 +1,15 @@
+/* RowEnds: the round keys at the ends of a row that is wider than its place. Swipe.js says where more follows (more-left, more-right); without script, on a phone and where everything fits there are none.
+   They stand in the middle of the row's box; --swipe-end-at says another height (over tabs that are joined to what they show, beside the heads of columns: no card lies under a key) */
+.swipe-end { display: none; }
+.swipe-box { position: relative; min-width: 0; }     /* the box around a row and its keys */
+@media (min-width: 600px) {
+  .swipe.more-left:not(.cols):has(~ .swipe-end) { --fade-l: 88px; }     /* nothing is read under a key; beside the heads of columns (.cols) the small edge is enough */
+  .swipe.more-right:not(.cols):has(~ .swipe-end) { --fade-r: 88px; }
+  .swipe.more-left ~ .swipe-end[data-step="-1"], .swipe.more-right ~ .swipe-end[data-step="1"] { position: absolute; z-index: 2; inset-block-start: var(--swipe-end-at, calc(50% - 17px)); display: grid; place-items: center; width: 34px; height: 34px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: var(--key-fill); color: var(--text); box-shadow: var(--raised); cursor: pointer; }
+  .swipe-end[data-step="-1"] { inset-inline-start: 6px; }
+  .swipe-end[data-step="1"] { inset-inline-end: 6px; }
+  .tab-panel:not(.open) > .swipe-end { --swipe-end-at: 6px; }
+}
+.swipe-end:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+@media (hover: hover) { .swipe-end:hover { color: var(--accent-ink); } }
+@media (forced-colors: active) { .swipe-end { border: 1px solid ButtonText; } }

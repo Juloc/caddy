@@ -62,6 +62,7 @@ One line per rule; its number (`AUTH-03`) is cited by code and never reused. **M
 - **SEC-07 (MUST)** An own door (`BaseAppOptions.Doors`) under `/api` answers 401 for every method without a passing check of its own and never falls back to the session. *Why:* session and device key never mix. *Test:* `DoorTests.A_door_answers_401_without_a_passing_check_for_every_method`
 - **SEC-08 (MUST)** The service worker shows the phone push and nothing else: it answers no request (no fetch handler, no routes) and keeps no page, no file and no answer. *Why:* nothing signed-in shows after sign-out, and a page is an ordinary page of the server (the owner's decision of 28 December). *Test:* `ContractPwaTests.The_worker_answers_no_request_and_keeps_nothing`
 - **SEC-09 (MUST)** Every connection to an address a person or hub names goes through `Base.Web.Net.Outbound` (`CheckAddress`), never an own check; `BlockOwn` also refuses the server itself and its networks. *Why:* typed addresses reach the private network. *Test:* `OutboundTests.Some_addresses_are_refused_by_every_set_of_rules`
+- **SEC-10 (MUST)** An access token opens only the door of its scope: everything that reads one names the scope (without one, `tools`), another scope is answered like an unknown key, a door with scoped keys takes HTTPS only, no cookie and no browser. *Why:* a key lost from a computer's drive must not open the person's tools, nor the other way round. *Test:* `TokenScopeTests.A_key_of_another_scope_is_answered_like_an_unknown_one_in_both_directions`
 
 ## PERF: speed by construction
 
@@ -115,7 +116,7 @@ One line per rule; its number (`AUTH-03`) is cited by code and never reused. **M
 
 ## DIALOG: dialogs
 
-- **DIALOG-01 (GUIDE)** A dialog is a page of its own address first (`DialogCard`): centred up to 940 px on a wide screen, a sheet from below on a phone.
+- **DIALOG-01 (GUIDE)** A dialog is a page of its own address first (`DialogCard`, put on the page with `page.AddDialog`): centred up to 940 px on a wide screen, a sheet from below on a phone. With script an ordinary link of the site to such a page opens it as a window over the page the person is on; nothing marks the link or the page (decision 1090).
 
 ## MOBILE: phones
 

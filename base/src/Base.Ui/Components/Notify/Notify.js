@@ -4,7 +4,7 @@
 // and when it opens. The event "menu" (no data) says that the numbers of the menu changed (decision 1040): the badges are asked of the base's part once for a burst, not while the page is hidden. Everything shown is markup the server wrote, put in by the one fragment function (SEC-05); no text of a person is made here.
 import { fragment, styled } from './dom.js';
 import { subscribe, framed } from './stream.js';
-import { syncMenuBadges } from './Swap.js';
+import { syncMenuBadges } from './menu-badges.js';
 import { gathered } from './MenuCountsPlan.js';
 
 const LIMIT_MS = 15000;

@@ -61,6 +61,12 @@ public sealed class PageAttribute : Attribute
 
     public bool IsWorkspace => Workspace != 0;
 
+    /// <summary>
+    /// Whether an ordinary link to this page opens it as a window over the page (DIALOG-01). <see cref="PageWindow.Auto"/> (the default) finds it: yes when the page's code calls <c>AddDialog</c>. Say <see cref="PageWindow.Never"/>
+    /// for a page that is a list or a whole page and shows a dialog only in a rare case (each press on a link to it would ask for it twice), <see cref="PageWindow.Always"/> for a card the search cannot see.
+    /// </summary>
+    public PageWindow Window { get; init; }
+
     /// <summary>The query field that marks a visit as already bounced once: <c>1</c> on a page that asked for it, <see cref="BounceFromOutside"/> on every other page.</summary>
     public const string BounceMark = "_bounced", BounceFromOutside = "2";
 
@@ -72,6 +78,9 @@ public sealed class PageAttribute : Attribute
         Permission = permission;
     }
 }
+
+/// <summary>How an ordinary link opens a page (<see cref="PageAttribute.Window"/>).</summary>
+public enum PageWindow { Auto, Always, Never }
 
 /// <summary>What a page may ask for. A page over a budget logs one warning; the tests fail it. Declare more only with a reason.</summary>
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = false)]

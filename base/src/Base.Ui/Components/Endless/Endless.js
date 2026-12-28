@@ -9,6 +9,7 @@
 //  5. data-phone-axis="x": on a phone a view that runs down stands sideways, one stretch to a screen. data-wheel: the wheel scrolls a sideways view: a notch goes on by one day (.rb-day), a trackpad follows the fingers and rests at a day.
 // The words come from the server (data-long, data-short).
 import { fragment, styled } from './dom.js';
+import { still } from './glide.js';
 
 const LIMIT_MS = 20000;
 const KEEP = 6;               // stretches on each side of the one on the screen that stay in the page
@@ -154,7 +155,7 @@ class BEndless extends HTMLElement {
     this.#aim = el.closest('[data-key]')?.dataset.key ?? '';
     const by = this.#edge(el);
     if (Math.abs(by) < 2) return;
-    const calm = !smooth || matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const calm = !smooth || still();
     if (!calm) this.#moving = performance.now();
     // to a place, not by a way: on a phone, where every day is a stop (scroll-snap-stop), a way of several days would end at the first one
     this.#view.scrollTo({ [this.#x ? 'left' : 'top']: this.#at + by, behavior: calm ? 'instant' : 'smooth' });
@@ -164,7 +165,7 @@ class BEndless extends HTMLElement {
   // a phone's week scrolls by itself: down to its today
   #down(spot, smooth) {
     const day = this.#single ? spot.querySelector(':scope > .today') : null;
-    if (day) spot.scrollTo({ top: day.offsetTop - spot.offsetTop - 6, behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' });
+    if (day) spot.scrollTo({ top: day.offsetTop - spot.offsetTop - 6, behavior: smooth && !still() ? 'smooth' : 'instant' });
   }
 
   /* ---- what is on the screen ---- */
@@ -420,7 +421,7 @@ class BEndless extends HTMLElement {
 
   #glideTo(to) {
     this.#to = to;
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { this.#view.scrollLeft = to; this.#to = null; this.classList.remove('wheeling'); return; }
+    if (still()) { this.#view.scrollLeft = to; this.#to = null; this.classList.remove('wheeling'); return; }
     if (this.#glide) return;
     let at = this.#at, last = performance.now();
     const step = (now) => {
