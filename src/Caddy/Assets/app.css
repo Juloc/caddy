@@ -194,7 +194,7 @@ b-table[data-key="pr-countries"] .table.rich tr.t-row .switch { margin: 0; }
 }
 
 /* ---------- the folding cards of the domains and the apps (Cards/FoldItem.cs): a head of mark, name, tag, quiet line, numbers and keys; open, three columns ---------- */
-@media (min-width: 900px) { body:has(:is(details[data-fold], .dom-one)) .page-title { font-size: 22px; } }
+@media (min-width: 900px) { body:has(details[data-fold]) .page-title { font-size: 22px; } }
 details.fold-card[data-fold] { container-type: inline-size; }
 details[data-fold] > summary.fold-toggle { display: grid; grid-template-columns: auto auto minmax(0, max-content) auto minmax(0, 1fr) auto auto; grid-template-rows: auto auto; align-content: center; align-items: center; gap: 2px 0; min-height: 84px; padding: var(--s3) var(--s4); }
 details[data-fold] > summary > .fold-chevron { grid-area: 1 / 1 / span 2 / auto; margin-right: var(--s3); }
