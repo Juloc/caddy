@@ -86,11 +86,11 @@ public sealed partial class AppPageTests
         Assert.DoesNotContain("<b>site</b>", html);
         Assert.Contains($"href=\"/apps/{pages.Id}\"", html);
         Assert.Contains("preview, site-*", html);                                              // the names it may take, as the fold's facts
-        Assert.Contains("any free name", html);
+        Assert.Contains("Any free name", html);
         Assert.Contains("2 waiting", html);                                                    // the live revision holds none of its two routes
         Assert.Contains($"action=\"/apps/{pages.Id}/active\"", html);                          // the switch is a small form
         Assert.Contains($"action=\"/apps/{minis.Id}/active\"", html);
-        Assert.Matches("<tr class=\"t-row off", html);                                         // an app that is off is grey
+        Assert.Matches("data-fold-set=\"fold-apps\" data-off=\"1\"", html);                                         // an app that is off is grey
         Assert.Contains($"href=\"/apps/{pages.Id}/key\"", html);
         Assert.Contains($"href=\"/apps/{pages.Id}/edit\"", html);
         Assert.Contains("href=\"/apps/new\"", html);

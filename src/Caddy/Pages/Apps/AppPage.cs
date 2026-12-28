@@ -33,9 +33,9 @@ public sealed class AppPage(ReadApp read) : Page
     }
 
     /// <summary>A text of the app by key, or the plain word when there is none (a state or a call the texts do not know is shown as it came, as text).</summary>
-    private static void TextOr(ref Html h, string key, string fallback) { if (!h.TryT(key)) h.Text(fallback); }
+    internal static void TextOr(ref Html h, string key, string fallback) { if (!h.TryT(key)) h.Text(fallback); }
 
-    private static string Tone(string state) => state switch { AppStates.Active => "ok", AppStates.Refused => "danger", _ => "warn" };
+    internal static string Tone(string state) => state switch { AppStates.Active => "ok", AppStates.Refused => "danger", _ => "warn" };
 
     /// <summary>The state as the base's badge; the reason of a refusal stands after it as its own words (a badge holds one text key).</summary>
     private static void StateBadge(ref Html h, AppRoute r)
@@ -47,7 +47,7 @@ public sealed class AppPage(ReadApp read) : Page
     /// <summary>The calls of the door as they are written in the audit, and the key of their words (a key cannot hold a slash or a brace).</summary>
     private static string? CallKey(string call) => call switch { "PUT /routes/{host}" => "ap.call.put", "GET /routes/{host}" => "ap.call.get", "GET /routes" => "ap.call.list", "GET /grant" => "ap.call.grant", "GET /proposal/{app}" => "ap.call.proposal", "DELETE /routes/{host}" => "ap.call.delete", "PUT /routes/{host}/maintenance" => "ap.call.maintenance", _ => null };
 
-    private static void CallTitle(ref Html h, AuditRow a)
+    internal static void CallTitle(ref Html h, AuditRow a)
     {
         // a maintenance call carries the label the app sent after " · " (for the audit only, section 15)
         var cut = a.Call.IndexOf(" · ", StringComparison.Ordinal);
@@ -57,7 +57,7 @@ public sealed class AppPage(ReadApp read) : Page
         if (a.Host is { } host) { h.Text(" · "); h.Open(Tag.Code); h.Text(host); h.Close(Tag.Code); }
     }
 
-    private static void ResultText(ref Html h, AuditRow a)
+    internal static void ResultText(ref Html h, AuditRow a)
     {
         var colon = a.Result.IndexOf(':');
         var head = colon < 0 ? a.Result : a.Result[..colon];
@@ -65,7 +65,7 @@ public sealed class AppPage(ReadApp read) : Page
         if (colon >= 0) { var tail = a.Result[(colon + 1)..]; h.Text(" · "); TextOr(ref h, "ap.reason." + tail, tail); }
     }
 
-    private static bool Bad(AuditRow a) => a.Result.StartsWith("unauthorized", StringComparison.Ordinal) || a.Result.StartsWith("rate_limited", StringComparison.Ordinal) || a.Result.StartsWith("refused", StringComparison.Ordinal);
+    internal static bool Bad(AuditRow a) => a.Result.StartsWith("unauthorized", StringComparison.Ordinal) || a.Result.StartsWith("rate_limited", StringComparison.Ordinal) || a.Result.StartsWith("refused", StringComparison.Ordinal);
 
     /// <summary>One call as a row of the base's list: what was asked and for which name, the result on the second line, when at the right.</summary>
     private sealed class CallRow(AuditRow a) : IComponent

@@ -7,86 +7,41 @@ using Caddy.Services;
 namespace Caddy.Pages;
 
 /// <summary>
-/// The apps of the family that may ask this proxy for routes of their own (milestone 7): a table whose rows fold open to what the app may do (its domains, names, access, limits and target), the routes it holds against its maximum with how many wait for an apply,
-/// the last time it called, "New key" and "Edit" per row and the switch that turns an app off. ONE service call (the grants, their domains and the count of what waits come in one trip). The row detail is in the page (no script, PAGE-01); the routes of an
-/// app and its last calls are the page of the app (<c>/apps/{id}</c>). Everything an app sends (names, hosts, results) is shown as text only (SEC-05).
+/// The apps of the family that may ask this proxy for routes of their own (milestone 7): folding cards (<see cref="FoldItem"/>) with the target and the last call under the name, the routes against the maximum and the refused calls, "New key",
+/// "Edit" and the switch; open, what the app may do, its routes and its last calls. Two reads for the whole page (the grants, then the contents of all cards). Everything an app sends (names, hosts, results) is shown as text only (SEC-05).
 /// </summary>
+[Budget(Kb = 150)]       // twenty cards with up to five routes and four calls each
 [Page("/apps", "apps.manage")]
-public sealed class AppsPage(ReadAppList read) : Page
+public sealed class AppsPage(ReadAppList read, ReadAppCards cards) : Page
 {
-    private AppList _list = new(new Page<GrantView>([], null), false);
-    private string _here = "/apps";
+    private const string Set = "fold-apps";
 
-    private static readonly Column<GrantView>[] Columns =
-    [
-        new("ap.col.app", static (ref Html h, GrantView g) => App(ref h, g)) { Link = static (ref Html h, GrantView g) => h.SetUrl(Attr.Href, "/apps/", g.Id) },
-        new("ap.col.rules", static (ref Html h, GrantView g) => Rules(ref h, g)) { From = ColumnFrom.L, PhoneHide = true },
-        new("ap.col.routes", static (ref Html h, GrantView g) => Use(ref h, g)) { From = ColumnFrom.Always, OwnLine = true },
-        new("ap.col.last", static (ref Html h, GrantView g) => Last(ref h, g)) { OwnLine = true },
-    ];
+    private AppList _list = new(new Page<GrantView>([], null), false);
+    private AppCards _cards = new(new Dictionary<Guid, AppCard>());
+    private bool[] _open = [];
+    private string _here = "/apps";
+    private bool _openRoutes;
 
     public override async ValueTask Load(PageContext c)
     {
         _here = c.Here;
+        _openRoutes = c.Allows("proxy.read");
         var result = await c.Run(read, new PageIn(AppRows.PerPage, c.Query("after")));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _list = result.Value;
-    }
-
-    private static void App(ref Html h, GrantView g)
-    {
-        h.Open(Tag.Span); h.Class("line"u8);
-        new Avatar(g.Label).Write(ref h);
-        h.Open(Tag.Span); h.Class("stack"u8); h.Class("s"u8);
-        h.Open(Tag.Strong); h.Text(g.Label); h.Close(Tag.Strong);
-        new Muted(new Markup((ref Html w) =>
-        {
-            w.Text(g.Name); w.Text(" · ");
-            if (g.IsInstaller) w.T("ap.kind.installer.short");
-            else if (g.IsSetup) w.T("ap.kind.setup.short");
-            else { w.T("ap.target"); w.Text(" "); w.Text(g.UpstreamHost!); w.Text(":"); w.Text(Port(g)); }
-        })).Write(ref h);
-        h.Close(Tag.Span);
-        h.Close(Tag.Span);
+        _open = [.. _list.Apps.Items.Select((g, i) => FoldItem.IsOpen(c, Set, i, g.Id))];
+        if (_list.Apps.Items.Count == 0) return;
+        var contents = await c.Run(cards, new AppCardsQuery(_list.Apps.Items));
+        if (!contents.Ok) { c.Fail(contents.Error!); return; }
+        _cards = contents.Value;
     }
 
     /// <summary>A port is written as it is typed, never with a thousands separator.</summary>
     private static string Port(GrantView g) => (g.UpstreamPort ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
-    private static string Initial(string label) => label.Length == 0 ? "?" : char.ToUpperInvariant(label[0]).ToString();
-
-    internal static void Rules(ref Html h, GrantView g)
-    {
-        h.Open(Tag.Span); h.Class("cluster"u8);
-        foreach (var d in g.Domains) Pill(ref h, d.Name);
-        if (g.AnyName) Badge.Write(ref h, "ap.any_name", ""); else if (g.Patterns.Count > 0) Pill(ref h, string.Join(", ", g.Patterns));
-        Badge.Write(ref h, ModeKey(g), "");
-        h.Close(Tag.Span);
-    }
-
     private static string ModeKey(GrantView g) => g.Mode switch { "protected" => "ap.mode.protected", "any" => "ap.mode.any", _ => "ap.mode.public" };
 
-    private static void Pill(ref Html h, string text) => Badge.OfText(text).Write(ref h);
-
-    private static void Use(ref Html h, GrantView g)
-    {
-        h.Open(Tag.Span); h.Class("stack"u8); h.Class("s"u8);
-        h.Open(Tag.Span);
-        h.Open(Tag.Strong); h.Num(g.RoutesUsed); h.Close(Tag.Strong);
-        h.Text(" "); h.T("ap.of", ("max", g.MaxRoutes));
-        if (g.Waiting > 0) { h.Text(" · "); h.T("ap.waiting", ("n", g.Waiting)); }
-        h.Close(Tag.Span);
-        new Meter(g.RoutesUsed, Math.Max(1, g.MaxRoutes)) { Bare = true, LabelKey = "ap.col.routes", Tone = g.RoutesUsed >= g.MaxRoutes ? "warn" : "" }.Write(ref h);
-        h.Close(Tag.Span);
-    }
-
-    private static void Last(ref Html h, GrantView g)
-    {
-        if (g.LastCallAt is { } at) h.Ago(at);
-        else new Muted("ap.never").Write(ref h);
-    }
-
-    /// <summary>What the app may do, as the fold of its row and the head of its page: the facts of the grant.</summary>
+    /// <summary>What the app may do, as the open card and the head of its page: the facts of the grant.</summary>
     internal static void May(ref Html h, GrantView g, bool basics = true, bool technical = true, (int NewNames, int Changes)? today = null)
     {
         var facts = new List<(string, IComponent)>();
@@ -108,32 +63,103 @@ public sealed class AppsPage(ReadAppList read) : Page
         new Facts([.. facts]).Write(ref h);
     }
 
-    private static void Detail(ref Html h, GrantView g)
+    private FoldItem Card(GrantView g, bool isOpen)
     {
-        h.Open(Tag.Div); h.Class("stack"u8);
-        May(ref h, g);
-        new LinkButton("/apps/" + g.Id, "ap.more", ButtonKind.Neutral) { Mini = true }.Write(ref h);
-        h.Close(Tag.Div);
+        var card = _cards.ByGrant.GetValueOrDefault(g.Id) ?? new AppCard([], [], 0);
+        var page = "/apps/" + g.Id;
+        return new FoldItem(g.Id, Set, g.Label)
+        {
+            Open = isOpen,
+            Off = !g.Enabled,
+            Lead = new Avatar(g.Label),
+            Sub = new Markup((ref Html h) =>
+            {
+                if (g.IsInstaller) h.T("ap.kind.installer.short");
+                else if (g.IsSetup) h.T("ap.kind.setup.short");
+                else h.Text(g.UpstreamHost + ":" + Port(g));
+                h.Text(" · ");
+                if (g.LastCallAt is { } at) { h.T("ap.last_call"); h.Text(" "); h.Ago(at); } else h.T("ap.never_called");
+                if (g.Waiting > 0) { h.Text(" · "); h.T("ap.waiting", ("n", g.Waiting)); }
+            }),
+            Numbers =
+            [
+                new FoldNumber(new Markup((ref Html h) => { h.Open(Tag.Strong); h.Num(g.RoutesUsed); h.Close(Tag.Strong); h.Text(" "); h.T("ap.of", ("max", g.MaxRoutes)); }), "nav.routes"),
+                FoldNumber.Of(card.Refused, "ap.refused", card.Refused > 0 ? page + "?calls=all" : null),
+            ],
+            Keys =
+            [
+                new LinkButton(page + "/key", "ap.new_key", ButtonKind.Quiet) { IconName = Ic.Key, IconOnly = true },
+                new LinkButton(page + "/edit", "common.edit", ButtonKind.Quiet) { IconName = Ic.Edit, IconOnly = true },
+                Switch(g),
+            ],
+            Columns =
+            [
+                new("ap.may", new Markup((ref Html h) => { May(ref h, g, true, false); new Muted(new Markup((ref Html w) => { w.T("ap.key_id"); w.Text(": " + g.KeyId); })).Write(ref h); })),
+                new("ap.its_routes", new Markup((ref Html h) => Routes(ref h, g, card, page))),
+                new("ap.last_calls", new Markup((ref Html h) => Calls(ref h, card))),
+            ],
+            Foot = new El(Tag.Div, new MoreLink(page, "ap.more")).Class("fi-foot"),
+        };
+    }
+
+    /// <summary>The switch: a small form that posts <c>active</c> and where to come back to (switching off asks first).</summary>
+    private Form Switch(GrantView g) => new($"/apps/{g.Id}/active", new HiddenField("next", _here), new Markup((ref Html h) =>
+    {
+        h.Open(Tag.Button); h.Class("switch"u8); h.Set(Attr.Type, "submit"); h.Set(Attr.NameOf, "active"); h.Set(Attr.Value, g.Enabled ? "0" : "1");
+        h.Set(Attr.Role, "switch"); h.Set(Attr.AriaChecked, g.Enabled ? "true" : "false"); h.AttrT(Attr.AriaLabel, "ap.active"); h.AttrT(Attr.Title, "ap.active");
+        h.Open(Tag.Span); h.Class("sw"u8); h.Close(Tag.Span);
+        h.Close(Tag.Button);
+    })) { Layout = "" };
+
+    private void Routes(ref Html h, GrantView g, AppCard card, string page)
+    {
+        if (card.Routes.Count == 0) { new Muted("ap.no_routes").Write(ref h); return; }
+        foreach (var r in card.Routes)
+        {
+            new FoldLine(new AddressText(r.Host),
+                new Markup((ref Html w) =>
+                {
+                    if (r.Upstream is { } target) w.Text(target);
+                    if (r.State == AppStates.Refused && r.Reason is { } why) { w.Text(" · "); AppPage.TextOr(ref w, "ap.reason." + why, why); }
+                }),
+                new Markup((ref Html w) =>
+                {
+                    if (r.State == AppStates.Active) Health.Pill(ref w, r.Target);
+                    else StateTag.Write(ref w, AppPage.Tone(r.State) switch { "ok" => "ok", "danger" => "blocked", _ => "warn" }, "ap.state." + r.State, icon: r.State == AppStates.Refused ? Ic.XCircle : Ic.Clock, even: false);
+                })) { Href = _openRoutes ? "/routes/" + r.RouteId.ToString("D") : null }.Write(ref h);
+        }
+        if (g.RoutesUsed > card.Routes.Count) new LinkButton(page, "dm.all_routes", ButtonKind.Neutral) { Mini = true, Words = [("n", g.RoutesUsed.ToString(System.Globalization.CultureInfo.InvariantCulture))] }.Write(ref h);
+    }
+
+    private static void Calls(ref Html h, AppCard card)
+    {
+        if (card.Calls.Count == 0) { new Muted("ap.no_calls").Write(ref h); return; }
+        foreach (var a in card.Calls)
+        {
+            var bad = AppPage.Bad(a);
+            var colon = a.Result.IndexOf(':');
+            var word = colon < 0 ? a.Result : a.Result[..colon];
+            new FoldLine(new Markup((ref Html w) => AppPage.CallTitle(ref w, a)),
+                new Markup((ref Html w) =>
+                {
+                    w.Ago(a.At);
+                    if (colon >= 0) { var why = a.Result[(colon + 1)..]; w.Text(" · "); AppPage.TextOr(ref w, "ap.reason." + why, why); }
+                }),
+                new Markup((ref Html w) =>
+                {
+                    if (w.Texts.Has("ap.res." + word)) StateTag.Write(ref w, bad ? "blocked" : "ok", "ap.res." + word, icon: bad ? Ic.XCircle : Ic.CheckCircle, even: false);
+                    else w.Text(word);
+                })).Write(ref h);
+        }
     }
 
     public override void Define(PageBody page)
     {
-        page.Title("nav.apps").Sub("ap.sub");
+        page.Title("nav.apps").Layout("stack");
         page.Add(new ActionBar(null, null, new LinkButton("/apps/new", "ap.add", ButtonKind.Primary) { IconName = Ic.Plus }));
         if (_list.Blocked) page.Add(new Notice("warn", new T("ap.blocked")));
-        page.Add(new Table<GrantView>(_list.Apps.Items, Columns, "ap.empty.title")
-        {
-            LabelKey = "nav.apps",
-            Detail = static (ref Html h, GrantView g) => Detail(ref h, g),
-            Empty = new EmptyState(Ic.Globe, "ap.empty.title", "ap.empty.text", "/apps/new", "ap.add"),
-            Off = static g => !g.Enabled,
-            Active = new TableActive<GrantView>("ap.active", static g => g.Enabled, static g => g.Id, "/apps/", "/active", _here),
-            Actions = static (ref Html h, GrantView g) =>
-            {
-                RowAction.Link(ref h, "/apps/", g.Id, "/key", "ap.new_key", Ic.Key);
-                RowAction.Link(ref h, "/apps/", g.Id, "/edit", "common.edit", Ic.Edit);
-            },
-        });
+        for (var i = 0; i < _list.Apps.Items.Count; i++) page.Add(Card(_list.Apps.Items[i], _open[i]));
+        if (_list.Apps.Items.Count == 0) page.Add(new EmptyState(Ic.Globe, "ap.empty.title", "ap.empty.text", "/apps/new", "ap.add"));
         page.Add(new Pager(_list.Apps.Next is { } next ? "/apps?after=" + next : null));
     }
 }

@@ -58,6 +58,94 @@ public sealed class ReadAppList(AppApplier applier) : Service<PageIn, AppList>
     }
 }
 
+/// <summary>A route an app holds, as one statement reads it with what the proxy runs of it and its certificate: the page of the app and the cards of the list read the same columns.</summary>
+internal sealed record AppHeld(Guid Grant, AppRouteRow Row, bool? LiveOn, bool? LiveProtected, CertificateInfo? Certificate, bool LiveHome, string? LiveHost, int? LivePort)
+{
+    private const int N = ProxyStore.RouteColumnCount;
+
+    /// <summary>The select and its joins, without the <c>with live</c> before it and the <c>where</c> after it.</summary>
+    public static readonly string Select = $"""
+        select {string.Join(", ", ProxyStore.RouteColumns.Split(", ").Select(x => "r." + x))}, r.removal_asked, r.updated_at, (case when r.label = '' then d.name else r.label || '.' || d.name end) as host, l.en, l.pr, c.issuer, c.not_before, c.not_after, c.names, c.error, l.ho, l.uh, l.up, r.made_by as grant_id
+        from routes r
+        join domains d on d.id = r.domain_id
+        left join live l on l.id = r.id::text
+        left join lateral (select issuer, not_before, not_after, names, error from certificate_checks k
+                           where k.subject = (case when r.label = '' then d.name else r.label || '.' || d.name end) or k.subject = '*.' || d.name
+                           order by (k.subject = (case when r.label = '' then d.name else r.label || '.' || d.name end)) desc limit 1) c on true
+        """;
+
+    public static AppHeld Read(Npgsql.NpgsqlDataReader r) => new(r.GetGuid(N + 13), new AppRouteRow(ProxyStore.ReadRoute(r), r.GetString(N + 2), r.GetBoolean(N), r.GetFieldValue<DateTimeOffset>(N + 1)), r.IsDBNull(N + 3) ? null : r.GetBoolean(N + 3), r.IsDBNull(N + 4) ? null : r.GetBoolean(N + 4),
+        r.IsDBNull(N + 6) && r.IsDBNull(N + 5) ? null : new CertificateInfo(r.TextOrNull(N + 5), r.IsDBNull(N + 6) ? null : r.GetFieldValue<DateTimeOffset>(N + 6), r.IsDBNull(N + 7) ? null : r.GetFieldValue<DateTimeOffset>(N + 7), r.IsDBNull(N + 8) ? [] : r.GetFieldValue<string[]>(N + 8), r.TextOrNull(N + 9)),
+        !r.IsDBNull(N + 10) && r.GetBoolean(N + 10), r.TextOrNull(N + 11), r.IsDBNull(N + 12) ? null : r.GetInt32(N + 12));
+
+    /// <summary>The state of the route in the words of <see cref="AppStates"/>.</summary>
+    public (string State, string? Reason)? State(GrantView g, bool blocked, DateTimeOffset now, int warn, int critical)
+    {
+        var twin = LiveOn is { } on ? Row.Route with { Enabled = on, Protected = LiveProtected ?? false, HomeOnly = LiveHome, UpstreamHost = LiveHost, UpstreamPort = LivePort } : null;
+        var valid = CertificateRules.State(Certificate, Row.Host, now, warn, critical) is CertificateRules.Ok or CertificateRules.Warning or CertificateRules.Critical;
+        return AppStates.Of(g.Enabled, Row, twin, null, blocked, valid) is { } s ? (s.State, s.Reason) : null;
+    }
+}
+
+/// <summary>One route on the card of an app: its host and target, the state in the words of <see cref="AppStates"/> and whether the target answers.</summary>
+public sealed record AppCardRoute(Guid RouteId, string Host, string? Upstream, string State, string? Reason, Caddy.Proxy.TargetStatus Target);
+
+/// <summary>What the open card of an app shows besides its grant: its first routes, its last calls and how many of its calls were refused.</summary>
+public sealed record AppCard(IReadOnlyList<AppCardRoute> Routes, IReadOnlyList<AuditRow> Calls, int Refused);
+
+public sealed record AppCardsQuery(IReadOnlyList<GrantView> Grants);
+
+public sealed record AppCards(IReadOnlyDictionary<Guid, AppCard> ByGrant);
+
+/// <summary>The contents of the cards of a page of apps (routes, last calls, refusals): ONE trip however many apps there are. A page's own view; the keys are not read.</summary>
+[NoTool("the apps' access area (keys and rights) is kept from the AI")]
+public sealed class ReadAppCards(AppApplier applier, TimeProvider clock, Caddy.Proxy.TargetView targets) : Service<AppCardsQuery, AppCards>
+{
+    public const int RoutesShown = 5, CallsShown = 4;
+
+    public override ServiceInfo Info => new(Op.Read, "apps.manage", Area.Admin);
+
+    private static readonly string Routes = $"""
+        with {AppRows.Live}
+        select * from (select x.*, row_number() over (partition by x.grant_id order by x.host, x.grant_id) as n from (
+          {AppHeld.Select}
+          where r.made_by = any($1::uuid[])) x) y
+        where n <= {RoutesShown} order by grant_id, n
+        """;
+
+    protected override async ValueTask<Result<AppCards>> Run(Call<AppCardsQuery> c)
+    {
+        var ids = c.In.Grants.Select(g => g.Id).ToArray();
+        var batch = c.Sql.Batch();
+        var routes = batch.Add(Routes, AppHeld.Read, ids);
+        var calls = batch.Add($"""
+            select g.id, a.* from unnest($1::uuid[]) g(id) cross join lateral (
+              select id, at, key_id, address, call, host, result from app_audit where grant_id = g.id and result not like 'unauthorized%' order by at desc, id desc limit {CallsShown}) a
+            """, r => (Grant: r.GetGuid(0), Call: new AuditRow(r.GetInt64(1), r.GetFieldValue<DateTimeOffset>(2), r.GetString(3), r.GetString(4), r.GetString(5), r.TextOrNull(6), r.GetString(7))), ids);
+        var refused = batch.Add("select grant_id, count(*) from app_audit where grant_id = any($1::uuid[]) and (result like 'refused%' or result like 'rate_limited%') group by grant_id", r => (r.GetGuid(0), (int)Math.Min(r.GetInt64(1), int.MaxValue)), ids);
+        var revision = batch.Add("select live_revision_id from proxy_state where id = 1", r => r.IsDBNull(0) ? (Guid?)null : r.GetGuid(0));
+        var settings = batch.Add(DomainQueries.SettingsSql, DomainQueries.Setting);
+        await batch.RunAsync(c.Ct);
+
+        var blocked = applier.IsBlocked(revision.Items.FirstOrDefault());
+        var (warn, critical) = DomainQueries.Days(settings.Items);
+        var now = clock.GetUtcNow();
+        var held = routes.Items.ToLookup(x => x.Grant);
+        var last = calls.Items.ToLookup(x => x.Grant, x => x.Call);
+        var no = refused.Items.ToDictionary(x => x.Item1, x => x.Item2);
+        var cards = new Dictionary<Guid, AppCard>(ids.Length);
+        foreach (var g in c.In.Grants)
+        {
+            var list = new List<AppCardRoute>();
+            foreach (var x in held[g.Id])
+                if (x.State(g, blocked, now, warn, critical) is { } state)
+                    list.Add(new AppCardRoute(x.Row.Route.Id, x.Row.Host, x.Row.Route.UpstreamHost is { } host ? host + ":" + x.Row.Route.UpstreamPort?.ToString(System.Globalization.CultureInfo.InvariantCulture) : null, state.State, state.Reason, targets.Of(x.Row.Route, x.Row.Host, true)));
+            cards[g.Id] = new AppCard(list, [.. last[g.Id]], no.GetValueOrDefault(g.Id));
+        }
+        return new AppCards(cards);
+    }
+}
+
 /// <summary>One app with its routes in the words of their states, the hosts it was refused, its last calls (not the wrong-key calls: <see cref="AppDetail.WrongKeyCalls" /> counts them, the last 90 days) and the facts the form needs: ONE trip.</summary>
 [NoTool("the apps' access area (keys and rights) is kept from the AI")]
 public sealed class ReadApp(AppApplier applier, TimeProvider clock) : Service<ById, AppDetail>
@@ -66,33 +154,20 @@ public sealed class ReadApp(AppApplier applier, TimeProvider clock) : Service<By
 
     public override ServiceInfo Info => new(Op.Read, "apps.manage", Area.Admin);
 
-    private static readonly string Cols = string.Join(", ", ProxyStore.RouteColumns.Split(", ").Select(x => "r." + x));
-
     private static readonly string Routes = $"""
         with {AppRows.Live}
-        select {Cols}, r.removal_asked, r.updated_at, (case when r.label = '' then d.name else r.label || '.' || d.name end) as host, l.en, l.pr, c.issuer, c.not_before, c.not_after, c.names, c.error, l.ho, l.uh, l.up
-        from routes r
-        join domains d on d.id = r.domain_id
-        left join live l on l.id = r.id::text
-        left join lateral (select issuer, not_before, not_after, names, error from certificate_checks k
-                           where k.subject = (case when r.label = '' then d.name else r.label || '.' || d.name end) or k.subject = '*.' || d.name
-                           order by (k.subject = (case when r.label = '' then d.name else r.label || '.' || d.name end)) desc limit 1) c on true
+        {AppHeld.Select}
         where r.made_by = $1
         order by r.created_at, r.id
         limit {MaxRoutes + 1}
         """;
-
-    private const int N = ProxyStore.RouteColumnCount;
-
-    private sealed record Held(AppRouteRow Row, bool? LiveOn, bool? LiveProtected, CertificateInfo? Certificate, bool LiveHome = false, string? LiveHost = null, int? LivePort = null);
 
     protected override async ValueTask<Result<AppDetail>> Run(Call<ById> c)
     {
         var batch = c.Sql.Batch();
         var grant = batch.Add(AppRows.One, AppRows.Grant, c.In.Id);
         var domains = batch.Add(AppRows.OneDomains, AppRows.Domain, c.In.Id);
-        var routes = batch.Add(Routes, static r => new Held(new AppRouteRow(ProxyStore.ReadRoute(r), r.GetString(N + 2), r.GetBoolean(N), r.GetFieldValue<DateTimeOffset>(N + 1)), r.IsDBNull(N + 3) ? null : r.GetBoolean(N + 3), r.IsDBNull(N + 4) ? null : r.GetBoolean(N + 4),
-            r.IsDBNull(N + 6) && r.IsDBNull(N + 5) ? null : new CertificateInfo(r.TextOrNull(N + 5), r.IsDBNull(N + 6) ? null : r.GetFieldValue<DateTimeOffset>(N + 6), r.IsDBNull(N + 7) ? null : r.GetFieldValue<DateTimeOffset>(N + 7), r.IsDBNull(N + 8) ? [] : r.GetFieldValue<string[]>(N + 8), r.TextOrNull(N + 9)), r.IsDBNull(N + 10) ? false : r.GetBoolean(N + 10), r.TextOrNull(N + 11), r.IsDBNull(N + 12) ? null : r.GetInt32(N + 12)), c.In.Id);
+        var routes = batch.Add(Routes, AppHeld.Read, c.In.Id);
         var refused = batch.Add($"select host, reason, at from app_removed where grant_id = $1 order by at desc limit {MaxRefused}", r => new RefusedRow(r.GetString(0), r.GetString(1), r.GetFieldValue<DateTimeOffset>(2)), c.In.Id);
         var audit = batch.Add($"select id, at, key_id, address, call, host, result from app_audit where grant_id = $1 and result not like 'unauthorized%' order by at desc, id desc limit {MaxCalls}",
             r => new AuditRow(r.GetInt64(0), r.GetFieldValue<DateTimeOffset>(1), r.GetString(2), r.GetString(3), r.GetString(4), r.TextOrNull(5), r.GetString(6)), c.In.Id);
@@ -112,11 +187,7 @@ public sealed class ReadApp(AppApplier applier, TimeProvider clock) : Service<By
         var now = clock.GetUtcNow();
         var list = new List<AppRoute>();
         foreach (var held in routes.Items.Take(MaxRoutes))
-        {
-            var twin = held.LiveOn is { } on ? held.Row.Route with { Enabled = on, Protected = held.LiveProtected ?? false, HomeOnly = held.LiveHome, UpstreamHost = held.LiveHost, UpstreamPort = held.LivePort } : null;
-            var valid = CertificateRules.State(held.Certificate, held.Row.Host, now, warn, critical) is CertificateRules.Ok or CertificateRules.Warning or CertificateRules.Critical;
-            if (AppStates.Of(g.Enabled, held.Row, twin, null, blocked, valid) is { } state) list.Add(new AppRoute(held.Row.Host, held.Row.Route.Protected, state.State, state.Reason, held.Row.UpdatedAt, held.Row.Route.HomeOnly, g.IsInstaller ? $"{held.Row.Route.UpstreamHost}:{held.Row.Route.UpstreamPort}" : null));
-        }
+            if (held.State(g, blocked, now, warn, critical) is { } state) list.Add(new AppRoute(held.Row.Host, held.Row.Route.Protected, state.State, state.Reason, held.Row.UpdatedAt, held.Row.Route.HomeOnly, g.IsInstaller ? $"{held.Row.Route.UpstreamHost}:{held.Row.Route.UpstreamPort}" : null));
         var hosts = routes.Items.Select(x => x.Row.Host).ToHashSet();
         foreach (var x in refused.Items) if (!hosts.Contains(x.Host)) list.Add(new AppRoute(x.Host, false, AppStates.Refused, x.Reason, x.At));
         return new AppDetail(g, list, routes.Items.Count > MaxRoutes, audit.Items, blocked, (int)Math.Min(wrong.Items.Single(), int.MaxValue), (int)Math.Min(today.Items.Single().New, int.MaxValue), (int)Math.Min(today.Items.Single().Changes, int.MaxValue));
