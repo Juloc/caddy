@@ -52,10 +52,10 @@ public class ShieldPageTests : IDisposable
         Assert.Matches(@"Spamhaus DROP\s*42\b", week.Substring(week.IndexOf("Refused", StringComparison.Ordinal)));
         var countries = (await kit.VisitAsync("/statistics?list=refused", admin)).Html; var plain = Flat(countries);
         var table = plain.Substring(plain.IndexOf("Refused", StringComparison.Ordinal));
-        Assert.True(table.IndexOf("RU", StringComparison.Ordinal) < table.IndexOf("CN", StringComparison.Ordinal));          // the most first
-        Assert.Contains("Country unknown", table); Assert.DoesNotContain("FR", table.Replace("FREE", ""));
-        Assert.Matches(@"CN\s*(China\s*)?5\b", table);
-        Assert.Matches(@"CN\s*(China\s*)?11\b", Flat((await kit.VisitAsync("/statistics?span=7d&list=refused", admin)).Html));
+        Assert.True(table.IndexOf("Russia", StringComparison.Ordinal) < table.IndexOf("China", StringComparison.Ordinal));          // the most first
+        Assert.Contains("Country unknown", table); Assert.DoesNotContain("France", table);
+        Assert.Matches(@"China\s*5\b", table);
+        Assert.Matches(@"China\s*11\b", Flat((await kit.VisitAsync("/statistics?span=7d&list=refused", admin)).Html));
         Assert.Contains("href=\"/statistics?span=30d&amp;list=refused\"", countries);                                                       // the chooser of the page of the numbers
         // the rules page has no table of it any more, only the way to it
         var rules = (await kit.VisitAsync("/protection/rules", admin)).Html;
