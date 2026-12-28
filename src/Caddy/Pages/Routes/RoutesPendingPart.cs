@@ -9,8 +9,6 @@ namespace Caddy.Pages;
 /// The line above the list of routes that says whether anything waits for an apply, and leads to the preview: it compares everything that is saved with the live revision, which a list must not do in its own request (PERF-01), so it arrives after the page
 /// in a box of a fixed height (SHELL-02). Without script its place is a plain link to this address.
 /// </summary>
-// Budget (PERF-04): the Execute services of the stores open their own connections (docs/migration-1.0.md, Stopgaps), and base 1.0.2 counts every connection of a request: the pending changes are counted over the stores of the routes and the saved state.
-[Budget(Trips = 7)]
 [Part("/routes/pending", "proxy.read")]
 public sealed class RoutesPendingPart(CountPending count) : Part
 {
@@ -49,7 +47,6 @@ public sealed class RoutesPendingPart(CountPending count) : Part
 /// The same news in the shape of the routes table's one bar (UI-20): a short status at its right end ("3 changes" or "Nothing waits") and, when something waits and the person may apply, the button "Review changes". It arrives after the page like the bar above
 /// (PERF-01), in a room of a fixed width (SHELL-02).
 /// </summary>
-[Budget(Trips = 7)]
 [Part("/routes/pending-status", "proxy.read")]
 public sealed class RoutesPendingStatusPart(CountPending count) : Part
 {

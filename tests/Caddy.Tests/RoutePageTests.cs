@@ -62,7 +62,7 @@ public class RoutePageTests
         var (response, html) = await kit.VisitAsync("/routes", admin);
         PageKit.Dump("routes", html);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.DoesNotContain("page-title", html); Assert.Contains("<title>Routes", html);               // no heading takes room; the tab of the browser still names the page
+        Assert.Contains("<title>Routes", html);
         // a block for every domain, with its number of routes, its switch (a small form that posts the opposite) and its add button; a domain that is off is grey
         Assert.Contains("<span class=\"t-gname\">example.com</span><span class=\"t-gcount\">7</span>", html);
         Assert.Contains("<span class=\"t-gname\">example.net</span><span class=\"t-gcount\">0</span>", html);
@@ -74,10 +74,10 @@ public class RoutePageTests
         foreach (var id in new[] { apex, api, www, wwwPath, locked, inOff, other }) Assert.Contains($"action=\"/routes/{id}/active\"", html);
         Assert.Contains("site:9000", html);                                                             // what a route does is in its row
         Assert.Contains($"href=\"/routes/new?domain=", html);                                           // the domain's menu offers the first step
-        Assert.Contains("Sign-in", html);     // who may reach a route is said under its name
+        Assert.Contains("Sign-in required", html); Assert.Contains("Everyone", html);      // who may reach a route has a column, in the words of its form
         Assert.Contains("Certificate 10 d", html);                                   // the certificate of admin.example.com runs out in ten days
-        Assert.Equal(3, Regex.Matches(html, "<th[^>]*>(?:<[^>]*>)*(?:Host|Reachability|Target)<").Count);       // the columns: no column that is empty in most rows takes the room of the name
-        Assert.DoesNotContain(">Everyone<", html); Assert.DoesNotContain(">By hand<", html);
+        foreach (var head in new[] { "Host", "Target", "Reachability", "Access", "Requests 24 h", "Statistics" }) Assert.Matches($"<th[^>]*>(?:<[^>]*>)*{head}<", html);
+        Assert.Contains("href=\"/statistics?host=www.example.com\"", html);                              // a host leads to its own statistics
         Assert.Contains("table-bar", html); Assert.Contains("table-status", html);                       // ONE bar above the table holds the search, the filters and what waits for an apply (UI-20)
         Assert.Contains("Waiting", html); Assert.Contains("badge no fixed", html);                                                         // the state is a tag with an icon and a word (UI-08, UI-18)
         Assert.DoesNotContain("rt-mark", html);
@@ -86,9 +86,9 @@ public class RoutePageTests
         Assert.Contains("action=\"/routes/bulk\"", html);
         Assert.Contains("name=\"do\" value=\"disable\"", html);
         Assert.Contains("name=\"do\" value=\"delete\"", html);
-        // the search is a form that asks and the filters are links: the choice lives in the address
+        // the search and the filters are one form that asks: the choice lives in the address
         Assert.Contains("method=\"get\" action=\"/routes\"", html);
-        Assert.Contains("href=\"/routes?f=login\"", html);
+        Assert.Contains("name=\"f\"", html); Assert.Contains("value=\"login\"", html); Assert.Contains("name=\"d\"", html);
         Assert.DoesNotContain("<script", System.Text.RegularExpressions.Regex.Replace(html,   // nothing is written into the page: only linked modules, and the base's "*.first.js" files that must run before the first paint
             "<script type=\"module\" src=\"[^\"]+\"></script>|<script src=\"/a/[^\"]+\\.first\\.js\"></script>", ""), StringComparison.Ordinal);
         Assert.Contains("href=\"/apply\"", html);                                                          // what waits for an apply is in the page, with the way to review it
@@ -137,9 +137,9 @@ public class RoutePageTests
         if (address.EndsWith("wait", StringComparison.Ordinal)) await kit.Data.ExecAsync("delete from routes", default);
         var html = (await kit.VisitAsync(address, admin)).Html;
         Assert.Contains("No matches", html);
-        Assert.Matches("href=\"/routes\"[^>]*>(?:(?!</a>).)*Reset filters", html);                           // the way back leads to the whole list, without the search and the filter
+        Assert.Matches("href=\"/routes(\\?view=routes)?\"[^>]*>(?:(?!</a>).)*Reset filters", html);                           // the way back leads to the whole list, without the search and the filter
         Assert.Contains("method=\"get\" action=\"/routes\"", html);                                      // the search
-        foreach (var f in new[] { "wait", "login", "off" }) Assert.Matches($"href=\"/routes\\?[^\"]*f={f}\"", html);      // the filters
+        foreach (var f in new[] { "wait", "login", "off" }) Assert.Contains($"value=\"{f}\"", html);                  // the filters
     }
 
     /// <summary>The levels of a domain: a path stands under its host, a host under the nearest host above it that has a route; without one it stays at the first level with its whole label.</summary>
@@ -237,7 +237,10 @@ public class RoutePageTests
         var login = (await kit.VisitAsync("/routes?f=login", admin)).Html;
         Assert.Contains($"href=\"/routes/{locked}\"", login);
         Assert.DoesNotContain($"href=\"/routes/{wanted}\"", login);
-        Assert.Contains("aria-current=\"true\"", login);                                                 // the chosen chip is marked
+        Assert.Matches("value=\"login\"[^>]*(selected|checked)", login);                                    // the chosen filter is marked
+        var both = (await kit.VisitAsync("/routes?f=login&f=off", admin)).Html;                              // several filters: a route that fits one of them
+        Assert.Contains($"href=\"/routes/{locked}\"", both); Assert.Contains($"href=\"/routes/{off}\"", both); Assert.DoesNotContain($"href=\"/routes/{wanted}\"", both);
+        Assert.DoesNotContain("class=\"t-row", (await kit.VisitAsync("/routes?d=example.net", admin)).Html);  // a domain that is not there has no row
         var offList = (await kit.VisitAsync("/routes?f=off", admin)).Html;
         Assert.Contains($"href=\"/routes/{off}\"", offList);
         Assert.DoesNotContain($"href=\"/routes/{locked}\"", offList);
@@ -246,7 +249,6 @@ public class RoutePageTests
         Assert.DoesNotContain("class=\"t-row", none);                                                    // the head of the table stays, no row does
         // a wildcard of the search is a letter, not a pattern
         Assert.DoesNotContain($"href=\"/routes/{wanted}\"", (await kit.VisitAsync("/routes?q=%25", admin)).Html);
-        Assert.Contains("href=\"/routes?q=WIKI&amp;f=wait\"", search);                                     // the chips keep the search
     }
 
     [Fact]
@@ -259,17 +261,18 @@ public class RoutePageTests
         var first = (await kit.VisitAsync("/routes", admin)).Html;
         Assert.Contains("<span class=\"t-gcount\">95</span>", first);                                    // the count is the domain's, not the page's
         var rows = System.Text.RegularExpressions.Regex.Matches(first, "<tr class=\"t-row[^\"]*\"").Count;
-        Assert.InRange(rows, 25, 26);                                                                   // the domain's own line (no route of its own) and twenty-five routes
+        Assert.InRange(rows, 20, 21);                                                                   // the domain's own line (no route of its own) and twenty routes
         var next = System.Text.RegularExpressions.Regex.Match(first, "href=\"(/routes\\?after=[^\"]+)\"").Groups[1].Value.Replace("&amp;", "&");
         Assert.NotEmpty(next);
         var second = (await kit.VisitAsync(next, admin)).Html;
         Assert.Contains("<span class=\"t-gname\">example.com</span>", second);                           // the head again
         Assert.DoesNotContain("no route of its own", second);                                            // a page that continues a domain has no line for the domain itself
-        Assert.Contains("s026", second);
-        Assert.DoesNotContain("s025", second);
+        Assert.Contains("s021", second);
+        Assert.DoesNotContain("s020", second);
         var third = System.Text.RegularExpressions.Regex.Match(second, "href=\"(/routes\\?after=[^\"]+)\"").Groups[1].Value.Replace("&amp;", "&");
         var fourth = System.Text.RegularExpressions.Regex.Match((await kit.VisitAsync(third, admin)).Html, "href=\"(/routes\\?after=[^\"]+)\"").Groups[1].Value.Replace("&amp;", "&");
-        var last = (await kit.VisitAsync(fourth, admin)).Html;
+        var fifth = System.Text.RegularExpressions.Regex.Match((await kit.VisitAsync(fourth, admin)).Html, "href=\"(/routes\\?after=[^\"]+)\"").Groups[1].Value.Replace("&amp;", "&");
+        var last = (await kit.VisitAsync(fifth, admin)).Html;
         Assert.Contains("s095", last);
         Assert.DoesNotContain("rel=\"next\"", last);                                                     // the last page has no link to a next
     }
@@ -420,7 +423,7 @@ public class RoutePageTests
         var made = await kit.RouteAsync(d, "notes", madeBy: grant);
         var list = (await kit.VisitAsync("/routes?f=apps", admin)).Html;
         Assert.Contains("from Notes", list);    // the origin is a column
-        Assert.Contains("href=\"/routes?f=apps\"", (await kit.VisitAsync("/routes", admin)).Html);   // the filter shows up as soon as an app made a route
+        Assert.Contains("value=\"apps\"", (await kit.VisitAsync("/routes", admin)).Html);   // the filter shows up as soon as an app made a route
         var page = (await kit.VisitAsync($"/routes/{made}", admin)).Html;
         Assert.Contains("Notes made this route.", page);
         Assert.DoesNotContain("name=\"upstreamHost\"", page);                                         // its fields are not a form

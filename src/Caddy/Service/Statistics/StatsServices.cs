@@ -31,7 +31,7 @@ public sealed record HostRequests(IReadOnlyDictionary<string, HostCount> ByHost)
 [NoTool("a column of the list of routes; the numbers per host are in read_stats")]
 public sealed class ReadHostRequests(StatsQuery query) : Service<None, HostRequests>
 {
-    public override ServiceInfo Info => new(Op.Read, "stats.read") { ForeignText = true };
+    public override ServiceInfo Info => new(Op.Read, "stats.read", Area.Admin) { GoesOut = false, ForeignText = true };
     protected override async ValueTask<Result<HostRequests>> Run(Call<None> c) => new HostRequests(await query.HostRequestsAsync(c.Ct));
 }
 
