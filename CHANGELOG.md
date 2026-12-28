@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased (1.0.0)
 
+- The shared base 2.0.1-dev.159
 - Every page has one list of actions at every width, no press changes a page by script, phone messages arrive at once
 - Editing opens as a window over the page, menus open at their key, plain links and flags in the statistics
 - Editing opens as a window over the page, menus open at their key, plain links and flags in the statistics

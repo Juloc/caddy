@@ -1,0 +1,95 @@
+src/Caddy/Assets/app.css	#pr-refused .st-tags .badge
+src/Caddy/Assets/app.css	#st-filter .field > label:not(.check)
+src/Caddy/Assets/app.css	.fi-col > :is(.btn, a.more-link)
+src/Caddy/Assets/app.css	.fi-main :is(code, .mono)
+src/Caddy/Assets/app.css	.fi-main > .muted
+src/Caddy/Assets/app.css	.fi-trail .badge
+src/Caddy/Assets/app.css	.lg
+src/Caddy/Assets/app.css	.lg .ll
+src/Caddy/Assets/app.css	.lg .ll-l
+src/Caddy/Assets/app.css	.lg .ll-t
+src/Caddy/Assets/app.css	.lg .ll-x
+src/Caddy/Assets/app.css	.lg .ll[hidden]
+src/Caddy/Assets/app.css	.lg .log-bar
+src/Caddy/Assets/app.css	.lg .log-bar > :is(.log-title, .live-dot)
+src/Caddy/Assets/app.css	.lg .log-search
+src/Caddy/Assets/app.css	.lg .logv
+src/Caddy/Assets/app.css	.lg > .capsule
+src/Caddy/Assets/app.css	.lg > .livelog
+src/Caddy/Assets/app.css	.lg > .muted
+src/Caddy/Assets/app.css	.page-head.with-tabs .page-tabs
+src/Caddy/Assets/app.css	.page-head.with-tabs .page-title
+src/Caddy/Assets/app.css	.pr-cfilter > .switch
+src/Caddy/Assets/app.css	.pr-facts .btn
+src/Caddy/Assets/app.css	.pr-from > .icon
+src/Caddy/Assets/app.css	.pr-tabs > .tabbar
+src/Caddy/Assets/app.css	.pr-value + .muted
+src/Caddy/Assets/app.css	.st-bar > .tabbar
+src/Caddy/Assets/app.css	.st-bar > .tabbar > .tabbar-item
+src/Caddy/Assets/app.css	.st-choose .fb-form
+src/Caddy/Assets/app.css	.st-lists .row .st-name
+src/Caddy/Assets/app.css	.st-lists .row .st-name .muted
+src/Caddy/Assets/app.css	.st-lists .tab-panel
+src/Caddy/Assets/app.css	.st-lists .tab-panel > .tabbar
+src/Caddy/Assets/app.css	.st-lists .tabbar > .tabbar-item
+src/Caddy/Assets/app.css	.st-lists > .tab-panel:first-child > .tabbar, .st-third .tabbar
+src/Caddy/Assets/app.css	.st-lists.st-three a.tabbar-item[href*=""]
+src/Caddy/Assets/app.css	.st-tags .badge
+src/Caddy/Assets/app.css	.st-tags .badge > .icon
+src/Caddy/Assets/app.css	.st-tags > .notice
+src/Caddy/Assets/app.css	.switch.st-sw .switch-text
+src/Caddy/Assets/app.css	:is(#st-chart, #pr-refused) .ch-head
+src/Caddy/Assets/app.css	:is(#st-chart, #pr-refused) .ch-plot
+src/Caddy/Assets/app.css	b-table:is([data-key=""], [data-key=""]) .table.rich tr.t-row .t-sub-m > span:last-child, b-table[data-key=""] .table.rich tr.t-row .t-sub-m > span:first-child
+src/Caddy/Assets/app.css	b-table:is([data-key^=""], [data-key^=""]) .badge
+src/Caddy/Assets/app.css	b-table:is([data-key^=""], [data-key^=""]) .meter-row .meter
+src/Caddy/Assets/app.css	b-table:is([data-key^=""], [data-key^=""]) .table.rich :is(th, td).t-from-xl.t-from-xl
+src/Caddy/Assets/app.css	b-table:is([data-key^=""], [data-key^=""]) .table.rich td.c-title .t-text:not(.wrap), b-table:is([data-key^=""], [data-key^=""]) .table.rich td.c-title .t-text a
+src/Caddy/Assets/app.css	b-table:is([data-key^=""], [data-key^=""]) .table.rich tr.t-row .t-ln
+src/Caddy/Assets/app.css	b-table:is([data-key^=""], [data-key^=""]) .table.rich tr.t-row .t-sub-m
+src/Caddy/Assets/app.css	b-table:is([data-key^=""], [data-key^=""]) .table.rich tr.t-row .t-sub-m .meter-row
+src/Caddy/Assets/app.css	b-table:is([data-key^=""], [data-key^=""]) .table.rich tr.t-row .t-sub-m > span:empty
+src/Caddy/Assets/app.css	b-table[data-key=""] .table-bar
+src/Caddy/Assets/app.css	b-table[data-key=""] .table.rich :is(th, td).c-act
+src/Caddy/Assets/app.css	b-table[data-key=""] .table.rich th.c-title
+src/Caddy/Assets/app.css	b-table[data-key=""] .table.rich th.c-w-m
+src/Caddy/Assets/app.css	b-table[data-key=""] .table.rich th.c-w-n
+src/Caddy/Assets/app.css	b-table[data-key=""] .table.rich tr.t-row .switch
+src/Caddy/Assets/app.css	b-table[data-key^=""] .rt-host > .icon
+src/Caddy/Assets/app.css	b-table[data-key^=""] .table.rich .t-acts > :is(a[href^=""], .t-gap)
+src/Caddy/Assets/app.css	b-table[data-key^=""] .table.rich :is(th, td).c-act
+src/Caddy/Assets/app.css	b-table[data-key^=""] .table.rich :is(th, td).c-active
+src/Caddy/Assets/app.css	b-table[data-key^=""] .table.rich :is(th, td).t-from-m.t-from-m
+src/Caddy/Assets/app.css	b-table[data-key^=""] .table.rich :is(th, td).t-p-m
+src/Caddy/Assets/app.css	b-table[data-key^=""] .table.rich th.c-title
+src/Caddy/Assets/app.css	b-table[data-key^=""] .table.rich th.c-w-m
+src/Caddy/Assets/app.css	b-table[data-key^=""] .table.rich th.c-w-n
+src/Caddy/Assets/app.css	b-table[data-key^=""] .table.rich th.c-w-s
+src/Caddy/Assets/app.css	b-table[data-key^=""] .table.rich th.c-w-w
+src/Caddy/Assets/app.css	b-table[data-key^=""] .table.rich tr.t-row .t-acts > .t-gap
+src/Caddy/Assets/app.css	b-table[data-key^=""] .table.rich tr.t-row .t-name
+src/Caddy/Assets/app.css	b-table[data-key^=""] .table.rich tr.t-row .t-sub-m
+src/Caddy/Assets/app.css	b-table[data-key^=""] .table.rich tr.t-row .t-sub-m .pr-from .icon
+src/Caddy/Assets/app.css	b-table[data-key^=""] .table.rich tr.t-row .t-sub-m > span
+src/Caddy/Assets/app.css	b-table[data-key^=""] .table.rich tr.t-row > td.c-act
+src/Caddy/Assets/app.css	b-table[data-key^=""] .table.rich tr.t-row > td.c-title
+src/Caddy/Assets/app.css	b-table[data-key^=""] .table.rich tr.t-row.t-child
+src/Caddy/Assets/app.css	b-table[data-key^=""]:not([data-key=""]):not([data-key=""]) .table.rich th.c-title
+src/Caddy/Assets/app.css	body:has(.fbar.on-ask:not(.kept)) b-table[data-key^=""] .table-bar:not(:has(.list-bar-search:target))
+src/Caddy/Assets/app.css	body:has(.fbar.on-ask:not(.kept)) b-table[data-key^=""] .table-bar:not(:has(.list-bar-search:target)) > .t-select
+src/Caddy/Assets/app.css	body:has(.lg) .shell-main
+src/Caddy/Assets/app.css	body:has(.lg) .shell-main > .page:has(> .lg)
+src/Caddy/Assets/app.css	body:has(.lg) :is(.shell, .shell-body)
+src/Caddy/Assets/app.css	body:has(.rt-review) .shell-main
+src/Caddy/Assets/app.css	body:has(details[data-fold]) .page-title
+src/Caddy/Assets/app.css	details.fold-card[data-fold]
+src/Caddy/Assets/app.css	details.fold-card[data-fold] > .fold-body
+src/Caddy/Assets/app.css	details[data-fold] .fi-keys .switch
+src/Caddy/Assets/app.css	details[data-fold] .fold-text strong
+src/Caddy/Assets/app.css	details[data-fold] > summary > .avatar
+src/Caddy/Assets/app.css	details[data-fold] > summary > .fold-chevron
+src/Caddy/Assets/app.css	details[data-fold] > summary > :is(.fold-chevron, .avatar)
+src/Caddy/Assets/app.css	details[data-fold] > summary > :is(.fold-text, .fold-values, .fold-extra)
+src/Caddy/Assets/app.css	details[data-fold] > summary.fold-toggle
+src/Caddy/Assets/app.css	details[data-off] .avatar
+src/Caddy/Assets/app.css	tr.pr-hide !important
