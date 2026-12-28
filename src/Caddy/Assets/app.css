@@ -37,7 +37,7 @@ b-table[data-key^="routes-"] .meter-row .meter { height: 6px; }
   b-table[data-key^="routes-"] .table.rich .t-acts > :is(a[href^="/statistics"], .t-gap) { display: none; }
   b-table[data-key^="routes-"] .table.rich :is(th, td).c-act { width: 44px; }
 }
-@container t-table (min-width: 720px) and (max-width: 899px) { b-table[data-key^="routes-"] .table.rich :is(th, td).t-p-m { display: table-cell; } }
+@container t-table (min-width: 840px) and (max-width: 899px) { b-table[data-key^="routes-"] .table.rich :is(th, td).t-p-m { display: table-cell; } }
 /* base's two-line rows: name and switch, under them one line of tag, access and requests; no keys, a press opens the route */
 @container t-table (max-width: 639px) {
   b-table[data-key^="routes-"] .table.rich tr.t-row > td.c-act { display: none; }
@@ -72,8 +72,13 @@ b-table[data-key^="routes-"] .meter-row .meter { height: 6px; }
 }
 /* a wide table has room for "Anmeldung · Heimnetz", a narrow one gives the name what the access does not need */
 @container t-table (min-width: 1200px) { b-table[data-key^="routes-"] .table.rich th.c-w-s { width: 11rem; } }
+/* errors, certificate and type come only where the name still has its room beside them (the base shows them from 1200 px) */
+@container t-table (max-width: 1479px) { b-table[data-key^="routes-"] .table.rich :is(th, td).t-from-xl.t-from-xl { display: none; } }
+/* a window in the desktop is often 700 to 1300 px wide: the target gives way, so the name is read whole */
+@container t-table (min-width: 640px) and (max-width: 1079px) { b-table[data-key^="routes-"] .table.rich :is(th, td).t-from-m.t-from-m { display: none; } }
 @container t-table (min-width: 640px) and (max-width: 999px) {
-  b-table[data-key^="routes-"] .table.rich th.c-w-s { width: 7.5rem; }
+  b-table[data-key^="routes-"] .table.rich th.c-w-s { width: 6.75rem; }
+  b-table[data-key^="routes-"] .table.rich th.c-w-w { width: 8.25rem; }
   b-table[data-key^="routes-"] .table.rich th.c-w-m { width: 9.5rem; }
   b-table[data-key^="routes-"] .table.rich :is(th, td).c-active { width: 64px; }
 }
