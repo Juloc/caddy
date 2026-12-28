@@ -3,7 +3,7 @@ name: caddy
 
 services:
   caddy-app:
-    image: ghcr.io/juloc/caddy:1.0.0-dev.30
+    image: ghcr.io/juloc/caddy:1.0.0-dev.31
     restart: unless-stopped
     environment:
       BASE_DB: "Host=db;Database=app;Username=app;Password=caddy"
@@ -28,7 +28,7 @@ services:
       - db:/var/lib/postgresql
 
   caddy:
-    image: ghcr.io/juloc/caddy-proxy:1.0.0-dev.30
+    image: ghcr.io/juloc/caddy-proxy:1.0.0-dev.31
     restart: unless-stopped
     ports:   # IPv4 only: an IPv6 client would arrive through Docker's userland proxy without its own address
       - "0.0.0.0:80:80"
