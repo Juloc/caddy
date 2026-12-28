@@ -7,40 +7,47 @@ using Caddy.Services;
 namespace Caddy.Pages;
 
 /// <summary>
-/// Protection, the first tab: the span of the head (today or the last days, in the address), the numbers and the chart of the refused requests (the chart arrives after the page, in a box of a fixed height), whether the proxy runs the guard at all, the addresses the
-/// limiter refuses on its own, and the blocks in force, twenty-five to a page by cursor, with the choice of rows for releasing several at once. One call, one trip; every rule of blocking is the stores' (nothing is decided here).
+/// Protection, the first tab: the span of the head (today or the last days, in the address), the card with the chart and its numbers, the suggestions when there are some, the blocks in force (one row each, with a search and the choice of where they came from, twenty-five to a page by cursor, several released at once)
+/// and below them the addresses the limiter refuses on its own. Every rule of blocking is the stores' (nothing is decided here).
 /// </summary>
 [Page("/protection", "protection.read")]
-public sealed class ProtectionPage(ReadBlocksPage read, ReadSuggestions suggest, TimeProvider clock) : Page
+[Budget(Calls = 6, Trips = 12, Kb = 200)]       // the blocks, the suggestions, the chart (90 days on the card are large), and what runs in the proxy (its gateway opens connections of its own)
+public sealed class ProtectionPage(ReadBlocksPage read, ReadSuggestions suggest, ReadProtectionHead numbers, ReadProtectionChart chart, TimeProvider clock) : Page
 {
     private BlocksPageData _data = null!;
+    private ProtectionTop _top = ProtectionTop.None;
     private SuggestionsData _suggestions = new([], []);
-    private bool _canWrite, _all;
-    private string _here = "/protection", _span = "today";
+    private bool _canWrite;
+    private string _here = "/protection", _span = "today", _q = "", _from = "";
     private DateTimeOffset _now;
-    private const int Brief = 5;
 
     public override async ValueTask Load(PageContext c)
     {
         _canWrite = c.Allows("protection.write");
-        _all = c.Query("all") == "1";
         _here = c.Here;
         _now = clock.GetUtcNow();
         _span = ProtectionSpan.Clean(c.Query(BackSpans.Param));
-        var result = await c.Run(read, new BlocksQuery(_span, c.Query("after")));
+        _q = (c.Query("q") ?? "").Trim();
+        if (_q.Length > 100) _q = _q[..100];
+        _from = c.Query("from") is "manual" or "auto" or "import" ? c.Query("from")! : "";
+        var result = await c.Run(read, new BlocksQuery(_span, c.Query("after"), _q, _from));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _data = result.Value;
-        if (!_data.Continued && await c.Run(suggest, default(None)) is { Ok: true } found) _suggestions = found.Value;     // the section under the blocks (kept in memory, no trip)
+        _top = await ProtectionTop.Load(c, numbers, chart, _data.Head);
+        if (!_data.Continued && await c.Run(suggest, default(None)) is { Ok: true } found) _suggestions = found.Value;     // kept in memory, no trip
     }
 
-    private void Address(ref Html h, BlockView b) => ProtectionWords.Address(ref h, b.Address, b.Country);
-
-    private static void Why(ref Html h, BlockView b) => ProtectionWords.Why(ref h, b.Source, b.Rule, b.RuleNumbers, b.Reason);
+    private static void Why(ref Html h, BlockView b)
+    {
+        h.Open(Tag.Span); h.Class("pr-cut"u8);
+        ProtectionWords.Why(ref h, b.Source, b.Rule, b.RuleNumbers, b.Reason);
+        h.Close(Tag.Span);
+    }
 
     private static void From(ref Html h, BlockView b)
     {
-        h.Open(Tag.Span); h.Class("line"u8);
-        if (b.Source == "auto") { Icon.Write(ref h, "shield"); if (b.Rule is not null && h.Texts.Has("pr.name." + b.Rule)) h.T("pr.name." + b.Rule); else h.T("pr.from.rule"); }
+        h.Open(Tag.Span); h.Class("pr-from"u8);
+        if (b.Source == "auto") { Icon.Write(ref h, "shield"); h.Open(Tag.Span); h.Class("pr-cut"u8); if (b.Rule is not null && h.Texts.Has("pr.name." + b.Rule)) h.T("pr.name." + b.Rule); else h.T("pr.from.rule"); h.Close(Tag.Span); }
         else if (b.Source == "manual") { Icon.Write(ref h, "user"); h.T("pr.from.manual"); }
         else { Icon.Write(ref h, "download"); h.T("prot.source.import"); }
         h.Close(Tag.Span);
@@ -48,7 +55,7 @@ public sealed class ProtectionPage(ReadBlocksPage read, ReadSuggestions suggest,
 
     private void Ends(ref Html h, BlockView b)
     {
-        h.Open(Tag.Span); h.Class("stack"u8); h.Class("s"u8);
+        h.Open(Tag.Span); h.Class("pr-ends"u8);
         if (ProtectionWords.Forever(b.ExpiresAt)) { h.Open(Tag.Span); h.T("pr.no_end"); h.Close(Tag.Span); h.Close(Tag.Span); return; }
         var left = b.ExpiresAt - _now;
         h.Open(Tag.Span); if (left > TimeSpan.Zero) ProtectionWords.Span(ref h, left); else h.T("pr.ending"); h.Close(Tag.Span);
@@ -57,51 +64,75 @@ public sealed class ProtectionPage(ReadBlocksPage read, ReadSuggestions suggest,
         h.Close(Tag.Span);
     }
 
+    private void Net(ref Html h, BlockView b)
+    {
+        if (_data.Traffic.TryGetValue(b.Address, out var t)) h.Text((b.Address.Contains(':') ? "IPv6 /" : "IPv4 /") + ProtectionWords.Number(t.Prefix));
+    }
+
+    private void Refused(ref Html h, BlockView b) => h.Number(_data.Traffic.TryGetValue(b.Address, out var t) ? t.Refused : 0);
+
     private void Buttons(ref Html h, BlockView b)
     {
         if (!_canWrite) return;
+        var release = MenuItem.Post("prot.release", "/protection/blocks/" + b.Id.ToString("D") + "/release", Ic.X, false, ("go", "1"), ("next", _here));
         // "Never block again" first, for a block the guard made itself
-        if (b.Source == "auto") RowAction.Link(ref h, "/protection/blocks/", b.Id, "/never", "prot.never", "shield");
-        RowAction.Post(ref h, "/protection/blocks/", b.Id, "/release", "prot.release", "x", RowKind.Main, "go", "1", _here);       // the main action of a block row: it stays beside the row on a phone (an x: the block is taken away; a tick read as "done")
+        MenuItem[] items = b.Source == "auto" ? [MenuItem.Link("prot.never", "/protection/blocks/" + b.Id.ToString("D") + "/never", "shield"), release] : [release];
+        new Menu("table.row_menu", items).Write(ref h);
+    }
+
+    private string Address(string? after)
+    {
+        var parts = new List<string>(4);
+        if (_span != "today") parts.Add(BackSpans.Param + "=" + _span);
+        if (_q.Length > 0) parts.Add("q=" + Uri.EscapeDataString(_q));
+        if (_from.Length > 0) parts.Add("from=" + _from);
+        if (after is not null) parts.Add("after=" + after);
+        return parts.Count == 0 ? "/protection" : "/protection?" + string.Join('&', parts);
     }
 
     public override void Define(PageBody page)
     {
-        ProtectionFrame.Add(page, ProtectionFrame.Blocks);
+        ProtectionFrame.Add(page, ProtectionFrame.Blocks, _top);
         if (_canWrite) page.Add(new ActionBar(null, null, new LinkButton("/protection/blocks/new", "prot.new", ButtonKind.Primary) { IconName = Ic.Plus }));
-        var head = _data.Head;
-        if (!_data.Continued)
+        if (!_data.Continued && _suggestions.Items.Count > 0) page.Add(new SuggestionsSection(_suggestions, _canWrite).Section());
+        var filtered = _q.Length > 0 || _from.Length > 0;
+        var head = new FilterBar("pr.search", "/protection",
+            [FilterItem.Select("from", "pr.col.from", [new Choice("", "pr.from.any"), new Choice("manual", "pr.from.manual"), new Choice("auto", "pr.from.auto"), new Choice("import", "pr.from.list")], _from)])
         {
-            page.Add(ProtectionHeadView.Spans("/protection", head.Span));
-            // one bar for what is wrong with the guard: a list that could not be written is said in the same bar as the state of the guard (the part reads it from the address)
-            page.Add(head.FileError is not null ? new Deferred("/protection/guard?file=1", 80) : new Deferred("/protection/guard", 40));
-            page.Add(ProtectionHeadView.Numbers(head));
-            page.Add(new FoldCard(head.Span == "today" ? "pr.chart" : "pr.chart.days", ProtectionHeadView.Chart(head.Span)));      // closed: the chart takes no room until it is asked for
-            if (_data.Limiter.Count > 0) page.Add(new LimiterCard(_data.Limiter, _now, _canWrite));
-        }
-        // the first page shows five rows and the way to all of them (twenty-five to a page by cursor); a page that was reached by a cursor, or asked for all, shows what it has
-        var brief = !_all && !_data.Continued;
-        IReadOnlyList<BlockView> rows = brief ? _data.Rows.Take(Brief).ToList() : _data.Rows;
-        page.Add(new Table<BlockView>(rows, Columns(), "prot.no_blocks")
+            SearchValue = _q, SearchPlaceholderKey = "pr.search", PhoneOnAsk = true, Keep = _span == "today" ? [] : [(BackSpans.Param, _span)],
+        };
+        if (_data.Rows.Count == 0 && !filtered && !_data.Continued) page.Add(new EmptyRow(Ic.Shield, "prot.no_blocks"));
+        else page.Add(new Table<BlockView>(_data.Rows, Columns(), "prot.no_blocks")
         {
             LabelKey = "pr.tab.blocks",
-            Empty = new EmptyState(Ic.Shield, "prot.no_blocks", "prot.no_blocks_text"),
+            Explorer = true,
+            Key = "pr-blocks",
+            Head = head,
+            Foot = _data.Next is { } next ? new Pager(Address(next)) : null,
             Actions = _canWrite ? Buttons : null,
+            ShowActionsOnPhone = true,
             Selection = _canWrite ? new TableSelection<BlockView>("/protection/blocks/bulk", "id", static (ref Html h, BlockView b) => h.SetValue(Attr.Value, b.Id), new BulkAction("prot.release", "release", "x")) : null,
         });
-        if (brief && (_data.Rows.Count > Brief || _data.Next is not null)) page.Add(new El(Tag.Div, new LinkButton("/protection?" + (_span == "today" ? "" : BackSpans.Param + "=" + _span + "&") + "all=1", "pr.show_all", ButtonKind.Quiet) { Words = [("n", head.ActiveBlocks.ToString(System.Globalization.CultureInfo.InvariantCulture))] }).Class("cluster").Class("center"));
-        else page.Add(new Pager(_data.Next is { } next ? "/protection?" + (_span == "today" ? "" : BackSpans.Param + "=" + _span + "&") + "after=" + next : null));
-        if (!_data.Continued) page.Add(new SuggestionsSection(_suggestions, _canWrite).Section());
+        if (!_data.Continued && _data.Limiter.Count > 0) page.Add(new LimiterCard(_data.Limiter, _now, _canWrite));
     }
 
     private Column<BlockView>[] Columns() =>
     [
-        new("prot.address", Address),
-        new("prot.reason", static (ref Html h, BlockView b) => Why(ref h, b)) { OwnLine = true },
-        new("pr.col.from", static (ref Html h, BlockView b) => From(ref h, b)) { From = ColumnFrom.L, PhoneHide = true },
-        new("pr.col.since", static (ref Html h, BlockView b) => { var at = b.CreatedAt; new Muted(new Markup((ref Html w) => w.Ago(at))).Write(ref h); }) { From = ColumnFrom.Xl, PhoneHide = true },
-        new("pr.col.ends", Ends),
+        new("prot.address", static (ref Html h, BlockView b) => ProtectionWords.Flagged(ref h, b.Address, b.Country)),
+        new("prot.reason", static (ref Html h, BlockView b) => Why(ref h, b)),
+        new("pr.col.from", static (ref Html h, BlockView b) => From(ref h, b)) { Width = ColumnWidth.Medium, From = ColumnFrom.M, PhoneHide = true },
+        new("pr.col.since", static (ref Html h, BlockView b) => { var at = b.CreatedAt; new Muted(new Markup((ref Html w) => w.Ago(at))).Write(ref h); }) { Width = ColumnWidth.Narrow, From = ColumnFrom.Xl, PhoneHide = true },
+        new("pr.col.country", static (ref Html h, BlockView b) => ProtectionWords.Land(ref h, b.Country)) { Width = ColumnWidth.Narrow, From = ColumnFrom.Xl, PhoneHide = true },
+        new("pr.col.net", Net) { Width = ColumnWidth.Narrow, From = ColumnFrom.Xl, PhoneHide = true },
+        new("pr.col.refused", Refused) { Width = ColumnWidth.Narrow, From = ColumnFrom.Xl, End = true, PhoneHide = true },
+        new("pr.col.ends", Ends) { Width = ColumnWidth.Narrow },
     ];
+}
+
+/// <summary>What stands where a list has nothing: one short sentence with its sign, in the tray of a table.</summary>
+internal sealed class EmptyRow(string icon, string key) : IComponent
+{
+    public void Write(ref Html h) => new El(Tag.Div, new QuietLine(icon, new T(key))).Class("pr-empty").Write(ref h);
 }
 
 /// <summary>The addresses the limiter refuses on its own now (its escalation lives in the proxy's memory and ends by itself or with a reload of the proxy), and the way to the reload.</summary>

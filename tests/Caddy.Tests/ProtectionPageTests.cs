@@ -136,18 +136,14 @@ public class ProtectionPageTests
         await using var kit = await AppKit.StartAsync(background: false);
         var admin = await kit.AdminAsync();
         for (var i = 1; i <= 60; i++) await BlockAsync(kit, "198.51.100." + i, minutes: 10 + i);
-        var brief = (await kit.VisitAsync("/protection", admin)).Html;
-        Assert.Equal(5, Regex.Matches(brief, "action=\"/protection/blocks/[0-9a-f-]+/release\"").Count);          // the first page shows five rows and the way to all of them
-        Assert.Contains("Show all (60)", Flat(brief)); Assert.Contains("href=\"/protection?all=1\"", brief); Assert.DoesNotContain("rel=\"next\"", brief);
-        var first = (await kit.VisitAsync("/protection?all=1", admin)).Html;
+        var first = (await kit.VisitAsync("/protection", admin)).Html;                                              // the list shows a full page at once
         Assert.Equal(25, Regex.Matches(first, "action=\"/protection/blocks/[0-9a-f-]+/release\"").Count);
         Assert.Contains("198.51.100.1<", first); Assert.DoesNotContain("198.51.100.26<", first);          // the soonest to end come first
         var next = Regex.Match(first, "href=\"(/protection\\?after=[^\"]+)\"").Groups[1].Value.Replace("&amp;", "&");
         Assert.NotEmpty(next);
         var second = (await kit.VisitAsync(next, admin)).Html;
         Assert.Contains("198.51.100.26<", second); Assert.DoesNotContain("198.51.100.25<", second);
-        Assert.DoesNotContain("pr-limiter", second);                                                   // the head belongs to the first page only
-        Assert.DoesNotContain("class=\"panel chart\"", second);
+        Assert.DoesNotContain("pr-limiter", second);                                                   // the addresses of the limiter belong to the first page only
         var third = Regex.Match(second, "href=\"(/protection\\?after=[^\"]+)\"").Groups[1].Value.Replace("&amp;", "&");
         var last = (await kit.VisitAsync(third, admin)).Html;
         Assert.Contains("198.51.100.60<", last);
@@ -360,7 +356,7 @@ public class ProtectionPageTests
         Assert.Equal(0, await kit.CountAsync("blocks"));
         await kit.Data.ExecAsync("insert into block_trusted (address, note) values ('198.51.100.50'::inet, 'x')", default);
         await protection.EvaluateAsync(default);                                                       // an exception is never suggested
-        Assert.Contains("No suggestions", Flat((await kit.VisitAsync("/protection", admin)).Html));
+        Assert.DoesNotContain("id=\"suggestions\"", (await kit.VisitAsync("/protection", admin)).Html);       // nothing to decide: nothing stands there
     }
 
     [Fact]

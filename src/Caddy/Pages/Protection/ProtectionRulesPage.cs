@@ -65,12 +65,13 @@ internal static class StoredRules
 /// (0.x saved each change at once). One call, one trip.
 /// </summary>
 [Page("/protection/rules", "protection.read")]
-[Budget(Calls = 5, Trips = 6)]
-public sealed class ProtectionRulesPage(ReadRules read, ReadShield shield) : Page
+[Budget(Calls = 7, Trips = 16)]       // the rules, the block lists, the numbers and the chart of the card, and what runs in the proxy
+public sealed class ProtectionRulesPage(ReadRules read, ReadShield shield, ReadProtectionHead numbers, ReadProtectionChart chart) : Page
 {
     private RulesData _data = null!;
     private ShieldView? _shield;
     private bool _canWrite, _canShield;
+    private ProtectionTop _top = ProtectionTop.None;
     private string _here = "/protection/rules";
 
     public override async ValueTask Load(PageContext c)
@@ -81,7 +82,8 @@ public sealed class ProtectionRulesPage(ReadRules read, ReadShield shield) : Pag
         var result = await c.Run(read, default(None));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _data = result.Value;
-        // the block lists and the countries are sections of this page (user test C5); what they show is the shield's own read, and the numbers are a nicety
+        _top = await ProtectionTop.Load(c, numbers, chart);
+        // the block lists are a section of this page (user test C5); what they show is the shield's own read, and the numbers are a nicety
         var held = await c.Run(shield, default(None));
         if (!held.Ok) return;
         _shield = held.Value;
@@ -89,7 +91,7 @@ public sealed class ProtectionRulesPage(ReadRules read, ReadShield shield) : Pag
 
     private void Name(ref Html h, RuleDef r)
     {
-        h.Open(Tag.Span); h.Class("line"u8);
+        h.Open(Tag.Span); h.Class("pr-from"u8);
         Icon.Write(ref h, r.Icon);
         h.Open(Tag.Strong); h.T("pr.name." + r.Key); h.Close(Tag.Strong);
         h.Close(Tag.Span);
@@ -97,7 +99,7 @@ public sealed class ProtectionRulesPage(ReadRules read, ReadShield shield) : Pag
 
     private void When(ref Html h, RuleDef r)
     {
-        h.Open(Tag.Span);
+        h.Open(Tag.Span); h.Class("pr-cut"u8);
         var values = new List<(string, string)>(r.Numbers.Length + 1);
         foreach (var n in r.Numbers) values.Add((n.Placeholder, ProtectionWords.Number(StoredRules.Int(_data.Stored, n.Key, n.Default))));
         if (r.IsLimiter)
@@ -127,35 +129,31 @@ public sealed class ProtectionRulesPage(ReadRules read, ReadShield shield) : Pag
 
     public override void Define(PageBody page)
     {
-        ProtectionFrame.Add(page, ProtectionFrame.Rules);
-        page.Add(new Deferred("/protection/guard", 40));
+        ProtectionFrame.Add(page, ProtectionFrame.Rules, _top);
         var here = _here;
         page.Add(new Table<RuleDef>(RuleDef.All, [
-            new("pr.col.rule", Name) { Link = static (ref Html h, RuleDef r) => h.Set(Attr.Href, "/protection/rules/" + r.Key) },
-            new("pr.col.when", When) { OwnLine = true },
-            new("pr.col.then", Then),
-            new("pr.col.today", Today) { End = true, PhoneHide = true },
+            new("pr.col.rule", Name) { Width = ColumnWidth.Medium, Link = static (ref Html h, RuleDef r) => h.Set(Attr.Href, "/protection/rules/" + r.Key) },
+            new("pr.col.when", When),
+            new("pr.col.then", Then) { Width = ColumnWidth.Medium, PhoneOrder = 0 },
+            new("pr.col.today", Today) { Width = ColumnWidth.Narrow, From = ColumnFrom.M, End = true, PhoneHide = true },
         ], "pr.tab.rules")
         {
             LabelKey = "pr.tab.rules",
+            Explorer = true,
+            Key = "pr-rules",
             Actions = Buttons,
+            ShowActionsOnPhone = false,
             Active = _canWrite ? TableActive<RuleDef>.ByKey("rt.active", r => StoredRules.On(_data.Stored, r.On), static r => r.Key, "/protection/rules/", "/active", here) : null,
         });
         // the guard's other setting: the proxies in front of this one, whose X-Forwarded-For it believes (the page that changes it is its own)
         var proxies = StoredRules.List(_data.Stored, ProtectionSettings.GuardTrusted);
-        var card = new List<IComponent>
-        {
-            proxies.Length == 0 ? new Muted("pr.proxies.none") : new MonoText(string.Join(", ", proxies)),
-            new Muted("pr.proxies.text"),
-        };
-        page.Add(new FoldCard("pr.proxies.title", [.. card]) { Actions = _canWrite ? [new LinkButton("/protection/proxies", "pr.proxies.edit", ButtonKind.Neutral) { IconName = Ic.Edit, Mini = true }] : [], SubKey = proxies.Length == 0 ? "pr.proxies.sub_none" : null, SubText = proxies.Length == 0 ? null : string.Join(", ", proxies) });
+        page.Add(new SettingRow("pr.proxies.title", proxies.Length == 0 ? new Muted("pr.proxies.none") : new MonoText(string.Join(", ", proxies)), "pr.proxies.text", _canWrite ? "/protection/proxies" : null, "pr.proxies.edit"));
         if (_shield is not { } view) return;
         var canShield = _canShield;
         var lists = new List<IComponent>();
         if (view.ApplyBlocked) lists.Add(new Notice("warn", new T("sh.apply_blocked")));
         lists.Add(new ListsCard(view.Lists, Form, canShield));
         page.Add(new PageSection("lists", null, null, [.. lists]));
-        page.Add(new PageSection("countries", null, null, new CountriesCard(view, Form, canShield)));
         page.Add(new El(Tag.P, new LinkButton("/statistics?list=refused", "pr.refused_link", ButtonKind.Quiet) { IconName = Ic.Activity }));      // what the lists and the countries turned away is on the page of the numbers
     }
 }

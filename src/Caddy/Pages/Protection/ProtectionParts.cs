@@ -1,4 +1,3 @@
-using System.Globalization;
 using Base.Core;
 using Base.Service;
 using Base.Ui;
@@ -15,8 +14,7 @@ internal static class ProtectionDialog
 }
 
 /// <summary>
-/// The chart of the head: the requests the proxy refused, per hour of today or per day of the span, one layer for each rule: over the rate limit, blocked (the guard's block), block lists and countries. It counts many events, so it is not the page's own request: it arrives after the page in a box of a fixed height (SHELL-02) and has its own
-/// budget. The span is in the address (<c>p</c>), like the page's.
+/// The chart of the head by its own address (<see cref="ProtectionChart"/> draws it, as the pages do with the data they read). The span is in the address (<c>span</c>), like the page's.
 /// </summary>
 [Part("/protection/chart", "protection.read")]
 public sealed class ProtectionChartPart(ReadProtectionChart read) : Part
@@ -32,30 +30,7 @@ public sealed class ProtectionChartPart(ReadProtectionChart read) : Part
 
     public override string TitleKey => "pr.chart";
 
-    public override IComponent Define()
-    {
-        var today = _data.Span == "today";
-        var points = new ChartPoint[_data.Blocked.Length];
-        for (var i = 0; i < points.Length; i++)
-        {
-            if (today)
-            {
-                // the tip of an hour says its span in the reader's language (TitleKey of base 1.0.1: "00–01 Uhr" / "00–01 h")
-                var from = i.ToString("00", CultureInfo.InvariantCulture);
-                points[i] = new ChartPoint(from, [_data.Limited[i], _data.Blocked[i], _data.Lists[i], _data.Countries[i]])
-                {
-                    TitleKey = "pr.hour_span",
-                    TitleValues = [("from", from), ("to", ((i + 1) % 24).ToString("00", CultureInfo.InvariantCulture))],
-                };
-            }
-            else
-            {
-                var day = _data.First.AddDays(i);
-                points[i] = new ChartPoint(day.Day.ToString(CultureInfo.InvariantCulture) + "." + day.Month.ToString(CultureInfo.InvariantCulture) + ".", [_data.Limited[i], _data.Blocked[i], _data.Lists[i], _data.Countries[i]], day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-            }
-        }
-        return new Chart("pr-refused", [ChartSeries.Keyed("pr.legend.rate", tone: "warn"), ChartSeries.Keyed("pr.legend.blocked", tone: "danger"), ChartSeries.Keyed("pr.legend.lists", tone: "neutral"), ChartSeries.Keyed("pr.legend.countries", 4)], points) { TitleKey = today ? "pr.chart" : "pr.chart.days", Height = 150 };
-    }
+    public override IComponent Define() => ProtectionChart.Of(_data);
 }
 
 /// <summary>Whether the configuration that runs in the proxy has the guard at all: if an old apply or a hand edit removed it, no block holds and no limit counts, and the page says so. It asks the proxy, so it is a part.</summary>
@@ -81,10 +56,17 @@ public sealed class GuardStatePart(ReadGuardState read) : Part
     {
         public void Write(ref Html h)
         {
-            var words = new Markup((ref Html w) => { w.T(live == false ? "prot.no_guard" : live == true ? "pr.guard_on" : "pr.guard_unknown"); if (fileError) { w.Text(" "); w.T("prot.file_error"); } });
             var bad = live == false || fileError;
-            if (!bad && live == true) new QuietLine(Ic.CheckCircle, words).Write(ref h);
-            else (bad ? Notice.Danger(words) : Notice.Info(words)).Write(ref h);
+            if (!bad && live == true)
+            {
+                // all is well: a small green tag, the sentence is its title
+                h.Open(Tag.Span); h.Class("pr-guard"u8); h.AttrT(Attr.Title, "pr.guard_on");
+                Badge.Write(ref h, "pr.guard_tag", "ok");
+                h.Close(Tag.Span);
+                return;
+            }
+            var words = new Markup((ref Html w) => { w.T(live == false ? "prot.no_guard" : live == true ? "pr.guard_on" : "pr.guard_unknown"); if (fileError) { w.Text(" "); w.T("prot.file_error"); } });
+            (bad ? Notice.Danger(words) : Notice.Info(words)).Write(ref h);
         }
     }
 }

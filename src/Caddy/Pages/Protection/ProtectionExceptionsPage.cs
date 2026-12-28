@@ -17,12 +17,14 @@ internal sealed record ExRow(string Kind, string Address, string Note, bool Igno
 /// (a small form); the add form is its own page. Every rule of an exception is the stores': the page only lists.
 /// </summary>
 [Page("/protection/exceptions", "protection.read")]
-public sealed class ProtectionExceptionsPage(ReadExceptions read, ReadSignIns signIns) : Page
+[Budget(Calls = 6, Trips = 12)]       // the lists, the sign-ins, the numbers and the chart of the card, and what runs in the proxy
+public sealed class ProtectionExceptionsPage(ReadExceptions read, ReadSignIns signIns, ReadProtectionHead numbers, ReadProtectionChart chart) : Page
 {
     private ExceptionsData _data = new([], [], null, false);
     private bool _canWrite;
     private List<ExRow> _rows = [];
     private SignInsData _signIns = new([], []);
+    private ProtectionTop _top = ProtectionTop.None;
 
     public override async ValueTask Load(PageContext c)
     {
@@ -36,18 +38,21 @@ public sealed class ProtectionExceptionsPage(ReadExceptions read, ReadSignIns si
         _rows = [.. _data.Allowlist.Select(a => new ExRow(ExRow.List, a, "", Ignored(a))), .. _data.Trusted.Select(t => new ExRow(ExRow.Trusted, t.Address, t.Note, Ignored(t.Address)))];
         if (!_data.Continued && await c.Run(signIns, default(None)) is { Ok: true } found) _signIns = found.Value;      // the section under the list
         _rows.AddRange(_signIns.Fixed.Select(f => new ExRow(ExRow.Fixed, f.Key, f.Note, Ignored(f.Key))));       // the fixed list of own addresses is part of this list (it stood under the sign-ins)
+        _top = await ProtectionTop.Load(c, numbers, chart);
     }
 
     private static void Address(ref Html h, ExRow r)
     {
-        new MonoText(r.Address).Write(ref h);
+        h.Open(Tag.Span); h.Class("pr-cut"u8); h.Set(Attr.Title, r.Address); new MonoText(r.Address).Write(ref h); h.Close(Tag.Span);
     }
 
     private static void Note(ref Html h, ExRow r)
     {
-        if (r.Ignored) { new Muted("pr.ex.ignored").Write(ref h); return; }
-        if (r.Kind == ExRow.List) h.T("pr.ex.list");
+        h.Open(Tag.Span); h.Class("pr-cut"u8);
+        if (r.Ignored) new Muted("pr.ex.ignored").Write(ref h);
+        else if (r.Kind == ExRow.List) h.T("pr.ex.list");
         else h.Text(r.Note);
+        h.Close(Tag.Span);
     }
 
     private static void Origin(ref Html h, ExRow r) => h.T("pr.from.manual");
@@ -55,33 +60,32 @@ public sealed class ProtectionExceptionsPage(ReadExceptions read, ReadSignIns si
     private void Buttons(ref Html h, ExRow r)
     {
         if (!_canWrite) return;
-        if (r.Kind == ExRow.Fixed) { PostButton.Write(ref h, "/protection/signins/unlist", "pr.ex.remove", ButtonKind.Neutral, Ic.Trash, false, ("address", r.Address)); return; }
-        PostButton.Write(ref h, "/protection/exceptions/remove", "pr.ex.remove", ButtonKind.Neutral, Ic.Trash, false, ("kind", r.Kind), ("address", r.Address));
+        if (r.Kind == ExRow.Fixed) { PostButton.Write(ref h, "/protection/signins/unlist", "pr.ex.remove", ButtonKind.Quiet, Ic.Trash, true, ("address", r.Address)); return; }
+        PostButton.Write(ref h, "/protection/exceptions/remove", "pr.ex.remove", ButtonKind.Quiet, Ic.Trash, true, ("kind", r.Kind), ("address", r.Address));
     }
 
-    /// <summary>The gateways of the Docker networks (section 13): the ones the app found and the owner's own list, with the line that says what they are and the link to the page that changes the own list.</summary>
+    /// <summary>The gateways of the Docker networks (section 13): the ones the app found and the owner's own list, with the line that says what they are and the way to the page that changes the own list, as a row of settings.</summary>
     private IComponent GatewayCard(GatewayLists gateways)
     {
         var all = gateways.Found.Concat(gateways.Own).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
-        var card = new List<IComponent>
-        {
-            all.Length == 0 ? new Muted("pr.gw.none") : new MonoText(string.Join(", ", all)),
-            new Muted("pr.gw.text"),
-        };
-        return new FoldCard("pr.gw.title", [.. card]) { Actions = _canWrite ? [new LinkButton("/protection/gateways", "pr.gw.edit", ButtonKind.Neutral) { IconName = Ic.Edit, Mini = true }] : [], SubKey = all.Length == 0 ? "pr.gw.sub_none" : null, SubText = all.Length == 0 ? null : string.Join(", ", all) };
+        return new SettingRow("pr.gw.title", all.Length == 0 ? new Muted("pr.gw.none") : new MonoText(string.Join(", ", all)), "pr.gw.text", _canWrite ? "/protection/gateways" : null, "pr.gw.edit");
     }
 
     public override void Define(PageBody page)
     {
-        ProtectionFrame.Add(page, ProtectionFrame.Exceptions);
+        ProtectionFrame.Add(page, ProtectionFrame.Exceptions, _top);
         if (_canWrite) page.Add(new ActionBar(null, null, new LinkButton("/protection/exceptions/new", "pr.ex.add", ButtonKind.Primary) { IconName = Ic.Plus }, new LinkButton("/protection/exceptions/own", "pr.ex.add_own", ButtonKind.Quiet) { IconName = Ic.Plus }));
-        page.Add(new Muted("prot.trusted_hint"));
-        page.Add(new Table<ExRow>(_rows, [
+        if (_rows.Count == 0) page.Add(new EmptyRow(Ic.Shield, "pr.ex.none"));
+        else page.Add(new Table<ExRow>(_rows, [
             new("prot.address", static (ref Html h, ExRow r) => Address(ref h, r)),
-            new("pr.col.what", static (ref Html h, ExRow r) => Note(ref h, r)) { OwnLine = true },
-            new("pr.col.origin", static (ref Html h, ExRow r) => Origin(ref h, r)) { From = ColumnFrom.M, PhoneHide = true },
-        ], "pr.tab.exceptions") { LabelKey = "pr.tab.exceptions", Actions = Buttons });
-        page.Add(new Pager(_data.Next is { } next ? "/protection/exceptions?after=" + next : null));
+            new("pr.col.what", static (ref Html h, ExRow r) => Note(ref h, r)),
+            new("pr.col.origin", static (ref Html h, ExRow r) => Origin(ref h, r)) { Width = ColumnWidth.Medium, From = ColumnFrom.M, PhoneHide = true },
+        ], "pr.tab.exceptions")
+        {
+            LabelKey = "pr.tab.exceptions", Explorer = true, Key = "pr-exceptions", Actions = _canWrite ? Buttons : null, ShowActionsOnPhone = true,
+            Foot = _data.Next is { } next ? new Pager(ProtectionFrame.Keep("/protection/exceptions?after=" + next, _top.Span)) : null,
+        });
+        page.Add(new Muted("prot.trusted_hint"));
         if (!_data.Continued) page.Add(new AutoLine());
         if (!_data.Continued && _data.Gateways is { } gateways) page.Add(GatewayCard(gateways));
         if (!_data.Continued) page.Add(new SignInsSection(_signIns, _canWrite).Section());

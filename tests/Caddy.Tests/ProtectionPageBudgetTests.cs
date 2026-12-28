@@ -60,11 +60,10 @@ public sealed partial class ProtectionPageBudgetTests
         }
 
         var first = await Ask("/protection", contains: "class=\"panel chart\"");
-        Assert.Contains("href=\"/protection?all=1\"", first);                                  // the first page shows five rows and the way to all of them
-        var all = await Ask("/protection?all=1");
-        var next = Next().Match(all).Groups[1].Value.Replace("&amp;", "&");
+        var next = Next().Match(first).Groups[1].Value.Replace("&amp;", "&");
         Assert.NotEmpty(next);
-        await Ask(next, absent: "class=\"panel chart\"");
+        await Ask(next, contains: "class=\"panel chart\"");       // the card stands on every tab and page
+        await Ask("/protection?q=198.51&from=manual"); await Ask("/protection/events?q=203&kind=rate"); await Ask("/protection/countries");
         await Ask("/protection?span=7d"); await Ask("/protection?span=90d");
         await Ask("/protection/chart", part: true, contains: "class=\"panel chart\"");
         await Ask("/protection/chart?span=90d", part: true, contains: "class=\"panel chart\"");

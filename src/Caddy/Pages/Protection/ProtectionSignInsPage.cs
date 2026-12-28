@@ -23,7 +23,7 @@ internal sealed class SignInsSection(SignInsData data, bool canWrite)
 {
     private static void Where(ref Html h, SignInView s)
     {
-        new MonoText(s.Host == SignIns.OwnHost ? new T("pr.si.own_host") : new Text(s.Host)).Write(ref h);
+        h.Open(Tag.Span); h.Class("pr-cut"u8); new MonoText(s.Host == SignIns.OwnHost ? new T("pr.si.own_host") : new Text(s.Host)).Write(ref h); h.Close(Tag.Span);
     }
 
     private static void Hint(ref Html h, SignInView s)
@@ -45,19 +45,21 @@ internal sealed class SignInsSection(SignInsData data, bool canWrite)
 
     public IComponent Section() => new PageSection("signins", "pr.tab.signins",
         canWrite ? new LinkButton("/protection/signins/add", "pr.si.add", ButtonKind.Neutral) { IconName = Ic.Plus } : null,
-        new Muted("pr.si.note"),
-        new Table<SignInView>(data.Rows, [
-            new("prot.address", static (ref Html h, SignInView s) => ProtectionWords.Address(ref h, s.Address, s.Country)),
+        data.Rows.Count == 0 ? new EmptyRow(Ic.CheckCircle, "pr.si.none") : new Table<SignInView>(data.Rows, [
+            new("prot.address", static (ref Html h, SignInView s) => ProtectionWords.Flagged(ref h, s.Address, s.Country)),
             new("pr.si.where", static (ref Html h, SignInView s) => Where(ref h, s)) { From = ColumnFrom.M, PhoneHide = true },
-            new("pr.si.seen", static (ref Html h, SignInView s) => Times(ref h, s)) { From = ColumnFrom.M, PhoneHide = true },
-            new("pr.si.count", static (ref Html h, SignInView s) => h.Text(s.Count.ToString(System.Globalization.CultureInfo.InvariantCulture))) { From = ColumnFrom.M, PhoneHide = true },
-            new("pr.si.hint", static (ref Html h, SignInView s) => Hint(ref h, s)) { OwnLine = true },
+            new("pr.si.seen", static (ref Html h, SignInView s) => Times(ref h, s)) { From = ColumnFrom.L, PhoneHide = true },
+            new("pr.si.count", static (ref Html h, SignInView s) => h.Text(s.Count.ToString(System.Globalization.CultureInfo.InvariantCulture))) { Width = ColumnWidth.Small, From = ColumnFrom.L, End = true, PhoneHide = true },
+            new("pr.si.hint", static (ref Html h, SignInView s) => Hint(ref h, s)),
         ], "pr.si.none")
         {
             LabelKey = "pr.tab.signins",
-            Empty = new EmptyState(Ic.CheckCircle, "pr.si.none", "pr.si.none_text"),
-            Actions = Buttons,
-        });
+            Explorer = true,
+            Key = "pr-signins",
+            Actions = canWrite ? Buttons : null,
+            ShowActionsOnPhone = true,
+        },
+        new Muted("pr.si.note"));
 }
 
 /// <summary>The "Mine" button of a row: the address goes on the fixed list. No page of its own (a get answers 405).</summary>

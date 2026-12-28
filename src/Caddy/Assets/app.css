@@ -5,22 +5,43 @@
 /* faults are raspberry, not the base's red (the same colour as in 0.x; the one more variable COLOR-01 allows) */
 :root { --danger-hue: 5; }
 
+/* ---------- shared by routes, statistics and protection: the head line, the card with a chart, the table of one line a row ---------- */
+/* what stands beside the heading ("Routes | History", "Numbers | Log", the span of protection) sits at the right end of its line, the heading in one size on every page */
+.page-head.with-tabs .page-tabs { margin-left: auto; width: max-content; }
+@media (max-width: 899px) { .page-head.with-tabs .page-tabs { margin-left: 0; width: 100%; } }
+@media (min-width: 900px) { .page-head.with-tabs .page-title { font-size: 22px; } }
+
+/* the card with a chart: its numbers as small tags in the head, the legend under them */
+.st-tags { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); min-width: 0; }
+:is(#st-chart, #pr-refused) .ch-head { flex-wrap: wrap; justify-content: flex-start; gap: var(--s2) var(--s4); }
+@media (min-width: 1600px) { :is(#st-chart, #pr-refused) .ch-plot { --ch-h: 280px; } }
+@media (min-width: 2200px) { :is(#st-chart, #pr-refused) .ch-plot { --ch-h: 380px; } }
+@media (max-width: 599px) {
+  .st-tags .badge > .icon { display: none; }
+}
+
+/* a table of one line a row, 48 high; base's two lines on a narrow table */
+b-table:is([data-key^="routes-"], [data-key^="pr-"]) { --t-h: 48px; }
+b-table:is([data-key^="routes-"], [data-key^="pr-"]) .badge { white-space: nowrap; }
+b-table:is([data-key^="routes-"], [data-key^="pr-"]) .meter-row .meter { height: 6px; }
+b-table:is([data-key^="routes-"], [data-key^="pr-"]) .table.rich td.c-title .t-text:not(.wrap), b-table:is([data-key^="routes-"], [data-key^="pr-"]) .table.rich td.c-title .t-text a { display: block; min-width: 0; overflow: hidden; }
+@container t-table (max-width: 639px) {
+  b-table:is([data-key^="routes-"], [data-key^="pr-"]) .table.rich tr.t-row .t-ln { display: none; }
+  b-table:is([data-key^="routes-"], [data-key^="pr-"]) .table.rich tr.t-row .t-sub-m { display: flex; align-items: center; gap: var(--s2); min-width: 0; min-height: 20px; font-size: var(--text-s); white-space: nowrap; }     /* a tag and plain words make a line of the same height */
+  b-table:is([data-key^="routes-"], [data-key^="pr-"]) .table.rich tr.t-row .t-sub-m > span:empty { display: none; }
+  b-table:is([data-key^="routes-"], [data-key^="pr-"]) .table.rich tr.t-row .t-sub-m .meter-row { display: none; }
+}
+/* a table is wide enough for the columns of a very wide one only from 1480 px: before that they give their room to the first ones */
+@container t-table (max-width: 1479px) { b-table:is([data-key^="routes-"], [data-key^="pr-"]) .table.rich :is(th, td).t-from-xl.t-from-xl { display: none; } }
+
 /* ---------- the list of routes (/routes): one calm line per route; what base has no option for stands here ---------- */
-/* "Routes | History" and "Numbers | Log" at the right end of the heading's line, the heading in the size of every other page */
-body:has(b-table[data-key^="routes-"], .page-tabs a[href="/statistics/log"]) .page-head.with-tabs .page-tabs { margin-left: auto; width: max-content; }
-@media (max-width: 899px) { body:has(b-table[data-key^="routes-"], .page-tabs a[href="/statistics/log"]) .page-head.with-tabs .page-tabs { margin-left: 0; width: 100%; } }
-@media (min-width: 900px) { body:has(b-table[data-key^="routes-"], .page-tabs a[href="/statistics/log"]) .page-head.with-tabs .page-title { font-size: 22px; } }
-b-table[data-key^="routes-"] { --t-h: 48px; }
-b-table[data-key^="routes-"] .table.rich td.c-title .t-text:not(.wrap), b-table[data-key^="routes-"] .table.rich td.c-title .t-text a { display: block; min-width: 0; overflow: hidden; }
 b-table[data-key^="routes-"] .rt-host { display: flex; align-items: center; gap: 8px; min-width: 0; }
 b-table[data-key^="routes-"] .rt-host > .icon { flex: none; }
 b-table[data-key^="routes-"] .rt-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 b-table[data-key^="routes-"] .rt-sign { display: inline-flex; flex: none; color: var(--text-2); }
 b-table[data-key^="routes-"] .rt-cut { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 b-table[data-key^="routes-"] .rt-cut wbr { display: none; }
-b-table[data-key^="routes-"] .badge { white-space: nowrap; }
 b-table[data-key^="routes-"] .rt-num { display: block; line-height: 1.3; font-variant-numeric: tabular-nums; }
-b-table[data-key^="routes-"] .meter-row .meter { height: 6px; }
 @container t-table (min-width: 640px) {
   b-table[data-key^="routes-"] .table.rich th.c-title { width: auto; }     /* the name takes what the fixed columns leave */
   b-table[data-key^="routes-"] .table.rich th.c-w-n { width: 7rem; }
@@ -42,12 +63,7 @@ b-table[data-key^="routes-"] .meter-row .meter { height: 6px; }
 @container t-table (max-width: 639px) {
   b-table[data-key^="routes-"] .table.rich tr.t-row > td.c-act { display: none; }
   b-table[data-key^="routes-"] .table.rich tr.t-row.t-child { margin-left: var(--s4); }
-  b-table[data-key^="routes-"] .table.rich tr.t-row .t-ln { display: none; }
-  b-table[data-key^="routes-"] .table.rich tr.t-row .t-sub-m { display: flex; align-items: center; gap: var(--s2); min-width: 0; font-size: var(--text-s); white-space: nowrap; }
-  b-table[data-key^="routes-"] .table.rich tr.t-row .t-sub-m > span:empty { display: none; }
-  b-table[data-key^="routes-"] .table.rich tr.t-row .t-sub-m { min-height: 20px; }     /* a tag and plain words make a line of the same height */
   b-table[data-key^="routes-"] .table.rich tr.t-row .t-sub-m :is(.rt-num, .rt-cut) { display: inline; }
-  b-table[data-key^="routes-"] .table.rich tr.t-row .t-sub-m .meter-row { display: none; }
 }
 /* a window of 600 px and more with a narrow table (the side menu takes its part): the same parts side by side, one line, without the requests */
 @media (min-width: 600px) {
@@ -72,8 +88,6 @@ b-table[data-key^="routes-"] .meter-row .meter { height: 6px; }
 }
 /* a wide table has room for "Anmeldung · Heimnetz", a narrow one gives the name what the access does not need */
 @container t-table (min-width: 1200px) { b-table[data-key^="routes-"] .table.rich th.c-w-s { width: 11rem; } }
-/* errors, certificate and type come only where the name still has its room beside them (the base shows them from 1200 px) */
-@container t-table (max-width: 1479px) { b-table[data-key^="routes-"] .table.rich :is(th, td).t-from-xl.t-from-xl { display: none; } }
 /* a window in the desktop is often 700 to 1300 px wide: the target gives way, so the name is read whole */
 @container t-table (min-width: 640px) and (max-width: 1079px) { b-table[data-key^="routes-"] .table.rich :is(th, td).t-from-m.t-from-m { display: none; } }
 @container t-table (min-width: 640px) and (max-width: 999px) {
@@ -93,9 +107,7 @@ b-table[data-key^="routes-"] .meter-row .meter { height: 6px; }
 .switch.st-sw { justify-content: flex-start; min-height: var(--touch); margin: 0; padding-inline: 0; color: var(--text); text-decoration: none; font-size: var(--text-s); }
 .switch.st-sw .switch-text { font-size: var(--text-s); }
 .st-key, .st-chosen { display: none; }
-.st-tags { display: flex; flex-wrap: wrap; gap: var(--s2); min-width: 0; }
 .st-tags .badge { gap: 6px; white-space: nowrap; }
-#st-chart .ch-head { flex-wrap: wrap; justify-content: flex-start; gap: var(--s2) var(--s4); }
 .st-note { margin-top: calc(var(--s2) * -1); font-size: var(--text-s); }
 .st-lists { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); align-items: start; }
 .st-lists .tab-panel { min-width: 0; grid-template-columns: minmax(0, 1fr); align-content: start; }
@@ -108,12 +120,10 @@ b-table[data-key^="routes-"] .meter-row .meter { height: 6px; }
 .st-third { display: none; }
 @media (min-width: 900px) { .st-lists { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (min-width: 1600px) {
-  #st-chart .ch-plot { --ch-h: 280px; }
   .st-lists.st-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .st-lists.st-three .st-third { display: block; }
   .st-lists.st-three a.tabbar-item[href*="list=clients"] { display: none; }
 }
-@media (min-width: 2200px) { #st-chart .ch-plot { --ch-h: 380px; } }
 @media (max-width: 599px) {
   .st-bar { flex-wrap: nowrap; }
   .st-bar > .tabbar { flex: 1 1 0; }
@@ -122,7 +132,63 @@ b-table[data-key^="routes-"] .meter-row .meter { height: 6px; }
   .st-chosen { display: block; }
   .st-tags { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
   .st-tags .badge { gap: 4px; padding-inline: 8px; font-size: 12px; justify-content: center; }
-  .st-tags .badge > .icon, .st-tags .st-p95 { display: none; }
+  .st-tags .st-p95 { display: none; }
   .st-lists .tabbar > .tabbar-item { padding-inline: var(--s3); }
 }
 #st-filter .field > label:not(.check) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }     /* the list says "Host: …" itself */
+
+/* ---------- protection (/protection): the tabs, the cells of its tables, what base has no option for ---------- */
+.pr-tabs > .tabbar { width: max-content; max-width: 100%; margin: 0; }
+/* the address has the room of a long IPv6, the words take what is left; keys that say their word have a column wide enough */
+@container t-table (min-width: 640px) { b-table[data-key^="pr-"]:not([data-key="pr-rules"]):not([data-key="pr-countries"]) .table.rich th.c-title { width: 13.5rem; } }
+@container t-table (min-width: 900px) { b-table[data-key^="pr-"]:not([data-key="pr-rules"]):not([data-key="pr-countries"]) .table.rich th.c-title { width: 20rem; } }
+@container t-table (min-width: 640px) {
+  b-table[data-key="pr-rules"] .table.rich th.c-title { width: 14rem; }
+  /* the short columns of the blocks are narrow, so the reason keeps the room */
+  b-table[data-key="pr-blocks"] .table.rich th.c-w-n { width: 7rem; }
+  b-table[data-key="pr-blocks"] .table.rich th.c-w-m { width: 10rem; }
+  b-table[data-key="pr-suggest"] .table.rich :is(th, td).c-act { width: 9rem; }
+  b-table[data-key="pr-signins"] .table.rich :is(th, td).c-act { width: 15rem; }
+}
+@media (min-width: 600px) {
+  /* a window of 600 px and more with a narrow table (the side menu takes its part): the same parts side by side, one line */
+  @container t-table (max-width: 639px) {
+    b-table[data-key^="pr-"] .table.rich tr.t-row > td.c-title { display: flex; align-items: center; gap: var(--s3); }
+    b-table[data-key^="pr-"] .table.rich tr.t-row .t-name { flex: 1 1 0; min-width: 0; }
+    b-table[data-key^="pr-"] .table.rich tr.t-row .t-sub-m { flex: 0 1 auto; max-width: 55%; }
+  }
+}
+.pr-tag-link { display: inline-flex; text-decoration: none; }
+.pr-guard { display: inline-flex; }
+@media (max-width: 599px) { #pr-refused .st-tags { display: flex; } #pr-refused .st-tags .badge { font-size: var(--text-s); } }
+.st-tags > .notice { flex-basis: 100%; grid-column: 1 / -1; margin: 0; }
+.pr-addr, .pr-from { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pr-from > .icon { flex: none; color: var(--text-2); }
+.pr-flag { display: inline-flex; flex: none; width: 20px; justify-content: center; color: var(--text-2); }
+.pr-cut { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pr-cut wbr { display: none; }
+.pr-ends { display: grid; gap: 2px; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.pr-empty { padding: var(--s4); border-radius: var(--r-l); background: var(--set-in-fill); box-shadow: var(--set-in); }
+.pr-value { display: block; overflow-wrap: anywhere; color: var(--text); }
+.pr-value + .muted { display: block; }
+.pr-cfilter { display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: center; gap: var(--s3); min-width: 0; }
+.pr-cfilter[hidden] { display: none; }
+.pr-cfilter > input[type=search] { flex: 1 1 14rem; max-width: 24rem; }
+.pr-cfilter > select { width: 14rem; max-width: 100%; }
+.pr-cfilter > .switch { margin: 0; justify-content: flex-start; }
+.pr-cfilter > .pr-none { flex-basis: 100%; margin: 0; }
+.pr-cfilter > :is(input, select) { background: var(--surface); box-shadow: var(--raised-small); }
+.pr-foot { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--s3); }
+.pr-facts { display: grid; flex: 1 1 24rem; gap: 2px; min-width: 0; font-size: var(--text-s); }
+.pr-facts > * { margin: 0; }
+.pr-facts .btn { justify-self: start; min-height: 0; padding-inline: 0; }
+tr.pr-hide { display: none !important; }
+b-table[data-key="pr-countries"] .table.rich tr.t-row .switch { margin: 0; }
+@media (max-width: 899px) { b-table[data-key="pr-countries"] .table-bar { display: flex; } }
+@container t-table (max-width: 639px) {
+  b-table[data-key^="pr-"] .table.rich tr.t-row .t-sub-m .pr-ends { display: inline; }
+  b-table[data-key^="pr-"] .table.rich tr.t-row .t-sub-m .pr-from .icon { display: none; }
+  b-table[data-key^="pr-"] .table.rich tr.t-row .t-sub-m > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  /* what is short stays whole (how long, when, what a rule does), the sentence before or behind it gives way */
+  b-table:is([data-key="pr-blocks"], [data-key="pr-events"]) .table.rich tr.t-row .t-sub-m > span:last-child, b-table[data-key="pr-rules"] .table.rich tr.t-row .t-sub-m > span:first-child { flex: none; }
+}

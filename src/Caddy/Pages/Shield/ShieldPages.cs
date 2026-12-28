@@ -49,7 +49,7 @@ public sealed class ShieldListsPage(ReadShield read, SaveShieldSettings save) : 
 
     public override void Define(PageBody page)
     {
-        ProtectionFrame.Add(page, ProtectionFrame.Rules);
+        ProtectionFrame.Add(page, ProtectionFrame.Rules, ProtectionTop.None);
         if (_view.ApplyBlocked) page.Add(new Notice("warn", new T("sh.apply_blocked")));
         page.Add(new ListsCard(_view.Lists, Form, _canWrite));
     }
@@ -115,13 +115,15 @@ public sealed class ShieldRefreshPage(RefreshShield refresh) : Page
 }
 
 /// <summary>
-/// The country rule as the last-but-one tab: what the list does (off, block it, allow only it), whole continents, the chosen countries (boxes to untick) and one to add, all in one form with a Save button (0.x saved on every change). It goes live with the next apply. The data of the countries
-/// is DB-IP's, fetched monthly and kept in the data folder; the page says how many networks the selection is, and that more than the proxy may be given is refused at the apply (the builder decides, nothing is decided here).
+/// The country rule, a tab of its own: what the list does (off, block it, allow only it) as three cards with a Save button, and under it the continents and every country as one table with a switch each, all in one form (0.x saved on every change; here nothing is saved without the button). It goes live with the next
+/// apply. The data of the countries is DB-IP's, fetched monthly and kept in the data folder; the page says how many networks the selection is, and that more than the proxy may be given is refused at the apply (the builder decides, nothing is decided here).
 /// </summary>
 [Page("/protection/countries", "shield.read", MaxBody = 16 * 1024)]
-public sealed class ShieldCountriesPage(ReadShield read, SaveShieldSettings save) : Page
+[Budget(Calls = 6, Trips = 16, Kb = 200)]       // every country is a row of the table (about 250), and what runs in the proxy opens connections of its own
+public sealed class ShieldCountriesPage(ReadShield read, SaveShieldSettings save, ReadProtectionHead numbers, ReadProtectionChart chart) : Page
 {
     private ShieldView _view = null!;
+    private ProtectionTop _top = ProtectionTop.None;
     private bool _canWrite;
 
     /// <summary>What the form offers to tick: every continent and every country of the table (the post is read against these).</summary>
@@ -130,11 +132,11 @@ public sealed class ShieldCountriesPage(ReadShield read, SaveShieldSettings save
 
     public override async ValueTask Load(PageContext c)
     {
-        if (HttpMethods.IsGet(c.Request.Method)) { c.Redirect("/protection/rules#countries"); return; }
         _canWrite = c.Allows("shield.write");
         var result = await c.Run(read, default(None));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _view = result.Value;
+        _top = await ProtectionTop.Load(c, numbers, chart);
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
@@ -157,95 +159,13 @@ public sealed class ShieldCountriesPage(ReadShield read, SaveShieldSettings save
             continents.Count == 0 ? SettingChange.Reset(ShieldService.CountryContinents) : new SettingChange(ShieldService.CountryContinents, System.Text.Json.JsonSerializer.Serialize(continents)),
         };
         var result = await c.Run(save, new SaveSettingsInput(changes));
-        return result.Ok ? PageResult.Redirect("/protection/rules#countries", "sh.saved") : FormFail.Of(result.Error!);
+        return result.Ok ? PageResult.Redirect("/protection/countries", "sh.saved") : FormFail.Of(result.Error!);
     }
 
     public override void Define(PageBody page)
     {
-        ProtectionFrame.Add(page, ProtectionFrame.Rules);
+        ProtectionFrame.Add(page, ProtectionFrame.Countries, _top);
         if (_view.ApplyBlocked) page.Add(new Notice("warn", new T("sh.apply_blocked")));
-        page.Add(new CountriesCard(_view, Form, _canWrite));
-    }
-}
-
-/// <summary>The countries as a closed card: its summary says what the list does and for whom ("Liste sperren: China, Russland"); the form, the data and the state are inside.</summary>
-internal sealed class CountriesCard(ShieldView view, FormState state, bool canWrite) : IComponent
-{
-    private const int Named = 3;
-
-    public void Write(ref Html h)
-    {
-        var c = view.Country;
-        new FoldCard("sh.country.title", new CountriesBody(view, state, canWrite)) { SubText = Summary(ref h, c), Open = state.Error("countries") is not null || state.Error("continents") is not null }.Write(ref h);
-    }
-
-    private static string Summary(ref Html h, ShieldCountryView c)
-    {
-        var texts = h.Texts;
-        string Name(string key) => System.Text.Encoding.UTF8.GetString(texts.Get(key));
-        if (c.Mode == "off") return Name("sh.mode.off");
-        var names = c.Continents.Select(k => Name("sh.cont." + k.ToLowerInvariant())).Concat(c.Countries.Select(code => Name("country." + code.ToLowerInvariant()))).ToList();
-        var mode = Name("sh.mode." + c.Mode);
-        if (names.Count == 0) return mode;
-        return mode + ": " + string.Join(", ", names.Take(Named)) + (names.Count > Named ? " +" + (names.Count - Named).ToString(System.Globalization.CultureInfo.InvariantCulture) : "");
-    }
-}
-
-internal sealed class CountriesBody(ShieldView view, FormState state, bool canWrite) : IComponent
-{
-    public void Write(ref Html h)
-    {
-        var c = view.Country;
-        new Muted("sh.country.note").Write(ref h);
-        if (canWrite) { Choices(ref h, c); Facts(ref h, c); }
-        else { Facts(ref h, c); }
-        new Muted("sh.never").Write(ref h);
-        if (view.AbroadPaths > 0 && c.Mode != "off")
-        {
-            var paths = view.AbroadPaths;
-            new Muted(new Markup((ref Html w) => { w.Open(Tag.A); w.Set(Attr.Href, "/routes"); w.Plural("sh.abroad", paths); w.Close(Tag.A); })).Write(ref h);
-        }
-        ShieldWords.Credit(ref h);
-    }
-
-    private void Choices(ref Html h, ShieldCountryView c)
-    {
-        var inForm = new List<IComponent>
-        {
-            new ChoiceTiles("mode", "sh.country.mode", state, [new Tile("off", "sh.mode.off"), new Tile("block", "sh.mode.block"), new Tile("allow", "sh.mode.allow")], c.Mode),
-        };
-        if (c.Mode == "allow") inForm.Add(new Muted("sh.allow.warn"));
-        inForm.Add(new CheckList("continents", "sh.country.continents", state, [.. view.Continents.Select(k => new CheckRow(k, "sh.cont." + k.ToLowerInvariant(), c.Continents.Contains(k)))]));
-        if (c.Countries.Count > 0 || state.Error("countries") is not null) inForm.Add(new CheckList("countries", "sh.country.chosen", state, [.. c.Countries.Select(code => new CheckRow(code, "country." + code.ToLowerInvariant(), true))]));
-        else inForm.Add(new Muted("sh.country.none"));
-        var free = view.Catalog.Where(x => !c.Countries.Contains(x.Code)).Select(x => new Choice(x.Code, "country." + x.Code.ToLowerInvariant())).ToList();
-        free.Insert(0, new Choice("", "sh.country.add_choose"));
-        inForm.Add(new FormSelect("add", "sh.country.add", state, [.. free]) { Search = true });
-        inForm.Add(new Button("common.save") { IconName = Ic.Check });
-        new Form("/protection/countries", [.. inForm]) { Id = "countries-form" }.Write(ref h);
-    }
-
-    private void Facts(ref Html h, ShieldCountryView c)
-    {
-        if (!c.DataReady)
-        {
-            new Notice(c.Mode == "allow" ? "danger" : "warn", new Say(c.State == "error" ? "sh.data.failed" : "sh.data.none", ("why", ShieldWords.Why(ref h, c.Error)))).Write(ref h);
-        }
-        else
-        {
-            new Muted(new Markup((ref Html w) =>
-            {
-                w.T("sh.data.line", [("version", c.Version ?? ""), ("rows", ProtectionWords.Number(c.Rows))]);
-                if (c.FetchedAt is { } at) { w.Text(" · "); w.T("sh.fetched_pre"); w.Text(" "); w.Ago(at); }
-            })).Write(ref h);
-            if (c.Error is not null) { var why = ShieldWords.Why(ref h, c.Error); new QuietLine(Ic.Alert, new Markup((ref Html w) => { w.T("sh.failed", "why", why); w.Text(" "); w.T("sh.kept_data"); })).Write(ref h); }
-        }
-        if (c.Mode != "off" && (c.Countries.Count > 0 || c.Continents.Count > 0))
-        {
-            var over = c.Ranges > c.MaxRanges;
-            new Muted(new Markup((ref Html w) => w.T(c.Ranges == 1 ? "sh.ranges.one" : "sh.ranges.other", [("n", ProtectionWords.Number(c.Ranges)), ("max", ProtectionWords.Number(c.MaxRanges))]))).Write(ref h);
-            if (over) new Notice("danger", new Say("sh.too_large", ("max", ProtectionWords.Number(c.MaxRanges)))).Write(ref h);
-            Badge.Write(ref h, c.Live ? "sh.state.live" : "sh.state.waits", c.Live ? "ok" : "warn");
-        }
+        page.Add(new CountriesView(_view, Form, _canWrite));
     }
 }

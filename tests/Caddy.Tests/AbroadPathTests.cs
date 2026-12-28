@@ -227,9 +227,9 @@ public class AbroadPathTests
         Assert.DoesNotContain("Webhook path", (await kit.VisitAsync($"/routes/{id}", admin)).Html);
         // the Protection page: one line that links to the routes, only while a country rule is on
         await kit.Data.ExecAsync("update routes set abroad_path = $2 where id = $1", default, id, Hook);
-        Assert.DoesNotContain("reachable from abroad", (await kit.VisitAsync("/protection/rules", admin)).Html);
+        Assert.DoesNotContain("reachable from abroad", (await kit.VisitAsync("/protection/countries", admin)).Html);
         await kit.PostAsync("/protection/countries", admin, ("mode", "block"), ("add", "FR"));
-        var rules = (await kit.VisitAsync("/protection/rules", admin)).Html;
-        Assert.Matches("<a href=\"/routes\">1 path reachable from abroad</a>", rules);
+        var countries = (await kit.VisitAsync("/protection/countries", admin)).Html;
+        Assert.Matches("<a [^>]*href=\"/routes\"[^>]*>(<span>)?1 path reachable from abroad(</span>)?</a>", countries);
     }
 }

@@ -16,19 +16,23 @@ public sealed class ProtectionSuggestionsPage : Page
 }
 
 /// <summary>
-/// The addresses that hit a rule that only suggests (the rating's last result, kept in memory: nothing is stored about a client), as the section "Vorschläge" under the blocks. Each row leads to the form to block it, filled with what the rule saw and the length the rule has. Nothing is blocked here; the person decides. At
+/// The addresses that hit a rule that only suggests (the rating's last result, kept in memory: nothing is stored about a client), as the section "Vorschläge" under the blocks. Each row leads to the form to block it, filled with what the rule saw and the length the rule has. Nothing is blocked here; the person decides. Shown only when there are some. At
 /// most as many rows as the rating keeps (MaxNewPerRun and the counters' own bound), so the section is bounded without a cursor.
 /// </summary>
 internal sealed class SuggestionsSection(SuggestionsData data, bool canWrite)
 {
     private static void Rules(ref Html h, SuggestionView s)
     {
+        h.Open(Tag.Span); h.Class("pr-cut"u8);
         for (var i = 0; i < s.Hits.Count; i++) { if (i > 0) h.Text(", "); h.T("pr.name." + s.Hits[i].Rule); }
+        h.Close(Tag.Span);
     }
 
     private static void What(ref Html h, SuggestionView s)
     {
+        h.Open(Tag.Span); h.Class("pr-cut"u8);
         for (var i = 0; i < s.Hits.Count; i++) { if (i > 0) h.Text(" · "); ProtectionWords.Hit(ref h, s.Hits[i].Rule, s.Hits[i].A, s.Hits[i].B); }
+        h.Close(Tag.Span);
     }
 
     /// <summary>The block form, filled: the address, the sentence of the hits (in the reader's language: it is a manual block, the text is the person's own), and the length of the first rule.</summary>
@@ -41,23 +45,21 @@ internal sealed class SuggestionsSection(SuggestionsData data, bool canWrite)
     private void Buttons(ref Html h, SuggestionView s)
     {
         if (!canWrite || s.Hits.Count == 0) return;
-        new LinkButton(BlockAddress(h.Texts, s), "prot.block", ButtonKind.Neutral) { Mini = true }.Write(ref h);
+        new LinkButton(BlockAddress(h.Texts, s), "prot.block", ButtonKind.Neutral) { IconName = Ic.Shield, Mini = true }.Write(ref h);
     }
 
-    public IComponent Section() => data.Items.Count == 0
-        ? new PageSection("suggestions", null, null, new Muted("pr.sug.none"))        // nothing to decide: one line, no note, no empty picture
-        : Full();
-
-    private IComponent Full() => new PageSection("suggestions", "pr.tab.suggest", null,
+    public IComponent Section() => new PageSection("suggestions", "pr.tab.suggest", null,
         new Muted("pr.sug.note"),
         new Table<SuggestionView>(data.Items, [
-            new("prot.address", static (ref Html h, SuggestionView s) => ProtectionWords.Address(ref h, s.Address, s.Country)),
-            new("pr.col.rule", static (ref Html h, SuggestionView s) => Rules(ref h, s)) { From = ColumnFrom.M, PhoneHide = true },
+            new("prot.address", static (ref Html h, SuggestionView s) => ProtectionWords.Flagged(ref h, s.Address, s.Country)),
+            new("pr.col.rule", static (ref Html h, SuggestionView s) => Rules(ref h, s)) { Width = ColumnWidth.Medium, From = ColumnFrom.M, PhoneHide = true },
             new("pr.col.what", static (ref Html h, SuggestionView s) => What(ref h, s)),
         ], "pr.sug.none")
         {
             LabelKey = "pr.tab.suggest",
-            Empty = new EmptyState(Ic.CheckCircle, "pr.sug.none", "pr.sug.none_text"),
+            Explorer = true,
+            Key = "pr-suggest",
             Actions = Buttons,
+            ShowActionsOnPhone = true,
         });
 }
