@@ -76,9 +76,9 @@ public class RoutePageTests
         Assert.Contains($"href=\"/routes/new?domain=", html);                                           // the domain's menu offers the first step
         Assert.Contains("Sign-in required", html); Assert.Contains("Everyone", html);      // who may reach a route has a column, in the words of its form
         Assert.Contains("Certificate 10 d", html);                                   // the certificate of admin.example.com runs out in ten days
-        foreach (var head in new[] { "Host", "Target", "Reachability", "Access", "Requests 24 h", "Statistics" }) Assert.Matches($"<th[^>]*>(?:<[^>]*>)*{head}<", html);
+        foreach (var head in new[] { "Host", "Reachability", "Target", "Access", "Requests 24 h" }) Assert.Matches($"<th[^>]*>(?:<[^>]*>)*{head}<", html);
         Assert.Contains("href=\"/statistics?host=www.example.com\"", html);                              // a host leads to its own statistics
-        Assert.Contains("table-bar", html); Assert.Contains("table-status", html);                       // ONE bar above the table holds the search, the filters and what waits for an apply (UI-20)
+        Assert.Contains("table-bar", html); Assert.DoesNotContain("table-status", html);                 // ONE bar above the table holds the search and the filters (UI-20); what waits stands in the page's pill
         Assert.Contains("Waiting", html); Assert.Contains("badge no fixed", html);                                                         // the state is a tag with an icon and a word (UI-08, UI-18)
         Assert.DoesNotContain("rt-mark", html);
         Assert.Contains("<tr class=\"t-row off", html);                                                  // a route that is off is grey
@@ -98,7 +98,7 @@ public class RoutePageTests
     [Theory]
     [InlineData(true, false, "badge ok", "")]                 // on and applied: the panel and the page say "Active", the list says nothing (its switch does)
     [InlineData(false, false, "badge no", "")]                // off: the switch and the reachability say it in the list
-    [InlineData(true, true, "badge wait", "Waiting")]         // not applied yet: said under the name
+    [InlineData(true, true, "badge wait", "title=\"Waiting\"")] // not applied yet: a sign behind the name
     public void The_list_says_only_what_is_special_under_the_name_and_the_route_panel_shows_the_state(bool enabled, bool pending, string panel, string note)
     {
         var d = new Caddy.Proxy.DomainData(Guid.NewGuid(), "example.com", "single", true, "http", null, true);
@@ -452,15 +452,14 @@ public class RoutePageTests
         await kit.Data.ExecAsync("update proxy_state set live_revision_id = $1, live_digest = 'live' where id = 1", default, rev);
 
         var list = PageKit.Dump("routes-wait", (await kit.VisitAsync("/routes", admin)).Html);
-        Assert.Equal(2, Regex.Matches(list, "Waiting(?! *<svg)[^<]*</span></div>").Count);                          // moved and fresh say "Waiting" under their name, once each
+        Assert.Equal(2, Regex.Matches(list, "class=\"rt-sign\"[^>]*title=\"Waiting\"").Count);                              // moved and fresh have the sign "Waiting" behind their name, once each
         var waiting = (await kit.VisitAsync("/routes?f=wait", admin)).Html;
         Assert.Contains($"href=\"/routes/{moved}\"", waiting); Assert.Contains($"href=\"/routes/{fresh}\"", waiting);
         Assert.DoesNotContain($"href=\"/routes/{same}\"", waiting);
         // the part above the list counts every change that waits, for the domain and the providers too
         var words = PageKit.Plain((await kit.PartAsync("/routes/pending", admin)).Html);
         Assert.Contains("changes", words); Assert.Contains("Review", words);
-        var status = PageKit.Plain((await kit.PartAsync("/routes/pending-status", admin)).Html);    // the same news at the right end of the table's one bar
-        Assert.Contains("changes", status); Assert.Contains("Review changes", status);
+        Assert.Matches("href=\"/apply\"(?:(?!</a>).)*Review changes \\([1-9][0-9]*\\)", list);     // the key of the page's pill says how many wait
     }
 
     [Fact]
