@@ -9,10 +9,16 @@ namespace Base.Accounts;
 public sealed record NotificationDraft(string Kind, string Title, string Body = "", string? Link = null, string Level = "info", string? Key = null, IReadOnlyList<NotificationAction>? Actions = null)
 {
     /// <summary>
-    /// The id of the other app this message is about, so the phone shows that app's icon (decision 1089): a host with <c>DeskOptions.AppIcons</c> gives the id its icon door knows (a-z, 0-9 and dash, up to 64; anything else is left out).
-    /// Only for the push of now: it is not stored, so the summary after quiet hours shows the host's own icon.
+    /// The id of the other app this message is about, so the phone and the page show that app's icon (decisions 1089 and 1092): a host with <c>DeskOptions.AppIcons</c> gives the id its icon door knows (a-z, 0-9 and dash, up to 64;
+    /// anything else is left out). The summary after quiet hours shows the host's own icon.
     /// </summary>
     public string? IconApp { get; init; }
+
+    /// <summary>
+    /// The name of that other app as the HOST knows it (never what the app says about itself, it stands where the host's own name stands; decision 1092). The list and the toast show it over the title, and a title that begins with it and a
+    /// colon loses that beginning there; the push keeps the title whole.
+    /// </summary>
+    public string? FromName { get; init; }
 }
 
 /// <summary>
@@ -23,7 +29,7 @@ public sealed record NotificationDraft(string Kind, string Title, string Body = 
 public sealed record NotificationAction(string Text, string Path, string Kind = "outline", string? Icon = null, string? Confirms = null);
 
 /// <summary>One notification as it is stored and shown.</summary>
-public sealed record NotificationRow(long Id, string App, string Kind, string Title, string Body, string? Link, string Level, DateTimeOffset At, bool Read, IReadOnlyList<NotificationAction>? Actions = null);
+public sealed record NotificationRow(long Id, string App, string Kind, string Title, string Body, string? Link, string Level, DateTimeOffset At, bool Read, IReadOnlyList<NotificationAction>? Actions = null, string? IconApp = null, string? FromName = null);
 
 /// <summary>What waits for the end of a person's quiet hours: the number of unread notices held and when the first of them is told (null while none waits).</summary>
 public sealed record NotificationWaiting(int Count, DateTimeOffset? Until);
@@ -34,7 +40,7 @@ public static class NotificationRules
     /// <summary>How many a person keeps: the older ones go in the write that adds a new one.</summary>
     public const int Keep = 200;
 
-    public const int MaxKind = 40, MaxKey = 100, MaxTitle = 120, MaxBody = 300, MaxLink = 500, MaxActions = 2, MaxActionText = 40, MaxIcon = 40;
+    public const int MaxKind = 40, MaxKey = 100, MaxTitle = 120, MaxBody = 300, MaxLink = 500, MaxActions = 2, MaxActionText = 40, MaxIcon = 40, MaxFrom = 80;
 
     public static readonly string[] Levels = ["info", "ok", "warn", "danger"];
 
@@ -70,6 +76,7 @@ public static class NotificationRules
         if (string.IsNullOrWhiteSpace(d.Title) || d.Title.Length > MaxTitle || d.Title.Any(char.IsControl)) return "title: 1 to " + MaxTitle + " characters of text";
         if (d.Body.Length > MaxBody || d.Body.Any(c => char.IsControl(c) && c is not '\n')) return "body: at most " + MaxBody + " characters of text";
         if (d.Link is { } link && !LinkOk(link)) return "link: a path of this server or an https address";
+        if (d.FromName is { } from && (string.IsNullOrWhiteSpace(from) || from.Length > MaxFrom || from.Any(char.IsControl))) return "from: 1 to " + MaxFrom + " characters of text";
         if (Array.IndexOf(Levels, d.Level) < 0) return "level: info, ok, warn or danger";
         if (d.Actions is { } actions)
         {

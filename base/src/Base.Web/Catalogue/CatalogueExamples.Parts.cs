@@ -7,7 +7,7 @@ internal static partial class CatalogueExamples
 {
     // ---- Lists ----
 
-    [Example("Building blocks", "Row ends", "The two round keys of a row that is wider than its place (decision 1087): one at each end, only while more follows there. They stand right after the row (.swipe with its b-swipe) in a box .swipe-box; Swipe.js moves the row, the wheel of the mouse too. TabPanel and SeasonTabs have them by themselves; for columns side by side the row is .swipe.cols and --swipe-end-at says how high the keys stand. On a phone there are none: a finger moves the row.", typeof(RowEnds))]
+    [Example("Building blocks", "Row ends", "The two round keys of a row that is wider than its place (decision 1087): one at each end, only while more follows there. They stand right after the row (.swipe with its b-swipe) in a box .swipe-box; Swipe.js moves the row, the wheel of the mouse too. TabPanel and SeasonTabs have them by themselves; for columns side by side the row is .swipe.cols and --swipe-end-at says how high the keys stand. A phone has them too, smaller: a finger moves the row, and the keys show that there is more.", typeof(RowEnds))]
     private static IComponent RowEndsExample()
     {
         // show

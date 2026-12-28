@@ -34,7 +34,7 @@ const get = async (url, headers) => {
   return answer.text();
 };
 
-// one part of this server as a fragment (TriPane.js, SumBar.js); null for an address of another origin
+// one part of this server as a fragment (SumBar.js); null for an address of another origin
 export async function askPart(address) {
   const url = HERE(address);
   return url ? fragment(await get(url, PART_ASK)) : null;

@@ -189,12 +189,12 @@ class BNotify extends HTMLElement {
   // every bell of the page shows the same number: the badge that is there changes, one that is missing is made (inside the bell's own box), one at 0 goes
   #counts(unread) {
     const text = unread > 99 ? '99+' : String(unread);
-    for (const bell of document.querySelectorAll('a.bell, .d-rel, [data-profile="bell"]')) {
+    for (const bell of document.querySelectorAll('a.bell, .d-rel, [data-profile="bell"], [data-profile="avatar"]')) {
       let badge = bell.querySelector('[data-bell="count"]');
       if (unread <= 0) { badge?.remove(); continue; }
       if (!badge) {
         badge = document.createElement('span');
-        badge.className = bell.matches('.d-rel') ? 'd-cnt' : bell.matches('[data-profile="bell"]') ? 'nav-badge count bell-count' : 'bell-count';
+        badge.className = bell.matches('.d-rel') ? 'd-cnt' : bell.matches('[data-profile="bell"], [data-profile="avatar"]') ? 'nav-badge count bell-count' : 'bell-count';
         badge.dataset.bell = 'count';
         bell.append(badge);
       }

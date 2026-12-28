@@ -322,7 +322,7 @@ public sealed class PageContext
 }
 
 /// <summary>
-/// The page being built: its heading (a text key, or a text of the page itself such as the title of an entry), the way back, the actions at the right of the heading, and the parts of its body.
+/// The page being built: its heading (a text key, or a text of the page itself such as the title of an entry), the way back, the actions of its one list, and the parts of its body.
 /// A page of a signed-in person gets the shell around it by itself (SHELL-01); <see cref="Door"/> and the error pages do not.
 /// </summary>
 public sealed class PageBody
@@ -524,9 +524,13 @@ public sealed class PageBody
         return this;
     }
 
-    /// <summary>The main action of the page, at the right of the heading (the first one is the main one).</summary>
+    /// <summary>
+    /// An action of the page: it joins the page's ONE list of actions, like those of an <see cref="ActionBar"/> (decision 1091), so it stands in the pill of a computer and in a phone's top bar, never in the page's head. The first primary one is the main
+    /// action. A "Back" is no action: the arrow is (<see cref="Back"/>).
+    /// </summary>
     public PageBody Action(IComponent action)
     {
+        if (action is LinkButton { LabelKey: "common.back" } or Button { LabelKey: "common.back" }) throw new ArgumentException("\"Back\" is no action of a page: PageBody.Back draws the arrow.", nameof(action));
         ActionList.Add(action);
         return this;
     }

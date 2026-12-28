@@ -19,7 +19,7 @@ export function syncMenuBadges(next, own) {
 
 // one link's badge: the same stays untouched, none takes the old one away, a new one stands where the frame writes it (in the pill of a tab, before the arrow of an area)
 export function putBadge(link, now) {
-  const was = link.querySelector('.nav-badge');
+  const was = link.querySelector('.nav-badge:not(.bell-count)');      // the picture's number of notifications is not a badge of the menu
   if (!now) { was?.remove(); return; }
   if (was?.isEqualNode(now)) return;
   const badge = document.importNode(now, true);

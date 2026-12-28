@@ -809,6 +809,8 @@ internal sealed class PageRunner(ObjectFactory make, string[] ownFiles, PageAttr
             // the action bars of the page do not stay in the page: the frame writes them in its top bar (a phone) and in the page's head (a computer), see PageActions
             List<ActionBar>? bars = null;
             foreach (var c in body.Children) if (c is ActionBar bar) (bars ??= []).Add(bar);
+            // PageBody.Action feeds the same ONE list (decision 1091), before the bars' own actions: the page's head holds no action
+            if (body.ActionList.Count > 0) (bars ??= []).Insert(0, new ActionBar(null, null, [.. body.ActionList]) { Pill = true });
             // a bar that stands in the content (ActionPlace.Under) is written by its Here, with the actions of all the page's bars
             if (bars?.FirstOrDefault(static x => x.Place == ActionPlace.Under) is not null)
             {
@@ -846,7 +848,7 @@ internal sealed class PageRunner(ObjectFactory make, string[] ownFiles, PageAttr
             // the way back is ONE, top left (UI-13): the page's own, or under the settings the list (decisions 488 and 859); a wide screen has the menu's "Back" and hides this one under the settings
             var listBack = ShellFrame.SettingsBack(shell, path);
             var backIsList = listBack is not null && (body.BackHref is null || ShellFrame.WithoutFragment(body.BackHref) == listBack);
-            if (!body.NoHead) new PageHead(body.TitleKey, body.TitleText, body.SubKey, body.SubText, body.BackHref ?? listBack, body.ActionList, null, body.KeepsTitle) { Acts = acts, BackIsList = backIsList, Tabs = body.TabsInHead }.Write(ref b);
+            if (!body.NoHead) new PageHead(body.TitleKey, body.TitleText, body.SubKey, body.SubText, body.BackHref ?? listBack, [], null, body.KeepsTitle) { Acts = acts, BackIsList = backIsList, Tabs = body.TabsInHead }.Write(ref b);
             else if (acts is not null) { b.Open(Tag.Div); b.Class("page-head"u8); b.Class("acts-only"u8); acts.WriteButtons(ref b, ShellFrame.PageMorePage, "page-acts"); b.Close(Tag.Div); }
             b.Open(Tag.Div); b.Class("page"u8); b.Class(body.LayoutClasses); if (body.Large) b.Class("large-heads"u8); if (body.SearchStays) b.Class("search-stays"u8); if (ShellFrame.InSettings(shell, path)) b.Class("settings-page"u8);      // under the settings and the administration the content uses the width beside the side menu (decision 859)
             foreach (var c in body.Children)

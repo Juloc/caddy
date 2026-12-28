@@ -11,7 +11,7 @@ namespace Base.Web.Notifications;
 /// <param name="HeldUntil">Set while the person's quiet hours hold the push back (decision 783): the end of the window. A sink that reaches the person's phone or mail waits (the summary of the window's end tells them); the bell has the row already.</param>
 public sealed record NotificationSent(Guid Person, NotificationRow Row, int Unread, DateTimeOffset? HeldUntil = null)
 {
-    /// <summary>The draft's <see cref="NotificationDraft.IconApp"/>; not stored.</summary>
+    /// <summary>The draft's <see cref="NotificationDraft.IconApp"/>.</summary>
     public string? IconApp { get; init; }
 }
 
@@ -79,7 +79,7 @@ public sealed class Notifier(DataSources data, AppId app, LiveHub live, IEnumera
             await tx.CommitAsync(ct);
         }
         live.Publish(Topic(person), EventName, "{\"id\":" + id.ToString(CultureInfo.InvariantCulture) + ",\"unread\":" + unread.ToString(CultureInfo.InvariantCulture) + "}");
-        var sent = new NotificationSent(person, new NotificationRow(id, app.Value, draft.Kind, draft.Title.Trim(), draft.Body, draft.Link, draft.Level, time.GetUtcNow(), false, draft.Actions is { Count: > 0 } ? draft.Actions : null), unread, heldUntil) { IconApp = draft.IconApp };
+        var sent = new NotificationSent(person, new NotificationRow(id, app.Value, draft.Kind, draft.Title.Trim(), draft.Body, draft.Link, draft.Level, time.GetUtcNow(), false, draft.Actions is { Count: > 0 } ? draft.Actions : null, draft.IconApp, draft.FromName), unread, heldUntil) { IconApp = draft.IconApp };
         foreach (var sink in sinks)
         {
             try { await sink.SentAsync(sent, ct); }

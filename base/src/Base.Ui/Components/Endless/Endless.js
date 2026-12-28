@@ -1,9 +1,9 @@
 // <b-endless>: a view that goes on in both directions, sideways (data-axis="x") or down (CODE-06). Without it the view shows the one stretch the server wrote and the bar above it is plain links.
 //  1. The stretch before and the one after load when the edge comes near: data-before and data-after are Parts of this server that answer one box with the next elements (data-key) and the address of the part behind them.
 //     What the person looks at stays where it is. A failure ends the loading on that side; the links of the bar still work.
-//  2. The bar of the calendar (.calbar[data-for] = this id) follows: its date is the stretch in the middle, its arrows and the keys left and right go one stretch, Today goes to today; the address of the page is the stretch on the screen,
-//     and the other links of the bar take its day along.
-//  3. On a phone the strip of days (.endless-strips) marks the day on the screen; a press on a day goes there.
+//  2. The bar of the calendar (.calbar[data-for] = this id) follows a scroll: its date is the stretch in the middle, the address of the page too (a reload lands there), its arrows lead one stretch from what is seen and the other links of
+//     the bar take its day along. Every one of them is a plain link that loads its page (decision 1091); the keys left and right follow the arrows' links.
+//  3. On a phone the strip of days (.endless-strips) marks the day on the screen; its days are plain links.
 //  4. The page does not grow without end: at rest the stretches more than KEEP away from the one on the screen leave the page (their pictures and scripts with them) and only their markup is kept; coming near again puts them back
 //     without asking the server.
 //  5. data-phone-axis="x": on a phone a view that runs down stands sideways, one stretch to a screen. data-wheel: the wheel scrolls a sideways view: a notch goes on by one day (.rb-day), a trackpad follows the fingers and rests at a day.
@@ -34,7 +34,6 @@ class BEndless extends HTMLElement {
   #top = -1;
   #away = { before: [], after: [] };      // the stretches put away on each side, the nearest one last: { items, strips } as markup
   #moving = 0;
-  #aim = '';
   #frame = 0;
   #timer = 0;
   #rest = 0;
@@ -58,13 +57,14 @@ class BEndless extends HTMLElement {
   #onMove = () => { this.#moved = performance.now(); this.#onScroll(); };
   #onScroll = () => { if (!this.#frame) this.#frame = requestAnimationFrame(() => { this.#frame = 0; this.#look(); }); };
   #onEnd = () => { this.#moving = 0; this.#onScroll(); };
-  #onBar = (e) => this.#bar(e);
   // a card that swapped itself (Swap.js) left the address of its own stretch: back to the one on the screen
   #onSwap = () => setTimeout(() => { if (this.isConnected) this.#here(this.#head(this.#key)); });
   #onKey = (e) => {
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.target.closest?.(TYPING)) return;
+    const arrow = this.#arrows()[e.key === 'ArrowLeft' ? 0 : 1];
+    if (!arrow) return;
     e.preventDefault();
-    this.#step(e.key === 'ArrowLeft' ? 'before' : 'after');
+    location.assign(arrow.href);
   };
 
   connectedCallback() {
@@ -79,10 +79,8 @@ class BEndless extends HTMLElement {
     for (const name of ['touchstart', 'touchend', 'touchcancel']) for (const el of [this.#view, this.#strips]) el?.addEventListener(name, this.#onFinger, { passive: true });
     this.#view.addEventListener('scrollend', this.#onEnd);
     this.#strips?.addEventListener('scroll', this.#onMove, { passive: true });
-    this.#strips?.addEventListener('click', this.#onBar);
     addEventListener('resize', this.#onScroll);
     document.addEventListener('keydown', this.#onKey);
-    document.addEventListener('click', this.#onBar);
     document.addEventListener('base-swapped', this.#onSwap);      // the card may have left the page with its form
     if (this.classList.contains('to-foot')) {      // it reaches to the foot of the window whatever stands above it: the stylesheet's height is a good guess, this is the measure
       this.#sizes = new ResizeObserver(() => this.#fit());
@@ -104,7 +102,6 @@ class BEndless extends HTMLElement {
     clearTimeout(this.#calm);
     this.#glide = 0;
     document.removeEventListener('keydown', this.#onKey);
-    document.removeEventListener('click', this.#onBar);
     document.removeEventListener('base-swapped', this.#onSwap);
     if (this.#frame) cancelAnimationFrame(this.#frame);
     clearTimeout(this.#timer);
@@ -152,7 +149,6 @@ class BEndless extends HTMLElement {
 
   #go(el, smooth) {
     this.#stop();
-    this.#aim = el.closest('[data-key]')?.dataset.key ?? '';
     const by = this.#edge(el);
     if (Math.abs(by) < 2) return;
     const calm = !smooth || still();
@@ -200,6 +196,8 @@ class BEndless extends HTMLElement {
       this.#here(head);
       const day = head.dataset.today || key;
       for (const link of bar?.querySelectorAll('.calbar-end a[href]') ?? []) { const to = new URL(link.href); to.searchParams.set('day', day); link.href = to; }
+      // the arrows lead one stretch from the one on the screen, where the page has it
+      this.#arrows().forEach((link, at) => { const beside = this.#beside(at ? 'after' : 'before')?.dataset.href; if (link && beside) link.href = beside; });
     }, 200);
   }
 
@@ -224,54 +222,15 @@ class BEndless extends HTMLElement {
 
   #follower() { return document.querySelector(`.calbar[data-for="${CSS.escape(this.id)}"]`); }
 
-  /* ---- the bar, the keys, the strip ---- */
-  #bar(e) {
-    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;
-    const link = e.target.closest?.('a[href]');
-    if (!link) return;
-    if (this.#strips?.contains(link)) {
-      if (link.hash.length < 2) return;
-      e.preventDefault();
-      this.#reach(link.hash.slice(1)).then((there) => { if (!there) location.assign(link.href); });
-      return;
-    }
-    const bar = link.closest('.calbar');
-    if (!bar || bar.dataset.for !== this.id) return;
-    if (link.matches('.calbar-today')) {
-      const head = this.#items.querySelector(':scope > [data-today]');
-      if (head) { e.preventDefault(); const spot = this.#spot(head.dataset.key); this.#go(spot, true); this.#down(spot, true); }
-      return;
-    }
-    if (!link.closest('.calbar-step')) return;
-    const side = link.matches(':first-child') ? 'before' : 'after';
-    if (!this.dataset[side] && !this.#away[side].length && !this.#beside(side)) return;
-    e.preventDefault();
-    this.#step(side).then((moved) => { if (!moved) location.assign(link.href); });
-  }
+  /* ---- the bar ---- */
+  // the arrow back and the arrow on, as the server wrote them
+  #arrows() { return [...this.#follower()?.querySelectorAll('.calbar-step a[href]') ?? []]; }
 
-  // the first element of the stretch beside the one on the screen, or beside the one the view is running to (a second press while it runs goes one further)
+  // the first element of the stretch beside the one on the screen
   #beside(side) {
     const keys = [...new Set(this.#elements().map((el) => el.dataset.key))];
-    const key = keys[keys.indexOf(this.#running && this.#aim || this.#key) + (side === 'before' ? -1 : 1)];
+    const key = keys[keys.indexOf(this.#key) + (side === 'before' ? -1 : 1)];
     return key ? this.#head(key) : null;
-  }
-
-  async #step(side) {
-    const to = this.#beside(side) ?? (await this.#more(side) ? this.#beside(side) : null);
-    if (!to) return false;
-    this.#go(to, true);
-    return true;
-  }
-
-  // to a day of the strip, which may not be there yet (the days of a week before the one the page opened at)
-  async #reach(id) {
-    for (let i = 0; i < 4; i++) {
-      const day = this.#items.querySelector(`#${CSS.escape(id)}`);
-      if (day) { this.#go(day, true); return true; }
-      const first = this.#items.querySelector('[id^="d-"]');
-      if (!first || !await this.#more(id < first.id ? 'before' : 'after')) return false;
-    }
-    return false;
   }
 
   /* ---- more ---- */

@@ -42,8 +42,11 @@ public static class PushPayload
         }
     }
 
-    /// <summary>Urgency of the push service by the level of the notification: a danger wakes the phone, an ordinary one does not.</summary>
-    public static string Urgency(string level) => level switch { "danger" => "high", "warn" => "normal", _ => "low" };
+    /// <summary>
+    /// Urgency of the push service (RFC 8030): every notification is for a person and is shown at once, so it is always "high" (decision 1094). With "low" or "normal" a phone that sleeps keeps it back until it is charged, unlocked or the
+    /// app is opened, and a reminder comes too late. What must not disturb is held by the person's quiet hours, never by the push service.
+    /// </summary>
+    public const string Urgency = "high";
 
     private static string Cut(string text, int max) => text.Length <= max ? text : text[..(max - 1)] + "…";
 }
@@ -59,7 +62,7 @@ public sealed class PushSink(PushDispatcher dispatcher, PasskeySite site) : INot
         if (!site.Available) return ValueTask.CompletedTask;
         if (sent.HeldUntil is not null) return ValueTask.CompletedTask;      // the person's quiet hours (decision 783): the summary of the window's end tells it, the bell has it already
         var n = sent.Row;
-        dispatcher.Enqueue(new PushJob(sent.Person, PushPayload.Build(n.Title, n.Body, n.Link, "n" + n.Id, sent.IconApp), PushPayload.Urgency(n.Level)));
+        dispatcher.Enqueue(new PushJob(sent.Person, PushPayload.Build(n.Title, n.Body, n.Link, "n" + n.Id, sent.IconApp), PushPayload.Urgency));
         return ValueTask.CompletedTask;
     }
 }

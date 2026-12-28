@@ -29,7 +29,6 @@ internal static class Pwa
         var (bg, fg, page) = Colours(options);
         var files = new Dictionary<string, (string Type, Lazy<byte[]> Bytes)>(StringComparer.Ordinal)
         {
-            ["/manifest.webmanifest"] = ("application/manifest+json; charset=utf-8", new(() => Encoding.UTF8.GetBytes(Manifest(info, options, page)))),
             ["/icon.svg"] = ("image/svg+xml", new(() => Encoding.UTF8.GetBytes(Svg(glyph, bg, fg, maskable: false)))),
             ["/icon-maskable.svg"] = ("image/svg+xml", new(() => Encoding.UTF8.GetBytes(Svg(glyph, bg, fg, maskable: true)))),
             ["/icon-192.png"] = ("image/png", new(() => Raster.Png(192, glyph, bg, fg, Raster.Kind.Any))),
@@ -49,6 +48,16 @@ internal static class Pwa
         if (options.AppPictures)      // opt-in: the picture of every embedded set, one fixed address each (an unknown id has no route)
             foreach (var id in AppIcons.Ids) files[AppPictures.PathOf(id)] = ("image/svg+xml", new(() => AppIcons.Read(id, "/icon.svg")));
         var own = app.ServiceProvider.GetRequiredService<IWebHostEnvironment>().WebRootFileProvider;
+        // decision 1092: Chrome (144 and newer) never looks at an icon again whose address is the same, so the address in the manifest carries the picture's own mark and an installed app takes a new icon by itself
+        string Stamp(string path)
+        {
+            var file = own.GetFileInfo(path);
+            byte[] data;
+            if (file.Exists) { using var from = file.CreateReadStream(); using var to = new MemoryStream(); from.CopyTo(to); data = to.ToArray(); }
+            else data = files[path].Bytes.Value;
+            return path + "?v=" + Convert.ToHexStringLower(SHA256.HashData(data))[..10];
+        }
+        files["/manifest.webmanifest"] = ("application/manifest+json; charset=utf-8", new(() => Encoding.UTF8.GetBytes(Manifest(info, options, page, stamp: Stamp))));
         foreach (var (path, (type, bytes)) in files.Where(f => !own.GetFileInfo(f.Key).Exists))
         {
             // decision 994: an app with a name per language has one manifest per language of the request (the browser sends no cookie for it, so its Accept-Language); the ETag is that language's, Vary tells a cache
@@ -60,7 +69,7 @@ internal static class Pwa
                 else
                 {
                     var language = ctx.RequestServices.GetRequiredService<Base.Ui.TextCatalog>().For(null, ctx.Request.Headers.AcceptLanguage).Language;
-                    data = perLanguage.GetOrAdd(language, l => Encoding.UTF8.GetBytes(Manifest(info, options, page, l)));
+                    data = perLanguage.GetOrAdd(language, l => Encoding.UTF8.GetBytes(Manifest(info, options, page, l, Stamp)));
                     ctx.Response.Headers.Vary = "Accept-Language";
                 }
                 var etag = "\"" + Convert.ToHexStringLower(SHA256.HashData(data))[..20] + "\"";
@@ -146,7 +155,7 @@ internal static class Pwa
 
     // ---------- manifest ----------
 
-    public static string Manifest(AppInfo info, BaseAppOptions o, (double R, double G, double B) page, string? language = null)
+    public static string Manifest(AppInfo info, BaseAppOptions o, (double R, double G, double B) page, string? language = null, Func<string, string>? stamp = null)
     {
         using var ms = new MemoryStream();
         using (var w = new Utf8JsonWriter(ms, new JsonWriterOptions { Indented = true }))
@@ -171,11 +180,11 @@ internal static class Pwa
             foreach (var (src, sizes, type, purpose) in new[]
             {
                 ("/icon-192.png", "192x192", "image/png", "any"), ("/icon-512.png", "512x512", "image/png", "any"),
-                ("/icon-maskable-512.png", "512x512", "image/png", "maskable"), ("/icon.svg", "any", "image/svg+xml", "any"),
+                ("/icon-maskable-512.png", "512x512", "image/png", "maskable"), ("/icon.svg", "any", "image/svg+xml", "any"), ("/icon-badge-96.png", "96x96", "image/png", "monochrome"),      // the one-colour sign, for what a phone draws in its own colour
             })
             {
                 w.WriteStartObject();
-                w.WriteString("src", src); w.WriteString("sizes", sizes); w.WriteString("type", type); w.WriteString("purpose", purpose);
+                w.WriteString("src", stamp?.Invoke(src) ?? src); w.WriteString("sizes", sizes); w.WriteString("type", type); w.WriteString("purpose", purpose);
                 w.WriteEndObject();
             }
             w.WriteEndArray();
