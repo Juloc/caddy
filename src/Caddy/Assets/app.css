@@ -6,9 +6,10 @@
 :root { --danger-hue: 5; }
 
 /* ---------- the list of routes (/routes): one calm line per route; what base has no option for stands here ---------- */
-body:has(b-table[data-key^="routes-"]) .page-head.with-tabs .page-tabs { margin-left: auto; width: max-content; }     /* "Routes | History" at the right end of the heading's line */
-@media (max-width: 899px) { body:has(b-table[data-key^="routes-"]) .page-head.with-tabs .page-tabs { margin-left: 0; width: 100%; } }
-@media (min-width: 900px) { body:has(b-table[data-key^="routes-"]) .page-head.with-tabs .page-title { font-size: 22px; } }     /* as the name of every other page */
+/* "Routes | History" and "Numbers | Log" at the right end of the heading's line, the heading in the size of every other page */
+body:has(b-table[data-key^="routes-"], .page-tabs a[href="/statistics/log"]) .page-head.with-tabs .page-tabs { margin-left: auto; width: max-content; }
+@media (max-width: 899px) { body:has(b-table[data-key^="routes-"], .page-tabs a[href="/statistics/log"]) .page-head.with-tabs .page-tabs { margin-left: 0; width: 100%; } }
+@media (min-width: 900px) { body:has(b-table[data-key^="routes-"], .page-tabs a[href="/statistics/log"]) .page-head.with-tabs .page-title { font-size: 22px; } }
 b-table[data-key^="routes-"] { --t-h: 48px; }
 b-table[data-key^="routes-"] .table.rich td.c-title .t-text:not(.wrap), b-table[data-key^="routes-"] .table.rich td.c-title .t-text a { display: block; min-width: 0; overflow: hidden; }
 b-table[data-key^="routes-"] .rt-host { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -75,4 +76,40 @@ b-table[data-key^="routes-"] .meter-row .meter { height: 6px; }
   b-table[data-key^="routes-"] .table.rich th.c-w-s { width: 7.5rem; }
   b-table[data-key^="routes-"] .table.rich th.c-w-m { width: 9.5rem; }
   b-table[data-key^="routes-"] .table.rich :is(th, td).c-active { width: 64px; }
+}
+
+/* ---------- the statistics (/statistics): one row of choices, the chart card, the lists; what base has no option for stands here ---------- */
+.st-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); min-width: 0; }
+.st-bar > .tabbar { min-width: 0; margin: 0; }
+.st-choose { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s4); }
+.st-choose .fb-form { width: 17rem; container-type: normal; }
+.switch.st-sw { justify-content: flex-start; min-height: var(--touch); margin: 0; padding-inline: 0; color: var(--text); text-decoration: none; }
+.st-key, .st-chosen { display: none; }
+.st-tags { display: flex; flex-wrap: wrap; gap: var(--s2); min-width: 0; }
+.st-tags .badge { gap: 6px; white-space: nowrap; }
+#st-chart .ch-head { flex-wrap: wrap; justify-content: flex-start; gap: var(--s2) var(--s4); }
+.st-note { margin-top: calc(var(--s2) * -1); font-size: var(--text-s); }
+.st-lists { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); align-items: start; }
+.st-lists .tab-panel > .tabbar { max-width: 100%; }
+.st-lists .st-note { margin-top: 0; }
+.st-lists .row .st-name { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.st-lists .row .st-name .muted { font-weight: 500; }
+.st-third { display: none; }
+@media (min-width: 900px) { .st-lists { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1600px) {
+  #st-chart .ch-plot { --ch-h: 280px; }
+  .st-lists.st-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .st-lists.st-three .st-third { display: block; }
+  .st-lists.st-three a.tabbar-item[href*="list=clients"] { display: none; }
+}
+@media (min-width: 2200px) { #st-chart .ch-plot { --ch-h: 380px; } }
+@media (max-width: 599px) {
+  .st-bar { flex-wrap: nowrap; }
+  .st-bar > .tabbar { flex: 1 1 0; }
+  .st-key { display: block; flex: none; }
+  .st-choose { display: none; }
+  .st-chosen { display: block; }
+  .st-tags { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .st-tags .badge { gap: 4px; padding-inline: 8px; font-size: 12px; justify-content: center; }
+  .st-tags .badge > .icon, .st-tags .st-p95 { display: none; }
 }

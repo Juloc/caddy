@@ -156,7 +156,7 @@ public sealed class ProtectionRulesPage(ReadRules read, ReadShield shield) : Pag
         lists.Add(new ListsCard(view.Lists, Form, canShield));
         page.Add(new PageSection("lists", null, null, [.. lists]));
         page.Add(new PageSection("countries", null, null, new CountriesCard(view, Form, canShield)));
-        page.Add(new El(Tag.P, new LinkButton("/statistics", "pr.refused_link", ButtonKind.Quiet) { IconName = Ic.Activity }));      // what the lists and the countries turned away is on the page of the numbers
+        page.Add(new El(Tag.P, new LinkButton("/statistics?list=refused", "pr.refused_link", ButtonKind.Quiet) { IconName = Ic.Activity }));      // what the lists and the countries turned away is on the page of the numbers
     }
 }
 

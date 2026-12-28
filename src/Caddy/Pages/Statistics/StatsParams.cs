@@ -9,8 +9,10 @@ namespace Caddy.Pages;
 /// browser), so a link, a reload and a bookmark show the same. What is not valid is the default, never an error: a period the list does not know is the first one (24 hours), a host that is not a name (or too long) is no host.
 /// The defaults are left out of the addresses the page writes.
 /// </summary>
-public sealed record StatsParams(string Period, string? Host, bool ShowOwn, bool HideBlocked = false)
+public sealed record StatsParams(string Period, string? Host, bool ShowOwn, bool HideBlocked = false, string List = "paths")
 {
+    /// <summary>The lists beside the hosts (<c>list=</c>), the first is the default; one that is none of these is the default.</summary>
+    public static readonly IReadOnlyList<string> Lists = ["paths", "slowest", "clients", "refused"];
     /// <summary>The periods in the order the chips show them; the first is the default.</summary>
     public static readonly IReadOnlyList<string> Periods = StatsQuery.Periods;
 
@@ -18,22 +20,12 @@ public sealed record StatsParams(string Period, string? Host, bool ShowOwn, bool
     public const int MaxHost = 253;
 
     /// <summary>The period of the statistics file for the span of the address (<c>span=1y</c> is the file's <c>365d</c>); a value that is none is the default, 24 hours.</summary>
-    public static StatsParams From(string? span, string? host, string? own, string? hideBlocked = null) =>
-        new(BackSpans.Parse(span) is { } s ? PeriodOf(s) : DefaultPeriod, CleanHost(host), own == "1", hideBlocked == "1");
+    public static StatsParams From(string? span, string? host, string? own, string? hideBlocked = null, string? list = null) =>
+        new(BackSpans.Parse(span) is { } s ? PeriodOf(s) : DefaultPeriod, CleanHost(host), own == "1", hideBlocked == "1", list is not null && Lists.Contains(list) ? list : Lists[0]);
 
     public static string PeriodOf(BackSpan span) => span switch { BackSpan.Day => "24h", BackSpan.Week => "7d", BackSpan.Month => "30d", BackSpan.Quarter => "90d", BackSpan.Year => "365d", _ => "all" };
 
     public static BackSpan SpanOf(string period) => period switch { "7d" => BackSpan.Week, "30d" => BackSpan.Month, "90d" => BackSpan.Quarter, "365d" => BackSpan.Year, "all" => BackSpan.All, _ => BackSpan.Day };
-
-    /// <summary>What the chooser keeps of the address when it changes the span: the host and the choice about the owner's own requests (already encoded), or null.</summary>
-    public string? Keep()
-    {
-        var pairs = new List<string>(2);
-        if (Host is { Length: > 0 } h) pairs.Add("host=" + Uri.EscapeDataString(h));
-        if (ShowOwn) pairs.Add("own=1");
-        if (HideBlocked) pairs.Add("hideblocked=1");
-        return pairs.Count == 0 ? null : string.Join('&', pairs);
-    }
 
     /// <summary>A host as the statistics keep it: lower case, no spaces, at most 253 characters, letters digits dots dashes and underscores; anything else is no host.</summary>
     public static string? CleanHost(string? host)
@@ -45,7 +37,7 @@ public sealed record StatsParams(string Period, string? Host, bool ShowOwn, bool
     }
 
     /// <summary>The address of a page of this path that shows the state of this record, with the given changes; what is the default is not written.</summary>
-    public string Href(string path = "/statistics", string? period = null, string? host = "\0", bool? showOwn = null, bool? hideBlocked = null)
+    public string Href(string path = "/statistics", string? period = null, string? host = "\0", bool? showOwn = null, bool? hideBlocked = null, string? list = null)
     {
         var p = period ?? Period;
         var h = host == "\0" ? Host : host;
@@ -56,6 +48,8 @@ public sealed record StatsParams(string Period, string? Host, bool ShowOwn, bool
         if (h is { Length: > 0 }) pairs.Add("host=" + Uri.EscapeDataString(h));
         if (o) pairs.Add("own=1");
         if (b) pairs.Add("hideblocked=1");
+        var l = list ?? List;
+        if (l != Lists[0]) pairs.Add("list=" + l);
         return pairs.Count == 0 ? path : path + "?" + string.Join('&', pairs);
     }
 }

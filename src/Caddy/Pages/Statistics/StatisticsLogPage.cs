@@ -28,7 +28,7 @@ public sealed class StatisticsLogPage(ReadProxyLog read) : Page
     public override void Define(PageBody page)
     {
         page.Title("nav.stats").Layout("stack l");
-        page.Add(StatisticsTabs.Bar(log: true));
+        page.HeadTabs(StatisticsTabs.Bar(log: true));
         page.Add(new Chips("st.log.chips",
             new Chip(Href("all"), "st.log.all", _cat == "all"),
             new Chip(Href("errors"), "st.log.errors", _cat == "errors"),
@@ -42,7 +42,7 @@ public sealed class StatisticsLogPage(ReadProxyLog read) : Page
 /// <summary>The two tabs of the statistics: the numbers and the log. Pages of their own, so the tabs are links.</summary>
 internal static class StatisticsTabs
 {
-    public static IComponent Bar(bool log) => new Tabs("st.tabs", new NavLink("/statistics", "st.tab.numbers", !log), new NavLink("/statistics/log", "st.tab.log", log));
+    public static Capsule Bar(bool log) => new("st.tabs", new NavLink("/statistics", "st.tab.numbers", !log), new NavLink("/statistics/log", "st.tab.log", log));
 }
 
 /// <summary>The live log of the page: the lines as the server wrote them (times in the person's zone) and the stream of the chip. An empty log says so under the box.</summary>
