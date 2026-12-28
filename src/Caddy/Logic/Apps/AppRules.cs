@@ -6,7 +6,7 @@ namespace Caddy.Apps;
 public sealed record GrantRule(Guid Id, bool Enabled, string Mode, IReadOnlyList<Guid> DomainIds, IReadOnlyList<string> Patterns, bool AnyName, int MaxRoutes, int NewNamesPerDay, string Kind = GrantKinds.App);
 
 /// <summary>A host of a route that exists (live, asked or switched off) and who made it: null = the owner, by hand. A wildcard route is written "*.example.com".</summary>
-public sealed record WorldRoute(string Host, Guid? MadeBy, string? Upstream = null, bool Gated = false, bool Chosen = false);
+public sealed record WorldRoute(string Host, Guid? MadeBy, string? Upstream = null, bool Gated = false);
 
 /// <summary>A route with a sign-in or an access group (in the tables or in what runs): its host, who made it (null = the owner) and where it leads ("host:port").</summary>
 public sealed record GatedRoute(string Host, Guid? MadeBy, string Upstream);
@@ -15,7 +15,7 @@ public sealed record GatedRoute(string Host, Guid? MadeBy, string Upstream);
 /// Everything besides the grant that an ask depends on: the domains, every route host, the owner's reserved labels, how many routes the grant holds already
 /// (live, asked and removing all count) and the new names of the last day.
 /// </summary>
-public sealed record AppWorld(IReadOnlyList<DomainData> Domains, IReadOnlyList<WorldRoute> Routes, IReadOnlyList<string> Reserved, int InUse, int NewNamesToday, int NewSingleCertNamesToday, IReadOnlyList<HandRoute>? Hand = null, IReadOnlyList<GatedRoute>? Gated = null);
+public sealed record AppWorld(IReadOnlyList<DomainData> Domains, IReadOnlyList<WorldRoute> Routes, IReadOnlyList<string> Reserved, int InUse, int NewNamesToday, int NewSingleCertNamesToday, IReadOnlyList<HandRoute>? Hand = null, IReadOnlyList<GatedRoute>? Gated = null, IReadOnlyDictionary<string, bool>? Choices = null);
 
 /// <summary>
 /// A route the owner made by hand on a host, with what the adoption rules need (ARCHITECTURE.md, section 13): only a proxy route on the path "/" is ever listed. <paramref name="AppliedAsSaved"/>: the live revision has exactly this route
@@ -93,16 +93,28 @@ public static class AppRules
     /// <summary>
     /// The <c>why</c> of a <c>gated_target</c>, or null when the target is fine. <paramref name="target"/> is "host:port" (host without case). A route that leads where a gated route (sign-in or access group, live or saved) of another holder leads is refused;
     /// when the grant holds that gated route itself, the new route has to ask for the sign-in as well. A route the grant holds on this very host that already leads there with the same protection is no change.
-    /// Where the administrator chose the access of the grant's route on this host (<see cref="WorldRoute.Chosen"/>), the route keeps it whatever is asked, so it is what is judged here.
+    /// What is judged is the sign-in the route gets (<see cref="Access"/>), which is not the asked one where the administrator chose it.
     /// </summary>
     public static string? GatedWhy(GrantRule grant, string host, bool wantProtected, AppWorld world, string? target)
     {
         if (target is null || world.Gated is not { Count: > 0 } gated) return null;
-        if (world.Routes.FirstOrDefault(r => r.Host == host && r.MadeBy == grant.Id && r.Chosen) is { } chosen) wantProtected = chosen.Gated;
+        wantProtected = Access(grant, host, wantProtected, world, target);
         if (world.Routes.Any(r => r.Host == host && r.MadeBy == grant.Id && r.Gated == wantProtected && string.Equals(r.Upstream, target, StringComparison.OrdinalIgnoreCase))) return null;
         var same = gated.Where(g => string.Equals(g.Upstream, target, StringComparison.OrdinalIgnoreCase)).ToList();
         if (same.Any(g => g.MadeBy != grant.Id)) return AppReasons.SameTargetAsProtected;
         return same.Count > 0 && !wantProtected ? AppReasons.ProtectedRequired : null;
+    }
+
+    /// <summary>
+    /// Whether the route on this host gets the sign-in: what the administrator chose for the address (<see cref="AppWorld.Choices"/>), else what is asked. A move (<see cref="IsMove"/>) of a route he put behind the sign-in takes
+    /// the sign-in to the new host; "Alle" is never taken along. <see cref="AppStore.PutRouteAsync"/> applies the same rule under the grant's lock.
+    /// </summary>
+    public static bool Access(GrantRule grant, string host, bool asked, AppWorld world, string? upstream)
+    {
+        if (world.Choices is not { Count: > 0 } choices) return asked;
+        if (!world.Routes.Any(r => r.Host == host && r.MadeBy == grant.Id) && IsMove(grant, upstream, world.Routes)
+            && world.Routes.Any(r => r.MadeBy == grant.Id && string.Equals(r.Upstream, upstream, StringComparison.OrdinalIgnoreCase) && choices.TryGetValue(r.Host, out var old) && old)) return true;
+        return choices.TryGetValue(host, out var chosen) ? chosen : asked;
     }
 
     /// <summary>

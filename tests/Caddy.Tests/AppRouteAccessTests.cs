@@ -42,7 +42,18 @@ public class AppRouteAccessTests
 
         public Task<Guid> IdAsync(string label = "notes") => Kit.Data.ScalarAsync<Guid>("select id from routes where domain_id = $1 and label = $2", default, Domain, label)!;
         public Task<bool> ProtectedAsync(string label = "notes") => Kit.Data.ScalarAsync<bool>("select protected from routes where domain_id = $1 and label = $2", default, Domain, label);
-        public Task<bool> ChosenAsync(string label = "notes") => Kit.Data.ScalarAsync<bool>("select access_by_owner is true from routes where domain_id = $1 and label = $2", default, Domain, label);
+        public Task<bool> ChosenAsync(string label = "notes") => Kit.Data.ScalarAsync<bool>("select count(*) > 0 from app_access_choices where host = $1", default, label + ".example.com");
+
+        /// <summary>The app takes its route away and the apply makes it go.</summary>
+        public async Task DeleteByAppAsync(string host = Host)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Delete, "/api/apps/v1/routes/" + host);
+            request.Headers.Add("Authorization", "Bearer " + Key);
+            var response = await Kit.Client.SendAsync(request, TestContext.Current.CancellationToken);
+            Assert.True(response.IsSuccessStatusCode, response.StatusCode.ToString());
+            await RoundAsync();
+            Assert.Equal(0L, await Kit.Data.ScalarAsync<long>("select count(*) from routes r join domains d on d.id = r.domain_id where r.label || '.' || d.name = $1", default, host));
+        }
 
         /// <summary>Does the proxy run the sign-in for this route?</summary>
         public async Task<bool> RunsSignInAsync(string label = "notes") => Proxy.Fake.Running!.Contains("/api/gate/check?route=" + (await IdAsync(label)).ToString("D"));
@@ -149,6 +160,9 @@ public class AppRouteAccessTests
         Assert.Contains("value=\"open\"", html);
         Assert.Contains("value=\"login\"", html);
         Assert.DoesNotContain("name=\"upstreamHost\"", html);
+        // the choice stands first, and the access is said once
+        Assert.True(html.IndexOf("name=\"access\"", StringComparison.Ordinal) < html.IndexOf("notes.example.com", html.IndexOf("class=\"sheet-body\"", StringComparison.Ordinal), StringComparison.Ordinal));
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(PageKit.Plain(html), @"\bAccess\b"));
         var words = PageKit.Plain(html);
         foreach (var word in new[] { "Sign-in required", "Everyone", "Switch off", "Delete", "Close", "Save", "belong to the app" }) Assert.Contains(word, words);
         Assert.DoesNotContain("btn ghost fold", html);
@@ -247,24 +261,133 @@ public class AppRouteAccessTests
         await using var w = await StartAsync();
         await w.PutAsync(false);
         await w.ChooseAsync("login");
-        var (_, body) = await w.PutAsync(false, host: "back-door.example.com");
+        // for the installer the first new host of that target is a move: it gets the sign-in too, never an open door
+        var (_, body) = await w.PutAsync(false, host: "moved.example.com");
+        Assert.Null(body["reason"]);
+        Assert.True(await w.ProtectedAsync("moved"));
+        // with two it is no move any more, and an open third one is refused as before
+        (_, body) = await w.PutAsync(false, host: "back-door.example.com");
+        Assert.Equal("gated_target", (string)body["reason"]!);
+        Assert.Equal(2L, await w.Kit.CountAsync("routes"));
+    }
+
+    [Theory]
+    [InlineData("login")]
+    [InlineData("open")]
+    public async Task The_choice_stays_when_the_app_deletes_its_route_and_puts_it_again(string choice)
+    {
+        await using var w = await StartAsync();
+        var keep = choice == "login";
+        await w.PutAsync(!keep);
+        await w.ChooseAsync(choice, sure: true);
+        await w.DeleteByAppAsync();
+        var (status, body) = await w.PutAsync(!keep);
+        Assert.Equal(HttpStatusCode.Created, status);
+        Assert.Null(body["reason"]);
+        Assert.Equal(keep, (bool)body["protected"]!);
+        Assert.Equal(keep, await w.ProtectedAsync());
+        await w.RoundAsync();
+        Assert.Equal(keep, await w.RunsSignInAsync());
+    }
+
+    [Fact]
+    public async Task Another_app_that_takes_the_same_host_gets_the_choice_too()
+    {
+        await using var w = await StartAsync();
+        await w.PutAsync(false);
+        await w.ChooseAsync("login");
+        await w.DeleteByAppAsync();
+        var other = await w.Kit.App.Services.GetRequiredService<AppStore>().CreateAsync(new GrantInput("pages", "Pages", "pages-app", 8081, false, "public", [w.Domain], [], true, 20, 20));
+        Assert.True(other.Ok, other.Error?.Code);
+        var request = new HttpRequestMessage(HttpMethod.Put, "/api/apps/v1/routes/" + Host) { Content = new StringContent("{\"protected\":false}", Encoding.UTF8, "application/json") };
+        request.Headers.Add("Authorization", "Bearer " + other.Value.Key);
+        Assert.True((await w.Kit.Client.SendAsync(request, TestContext.Current.CancellationToken)).IsSuccessStatusCode);
+        Assert.True(await w.ProtectedAsync());
+        Assert.Equal("pages-app", await w.Kit.Data.ScalarAsync<string>("select upstream_host from routes where id = $1", default, await w.IdAsync()));
+    }
+
+    [Fact]
+    public async Task A_move_takes_the_sign_in_to_the_new_host()
+    {
+        await using var w = await StartAsync();
+        await w.PutAsync(false);
+        await w.ChooseAsync("login");
+        var (status, body) = await w.PutAsync(false, host: "mitschriften.example.com");
+        Assert.Equal(HttpStatusCode.Created, status);
+        Assert.Null(body["reason"]);
+        Assert.True(await w.ProtectedAsync("mitschriften"));
+        Assert.True(await w.ChosenAsync("mitschriften"));
+        await w.RoundAsync();
+        Assert.True(await w.RunsSignInAsync("mitschriften"));
+        // the old host goes, the new one keeps the choice
+        await w.DeleteByAppAsync();
+        await w.PutAsync(false, host: "mitschriften.example.com");
+        Assert.True(await w.ProtectedAsync("mitschriften"));
+    }
+
+    [Fact]
+    public async Task A_move_does_not_take_alle_to_the_new_host()
+    {
+        await using var w = await StartAsync();
+        await w.PutAsync(true);
+        await w.ChooseAsync("open", sure: true);
+        var (status, body) = await w.PutAsync(true, host: "mitschriften.example.com");
+        Assert.Equal(HttpStatusCode.Created, status);
+        Assert.Null(body["reason"]);
+        Assert.True(await w.ProtectedAsync("mitschriften"));
+        Assert.False(await w.ChosenAsync("mitschriften"));
+        Assert.False(await w.ProtectedAsync());
+    }
+
+    [Fact]
+    public async Task The_administrators_delete_takes_the_choice_with_it_and_its_undo_brings_it_back()
+    {
+        await using var w = await StartAsync();
+        await w.PutAsync(false);
+        await w.ChooseAsync("login");
+        var id = await w.IdAsync();
+        await w.Kit.PostAsync($"/routes/{id}/delete", w.Admin);
+        Assert.False(await w.ChosenAsync());
+        await w.Kit.PostAsync($"/routes/restore/{id}", w.Admin);
+        Assert.True(await w.ChosenAsync());
+        Assert.True(await w.ProtectedAsync());
+        await w.Kit.PostAsync($"/routes/{id}/delete", w.Admin);
+        await w.PutAsync(false);
+        Assert.False(await w.ProtectedAsync());
+        Assert.False(await w.ChosenAsync());
+    }
+
+    [Fact]
+    public async Task A_chosen_alle_does_not_let_an_installer_open_a_way_to_a_protected_app_after_a_delete()
+    {
+        await using var w = await StartAsync();
+        await w.Kit.RouteAsync(w.Domain, "vault", host: "vault-app", port: 80, protect: true);
+        await w.PutAsync(true);
+        await w.ChooseAsync("open", sure: true);
+        await w.DeleteByAppAsync();
+        var (_, body) = await w.PutAsync(true, upstream: "vault-app:80");
         Assert.Equal("gated_target", (string)body["reason"]!);
         Assert.Equal(1L, await w.Kit.CountAsync("routes"));
     }
 
     [Fact]
-    public async Task Back_to_an_earlier_state_keeps_the_choice_only_where_the_sign_in_is_the_chosen_one()
+    public async Task Back_to_an_earlier_state_keeps_a_chosen_sign_in_and_drops_a_chosen_alle_where_the_state_has_the_sign_in()
     {
         await using var w = await StartAsync();
         await w.PutAsync(false);
         await w.ChooseAsync("login");
         var revisions = w.Kit.App.Services.GetRequiredService<RevisionStore>();
         var withLogin = (await revisions.LiveDataAsync(default))!;
-        Assert.True((await revisions.RestoreDataAsync(withLogin, default)).Ok);
-        Assert.True(await w.ChosenAsync());
         var open = withLogin with { Routes = [.. withLogin.Routes.Select(r => r with { Protected = false })] };
         Assert.True((await revisions.RestoreDataAsync(open, default)).Ok);
         Assert.False(await w.ProtectedAsync());
+        Assert.True(await w.ChosenAsync());
+        await w.PutAsync(false);
+        Assert.True(await w.ProtectedAsync());
+
+        await w.ChooseAsync("open", sure: true);
+        Assert.True((await revisions.RestoreDataAsync(withLogin, default)).Ok);
+        Assert.True(await w.ProtectedAsync());
         Assert.False(await w.ChosenAsync());
     }
 }

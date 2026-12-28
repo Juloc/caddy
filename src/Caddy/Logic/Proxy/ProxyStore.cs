@@ -181,7 +181,9 @@ public sealed class ProxyStore(NpgsqlDataSource db, SecretBox box)
     public async Task<bool> DeleteRouteAsync(Guid id, CancellationToken ct = default) =>
         await db.ScalarAsync<long>(
             """
-            with d as (delete from routes where id = $1 returning made_by, removal_asked, domain_id, label),
+            with d as (delete from routes where id = $1 returning made_by, removal_asked, domain_id, label, path_prefix),
+                 c as (delete from app_access_choices a using d join domains dm on dm.id = d.domain_id
+                       where d.made_by is not null and a.path_prefix = d.path_prefix and a.host = case when d.label = '' then dm.name else d.label || '.' || dm.name end),
                  r as (insert into app_removed (grant_id, host, reason, at)
                        select d.made_by, case when d.label = '' then dm.name else d.label || '.' || dm.name end, 'removed_by_owner', now()
                        from d join domains dm on dm.id = d.domain_id where d.made_by is not null and not d.removal_asked

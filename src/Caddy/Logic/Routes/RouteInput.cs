@@ -28,12 +28,15 @@ internal static class RouteInput
         return v.Error is { } e ? (null, e) : (route, null);
     }
 
-    /// <summary>The statement that makes a route go: one an app made leaves a row in <c>app_removed</c> (reason removed_by_owner), so the app's next GET says so, unless the app itself had asked for the removal. Both are one statement (DATA-01). $1 is the ids.</summary>
+    /// <summary>The statement that makes a route go: one an app made leaves a row in <c>app_removed</c> (reason removed_by_owner), so the app's next GET says so, unless the app itself had asked for the removal. The administrator's choice of an app's route (app_access_choices) goes with it, into the bin beside the row. One statement (DATA-01). $1 is the ids.</summary>
     public const string DeleteSql =
         """
         with d as (delete from routes where id = any($1) returning *),
              old as (delete from bin_items where deleted_at < now() - interval '30 days'),
-             b as (insert into bin_items (batch, kind, payload) select $2::uuid, 'route', to_jsonb(d) from d),
+             c as (delete from app_access_choices a using d join domains dm on dm.id = d.domain_id
+                   where d.made_by is not null and a.path_prefix = d.path_prefix and a.host = case when d.label = '' then dm.name else d.label || '.' || dm.name end returning d.id, a.host, a.path_prefix, a.protected),
+             b as (insert into bin_items (batch, kind, payload, extra)
+                   select $2::uuid, 'route', to_jsonb(d), (select jsonb_build_object('host', c.host, 'path', c.path_prefix, 'protected', c.protected) from c where c.id = d.id) from d),
              r as (insert into app_removed (grant_id, host, reason, at)
                    select d.made_by, case when d.label = '' then dm.name else d.label || '.' || dm.name end, 'removed_by_owner', now()
                    from d join domains dm on dm.id = d.domain_id where d.made_by is not null and not d.removal_asked

@@ -65,19 +65,18 @@ public sealed class RouteEditPage(ReadRouteForm read, ReadRouteFacts factsRead, 
             var host = r.Label.Length == 0 ? domain : r.Label + "." + domain;
             var node = new RouteNode(r.PathPrefix == "/" ? "host" : "path", new RouteDomain(r.DomainId, domain, true, 0), r.Label, r, null, false, null);
             h.Open(Tag.Div); h.Class("stack"u8);
+            choice.Write(ref h);   // first: it is what is chosen here, and on a phone it is seen without scrolling
             foreach (var part in top) part.Write(ref h);
             new Muted(new Say("rt.app.note", ("name", route.MadeByLabel ?? ""))).Write(ref h);
             new Base.Ui.Facts(
                 ("rt.col.host", new MonoText(r.PathPrefix != "/" ? host + r.PathPrefix : host)),
                 ("rt.col.target", new TargetText(node)),
-                ("rt.access", new T(r.Protected ? "ap.mode.protected" : "ap.mode.public")),
                 ("rt.reach", new T(r.HomeOnly ? "rt.reach.home" : "rt.reach.internet")),
                 ("rt.app.made_by", new Text(route.MadeByLabel ?? ""))).Write(ref h);
             // on or off and delete stand in the card's body, not in its foot: four keys with their words do not fit the foot of a phone
             h.Open(Tag.Div); h.Class("cluster"u8);
             foreach (var key in keys) key.Write(ref h);
             h.Close(Tag.Div);
-            choice.Write(ref h);
             h.Close(Tag.Div);
         }
     }

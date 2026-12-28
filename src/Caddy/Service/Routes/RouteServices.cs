@@ -296,7 +296,7 @@ public sealed class UpdateRoute : Service<RouteSave, RouteWithApp>
 }
 
 /// <summary>
-/// The administrator chooses who reaches a route an app made (the one field of it he may set besides on or off). The route remembers that the choice is his, so a PUT of the app keeps it (ARCHITECTURE.md, section 11).
+/// The administrator chooses who reaches a route an app made (the one field of it he may set besides on or off). The choice is remembered for the address, so a PUT of an app keeps it, also after the route was deleted by the app (ARCHITECTURE.md, section 11).
 /// </summary>
 [NoTool("who may reach an app is chosen by a person in the page; a tool never opens a route of an app")]
 public sealed class SetAppRouteAccess : Service<AppRouteAccess, None>
@@ -308,7 +308,13 @@ public sealed class SetAppRouteAccess : Service<AppRouteAccess, None>
         var held = (await c.Tx.QueryAsync($"select {ProxyStore.RouteColumns} from routes where id = $1 for update", ProxyStore.ReadRoute, c.Ct, c.In.Id)).FirstOrDefault();
         if (held is null) return Error.NotFound();
         if (held.MadeBy is null) return Error.Conflict("route.not_app", "This route was not made by an app.");
-        await c.Tx.ExecAsync("update routes set protected = $2, access_by_owner = true, updated_at = now() where id = $1", c.Ct, c.In.Id, c.In.Protected);
+        await c.Tx.ExecAsync("update routes set protected = $2, updated_at = now() where id = $1", c.Ct, c.In.Id, c.In.Protected);
+        await c.Tx.ExecAsync(
+            """
+            insert into app_access_choices (host, path_prefix, protected)
+            select case when r.label = '' then d.name else r.label || '.' || d.name end, r.path_prefix, $2 from routes r join domains d on d.id = r.domain_id where r.id = $1
+            on conflict (host, path_prefix) do update set protected = excluded.protected
+            """, c.Ct, c.In.Id, c.In.Protected);
         return default(None);
     }
 }
@@ -386,7 +392,9 @@ public sealed class RestoreRoutes : Service<BinBatch, Changed>
         {
             var n = (await c.Tx.QueryAsync(
                 """
-                with got as (delete from bin_items where batch = $1 and kind = 'route' and deleted_at > now() - interval '30 days' returning payload),
+                with got as (delete from bin_items where batch = $1 and kind = 'route' and deleted_at > now() - interval '30 days' returning payload, extra),
+                     chosen as (insert into app_access_choices (host, path_prefix, protected) select extra ->> 'host', extra ->> 'path', (extra ->> 'protected')::boolean from got where extra is not null
+                                on conflict (host, path_prefix) do update set protected = app_access_choices.protected or excluded.protected returning 1),
                      put as (insert into routes select (jsonb_populate_record(null::routes, payload)).* from got returning id, made_by, domain_id, label),
                      gone as (delete from app_removed a using put p join domains dm on dm.id = p.domain_id
                               where p.made_by is not null and a.grant_id = p.made_by and a.host = case when p.label = '' then dm.name else p.label || '.' || dm.name end returning 1)
