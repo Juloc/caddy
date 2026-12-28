@@ -61,6 +61,9 @@ public class AppRouteAccessTests
         public async Task<HttpResponseMessage> ChooseAsync(string access, string label = "notes", bool sure = false) =>
             (await Kit.PostAsync($"/routes/{await IdAsync(label)}/access" + (sure ? "?sure=1" : ""), Admin, ("access", access))).Response;
 
+        /// <summary>The owner's own apply: everything that is saved.</summary>
+        public async Task FirstApplyAsync() => Assert.True((await Kit.App.Services.GetRequiredService<ApplyRunner>().StartAsync(null, "test", new StartApplyIn(null), default)).Ok);
+
         public Task<AppRound> RoundAsync() => Kit.App.Services.GetRequiredService<AppApplier>().RunRoundAsync(TestContext.Current.CancellationToken);
     }
 
@@ -212,11 +215,12 @@ public class AppRouteAccessTests
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.Null(body["reason"]);
         Assert.Equal((9000, home), (await w.Kit.Data.ScalarAsync<int>("select upstream_port from routes where id = $1", default, await w.IdAsync()), await w.Kit.Data.ScalarAsync<bool>("select home_only from routes where id = $1", default, await w.IdAsync())));
-        Assert.Equal(keep, await w.ProtectedAsync());
-        Assert.True(await w.ChosenAsync());
+        // another port is another target: a chosen sign-in stays, an "Alle" goes and the app's word counts
+        Assert.True(await w.ProtectedAsync());
+        Assert.Equal(keep, await w.ChosenAsync());
         Assert.Equal(AppRound.Applied, await w.RoundAsync());
         Assert.Contains("notes-app:9000", w.Proxy.Fake.Running);
-        Assert.Equal(keep, await w.RunsSignInAsync());
+        Assert.True(await w.RunsSignInAsync());
     }
 
     [Theory]
@@ -287,7 +291,7 @@ public class AppRouteAccessTests
         Assert.Null(body["reason"]);
         Assert.Equal(expected, (bool)body["protected"]!);
         Assert.Equal(expected, await w.ProtectedAsync());
-        Assert.Equal(choice == "login" || !asked, await w.ChosenAsync());
+        Assert.Equal(choice == "login", await w.ChosenAsync());   // a route that is new after a delete starts without an "Alle"
         await w.RoundAsync();
         Assert.Equal(expected, await w.RunsSignInAsync());
     }
@@ -515,5 +519,154 @@ public class AppRouteAccessTests
         Assert.Null(body["reason"]);
         Assert.True(await w.ProtectedAsync());
         Assert.False(await w.ChosenAsync());
+    }
+
+    // 7: "Alle" is for one target; another target gets what is asked
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]   // the app's delete is still waiting: the row is only marked
+    public async Task An_alle_does_not_keep_another_target_open_that_asks_for_the_sign_in(bool removing)
+    {
+        await using var w = await StartAsync();
+        await w.PutAsync(true);
+        await w.ChooseAsync("open", sure: true);
+        if (removing) await w.Kit.Data.ExecAsync("update routes set removal_asked = true", default);
+        var (_, body) = await w.PutAsync(true, upstream: "other-app:80");
+        Assert.True((bool)body["protected"]!);
+        Assert.True(await w.ProtectedAsync());
+        Assert.False(await w.ChosenAsync());
+        await w.RoundAsync();
+        Assert.True(await w.RunsSignInAsync());
+    }
+
+    [Fact]
+    public async Task An_app_that_keeps_its_target_keeps_alle_and_a_new_target_loses_it_for_good()
+    {
+        await using var w = await StartAsync();
+        await w.PutAsync(true);
+        await w.ChooseAsync("open", sure: true);
+        await w.PutAsync(true, reach: "home");
+        Assert.False(await w.ProtectedAsync());
+        Assert.True(await w.ChosenAsync());
+        await w.PutAsync(false, upstream: "other-app:80");
+        Assert.False(await w.ChosenAsync());
+        await w.PutAsync(true, upstream: "other-app:80");
+        Assert.True(await w.ProtectedAsync());
+    }
+
+    [Fact]
+    public async Task An_alle_does_not_reach_a_target_the_route_got_after_a_delete()
+    {
+        await using var w = await StartAsync();
+        await w.PutAsync(true);
+        await w.ChooseAsync("open", sure: true);
+        await w.DeleteByAppAsync();
+        await w.PutAsync(false, upstream: "other-app:80");
+        await w.PutAsync(true, upstream: "other-app:80");
+        Assert.True(await w.ProtectedAsync());
+    }
+
+    // 8: until the proxy runs the sign-in, the pages say that the address is still open
+
+    private const string StillOpen = "This address is still open";
+
+    private static async Task<(string Page, string List)> LookAsync(World w)
+    {
+        var page = PageKit.Plain((await w.Kit.VisitAsync($"/routes/{await w.IdAsync()}", w.Admin)).Html);
+        return (page, PageKit.Plain((await w.Kit.VisitAsync("/routes", w.Admin)).Html));
+    }
+
+    private static string Cookies(HttpResponseMessage response) => response.Headers.TryGetValues("Set-Cookie", out var all) ? string.Join('\n', all) : "";
+
+    [Fact]
+    public async Task A_sign_in_that_waits_behind_many_changes_is_shown_as_still_open()
+    {
+        await using var w = await StartAsync();
+        await w.FirstApplyAsync();
+        await w.PutAsync(false);
+        await w.RoundAsync();
+        foreach (var label in new[] { "a", "b", "c" }) await w.Kit.RouteAsync(w.Domain, label);
+        var saved = await w.ChooseAsync("login");
+        Assert.Equal("/apply", PageKit.Location(saved));
+        Assert.Contains("route.still_open", Cookies(saved));
+        var id = await w.IdAsync();
+        var html = (await w.Kit.VisitAsync($"/routes/{id}", w.Admin)).Html;
+        Assert.Contains(StillOpen, PageKit.Plain(html));
+        Assert.Contains("href=\"/apply\"", html);
+        Assert.True(html.IndexOf(StillOpen, StringComparison.Ordinal) < html.IndexOf("name=\"access\"", StringComparison.Ordinal));
+        Assert.Contains("still open", (await LookAsync(w)).List);
+    }
+
+    [Theory]
+    [InlineData("refused")]
+    [InlineData("removing")]
+    public async Task A_sign_in_that_the_proxy_does_not_run_yet_is_shown_as_still_open_and_the_hint_goes_with_the_apply(string why)
+    {
+        await using var w = await StartAsync();
+        await w.FirstApplyAsync();
+        await w.PutAsync(false);
+        await w.RoundAsync();
+        Assert.DoesNotContain("still open", (await LookAsync(w)).List);
+        // a delete the app asked for that is still waiting, with a proxy that cannot take it either
+        if (why == "removing") await w.Kit.Data.ExecAsync("update routes set removal_asked = true", default);
+        w.Proxy.Fake.Reachable = false;
+        var saved = await w.ChooseAsync("login");
+        if (why == "refused") Assert.Contains("route.still_open", Cookies(saved));
+        var (page, list) = await LookAsync(w);
+        Assert.Contains(StillOpen, page);
+        Assert.Contains("still open", list);
+        if (why == "removing") return;
+        w.Proxy.Fake.Reachable = true;
+        var runner = w.Kit.App.Services.GetRequiredService<ApplyRunner>();
+        Assert.True((await runner.StartAsync(null, "test", new StartApplyIn(null), default)).Ok);
+        (page, list) = await LookAsync(w);
+        Assert.DoesNotContain(StillOpen, page);
+        Assert.DoesNotContain("still open", list);
+    }
+
+    [Fact]
+    public async Task An_address_the_proxy_never_served_is_not_called_open()
+    {
+        await using var w = await StartAsync();
+        await w.PutAsync(true);
+        var (page, list) = await LookAsync(w);
+        Assert.DoesNotContain(StillOpen, page);
+        Assert.DoesNotContain("still open", list);
+    }
+
+    // 9: a domain deleted and made again under its name has other numbers: the choice still closes the address
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]   // the new domain goes with going back: the choice moves to the old one
+    public async Task Back_to_a_state_of_the_deleted_domain_keeps_the_sign_in_chosen_for_the_address(bool grantKeeps)
+    {
+        await using var w = await StartAsync();
+        var runner = w.Kit.App.Services.GetRequiredService<ApplyRunner>();
+        Assert.True((await runner.StartAsync(null, "test", new StartApplyIn(null), default)).Ok);
+        await w.PutAsync(false);
+        Assert.Equal(AppRound.Applied, await w.RoundAsync());
+        var open = await w.Kit.Data.ScalarAsync<Guid>("select id from revisions order by id desc limit 1", default);
+        var oldRoute = await w.IdAsync();
+        await w.Kit.Data.ExecAsync("delete from routes", default);
+        await w.Kit.Data.ExecAsync("delete from app_grant_domains where domain_id = $1", default, w.Domain);
+        await w.Kit.Data.ExecAsync("delete from domains where id = $1", default, w.Domain);
+        await w.FirstApplyAsync();   // the owner applies the deletion: the name is free again
+        var made = await w.Kit.DomainAsync("example.com");
+        await w.Kit.Data.ExecAsync("insert into app_grant_domains (grant_id, domain_id) values ($1, $2)", default, w.Grant.Id, made);
+        Assert.Equal(HttpStatusCode.Created, (await w.PutAsync(false)).Status);
+        await w.FirstApplyAsync();
+        var id = await w.Kit.Data.ScalarAsync<Guid>("select id from routes where domain_id = $1", default, made);
+        await w.Kit.PostAsync($"/routes/{id}/access", w.Admin, ("access", "login"));
+        Assert.Contains("/api/gate/check?route=" + id.ToString("D"), w.Proxy.Fake.Running);
+        if (!grantKeeps) await w.Kit.Data.ExecAsync("delete from app_grant_domains where domain_id = $1", default, made);
+        var back = await runner.StartAsync(null, "test", new StartApplyIn(null, Back: open), default);
+        Assert.True(back.Ok, back.Error?.Code);
+        Assert.Equal(ApplyState.Applied, back.Value.Done!.State);
+        Assert.Contains("/api/gate/check?route=" + oldRoute.ToString("D"), w.Proxy.Fake.Running);
+        if (grantKeeps) return;   // the tables could not be written back (the name is taken); what runs is closed
+        Assert.True(await w.Kit.Data.ScalarAsync<bool>("select protected from routes where id = $1", default, oldRoute));
+        Assert.Equal(1L, await w.Kit.CountAsync("app_access_choices"));
     }
 }

@@ -36,7 +36,7 @@ public sealed class RouteAccessPage(ReadRouteForm read, SetAppRouteAccess set, P
         if (!protect && held.Protected && held.MadeBy is not null && c.Query("sure") != "1") return PageResult.Redirect($"/routes/{id}/access");
         var saved = await c.Run(set, new AppRouteAccess(id, protect));
         if (!saved.Ok) return PageResult.Fail(saved.Error!);
-        return await RouteForm.ApplySavedAsync(c, "apply", plan, start);
+        return await RouteForm.ApplySavedAsync(c, "apply", plan, start, id, read);
     }
 
     public override void Define(PageBody page) =>

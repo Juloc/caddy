@@ -9,8 +9,9 @@ using RouteData = Caddy.Proxy.RouteData;
 namespace Caddy.Pages;
 
 /// <summary>One line of the tree of a domain: a host (with its own route), a path under a host, a host that has paths but no route of its own (<c>Pseudo</c>) or a domain that has no route at all (<c>Empty</c>).</summary>
-internal sealed class RouteNode(string kind, RouteDomain domain, string label, RouteData? route, string? madeBy, bool pending, int? certDays, TargetStatus? target = null, IReadOnlyList<Caddy.Statistics.LiveLine>? recent = null)
+internal sealed class RouteNode(string kind, RouteDomain domain, string label, RouteData? route, string? madeBy, bool pending, int? certDays, TargetStatus? target = null, IReadOnlyList<Caddy.Statistics.LiveLine>? recent = null, bool stillOpen = false)
 {
+    public bool StillOpen { get; } = stillOpen;
     public TargetStatus? Target { get; } = target;
     public IReadOnlyList<Caddy.Statistics.LiveLine> Recent { get; } = recent ?? [];
     public string Kind { get; } = kind;
@@ -123,7 +124,7 @@ public sealed class RoutesPage(ReadRoutes read, ReadHostRequests requests) : Pag
         {
             if (row.Route is not { } r) continue;
             var host = r.PathPrefix == "/";
-            var node = new RouteNode(host ? "host" : "path", domain, r.Label, r, row.MadeByLabel, row.Pending, RoutePending.MarkedDays(row.CertDays, warnDays), row.Target) { Days = host ? row.CertDays : null };   // a certificate is marked from the days the settings say
+            var node = new RouteNode(host ? "host" : "path", domain, r.Label, r, row.MadeByLabel, row.Pending, RoutePending.MarkedDays(row.CertDays, warnDays), row.Target, stillOpen: row.StillOpen) { Days = host ? row.CertDays : null };   // a certificate is marked from the days the settings say
             RouteNode? above = null;
             if (host)
             {
@@ -169,6 +170,8 @@ public sealed class RoutesPage(ReadRoutes read, ReadHostRequests requests) : Pag
     {
         var r = n.Route!;
         h.Open(Tag.Span); h.Class("line"u8);
+        // a sign-in the proxy does not run yet is never called one: the address is served open until the apply
+        if (n.StillOpen) { Icon.WriteSmall(ref h, Ic.Alert); h.Open(Tag.Strong); h.T("rt.state.still_open"); h.Close(Tag.Strong); h.Close(Tag.Span); return; }
         Icon.WriteSmall(ref h, r.Protected ? Ic.Lock : r.HomeOnly ? "home" : Ic.Globe);
         h.Open(Tag.Span);
         if (r.Protected) h.T("rt.access.login"); else if (!r.HomeOnly) h.T("rt.access.open");
@@ -235,7 +238,7 @@ public sealed class RoutesPage(ReadRoutes read, ReadHostRequests requests) : Pag
     internal static void Notes(ref Html h, RouteNode n)
     {
         var r = n.Route!;
-        var waits = n.Pending && r.Enabled;
+        var waits = n.Pending && r.Enabled && !n.StillOpen;     // an address that is still open says so in the column "access"
         var runsOut = n.Kind == "host" && n.CertDays is not null;
         if (!waits && n.MadeBy is null && !runsOut) return;
         h.Open(Tag.Div);

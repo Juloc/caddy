@@ -350,14 +350,15 @@ public sealed class AppStore(NpgsqlDataSource db, SettingsStore settings, TimePr
                 {
                     // the administrator chose who reaches this address: it stays, the app's other fields count as always (ARCHITECTURE.md, section 11; the rule is AppRules.Access)
                     var sign = signChosen || wantProtected;
-                    if (openChosen && chosen!.Value.Grant == grant.Id)
+                    // "Alle" was chosen for what the route led to: with another target the app's word counts and the "Alle" goes
+                    var moved = ask is not null && (!string.Equals(h.Host, upHost, StringComparison.OrdinalIgnoreCase) || h.Port != upPort);
+                    if (openChosen && chosen!.Value.Grant == grant.Id && !moved)
                     {
-                        // "Alle" does not hold against an ask with the sign-in for a target where a gated route of this grant leads
-                        var moved = (h.Host, h.Port) != (upHost, upPort);
-                        sign = wantProtected && (moved || h.Protected) && (bool)(await conn.Cmd(tx, "select exists (select 1 from routes where made_by = $1 and id <> $4 and (protected or access_group_id is not null) and lower(upstream_host) = lower($2) and upstream_port = $3)",
+                        // nor does it hold against an ask with the sign-in for a route that has it, while another gated route of this grant leads there
+                        sign = wantProtected && h.Protected && (bool)(await conn.Cmd(tx, "select exists (select 1 from routes where made_by = $1 and id <> $4 and (protected or access_group_id is not null) and lower(upstream_host) = lower($2) and upstream_port = $3)",
                             grant.Id, upHost, upPort, h.Id).ExecuteScalarAsync(ct))!;
                     }
-                    var forget = openChosen && (chosen!.Value.Grant != grant.Id || sign);
+                    var forget = openChosen && (chosen!.Value.Grant != grant.Id || moved || sign);
                     if (h.Protected == sign && h.Enabled && !h.Removing && (ask is null || (h.Host, h.Port, h.Home) == (upHost, upPort, home))) return PutResult.Unchanged;
                     if (changesToday >= lim.ChangesPerDay) return PutResult.LimitReached;
                     if (!mayChange()) return PutResult.RateLimited;
@@ -383,12 +384,12 @@ public sealed class AppStore(NpgsqlDataSource db, SettingsStore settings, TimePr
                     left join app_access_choices c on c.domain_id = r.domain_id and c.label = r.label and c.path_prefix = r.path_prefix
                     where r.made_by = $1 and lower(r.upstream_host) = lower($2) and r.upstream_port = $3
                     """, grant.Id, upHost, upPort).ExecuteScalarAsync(ct))!;
-                // a new route: a chosen sign-in counts for whoever takes the address, else the app's word; an "Alle" goes when another app takes the address or the ask wants the sign-in
+                // a new route: a chosen sign-in counts for whoever takes the address, else the app's word; an "Alle" goes (what it was chosen for is not there any more)
                 var fresh = carried || signChosen || wantProtected;
                 async Task RememberAsync()
                 {
                     if (carried) await conn.ExecAsync(tx, "insert into app_access_choices (domain_id, label, protected) values ($1, $2, true) on conflict (domain_id, label, path_prefix) do update set protected = true, grant_id = null", ct, domain.Id, label);
-                    else if (openChosen && (chosen!.Value.Grant != grant.Id || wantProtected)) await ForgetAsync();
+                    else if (openChosen) await ForgetAsync();
                 }
                 if (adopt is not null && ask is not null)
                 {

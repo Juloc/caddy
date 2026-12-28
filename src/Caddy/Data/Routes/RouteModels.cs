@@ -18,7 +18,7 @@ public sealed record RouteDomain(Guid Id, string Name, bool Enabled, int Routes)
 /// One row of the list of routes: a domain and, when it has one, a route of it, in the order of the tree. A route made by an app carries the shown name of the app; <c>Pending</c> says that the proxy does not yet run this route
 /// as it is saved; <c>CertDays</c> the days a certificate of this host still holds (only for the row of a host).
 /// </summary>
-public sealed record RouteListRow(RouteDomain Domain, RouteData? Route, string? MadeByLabel, bool Pending, int? CertDays, TargetStatus? Target = null);
+public sealed record RouteListRow(RouteDomain Domain, RouteData? Route, string? MadeByLabel, bool Pending, int? CertDays, TargetStatus? Target = null, bool StillOpen = false);
 
 /// <summary>One page of the list of routes with what the bar above it needs: how many routes apps made (the filter says it), whether any route or domain exists (the empty state), and the days before a certificate counts as running out.</summary>
 public sealed record RouteList(IReadOnlyList<RouteListRow> Rows, string? Next, int FromApps, bool AnyRoute, bool AnyDomain, int WarnDays, int HomeOnly = 0, int Down = 0, IReadOnlyList<string>? Domains = null);
@@ -28,7 +28,7 @@ public sealed record RouteFormQuery(Guid? Id = null);
 
 public sealed record RouteDomainChoice(Guid Id, string Name);
 
-public sealed record RouteForm(RouteWithApp? Route, IReadOnlyList<RouteDomainChoice> Domains, IReadOnlyList<RouteTwin>? OpenTwins = null);
+public sealed record RouteForm(RouteWithApp? Route, IReadOnlyList<RouteDomainChoice> Domains, IReadOnlyList<RouteTwin>? OpenTwins = null, bool StillOpen = false);
 
 /// <summary>Another route to the same target as an app's route that is reachable without a sign-in.</summary>
 public sealed record RouteTwin(Guid Id, string Address);

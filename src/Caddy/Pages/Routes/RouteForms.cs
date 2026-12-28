@@ -151,26 +151,36 @@ internal static class RouteForm
     /// One "Speichern" (C3): saves, and applies at once when the person may apply and few changes wait; the result is the message after the redirect. Many waiting changes (or a refusal of the apply that needs a look: drift, busy) lead to the review page.
     /// <c>then=save</c> (scripts, tests) only saves.
     /// </summary>
-    public static async ValueTask<(Error? Error, PageResult? Result)> SaveAndApplyAsync(PageContext c, FormData form, Guid? id, CheckCustomRoute check, CreateRoute create, UpdateRoute update, PlanApply plan, StartApply start)
+    public static async ValueTask<(Error? Error, PageResult? Result)> SaveAndApplyAsync(PageContext c, FormData form, Guid? id, CheckCustomRoute check, CreateRoute create, UpdateRoute update, PlanApply plan, StartApply start, ReadRouteForm read)
     {
         var (error, then) = await SaveAsync(c, form, id, check, create, update);
         if (error is not null) return (error, null);
-        return (null, await ApplySavedAsync(c, form.Get("then"), plan, start));
+        return (null, await ApplySavedAsync(c, form.Get("then"), plan, start, id, read));
     }
 
-    /// <summary>What follows a save of a route: applied at once when the person may apply and few changes wait (<c>then=save</c> only saves), with the message of how it went.</summary>
-    public static async ValueTask<PageResult> ApplySavedAsync(PageContext c, string then, PlanApply plan, StartApply start)
+    /// <summary>
+    /// What follows a save of a route: applied at once when the person may apply and few changes wait (<c>then=save</c> only saves), with the message of how it went. While the address of the saved route <paramref name="id"/>
+    /// still runs open, the message says that instead.
+    /// </summary>
+    public static async ValueTask<PageResult> ApplySavedAsync(PageContext c, string then, PlanApply plan, StartApply start, Guid? id, ReadRouteForm read)
     {
-        if (then == "save" || !c.Allows("proxy.apply")) return PageResult.Redirect("/routes", "hint.saved");
+        var (to, hint) = await ApplyAsync(c, then, plan, start);
+        if (id is not null && await c.Run(read, new RouteFormQuery(id)) is { Ok: true, Value.StillOpen: true }) hint = "route.still_open";
+        return hint is null ? PageResult.Redirect(to) : PageResult.Redirect(to, hint);
+    }
+
+    private static async ValueTask<(string To, string? Hint)> ApplyAsync(PageContext c, string then, PlanApply plan, StartApply start)
+    {
+        if (then == "save" || !c.Allows("proxy.apply")) return ("/routes", "hint.saved");
         var planned = await c.Run(plan, new PlanIn(null));
-        if (!planned.Ok) return PageResult.Redirect("/routes", "route.saved_not_applied");
-        if (planned.Value.Changes.Count > AtOnceMax) return PageResult.Redirect("/apply", "route.saved_review");
+        if (!planned.Ok) return ("/routes", "route.saved_not_applied");
+        if (planned.Value.Changes.Count > AtOnceMax) return ("/apply", "route.saved_review");
         var started = await c.Run(start, new StartApplyIn(planned.Value.Digest));
-        if (!started.Ok) return PageResult.Redirect("/apply", "route.saved_review");
-        if (started.Value.RevisionId is not { } rev) return PageResult.Redirect("/routes", "hint.saved");
+        if (!started.Ok) return ("/apply", "route.saved_review");
+        if (started.Value.RevisionId is not { } rev) return ("/routes", "hint.saved");
         if (started.Value.Done is { State: Caddy.Proxy.ApplyState.Applied } done)
-            return PageResult.Redirect("/routes", done.PendingHosts.Count > 0 ? "route.applied_certs" : "route.applied");
-        return PageResult.Redirect("/apply/" + rev);   // still running, rejected or rolled back: the page of the revision says how it went
+            return ("/routes", done.PendingHosts.Count > 0 ? "route.applied_certs" : "route.applied");
+        return ("/apply/" + rev, null);   // still running, rejected or rolled back: the page of the revision says how it went
     }
 
     private static Error? Missing(Error? error, bool missing) =>
