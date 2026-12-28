@@ -29,14 +29,24 @@ public static class ProtectionSpan
 /// <summary>The numbers over the list: the blocks in force, the refused requests of the span (blocked: 403, over the rate limit: 429, counted like today's numbers of 0.x) and the open suggestions.</summary>
 public sealed record ProtectionHead(string Span, int ActiveBlocks, int Blocked, int Limited, int Suggestions, string? FileError);
 
-public sealed record BlocksQuery(string? Span, string? After);
-public sealed record BlocksPageData(ProtectionHead Head, IReadOnlyList<BlockView> Rows, string? Next, IReadOnlyList<LimiterBlock> Limiter, bool Continued);
+public sealed record BlocksQuery(string? Span, string? After, string? Q = null, string? From = null);
+/// <summary>What the wide table says beside a shown block: the size of the network it covers (the prefix length) and how many requests of it were refused in the span of the head.</summary>
+public sealed record BlockTraffic(int Prefix, int Refused);
+public sealed record BlocksPageData(ProtectionHead Head, IReadOnlyList<BlockView> Rows, string? Next, IReadOnlyList<LimiterBlock> Limiter, bool Continued, IReadOnlyDictionary<string, BlockTraffic> Traffic);
 
 internal static class ProtectionRows
 {
     public const int PerPage = 25;   // a row of the list is about 1.5 kB with its check box and its buttons: a page stays far under the 100 kB of the budget
 
     public const string BlockColumns = BlockService.Columns;
+
+    /// <summary>A search word as the pattern of <c>ilike</c> (its own wildcards are plain signs); empty for none.</summary>
+    public static string Like(string? q)
+    {
+        var word = (q ?? "").Trim();
+        if (word.Length > 100) word = word[..100];
+        return word.Length == 0 ? "" : "%" + word.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal) + "%";
+    }
 
     public static string Host(string inet) => BlockService.Host(inet);
 
@@ -64,23 +74,62 @@ public sealed class ReadBlocksPage(ProtectionService protection, BlockService bl
         var span = ProtectionSpan.Clean(c.In.Span);
         DateTimeOffset? afterAt = null; Guid? afterId = null;
         if (Cursor.TryDecode(c.In.After, 2, out var parts) && DateTimeOffset.TryParse(parts[0], CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var when) && Guid.TryParse(parts[1], out var id)) { afterAt = when; afterId = id; }
+        var like = ProtectionRows.Like(c.In.Q);
+        var from = c.In.From is "manual" or "auto" or "import" ? c.In.From : "";
+        // the rows of the page: the search (address or reason) and the choice of where a block came from only narrow what is listed
+        const string Where = "released_at is null and expires_at > $1 and ($2::timestamptz is null or (expires_at, id) > ($2, $3)) and ($5 = '' or address::text ilike $5 or reason ilike $5) and ($6 = '' or source = $6)";
         var batch = c.Sql.Batch();
-        var rows = batch.Add($"select {ProtectionRows.BlockColumns} from blocks where released_at is null and expires_at > $1 and ($2::timestamptz is null or (expires_at, id) > ($2, $3)) order by expires_at, id limit $4",
-            r => ProtectionRows.ReadBlock(r, now), now, afterAt, afterId, ProtectionRows.PerPage + 1);
-        var active = batch.Add("select count(*)::int from blocks where released_at is null and expires_at > $1", r => r.GetInt32(0), now);
-        var counts = batch.Add(ProtectionRows.CountsSql, r => (Limited: r.GetInt32(0), Blocked: r.GetInt32(1)), ProtectionSpan.From(span, now));
+        var rows = batch.Add($"select {ProtectionRows.BlockColumns} from blocks where {Where} order by expires_at, id limit $4",
+            r => ProtectionRows.ReadBlock(r, now), now, afterAt, afterId, ProtectionRows.PerPage + 1, like, from);
+        var head = ProtectionHeadRead.Add(batch, span, now);
         var limiter = batch.Add(ProtectionRows.LimiterSql, ProtectionRows.ReadLimiter, now);
-        var refused = batch.Add(ProtectionRows.RefusedSumSql, r => (Lists: r.GetInt32(0), Countries: r.GetInt32(1)), ProtectionSpan.From(span, now));
+        // beside the shown blocks: the network each covers and its refused requests of the span (one scan of the span's events)
+        var traffic = batch.Add($"""
+            with shown as (select address from blocks where {Where} order by expires_at, id limit $4),
+            refused as (select network(set_masklen(address, case when family(address) = 6 then 64 else 32 end)) as net, count(*)::int as n from security_events
+                        where at >= $7 and address is not null and kind in ('rate_limit', 'blocked', 'list_block') group by 1)
+            select s.address::text, masklen(s.address), coalesce(r.n, 0) from shown s left join refused r on r.net = network(s.address)
+            """, r => (Address: ProtectionRows.Host(r.GetString(0)), Traffic: new BlockTraffic(r.GetInt32(1), r.GetInt32(2))), now, afterAt, afterId, ProtectionRows.PerPage, like, from, ProtectionSpan.From(span, now));
         await batch.RunAsync(c.Ct);
 
         var more = rows.Items.Count > ProtectionRows.PerPage;
         var kept = more ? rows.Items.Take(ProtectionRows.PerPage).ToList() : rows.Items;
         var next = more ? Cursor.Encode(kept[^1].ExpiresAt.ToString("O", CultureInfo.InvariantCulture), kept[^1].Id.ToString()) : null;
-        var n = counts.Items[0];
-        var rc = refused.Items[0];
-        // "refused: blocked" is everything a rule of blocking refused: the guard (an address on its block list or blocked for a while), the block lists and the countries
-        var head = new ProtectionHead(span, active.Items[0], n.Blocked + rc.Lists + rc.Countries, n.Limited, protection.Suggestions.Count, blocks.FileError);
-        return new BlocksPageData(head, kept, next, afterAt is null ? limiter.Items : [], afterAt is not null);
+        var beside = new Dictionary<string, BlockTraffic>(StringComparer.Ordinal);
+        foreach (var t in traffic.Items) beside[t.Address] = t.Traffic;
+        return new BlocksPageData(head(protection.Suggestions.Count, blocks.FileError), kept, next, afterAt is null ? limiter.Items : [], afterAt is not null, beside);
+    }
+}
+
+/// <summary>The numbers of the head in a batch: the blocks in force and the refused requests of the span. "Refused: blocked" is everything a rule of blocking refused: the guard (an address on its block list or blocked for a while), the block lists and the countries.</summary>
+internal static class ProtectionHeadRead
+{
+    public static Func<int, string?, ProtectionHead> Add(SqlBatch batch, string span, DateTimeOffset now)
+    {
+        var active = batch.Add("select count(*)::int from blocks where released_at is null and expires_at > $1", r => r.GetInt32(0), now);
+        var counts = batch.Add(ProtectionRows.CountsSql, r => (Limited: r.GetInt32(0), Blocked: r.GetInt32(1)), ProtectionSpan.From(span, now));
+        var refused = batch.Add(ProtectionRows.RefusedSumSql, r => (Lists: r.GetInt32(0), Countries: r.GetInt32(1)), ProtectionSpan.From(span, now));
+        return (suggestions, fileError) =>
+        {
+            var n = counts.Items[0];
+            var rc = refused.Items[0];
+            return new ProtectionHead(span, active.Items[0], n.Blocked + rc.Lists + rc.Countries, n.Limited, suggestions, fileError);
+        };
+    }
+}
+
+/// <summary>The numbers of the head alone, for the tabs that show the card but not the blocks. One trip.</summary>
+[NoTool("a page's own view; ReadProtectionSpan gives the numbers")]
+public sealed class ReadProtectionHead(ProtectionService protection, BlockService blocks, TimeProvider clock) : Service<PeriodIn, ProtectionHead>
+{
+    public override ServiceInfo Info => new(Op.Read, "protection.read", Area.Admin);
+
+    protected override async ValueTask<Result<ProtectionHead>> Run(Call<PeriodIn> c)
+    {
+        var batch = c.Sql.Batch();
+        var head = ProtectionHeadRead.Add(batch, ProtectionSpan.Clean(c.In.Period), clock.GetUtcNow());
+        await batch.RunAsync(c.Ct);
+        return head(protection.Suggestions.Count, blocks.FileError);
     }
 }
 
@@ -167,6 +216,27 @@ public sealed class ReadEventsPage : Service<PageIn, EventsPageData>
             r => new EventRow(r.GetInt64(0), r.Time(1), r.GetString(2), r.IsDBNull(3) ? null : ProtectionRows.Host(r.GetString(3)), r.TextOrNull(4), r.IsDBNull(3) ? null : CountryLookup.Of(r.GetString(3))), c.Ct, at, id, PerPage + 1);
         var more = rows.Count > PerPage;
         var kept = more ? rows.Take(PerPage).ToList() : rows;
+        return new EventsPageData(kept, more ? Cursor.Encode(kept[^1].At.ToString("O", CultureInfo.InvariantCulture), kept[^1].Id.ToString(CultureInfo.InvariantCulture)) : null);
+    }
+}
+
+public sealed record EventsListIn(string? After, string? Q, string? Kind);
+
+/// <summary>The events of the page with its search (address or host) and its choice of kind; the order, the cursor and the ten to a page are those of <see cref="ReadEventsPage"/>.</summary>
+[NoTool("a page's own view; read_events_page gives the data")]
+public sealed class ReadEventsList : Service<EventsListIn, EventsPageData>
+{
+    public override ServiceInfo Info => new(Op.Read, "protection.read", Area.Admin) { ForeignText = true };
+
+    protected override async ValueTask<Result<EventsPageData>> Run(Call<EventsListIn> c)
+    {
+        DateTimeOffset? at = null; long? id = null;
+        if (Cursor.TryDecode(c.In.After, 2, out var parts) && DateTimeOffset.TryParse(parts[0], CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var when) && long.TryParse(parts[1], CultureInfo.InvariantCulture, out var number)) { at = when; id = number; }
+        var kind = c.In.Kind is "rate" or "blocked" ? c.In.Kind : "";
+        var rows = await c.Sql.QueryAsync("select id, at, kind, address::text, host from security_events where ($1::timestamptz is null or (at, id) < ($1, $2)) and ($4 = '' or address::text ilike $4 or host ilike $4) and ($5 = '' or ($5 = 'rate' and kind = 'rate_limit') or ($5 = 'blocked' and kind in ('blocked', 'list_block'))) order by at desc, id desc limit $3",
+            r => new EventRow(r.GetInt64(0), r.Time(1), r.GetString(2), r.IsDBNull(3) ? null : ProtectionRows.Host(r.GetString(3)), r.TextOrNull(4), r.IsDBNull(3) ? null : CountryLookup.Of(r.GetString(3))), c.Ct, at, id, ReadEventsPage.PerPage + 1, ProtectionRows.Like(c.In.Q), kind);
+        var more = rows.Count > ReadEventsPage.PerPage;
+        var kept = more ? rows.Take(ReadEventsPage.PerPage).ToList() : rows;
         return new EventsPageData(kept, more ? Cursor.Encode(kept[^1].At.ToString("O", CultureInfo.InvariantCulture), kept[^1].Id.ToString(CultureInfo.InvariantCulture)) : null);
     }
 }
