@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased (1.0.0)
 
+- The routes page: one calm line per route with its target, whether it answers, who reaches it and its requests; on a phone two lines
 - **The routes page is new.** One bar with search, domain, what to show and the switch to the history. Every route shows its target, whether it answers, who reaches it, the requests of the last 24 hours, its statistics, edit and its switch; a wide window also shows errors, certificate and type.
 - You choose who reaches a route another app made; an address that is still open says so
 - **You choose who reaches a route an app made.** Its page now has the two cards "Alle" and "Anmeldung nötig" and "Speichern". "Anmeldung nötig" stays for that address whatever enters it, also after a delete and after going back to an older state; "Alle" counts only for the app you chose it for and for the same target: another target gets what the app asks. Deleting the route yourself removes the choice. Until the proxy runs the sign-in, the page, the list and the message after saving say that the address is still open. The page says where the same service is still open. Opening a route that asked for a sign-in is asked first. The keys "Ausschalten" and "Löschen" show their words on a phone too.
