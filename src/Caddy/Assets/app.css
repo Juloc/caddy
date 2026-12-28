@@ -86,19 +86,25 @@ b-table[data-key^="routes-"] .meter-row .meter { height: 6px; }
 /* ---------- the statistics (/statistics): one row of choices, the chart card, the lists; what base has no option for stands here ---------- */
 .st-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); min-width: 0; }
 .st-bar > .tabbar { min-width: 0; margin: 0; }
-.st-choose { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s4); }
-.st-choose .fb-form { width: 17rem; container-type: normal; }
-.switch.st-sw { justify-content: flex-start; min-height: var(--touch); margin: 0; padding-inline: 0; color: var(--text); text-decoration: none; }
+.st-bar > .tabbar > .tabbar-item { padding-inline: var(--s3); }
+.st-choose { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
+.st-choose .fb-form { width: 13rem; container-type: normal; }
+.st-switches { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s4); }
+.switch.st-sw { justify-content: flex-start; min-height: var(--touch); margin: 0; padding-inline: 0; color: var(--text); text-decoration: none; font-size: var(--text-s); }
+.switch.st-sw .switch-text { font-size: var(--text-s); }
 .st-key, .st-chosen { display: none; }
 .st-tags { display: flex; flex-wrap: wrap; gap: var(--s2); min-width: 0; }
 .st-tags .badge { gap: 6px; white-space: nowrap; }
 #st-chart .ch-head { flex-wrap: wrap; justify-content: flex-start; gap: var(--s2) var(--s4); }
 .st-note { margin-top: calc(var(--s2) * -1); font-size: var(--text-s); }
 .st-lists { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); align-items: start; }
+.st-lists .tab-panel { min-width: 0; grid-template-columns: minmax(0, 1fr); align-content: start; }
 .st-lists .tab-panel > .tabbar { max-width: 100%; }
 .st-lists .st-note { margin-top: 0; }
 .st-lists .row .st-name { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .st-lists .row .st-name .muted { font-weight: 500; }
+.st-lists .st-name wbr { display: none; }
+.st-lists > .tab-panel:first-child > .tabbar, .st-third .tabbar { width: max-content; }
 .st-third { display: none; }
 @media (min-width: 900px) { .st-lists { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (min-width: 1600px) {
@@ -117,4 +123,6 @@ b-table[data-key^="routes-"] .meter-row .meter { height: 6px; }
   .st-tags { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
   .st-tags .badge { gap: 4px; padding-inline: 8px; font-size: 12px; justify-content: center; }
   .st-tags .badge > .icon, .st-tags .st-p95 { display: none; }
+  .st-lists .tabbar > .tabbar-item { padding-inline: var(--s3); }
 }
+#st-filter .field > label:not(.check) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }     /* the list says "Host: …" itself */

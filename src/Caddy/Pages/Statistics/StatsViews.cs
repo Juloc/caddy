@@ -57,8 +57,10 @@ internal sealed class StatsFilters(StatsParams p, IReadOnlyList<string> hosts) :
             new FormSelect("host", "stats.host", FormState.Empty, [.. names], p.Host ?? "") { Dropdown = true, Search = true, Id = id, LabelInside = true }.Write(ref w);
             w.Open(Tag.Div); w.Class("fb-actions"u8); new Button("stats.show", ButtonKind.Tonal) { Size = ButtonSize.FieldHigh }.Write(ref w); w.Close(Tag.Div);
         })) { Get = true, Layout = layout }.Write(ref h);
+        h.Open(Tag.Div); h.Class("st-switches"u8);          // the two stay together when the row wraps
         Switch(ref h, p.Href(showOwn: !p.ShowOwn), "stats.hide_own", !p.ShowOwn, sheet);
         Switch(ref h, p.Href(hideBlocked: !p.HideBlocked), "stats.hide_blocked", p.HideBlocked, sheet);
+        h.Close(Tag.Div);
     }
 
     private static void Hidden(ref Html h, string name, string value) { h.Open(Tag.Input); h.Set(Attr.Type, "hidden"); h.Set(Attr.NameOf, name); h.Set(Attr.Value, value); }

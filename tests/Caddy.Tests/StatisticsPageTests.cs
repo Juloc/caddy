@@ -48,7 +48,8 @@ public class StatsArithmeticTests
         Assert.Equal("/statistics?span=30d&host=a.example.com&own=1&hideblocked=1", p.Href());
         Assert.Equal("/statistics?span=30d&host=a.example.com&own=1", p.Href(hideBlocked: false));
         Assert.Equal("/statistics?hideblocked=1", StatsParams.From(null, null, null, "1").Href());
-        Assert.Equal("host=a.example.com&own=1&hideblocked=1", p.Keep());                       // what the span chooser keeps
+        Assert.Equal("/statistics?span=30d&host=a.example.com&own=1&hideblocked=1&list=slowest", p.Href(list: "slowest"));
+        Assert.Equal("paths", StatsParams.From(null, null, null, null, "bogus").List);
     }
 
     [Fact]
@@ -99,6 +100,10 @@ public class StatisticsPageTests
     private static AccessEvent Ev(string host, string path, int status, DateTimeOffset at, string client = "198.51.100.7", int ms = 12, long bytes = 1000) =>
         new(at, client, host, "GET", path, path, status, bytes, ms, "Mozilla/5.0", "text/html");
 
+    /// <summary>One column of the lists, found by the tab it opens with: "Hosts", or "Pages" for the one with the tabs.</summary>
+    private static string Column(string html, string first) =>
+        html.Split("<section class=\"tab-panel").Skip(1).First(c => Regex.IsMatch(c[..c.IndexOf("</nav>", StringComparison.Ordinal)], "<span>" + first + "</span>"));
+
     private static async Task<AppKit> StartAsync() => (await ProxyKit.StartAsync()).Kit;
 
     private static Task WriteAsync(AppKit kit, params AccessEvent[] events) => kit.App.Services.GetRequiredService<StatsStore>().WriteAsync(events, Cp, level1: true, default);
@@ -133,19 +138,19 @@ public class StatisticsPageTests
         await WriteAsync(kit, Ev("a.example.com", "/x", 200, now.AddMinutes(-5)), Ev("b.example.com", "/y", 200, now.AddMinutes(-4)));
         var (_, html) = await kit.VisitAsync("/statistics", admin);
         PageKit.Dump("statistics", html);
-        // the chips of the period are links; the first is the one that is on
-        Assert.Contains("href=\"/statistics?span=7d\"", html); Assert.Matches("aria-current=\"true\"[^>]*>.{0,40}24 h", Regex.Replace(html, @"\s+", " "));
+        // the period is a row of tabs, links; the first is the one that is on
+        Assert.Contains("href=\"/statistics?span=7d\"", html); Assert.Matches("aria-current=\"page\"[^>]*><span>24 h", Regex.Replace(html, @"\s+", " "));
         // the host is a form that only asks, with the hosts of the file; the period and the owner's choice travel with it
-        Assert.Contains("<form class=\"cluster\" method=\"get\" action=\"/statistics\"", html);
+        Assert.Contains("<form class=\"fb-form\" method=\"get\" action=\"/statistics\"", html);
         Assert.Contains("<option value=\"a.example.com\">a.example.com</option>", html); Assert.Contains("<option value=\"b.example.com\">b.example.com</option>", html);
         // what is read from the file is a part in a box of its height, with the same state of the address; the live log follows the stream that hides the owner's own requests
-        Assert.Contains("<h2 class=\"ct\">Hosts</h2>", html);                                               // the view of the file is in the page
+        Assert.Contains("a.example.com", Column(html, "Hosts"));                                               // the view of the file is in the page
         Assert.DoesNotContain("data-stream=\"/api/live/log\"", html);                                            // the live requests are on "Protokoll" only (C6)
         Assert.Contains("href=\"/statistics/log?cat=requests\"", html);                                          // and the head leads there
     }
 
     [Fact]
-    public async Task The_address_carries_the_period_the_host_and_the_owners_own_requests_into_the_part_the_chips_and_the_stream()
+    public async Task The_address_carries_the_period_the_host_and_the_owners_own_requests_into_the_view_and_the_switches()
     {
         await using var kit = await StartAsync();
         var admin = await kit.AdminAsync();
@@ -154,8 +159,8 @@ public class StatisticsPageTests
         await WriteAsync(kit, Ev("a.example.com", "/only-a", 200, now.AddMinutes(-5)), Ev("b.example.com", "/only-b", 200, now.AddMinutes(-4)));
         var (_, html) = await kit.VisitAsync("/statistics?span=7d&host=a.example.com&own=1", admin);
         Assert.Contains("/only-a", html); Assert.DoesNotContain("/only-b", html);                               // the view in the page is the one of the host
-        Assert.Contains("href=\"/statistics?span=7d&amp;host=a.example.com\"", html);                          // the chip "hide my requests" leads back to hiding them
-        Assert.Contains("href=\"/statistics?span=7d&amp;own=1\"", html);                                       // and the way out of the host
+        Assert.Contains("href=\"/statistics?span=7d&amp;host=a.example.com\"", html);                          // the switch "hide my requests" leads back to hiding them
+        Assert.Contains("href=\"/statistics?span=7d&amp;own=1\"", html);                                       // and the way out of the host (the chip behind the filter key)
         Assert.Contains("<option value=\"a.example.com\" selected>", html);                                      // a host without a row is the one that was asked for all the same
         // an address that is not valid is the default, never an error page
         var (response, bad) = await kit.VisitAsync("/statistics?span=bogus&host=%3Cscript%3E&own=yes", admin);
@@ -169,11 +174,11 @@ public class StatisticsPageTests
         await using var kit = await StartAsync();
         var admin = await kit.AdminAsync();
         var (_, html) = await kit.VisitAsync("/statistics?span=7d&own=1", admin);
-        Assert.Contains("Hide blocked requests", html);
-        Assert.Contains("href=\"/statistics?span=7d&amp;own=1&amp;hideblocked=1\"", html);                       // the chip that switches it on
+        Assert.Contains("Hide blocked", html);
+        Assert.Contains("href=\"/statistics?span=7d&amp;own=1&amp;hideblocked=1\"", html);                       // the switch that switches it on
         Assert.DoesNotContain("name=\"hideblocked\"", html);
         var (_, hidden) = await kit.VisitAsync("/statistics?span=7d&own=1&hideblocked=1", admin);
-                Assert.Contains("href=\"/statistics?span=7d&amp;own=1\"", hidden);                                          // the chip that switches it off again
+        Assert.Contains("href=\"/statistics?span=7d&amp;own=1\"", hidden);                                          // the switch that switches it off again
         Assert.Contains("name=\"hideblocked\" value=\"1\"", hidden);                                               // the host form keeps it
         var (_, empty) = await kit.VisitAsync("/statistics?own=1&hideblocked=1", admin);
         Assert.Contains("Nothing has been counted without the blocked requests.", empty);                           // the view in the page was asked with it
@@ -215,21 +220,23 @@ public class StatisticsPageTests
         await WriteAsync(kit, [.. events]);
         var (_, html) = await kit.PartAsync("/statistics/view", admin);
         PageKit.Dump("statistics-lists", html);
-        var hostsList = Regex.Match(html, "<h2 class=\"ct\">Hosts</h2>(.*?)</section>", RegexOptions.Singleline).Groups[1].Value;
+        var hostsList = Column(html, "Hosts");
         Assert.Equal(StatsViewBody.HostRows, Regex.Matches(hostsList, "<(?:a|div) class=\"row wrap").Count);                // capped
-        Assert.True(hostsList.IndexOf("h19.example.com", StringComparison.Ordinal) < hostsList.IndexOf("h18.example.com", StringComparison.Ordinal));   // the busiest first
-        Assert.DoesNotContain("h00.example.com", hostsList);                                                      // the quietest is not in the first fifteen
-        Assert.Contains("href=\"/statistics?host=h19.example.com\"", hostsList);                                   // a click on a host filters the page to it
-        var pathsList = Regex.Match(html, "<h2 class=\"ct\">Busiest paths</h2>(.*?)</section>", RegexOptions.Singleline).Groups[1].Value;
+        Assert.True(hostsList.IndexOf("title=\"h19.example.com", StringComparison.Ordinal) < hostsList.IndexOf("title=\"h18.example.com", StringComparison.Ordinal));   // the busiest first
+        Assert.DoesNotContain("h00.example.com", hostsList);                                                      // the quietest is not among the first ten
+        Assert.Contains("href=\"/statistics?host=h19.example.com\"", hostsList);                                   // a press on a host chooses it
+        Assert.Contains("More hosts: 10.", PageKit.Plain(hostsList));                                               // and the list says that there are more
+        var pathsList = Column(html, "Pages");
         Assert.Equal(10, Regex.Matches(pathsList, "<(?:a|div) class=\"row wrap").Count);                                      // ten paths of the fourteen
-        Assert.Contains("<span class=\"mono\"><a href=\"/statistics?host=", pathsList);                                 // with the host in front of the path
-        var clientsList = Regex.Match(html, "<h2 class=\"ct\">Loudest clients</h2>(.*?)</section>", RegexOptions.Singleline).Groups[1].Value;
+        Assert.Matches("title=\"/p/\\d+ h\\d\\d\\.example\\.com\"", pathsList);                                        // the path first, its host behind it
+        var (_, visitors) = await kit.PartAsync("/statistics/view?list=clients", admin);
+        var clientsList = Column(visitors, "Pages");
         Assert.Equal(10, Regex.Matches(clientsList, "<(?:a|div) class=\"row wrap").Count);
         Assert.Contains("href=\"/statistics/block?address=198.51.100.20\"", clientsList);                           // the loudest client: h19 has twenty requests
         Assert.True(clientsList.IndexOf("198.51.100.20", StringComparison.Ordinal) < clientsList.IndexOf("198.51.100.19", StringComparison.Ordinal));
         // the host that is the filter is marked, and its row leads back out of the filter
         var (_, one) = await kit.PartAsync("/statistics/view?host=h19.example.com", admin);
-        Assert.Contains("href=\"/statistics\"", Regex.Match(one, "<h2 class=\"ct\">Hosts</h2>(.*?)</section>", RegexOptions.Singleline).Groups[1].Value);
+        Assert.Contains("href=\"/statistics\"", Column(one, "Hosts"));
         Assert.Equal(20, long.Parse(Regex.Match(PageKit.Plain(one), @"([\d.,]+)\s+(?:[a-z]+\s+){0,2}Requests").Groups[1].Value.Replace(".", "").Replace(",", "")));   // the numbers are those of the one host
     }
 
