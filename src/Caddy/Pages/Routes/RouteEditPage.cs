@@ -16,6 +16,7 @@ public sealed class RouteEditPage(ReadRouteForm read, ReadRouteFacts factsRead, 
     private IReadOnlyList<RouteDomainChoice> _domains = [];
     private RouteNode? _facts;
     private IReadOnlyList<RouteTwin> _twins = [];
+    private bool _stillOpen, _canApply;
 
     public override async ValueTask Load(PageContext c)
     {
@@ -24,13 +25,15 @@ public sealed class RouteEditPage(ReadRouteForm read, ReadRouteFacts factsRead, 
         _route = result.Value.Route!;
         _domains = result.Value.Domains;
         _twins = result.Value.OpenTwins ?? [];
+        _stillOpen = result.Value.StillOpen;
+        _canApply = c.Allows("proxy.apply");
         var facts = await c.Run(factsRead, new ById(_route.Route.Id));
         if (facts.Ok) _facts = RouteFactsView.NodeOf(facts.Value);
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        var (error, result) = await RouteForm.SaveAndApplyAsync(c, form, c.RouteGuid("id") ?? Guid.Empty, check, create, update, plan, start);
+        var (error, result) = await RouteForm.SaveAndApplyAsync(c, form, c.RouteGuid("id") ?? Guid.Empty, check, create, update, plan, start, read);
         if (error is not null) return error.Code == "route.made_by_app" ? PageResult.Fail(error) : FormFail.Of(error);   // an app's route shows no form: nothing to show again
         return result!;
     }
@@ -44,21 +47,27 @@ public sealed class RouteEditPage(ReadRouteForm read, ReadRouteFacts factsRead, 
         var remove = new Button("common.delete", ButtonKind.QuietDanger) { FormId = "delete-form", IconName = Ic.Trash };
         IComponent[] start = [onOff, remove];
         var facts = _facts is null ? null : new IComponent[] { new Card("rt.facts", RouteFactsView.Of(_facts)) };
+        // chosen but not yet running: said above the choice, with the way to apply
+        IComponent[] open = _stillOpen ? [StillOpen(_canApply)] : [];
         var delete = new Form($"/routes/{r.Id}/delete", new HiddenField("next", "/routes")) { Id = "delete-form", Layout = "" };
         if (r.MadeBy is not null)
         {
             // who reaches it is the one thing the administrator chooses here; the rest belongs to the app
             var access = new Form($"/routes/{r.Id}/access", RouteForm.Access(FormState.Empty, r.Protected ? "login" : "open")) { Id = "access-form" };
-            page.AddDialog(new DialogCard("route.edit", "/routes", [new AppRouteView(_route, _domains, _twins, facts ?? [], [onOff, remove], access), toggle, delete], [],
+            page.AddDialog(new DialogCard("route.edit", "/routes", [new AppRouteView(_route, _domains, _twins, open, facts ?? [], [onOff, remove], access), toggle, delete], [],
                 [new LinkButton("/routes", "common.close", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { FormId = "access-form", IconName = Ic.Check }]));
             return;
         }
-        var dialog = RouteForm.Dialog("route.edit", $"/routes/{r.Id}", "/routes", Form, RouteDraft.Of(r), _domains, start, facts ?? [], toggle, delete);
+        var dialog = RouteForm.Dialog("route.edit", $"/routes/{r.Id}", "/routes", Form, RouteDraft.Of(r), _domains, start, [.. open, .. facts ?? []], toggle, delete);
         page.AddDialog(dialog);
     }
 
+    private static IComponent StillOpen(bool canApply) => Notice.Warn(canApply
+        ? new El(Tag.Div, new El(Tag.Div, new T("rt.still_open")).Class("grow"), new LinkButton("/apply", "apply.review", ButtonKind.Primary)).Class("line")
+        : new T("rt.still_open"));
+
     /// <summary>What an app's route is, in words: where it answers, what it does, who may reach it, who made it.</summary>
-    private sealed class AppRouteView(RouteWithApp route, IReadOnlyList<RouteDomainChoice> domains, IReadOnlyList<RouteTwin> twins, IComponent[] top, IComponent[] keys, IComponent choice) : IComponent
+    private sealed class AppRouteView(RouteWithApp route, IReadOnlyList<RouteDomainChoice> domains, IReadOnlyList<RouteTwin> twins, IComponent[] warnings, IComponent[] top, IComponent[] keys, IComponent choice) : IComponent
     {
         public void Write(ref Html h)
         {
@@ -67,6 +76,7 @@ public sealed class RouteEditPage(ReadRouteForm read, ReadRouteFacts factsRead, 
             var host = r.Label.Length == 0 ? domain : r.Label + "." + domain;
             var node = new RouteNode(r.PathPrefix == "/" ? "host" : "path", new RouteDomain(r.DomainId, domain, true, 0), r.Label, r, null, false, null);
             h.Open(Tag.Div); h.Class("stack"u8);
+            foreach (var warning in warnings) warning.Write(ref h);
             if (twins.Count > 0) new Notice("warn", new Markup((ref Html w) =>
             {
                 w.T("rt.app.open_too");

@@ -25,7 +25,7 @@ public sealed class RouteNewPage(ReadRouteForm read, CheckCustomRoute check, Cre
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        var (error, result) = await RouteForm.SaveAndApplyAsync(c, form, null, check, create, update, plan, start);
+        var (error, result) = await RouteForm.SaveAndApplyAsync(c, form, null, check, create, update, plan, start, read);
         return error is not null ? FormFail.Of(error) : result!;
     }
 

@@ -39,6 +39,7 @@ internal static class RouteRows
         with cnt as (select domain_id, count(*)::int as n from routes group by domain_id),
              live as materialized (select e.elem ->> 'id' as id, e.elem from proxy_state ps join revisions rv on rv.id = ps.live_revision_id and rv.kind <> 'adopt',
                                    jsonb_array_elements(rv.data -> 'routes') as e(elem) where ps.id = 1),
+             open_live as materialized ({RoutePending.OpenLiveSql}),
              k as (
                -- the page first, by the keys alone: what the rows need besides is looked up for these rows only
                select r.id as rid, d.id as did, d.name as d_name,
@@ -54,7 +55,8 @@ internal static class RouteRows
         select {Cols}, d.id as d_id, d.name as d_name, d.enabled as d_on, coalesce(cnt.n, 0) as d_n, g.label as made_label,
                (r.id is not null and not r.removal_asked and (r.made_by is null or coalesce(g.enabled, false))) as eligible,
                {CertDaysSql} as cert_days,
-               w.lk, w.s_label, w.pk, w.s_path, w.s_id, live.elem::text as live_json
+               w.lk, w.s_label, w.pk, w.s_path, w.s_id, live.elem::text as live_json,
+               {RoutePending.StillOpenSql("open_live")} as still_open
         from (select * from k
               where $4::text is null or (d_name, lk, s_label, pk, s_path, s_id) > ($4, $5::int, $6, $7::int, $8, $9)
               order by d_name, lk, s_label, pk, s_path, s_id
@@ -69,7 +71,7 @@ internal static class RouteRows
 
     // the ordinals of what follows the columns of the route
     private const int N = ProxyStore.RouteColumnCount;
-    public const int DId = N, DName = N + 1, DOn = N + 2, DCount = N + 3, MadeLabel = N + 4, EligibleCol = N + 5, CertDays = N + 6, Lk = N + 7, SLabel = N + 8, Pk = N + 9, SPath = N + 10, SId = N + 11, LiveJson = N + 12;
+    public const int DId = N, DName = N + 1, DOn = N + 2, DCount = N + 3, MadeLabel = N + 4, EligibleCol = N + 5, CertDays = N + 6, Lk = N + 7, SLabel = N + 8, Pk = N + 9, SPath = N + 10, SId = N + 11, LiveJson = N + 12, StillOpen = N + 13;
 
     public const string Meta = "select (select count(*) from routes where made_by is not null)::int, exists (select 1 from routes), exists (select 1 from domains), (select value::text from instance_settings where key = 'cert.warnDays'), (select count(*) from routes where home_only)::int";
 
@@ -79,14 +81,14 @@ internal static class RouteRows
     public const string LiveRoutes = "select e.elem::text from proxy_state ps join revisions rv on rv.id = ps.live_revision_id and rv.kind <> 'adopt', jsonb_array_elements(rv.data -> 'routes') as e(elem) where ps.id = 1";
 
     /// <summary>What one row of the window holds, read while the reader is on it.</summary>
-    public sealed record Row(RouteData? Route, RouteDomain Domain, string? MadeLabel, bool Eligible, int? CertDays, string[] Cursor, string? LiveJson);
+    public sealed record Row(RouteData? Route, RouteDomain Domain, string? MadeLabel, bool Eligible, int? CertDays, string[] Cursor, string? LiveJson, bool StillOpen = false);
 
     public static Row ReadRow(Npgsql.NpgsqlDataReader r)
     {
         var route = r.IsDBNull(0) ? null : ProxyStore.ReadRoute(r);
         var inv = System.Globalization.CultureInfo.InvariantCulture;
         return new Row(route, new RouteDomain(r.GetGuid(DId), r.GetString(DName), r.GetBoolean(DOn), r.GetInt32(DCount)), r.TextOrNull(MadeLabel), route is not null && r.GetBoolean(EligibleCol),
-            r.IsDBNull(CertDays) ? null : r.GetInt32(CertDays), [r.GetString(DName), r.GetInt32(Lk).ToString(inv), r.GetString(SLabel), r.GetInt32(Pk).ToString(inv), r.GetString(SPath), r.GetString(SId)], r.TextOrNull(LiveJson));
+            r.IsDBNull(CertDays) ? null : r.GetInt32(CertDays), [r.GetString(DName), r.GetInt32(Lk).ToString(inv), r.GetString(SLabel), r.GetInt32(Pk).ToString(inv), r.GetString(SPath), r.GetString(SId)], r.TextOrNull(LiveJson), r.GetBoolean(StillOpen));
     }
 }
 
@@ -133,7 +135,7 @@ public sealed class ReadRoutes(TargetView targets) : Service<RouteListQuery, Rou
         var m = meta.Items[0];
         static string Host(RouteRows.Row x) => x.Route!.Label.Length == 0 ? x.Domain.Name : x.Route.Label + "." + x.Domain.Name;
         var warn = int.TryParse(m.Warn, out var days) ? days : ProxySettingRules.DefaultWarnDays;
-        return new RouteList([.. kept.Select(x => new RouteListRow(x.Domain, x.Route, x.MadeLabel, Waits(x), x.CertDays, x.Route is { } rt ? targets.Of(rt, Host(x), x.Domain.Enabled) : null))], next, m.FromApps, m.AnyRoute, m.AnyDomain, warn, m.Home, down.Count);
+        return new RouteList([.. kept.Select(x => new RouteListRow(x.Domain, x.Route, x.MadeLabel, Waits(x), x.CertDays, x.Route is { } rt ? targets.Of(rt, Host(x), x.Domain.Enabled) : null, x.StillOpen))], next, m.FromApps, m.AnyRoute, m.AnyDomain, warn, m.Home, down.Count);
     }
 }
 
@@ -197,9 +199,11 @@ public sealed class ReadRouteForm : Service<RouteFormQuery, RouteForm>
             from routes me join routes o on o.id <> me.id and o.upstream_port = me.upstream_port and lower(o.upstream_host) = lower(me.upstream_host) join domains d on d.id = o.domain_id
             where me.id = $1 and me.made_by is not null and o.enabled and d.enabled and not o.protected and o.access_group_id is null order by 2 limit 20
             """, r => new RouteTwin(r.GetGuid(0), r.GetString(1)), c.In.Id);
+        var open = c.In.Id is null ? null : batch.Add(
+            $"select {RoutePending.StillOpenSql($"({RoutePending.OpenLiveSql})")} from routes r join domains d on d.id = r.domain_id where r.id = $1", r => r.GetBoolean(0), c.In.Id);
         await batch.RunAsync(c.Ct);
         if (c.In.Id is not null && route.Items.Count == 0) return Error.NotFound();
-        return new RouteForm(route.Items.Count == 1 ? route.Items[0] : null, domains.Items, twins?.Items);
+        return new RouteForm(route.Items.Count == 1 ? route.Items[0] : null, domains.Items, twins?.Items, open?.Items is [true]);
     }
 }
 

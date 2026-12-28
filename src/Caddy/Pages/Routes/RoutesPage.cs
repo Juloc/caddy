@@ -7,8 +7,9 @@ using RouteData = Caddy.Proxy.RouteData;
 namespace Caddy.Pages;
 
 /// <summary>One line of the tree of a domain: a host (with its own route), a path under a host, a host that has paths but no route of its own (<c>Pseudo</c>) or a domain that has no route at all (<c>Empty</c>).</summary>
-internal sealed class RouteNode(string kind, RouteDomain domain, string label, RouteData? route, string? madeBy, bool pending, int? certDays, TargetStatus? target = null, IReadOnlyList<Caddy.Statistics.LiveLine>? recent = null)
+internal sealed class RouteNode(string kind, RouteDomain domain, string label, RouteData? route, string? madeBy, bool pending, int? certDays, TargetStatus? target = null, IReadOnlyList<Caddy.Statistics.LiveLine>? recent = null, bool stillOpen = false)
 {
+    public bool StillOpen { get; } = stillOpen;
     public TargetStatus? Target { get; } = target;
     public IReadOnlyList<Caddy.Statistics.LiveLine> Recent { get; } = recent ?? [];
     public string Kind { get; } = kind;
@@ -103,7 +104,7 @@ public sealed class RoutesPage(ReadRoutes read) : Page
         {
             if (row.Route is not { } r) continue;
             var host = r.PathPrefix == "/";
-            var node = new RouteNode(host ? "host" : "path", domain, r.Label, r, row.MadeByLabel, row.Pending, RoutePending.MarkedDays(row.CertDays, warnDays), row.Target);   // a certificate is marked from the days the settings say
+            var node = new RouteNode(host ? "host" : "path", domain, r.Label, r, row.MadeByLabel, row.Pending, RoutePending.MarkedDays(row.CertDays, warnDays), row.Target, stillOpen: row.StillOpen);   // a certificate is marked from the days the settings say
             RouteNode? above = null;
             if (host)
             {
@@ -146,14 +147,14 @@ public sealed class RoutesPage(ReadRoutes read) : Page
     internal static void Notes(ref Html h, RouteNode n)
     {
         var r = n.Route!;
-        var waits = n.Pending && r.Enabled;
+        var waits = n.StillOpen || n.Pending && r.Enabled;
         var runsOut = n.Kind == "host" && n.CertDays is not null;
         if (!waits && !r.Protected && !r.HomeOnly && n.MadeBy is null && !runsOut) return;
         h.Open(Tag.Div);
         new Muted(new Piece((ref Html w) =>
         {
             var any = false;
-            if (waits) { Dot(ref w, ref any); w.T("rt.state.wait"); }
+            if (waits) { Dot(ref w, ref any); w.T(n.StillOpen ? "rt.state.still_open" : "rt.state.wait"); }
             if (r.Protected || r.HomeOnly) { Dot(ref w, ref any); w.T(r.Protected ? "rt.protect.login" : "rt.protect.home"); }
             if (runsOut) { Dot(ref w, ref any); w.T("rt.note.cert"); w.Text(" "); Cert(ref w, n.CertDays!.Value); }
             if (n.MadeBy is { } app) { Dot(ref w, ref any); w.T("rt.note.app", "app", app); }

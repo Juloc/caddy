@@ -567,6 +567,74 @@ public class AppRouteAccessTests
         Assert.True(await w.ProtectedAsync());
     }
 
+    // 8: until the proxy runs the sign-in, the pages say that the address is still open
+
+    private const string StillOpen = "This address is still open";
+
+    private static async Task<(string Page, string List)> LookAsync(World w)
+    {
+        var page = PageKit.Plain((await w.Kit.VisitAsync($"/routes/{await w.IdAsync()}", w.Admin)).Html);
+        return (page, PageKit.Plain((await w.Kit.VisitAsync("/routes", w.Admin)).Html));
+    }
+
+    private static string Cookies(HttpResponseMessage response) => response.Headers.TryGetValues("Set-Cookie", out var all) ? string.Join('\n', all) : "";
+
+    [Fact]
+    public async Task A_sign_in_that_waits_behind_many_changes_is_shown_as_still_open()
+    {
+        await using var w = await StartAsync();
+        await w.FirstApplyAsync();
+        await w.PutAsync(false);
+        await w.RoundAsync();
+        foreach (var label in new[] { "a", "b", "c" }) await w.Kit.RouteAsync(w.Domain, label);
+        var saved = await w.ChooseAsync("login");
+        Assert.Equal("/apply", PageKit.Location(saved));
+        Assert.Contains("route.still_open", Cookies(saved));
+        var id = await w.IdAsync();
+        var html = (await w.Kit.VisitAsync($"/routes/{id}", w.Admin)).Html;
+        Assert.Contains(StillOpen, PageKit.Plain(html));
+        Assert.Contains("href=\"/apply\"", html);
+        Assert.True(html.IndexOf(StillOpen, StringComparison.Ordinal) < html.IndexOf("name=\"access\"", StringComparison.Ordinal));
+        Assert.Contains("still open", (await LookAsync(w)).List);
+    }
+
+    [Theory]
+    [InlineData("refused")]
+    [InlineData("removing")]
+    public async Task A_sign_in_that_the_proxy_does_not_run_yet_is_shown_as_still_open_and_the_hint_goes_with_the_apply(string why)
+    {
+        await using var w = await StartAsync();
+        await w.FirstApplyAsync();
+        await w.PutAsync(false);
+        await w.RoundAsync();
+        Assert.DoesNotContain("still open", (await LookAsync(w)).List);
+        // a delete the app asked for that is still waiting, with a proxy that cannot take it either
+        if (why == "removing") await w.Kit.Data.ExecAsync("update routes set removal_asked = true", default);
+        w.Proxy.Fake.Reachable = false;
+        var saved = await w.ChooseAsync("login");
+        if (why == "refused") Assert.Contains("route.still_open", Cookies(saved));
+        var (page, list) = await LookAsync(w);
+        Assert.Contains(StillOpen, page);
+        Assert.Contains("still open", list);
+        if (why == "removing") return;
+        w.Proxy.Fake.Reachable = true;
+        var runner = w.Kit.App.Services.GetRequiredService<ApplyRunner>();
+        Assert.True((await runner.StartAsync(null, "test", new StartApplyIn(null), default)).Ok);
+        (page, list) = await LookAsync(w);
+        Assert.DoesNotContain(StillOpen, page);
+        Assert.DoesNotContain("still open", list);
+    }
+
+    [Fact]
+    public async Task An_address_the_proxy_never_served_is_not_called_open()
+    {
+        await using var w = await StartAsync();
+        await w.PutAsync(true);
+        var (page, list) = await LookAsync(w);
+        Assert.DoesNotContain(StillOpen, page);
+        Assert.DoesNotContain("still open", list);
+    }
+
     // 9: a domain deleted and made again under its name has other numbers: the choice still closes the address
 
     [Theory]
