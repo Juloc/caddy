@@ -109,7 +109,7 @@ internal static class ProtectionWords
 {
     public static string Number(int n) => n.ToString(CultureInfo.InvariantCulture);
 
-    /// <summary>An address, monospace, with the flag and the code of its country when the data knows one (the name is its title).</summary>
+    /// <summary>An address, monospace, with the flag of its country when the data knows one (the name is its title).</summary>
     public static void Address(ref Html h, string? address, string? country)
     {
         h.Open(Tag.Span); h.Class("cluster"u8);
@@ -120,10 +120,10 @@ internal static class ProtectionWords
 
     public static void Country(ref Html h, string code)
     {
-        h.Open(Tag.Span);
+        h.Open(Tag.Span); h.Class("pr-flag"u8);
         var key = "country." + code.ToLowerInvariant();
         if (h.Texts.Has(key)) h.AttrT(Attr.Title, key);
-        Badge.OfText(code).Write(ref h);
+        new Flag(code) { Width = 20, Label = CountryName(h.Texts, code) }.Write(ref h);
         h.Close(Tag.Span);
     }
 

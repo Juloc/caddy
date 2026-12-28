@@ -195,21 +195,21 @@ internal sealed class StatsViewBody(StatsView v, ReaderLine? reader, StatsParams
         var canRefused = refused is not null;
         var side = p.List == "refused" && !canRefused ? "paths" : p.List;
         var third = side != "clients" && !Nothing;          // the visitors beside the two, on a very wide window only (app.css)
-        h.Open(Tag.Div); h.Class("st-lists"u8); if (third) h.Class("st-three"u8);
-        Column(ref h, null, [new NavLink(p.Href(), "stats.hosts", true)], "hosts");
-        var tabs = StatsParams.Lists.Where(l => l != "refused" || canRefused).Select(l => new NavLink(p.Href(list: l), "stats.side." + l, l == side)).ToArray();
-        Column(ref h, "stats-side", tabs, side);
+        h.Open(Tag.Div); h.Set(Attr.Id, "lists"); h.Class("st-lists"u8); if (third) h.Class("st-three"u8);
+        Column(ref h, [new NavLink(p.Href(), "stats.hosts", true)], "hosts");
+        var tabs = StatsParams.Lists.Where(l => l != "refused" || canRefused).Select(l => new NavLink(p.Href(list: l) + "#lists", "stats.side." + l, l == side)).ToArray();     // a plain link that comes back to these lists
+        Column(ref h, tabs, side);
         if (third)
         {
             h.Open(Tag.Div); h.Class("st-third"u8);
-            Column(ref h, null, [new NavLink(p.Href(), "stats.side.clients", true)], "clients");
+            Column(ref h, [new NavLink(p.Href(), "stats.side.clients", true)], "clients");
             h.Close(Tag.Div);
         }
         h.Close(Tag.Div);
     }
 
-    private void Column(ref Html h, string? name, NavLink[] tabs, string kind) =>
-        new TabPanel(new Tabs("stats.lists", tabs), new Markup((ref Html w) => ListOf(ref w, kind))) { Name = name, Tray = false }.Write(ref h);
+    private void Column(ref Html h, NavLink[] tabs, string kind) =>
+        new TabPanel(new Tabs("stats.lists", tabs), new Markup((ref Html w) => ListOf(ref w, kind))) { Tray = false }.Write(ref h);
 
     private void ListOf(ref Html h, string kind)
     {
