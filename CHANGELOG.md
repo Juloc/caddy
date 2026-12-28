@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased (1.0.0)
 
+- Domains and apps as cards that open, the log as high as the window, countries in blue in the chart of the protection
 - The protection pages: the chart of refused requests with its numbers on every tab, countries as a tab of their own, blocks and events as calm tables
 - The protection pages are new: on every tab one card with the refused requests as a chart and its numbers, the span beside the heading, and tabs for blocks, events, rules, countries and exceptions. Blocks and events are one line each with a search; countries are a tab of their own with a switch for every country and continent. Nothing about what is blocked or saved has changed.
 - The statistics page is new: one row of choices (period, host, two switches), one card with the chart and its numbers, then the hosts beside pages, slowest requests, visitors and refused; on a phone the choices are behind the filter key
