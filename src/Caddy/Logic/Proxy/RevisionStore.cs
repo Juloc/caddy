@@ -138,6 +138,11 @@ public sealed class RevisionStore(NpgsqlDataSource db) : IRevisionStore
                 where r.made_by is not null and not r.removal_asked
                 on conflict (grant_id, host) do update set reason = excluded.reason, at = excluded.at
                 """, ct);
+            // the access an administrator chose for an app's route stays his, where the older data has the same one
+            var chosen = new List<(Guid Id, bool Protected)>();
+            await using (var cmd = conn.Cmd(tx, "select id, protected from routes where access_by_owner"))
+            await using (var r = await cmd.ExecuteReaderAsync(ct))
+                while (await r.ReadAsync(ct)) chosen.Add((r.GetGuid(0), r.GetBoolean(1)));
             await conn.ExecAsync(tx, "delete from routes", ct);
             // a domain an app's grant uses stays (the grant holds it: restrict); the others are replaced by the revision's
             await conn.ExecAsync(tx, "delete from domains where id <> all($1) and id not in (select domain_id from app_grant_domains)", ct, (object)data.Domains.Select(x => x.Id).ToArray());
@@ -156,6 +161,8 @@ public sealed class RevisionStore(NpgsqlDataSource db) : IRevisionStore
                     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::text::jsonb, $18, $19, $20, $21, $22, (select id from app_grants where id = $23), $24, $25, $26)
                     """, ct, r.Id, r.DomainId, r.Label, r.PathPrefix, r.Kind, r.Position, r.Enabled, r.CertSource, r.UpstreamHost, r.UpstreamPort, r.UpstreamTls,
                     r.UpstreamTlsSkipVerify, r.PreserveHost, r.RedirectTarget, r.RedirectPermanent, r.CustomText, r.CustomAdapted?.ToJsonString(), r.AnswerStatus, r.AnswerBody, r.Note, r.Protected, r.AccessGroupId, r.MadeBy, r.HomeOnly, r.AbroadPath, r.World);
+            foreach (var (id, kept) in chosen)
+                await conn.ExecAsync(tx, "update routes set access_by_owner = true where id = $1 and protected = $2 and made_by is not null", ct, id, kept);
         }, ct);
         }
         // a domain a grant holds has the name of another one in the revision, or a route clashes: the restore stops with nothing changed (one transaction), and says so

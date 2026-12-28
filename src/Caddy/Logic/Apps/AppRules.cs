@@ -6,7 +6,7 @@ namespace Caddy.Apps;
 public sealed record GrantRule(Guid Id, bool Enabled, string Mode, IReadOnlyList<Guid> DomainIds, IReadOnlyList<string> Patterns, bool AnyName, int MaxRoutes, int NewNamesPerDay, string Kind = GrantKinds.App);
 
 /// <summary>A host of a route that exists (live, asked or switched off) and who made it: null = the owner, by hand. A wildcard route is written "*.example.com".</summary>
-public sealed record WorldRoute(string Host, Guid? MadeBy, string? Upstream = null, bool Gated = false);
+public sealed record WorldRoute(string Host, Guid? MadeBy, string? Upstream = null, bool Gated = false, bool Chosen = false);
 
 /// <summary>A route with a sign-in or an access group (in the tables or in what runs): its host, who made it (null = the owner) and where it leads ("host:port").</summary>
 public sealed record GatedRoute(string Host, Guid? MadeBy, string Upstream);
@@ -93,10 +93,12 @@ public static class AppRules
     /// <summary>
     /// The <c>why</c> of a <c>gated_target</c>, or null when the target is fine. <paramref name="target"/> is "host:port" (host without case). A route that leads where a gated route (sign-in or access group, live or saved) of another holder leads is refused;
     /// when the grant holds that gated route itself, the new route has to ask for the sign-in as well. A route the grant holds on this very host that already leads there with the same protection is no change.
+    /// Where the administrator chose the access of the grant's route on this host (<see cref="WorldRoute.Chosen"/>), the route keeps it whatever is asked, so it is what is judged here.
     /// </summary>
     public static string? GatedWhy(GrantRule grant, string host, bool wantProtected, AppWorld world, string? target)
     {
         if (target is null || world.Gated is not { Count: > 0 } gated) return null;
+        if (world.Routes.FirstOrDefault(r => r.Host == host && r.MadeBy == grant.Id && r.Chosen) is { } chosen) wantProtected = chosen.Gated;
         if (world.Routes.Any(r => r.Host == host && r.MadeBy == grant.Id && r.Gated == wantProtected && string.Equals(r.Upstream, target, StringComparison.OrdinalIgnoreCase))) return null;
         var same = gated.Where(g => string.Equals(g.Upstream, target, StringComparison.OrdinalIgnoreCase)).ToList();
         if (same.Any(g => g.MadeBy != grant.Id)) return AppReasons.SameTargetAsProtected;

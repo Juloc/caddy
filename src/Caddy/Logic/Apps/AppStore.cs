@@ -231,9 +231,9 @@ public sealed class AppStore(NpgsqlDataSource db, SettingsStore settings, TimePr
     {
         var domains = await db.QueryAsync("select id, name, cert_plan, cover_apex, challenge, dns_provider_id, enabled, extra_wildcards from domains order by name",
             r => new DomainData(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetBoolean(3), r.GetString(4), r.IsDBNull(5) ? null : r.GetGuid(5), r.GetBoolean(6), r.GetFieldValue<string[]>(7)), ct);
-        var routes = await db.QueryAsync("select r.id, case when r.label = '' then d.name else r.label || '.' || d.name end, r.made_by, r.upstream_host, r.upstream_port, (r.protected or r.access_group_id is not null) from routes r join domains d on d.id = r.domain_id",
-            r => (Id: r.GetGuid(0), Host: r.GetString(1), MadeBy: r.IsDBNull(2) ? (Guid?)null : r.GetGuid(2), Upstream: r.IsDBNull(3) || r.IsDBNull(4) ? null : $"{r.GetString(3)}:{r.GetInt32(4)}", Gated: r.GetBoolean(5)), ct);
-        var world = routes.Select(r => new WorldRoute(r.Host, r.MadeBy, r.Upstream, r.Gated)).ToList();
+        var routes = await db.QueryAsync("select r.id, case when r.label = '' then d.name else r.label || '.' || d.name end, r.made_by, r.upstream_host, r.upstream_port, (r.protected or r.access_group_id is not null), r.access_by_owner is true from routes r join domains d on d.id = r.domain_id",
+            r => (Id: r.GetGuid(0), Host: r.GetString(1), MadeBy: r.IsDBNull(2) ? (Guid?)null : r.GetGuid(2), Upstream: r.IsDBNull(3) || r.IsDBNull(4) ? null : $"{r.GetString(3)}:{r.GetInt32(4)}", Gated: r.GetBoolean(5), Chosen: r.GetBoolean(6)), ct);
+        var world = routes.Select(r => new WorldRoute(r.Host, r.MadeBy, r.Upstream, r.Gated, r.Chosen)).ToList();
         var gated = routes.Where(r => r.Gated && r.Upstream is not null).Select(r => new GatedRoute(r.Host, r.MadeBy, r.Upstream!)).ToList();
         if (live is not null)
         {
@@ -332,18 +332,20 @@ public sealed class AppStore(NpgsqlDataSource db, SettingsStore settings, TimePr
                 await using (var r = await cmd.ExecuteReaderAsync(ct))
                     if (await r.ReadAsync(ct)) g = (r.GetBoolean(0), r.GetInt32(1), r.GetInt32(2), r.GetInt32(3));
                 if (g is not { } lim || !lim.Enabled) return PutResult.GrantDisabled;
-                (Guid Id, bool Protected, bool Enabled, bool Removing, string? Host, int? Port, bool Home)? held = null;
-                await using (var cmd = conn.Cmd(tx, "select id, protected, enabled, removal_asked, upstream_host, upstream_port, home_only from routes where made_by = $1 and domain_id = $2 and label = $3 and path_prefix = '/' for update", grant.Id, domain.Id, label))
+                (Guid Id, bool Protected, bool Enabled, bool Removing, string? Host, int? Port, bool Home, bool Chosen)? held = null;
+                await using (var cmd = conn.Cmd(tx, "select id, protected, enabled, removal_asked, upstream_host, upstream_port, home_only, access_by_owner is true from routes where made_by = $1 and domain_id = $2 and label = $3 and path_prefix = '/' for update", grant.Id, domain.Id, label))
                 await using (var r = await cmd.ExecuteReaderAsync(ct))
-                    if (await r.ReadAsync(ct)) held = (r.GetGuid(0), r.GetBoolean(1), r.GetBoolean(2), r.GetBoolean(3), r.IsDBNull(4) ? null : r.GetString(4), r.IsDBNull(5) ? (int?)null : r.GetInt32(5), r.GetBoolean(6));
+                    if (await r.ReadAsync(ct)) held = (r.GetGuid(0), r.GetBoolean(1), r.GetBoolean(2), r.GetBoolean(3), r.IsDBNull(4) ? null : r.GetString(4), r.IsDBNull(5) ? (int?)null : r.GetInt32(5), r.GetBoolean(6), r.GetBoolean(7));
                 var changesToday = (long)(await conn.Cmd(tx, "select count(*) from app_audit where grant_id = $1 and at > $2 and result in ('created', 'adopted', 'moved', 'changed', 'removing', 'deleted')", grant.Id, since).ExecuteScalarAsync(ct))!;
                 if (held is { } h)
                 {
-                    if (h.Protected == wantProtected && h.Enabled && !h.Removing && (ask is null || (h.Host, h.Port, h.Home) == (upHost, upPort, home))) return PutResult.Unchanged;
+                    // the administrator chose who reaches this route: it stays, the app's other fields count as always (ARCHITECTURE.md, section 11)
+                    var sign = h.Chosen ? h.Protected : wantProtected;
+                    if (h.Protected == sign && h.Enabled && !h.Removing && (ask is null || (h.Host, h.Port, h.Home) == (upHost, upPort, home))) return PutResult.Unchanged;
                     if (changesToday >= lim.ChangesPerDay) return PutResult.LimitReached;
                     if (!mayChange()) return PutResult.RateLimited;
                     await conn.ExecAsync(tx, "update routes set protected = $2, enabled = true, removal_asked = false, upstream_host = coalesce($3, upstream_host), upstream_port = coalesce($4, upstream_port), home_only = coalesce($5, home_only), updated_at = now() where id = $1", ct,
-                        h.Id, wantProtected, ask?.UpstreamHost, ask?.UpstreamPort, ask?.HomeOnly);
+                        h.Id, sign, ask?.UpstreamHost, ask?.UpstreamPort, ask?.HomeOnly);
                     await conn.ExecAsync(tx, "delete from app_removed where grant_id = $1 and host = $2", ct, grant.Id, host);
                     await conn.ExecAsync(tx, "insert into app_audit (at, grant_id, key_id, address, call, host, result) values ($1, $2, $3, $4, 'PUT /routes/{host}', $5, 'changed')", ct, now, grant.Id, keyId, address, host);
                     await conn.ExecAsync(tx, "update app_grants set last_call_at = $2 where id = $1", ct, grant.Id, now);
