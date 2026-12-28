@@ -61,6 +61,9 @@ public class AppRouteAccessTests
         public async Task<HttpResponseMessage> ChooseAsync(string access, string label = "notes", bool sure = false) =>
             (await Kit.PostAsync($"/routes/{await IdAsync(label)}/access" + (sure ? "?sure=1" : ""), Admin, ("access", access))).Response;
 
+        /// <summary>The owner's own apply: everything that is saved.</summary>
+        public async Task FirstApplyAsync() => Assert.True((await Kit.App.Services.GetRequiredService<ApplyRunner>().StartAsync(null, "test", new StartApplyIn(null), default)).Ok);
+
         public Task<AppRound> RoundAsync() => Kit.App.Services.GetRequiredService<AppApplier>().RunRoundAsync(TestContext.Current.CancellationToken);
     }
 
@@ -562,5 +565,40 @@ public class AppRouteAccessTests
         await w.PutAsync(false, upstream: "other-app:80");
         await w.PutAsync(true, upstream: "other-app:80");
         Assert.True(await w.ProtectedAsync());
+    }
+
+    // 9: a domain deleted and made again under its name has other numbers: the choice still closes the address
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]   // the new domain goes with going back: the choice moves to the old one
+    public async Task Back_to_a_state_of_the_deleted_domain_keeps_the_sign_in_chosen_for_the_address(bool grantKeeps)
+    {
+        await using var w = await StartAsync();
+        var runner = w.Kit.App.Services.GetRequiredService<ApplyRunner>();
+        Assert.True((await runner.StartAsync(null, "test", new StartApplyIn(null), default)).Ok);
+        await w.PutAsync(false);
+        Assert.Equal(AppRound.Applied, await w.RoundAsync());
+        var open = await w.Kit.Data.ScalarAsync<Guid>("select id from revisions order by id desc limit 1", default);
+        var oldRoute = await w.IdAsync();
+        await w.Kit.Data.ExecAsync("delete from routes", default);
+        await w.Kit.Data.ExecAsync("delete from app_grant_domains where domain_id = $1", default, w.Domain);
+        await w.Kit.Data.ExecAsync("delete from domains where id = $1", default, w.Domain);
+        await w.FirstApplyAsync();   // the owner applies the deletion: the name is free again
+        var made = await w.Kit.DomainAsync("example.com");
+        await w.Kit.Data.ExecAsync("insert into app_grant_domains (grant_id, domain_id) values ($1, $2)", default, w.Grant.Id, made);
+        Assert.Equal(HttpStatusCode.Created, (await w.PutAsync(false)).Status);
+        await w.FirstApplyAsync();
+        var id = await w.Kit.Data.ScalarAsync<Guid>("select id from routes where domain_id = $1", default, made);
+        await w.Kit.PostAsync($"/routes/{id}/access", w.Admin, ("access", "login"));
+        Assert.Contains("/api/gate/check?route=" + id.ToString("D"), w.Proxy.Fake.Running);
+        if (!grantKeeps) await w.Kit.Data.ExecAsync("delete from app_grant_domains where domain_id = $1", default, made);
+        var back = await runner.StartAsync(null, "test", new StartApplyIn(null, Back: open), default);
+        Assert.True(back.Ok, back.Error?.Code);
+        Assert.Equal(ApplyState.Applied, back.Value.Done!.State);
+        Assert.Contains("/api/gate/check?route=" + oldRoute.ToString("D"), w.Proxy.Fake.Running);
+        if (grantKeeps) return;   // the tables could not be written back (the name is taken); what runs is closed
+        Assert.True(await w.Kit.Data.ScalarAsync<bool>("select protected from routes where id = $1", default, oldRoute));
+        Assert.Equal(1L, await w.Kit.CountAsync("app_access_choices"));
     }
 }

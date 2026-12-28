@@ -230,20 +230,24 @@ public sealed class ProxyStore(NpgsqlDataSource db, SecretBox box)
         [.. routes.Where(r => r.MadeBy is not { } g || !disabledGrants.Contains(g)).Select(r => r with { MadeBy = null })];
 
     /// <summary>"Back to this one" (one rule for the apply and its page): the data of the older revision with the providers as they are now, and only when every provider it names still exists.</summary>
-    public static Result<Snapshot> BackTo(Snapshot now, Snapshot old, IReadOnlySet<Guid> disabledGrants, IReadOnlySet<(Guid Domain, string Label, string Path)>? signIn = null)
+    public static Result<Snapshot> BackTo(Snapshot now, Snapshot old, IReadOnlySet<Guid> disabledGrants, IReadOnlySet<SignInChoice>? signIn = null)
     {
         if (old.Domains.Any(d => d.DnsProviderId is { } p && now.Providers.All(x => x.Id != p))) return Error.Conflict("back_to.provider_missing", "A DNS provider of that revision no longer exists.");
         // a wait page mark (section 15) belongs to the moment, not to a revision: a route that is still there keeps the mark it has now, and an old revision's mark never comes back
         var marks = now.Routes.Where(r => r.Maintenance).ToDictionary(r => r.Id);
         return new Snapshot(now.Providers, old.Domains, [.. RestorableRoutes(old.Routes, disabledGrants).Select(r => marks.TryGetValue(r.Id, out var m) ? r with { Maintenance = true, MaintenanceDetails = m.MaintenanceDetails } : r with { Maintenance = false, MaintenanceDetails = null })
             // an address the administrator put behind the sign-in never runs open again, whatever the older data says (ARCHITECTURE.md, section 11)
-            .Select(r => signIn?.Contains((r.DomainId, r.Label, r.PathPrefix)) == true ? r with { Protected = true } : r)]);
+            // the address is the domain's number, or its name when the domain was deleted and made again since
+            .Select(r => signIn?.Any(s => s.Label == r.Label && s.Path == r.PathPrefix && (s.Domain == r.DomainId || s.Name == old.Domains.FirstOrDefault(d => d.Id == r.DomainId)?.Name)) == true ? r with { Protected = true } : r)]);
     }
 
+    /// <summary>One address an administrator put behind the sign-in, with its domain's number and today's name.</summary>
+    public sealed record SignInChoice(Guid Domain, string Label, string Path, string Name);
+
     /// <summary>The addresses an administrator put behind the sign-in (app_access_choices).</summary>
-    public const string SignInChoicesSql = "select domain_id, label, path_prefix from app_access_choices where protected";
-    public static (Guid Domain, string Label, string Path) ReadSignInChoice(NpgsqlDataReader r) => (r.GetGuid(0), r.GetString(1), r.GetString(2));
-    public async Task<HashSet<(Guid Domain, string Label, string Path)>> SignInChoicesAsync(CancellationToken ct = default) => (await db.QueryAsync(SignInChoicesSql, ReadSignInChoice, ct)).ToHashSet();
+    public const string SignInChoicesSql = "select c.domain_id, c.label, c.path_prefix, d.name from app_access_choices c join domains d on d.id = c.domain_id where c.protected";
+    public static SignInChoice ReadSignInChoice(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3));
+    public async Task<HashSet<SignInChoice>> SignInChoicesAsync(CancellationToken ct = default) => (await db.QueryAsync(SignInChoicesSql, ReadSignInChoice, ct)).ToHashSet();
 
     public async Task<HashSet<Guid>> DisabledGrantsAsync(CancellationToken ct = default) => (await db.QueryAsync("select id from app_grants where not enabled", r => r.GetGuid(0), ct)).ToHashSet();
 }

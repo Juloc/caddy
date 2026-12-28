@@ -138,6 +138,8 @@ public sealed class RevisionStore(NpgsqlDataSource db) : IRevisionStore
                 where r.made_by is not null and not r.removal_asked
                 on conflict (grant_id, host) do update set reason = excluded.reason, at = excluded.at
                 """, ct);
+            // a domain made again under its name goes with this restore and its choices with it: the sign-ins are kept by address
+            await conn.ExecAsync(tx, "create temp table kept_sign_ins on commit drop as select d.name, c.label, c.path_prefix from app_access_choices c join domains d on d.id = c.domain_id where c.protected", ct);
             await conn.ExecAsync(tx, "delete from routes", ct);
             // a domain an app's grant uses stays (the grant holds it: restrict); the others are replaced by the revision's
             await conn.ExecAsync(tx, "delete from domains where id <> all($1) and id not in (select domain_id from app_grant_domains)", ct, (object)data.Domains.Select(x => x.Id).ToArray());
@@ -157,6 +159,7 @@ public sealed class RevisionStore(NpgsqlDataSource db) : IRevisionStore
                     """, ct, r.Id, r.DomainId, r.Label, r.PathPrefix, r.Kind, r.Position, r.Enabled, r.CertSource, r.UpstreamHost, r.UpstreamPort, r.UpstreamTls,
                     r.UpstreamTlsSkipVerify, r.PreserveHost, r.RedirectTarget, r.RedirectPermanent, r.CustomText, r.CustomAdapted?.ToJsonString(), r.AnswerStatus, r.AnswerBody, r.Note, r.Protected, r.AccessGroupId, r.MadeBy, r.HomeOnly, r.AbroadPath, r.World);
             // the administrator's choices (ARCHITECTURE.md, section 11): an address he put behind the sign-in is never written open, whatever the data says; an "Alle" goes where the data has the sign-in
+            await conn.ExecAsync(tx, "insert into app_access_choices (domain_id, label, path_prefix, protected) select d.id, k.label, k.path_prefix, true from kept_sign_ins k join domains d on d.name = k.name on conflict (domain_id, label, path_prefix) do update set protected = true, grant_id = null", ct);
             await conn.ExecAsync(tx, "update routes r set protected = true from app_access_choices c where c.protected and not r.protected and c.domain_id = r.domain_id and c.label = r.label and c.path_prefix = r.path_prefix", ct);
             await conn.ExecAsync(tx, "delete from app_access_choices c using routes r where not c.protected and r.protected and c.domain_id = r.domain_id and c.label = r.label and c.path_prefix = r.path_prefix", ct);
         }, ct);
