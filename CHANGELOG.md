@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased (1.0.0)
 
+- Every page has one list of actions at every width, no press changes a page by script, phone messages arrive at once
 - Editing opens as a window over the page, menus open at their key, plain links and flags in the statistics
 - Editing opens as a window over the page, menus open at their key, plain links and flags in the statistics
 - Editing, adding and deleting open as a window over the page, the dots of a domain open where they stand. The small tabs of the statistics are plain links. Visitors show the flag of their country instead of two letters.
