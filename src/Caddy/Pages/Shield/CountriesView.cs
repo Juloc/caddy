@@ -125,7 +125,6 @@ internal sealed class CountryFacts(ShieldView view) : IComponent
     public void Write(ref Html h)
     {
         var c = view.Country;
-        new Muted("sh.country.note").Write(ref h);
         if (!c.DataReady)
         {
             new Notice(c.Mode == "allow" ? "danger" : "warn", new Say(c.State == "error" ? "sh.data.failed" : "sh.data.none", ("why", ShieldWords.Why(ref h, c.Error)))).Write(ref h);
@@ -142,7 +141,8 @@ internal sealed class CountryFacts(ShieldView view) : IComponent
         if (c.Mode != "off" && (c.Countries.Count > 0 || c.Continents.Count > 0))
         {
             var over = c.Ranges > c.MaxRanges;
-            new Muted(new Markup((ref Html w) => w.T(c.Ranges == 1 ? "sh.ranges.one" : "sh.ranges.other", [("n", ProtectionWords.Number(c.Ranges)), ("max", ProtectionWords.Number(c.MaxRanges))]))).Write(ref h);
+            // how much the choice is matters to a person only near the limit
+            if (c.Ranges > c.MaxRanges / 5 * 4) new Muted(new Markup((ref Html w) => w.T(c.Ranges == 1 ? "sh.ranges.one" : "sh.ranges.other", [("n", ProtectionWords.Number(c.Ranges)), ("max", ProtectionWords.Number(c.MaxRanges))]))).Write(ref h);
             if (over) new Notice("danger", new Say("sh.too_large", ("max", ProtectionWords.Number(c.MaxRanges)))).Write(ref h);
             h.Open(Tag.Div); h.Class("cluster"u8);
             Badge.Write(ref h, c.Live ? "sh.state.live" : "sh.state.waits", c.Live ? "ok" : "warn");
