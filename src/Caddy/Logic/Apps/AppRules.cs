@@ -113,7 +113,7 @@ public static class AppRules
 
     /// <summary>
     /// Whether the route on this host gets the sign-in: what is asked, unless the administrator chose for the address (<see cref="AppWorld.Choices"/>). "Anmeldung nötig" counts for every app. "Alle" only keeps a route open that the
-    /// same app still holds: a new route (another app, or after a delete) is as asked, and so is one asked "protected" for a target where a gated route of its own leads (else it would be refused as needing the sign-in it asks for).
+    /// same app still holds with the same target: a new route (another app, or after a delete) and a route with a new target are as asked, and so is one asked "protected" that has the sign-in while a gated route of its own leads there (else it would be refused as needing the sign-in it asks for).
     /// A move (<see cref="IsMove"/>) of a route behind the chosen sign-in takes it to the new host. <see cref="AppStore.PutRouteAsync"/> applies the same rule under the grant's lock.
     /// </summary>
     public static bool Access(GrantRule grant, string host, bool asked, AppWorld world, string? upstream)
@@ -125,7 +125,9 @@ public static class AppRules
         if (!choices.TryGetValue(host, out var chosen)) return asked;
         if (chosen.Protected) return true;
         if (!asked || chosen.Grant != grant.Id || held is null) return asked;
-        return world.Gated?.Any(g => g.MadeBy == grant.Id && Same(g.Upstream)) == true && !(Same(held.Upstream) && !held.Gated);
+        // an app's own target is the grant's; only an installer says where each route leads
+        if (grant.Kind == GrantKinds.Installer && !Same(held.Upstream)) return true;
+        return held.Gated && world.Gated?.Any(g => g.MadeBy == grant.Id && Same(g.Upstream)) == true;
     }
 
     /// <summary>

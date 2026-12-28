@@ -212,11 +212,12 @@ public class AppRouteAccessTests
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.Null(body["reason"]);
         Assert.Equal((9000, home), (await w.Kit.Data.ScalarAsync<int>("select upstream_port from routes where id = $1", default, await w.IdAsync()), await w.Kit.Data.ScalarAsync<bool>("select home_only from routes where id = $1", default, await w.IdAsync())));
-        Assert.Equal(keep, await w.ProtectedAsync());
-        Assert.True(await w.ChosenAsync());
+        // another port is another target: a chosen sign-in stays, an "Alle" goes and the app's word counts
+        Assert.True(await w.ProtectedAsync());
+        Assert.Equal(keep, await w.ChosenAsync());
         Assert.Equal(AppRound.Applied, await w.RoundAsync());
         Assert.Contains("notes-app:9000", w.Proxy.Fake.Running);
-        Assert.Equal(keep, await w.RunsSignInAsync());
+        Assert.True(await w.RunsSignInAsync());
     }
 
     [Theory]
@@ -287,7 +288,7 @@ public class AppRouteAccessTests
         Assert.Null(body["reason"]);
         Assert.Equal(expected, (bool)body["protected"]!);
         Assert.Equal(expected, await w.ProtectedAsync());
-        Assert.Equal(choice == "login" || !asked, await w.ChosenAsync());
+        Assert.Equal(choice == "login", await w.ChosenAsync());   // a route that is new after a delete starts without an "Alle"
         await w.RoundAsync();
         Assert.Equal(expected, await w.RunsSignInAsync());
     }
@@ -515,5 +516,51 @@ public class AppRouteAccessTests
         Assert.Null(body["reason"]);
         Assert.True(await w.ProtectedAsync());
         Assert.False(await w.ChosenAsync());
+    }
+
+    // 7: "Alle" is for one target; another target gets what is asked
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]   // the app's delete is still waiting: the row is only marked
+    public async Task An_alle_does_not_keep_another_target_open_that_asks_for_the_sign_in(bool removing)
+    {
+        await using var w = await StartAsync();
+        await w.PutAsync(true);
+        await w.ChooseAsync("open", sure: true);
+        if (removing) await w.Kit.Data.ExecAsync("update routes set removal_asked = true", default);
+        var (_, body) = await w.PutAsync(true, upstream: "other-app:80");
+        Assert.True((bool)body["protected"]!);
+        Assert.True(await w.ProtectedAsync());
+        Assert.False(await w.ChosenAsync());
+        await w.RoundAsync();
+        Assert.True(await w.RunsSignInAsync());
+    }
+
+    [Fact]
+    public async Task An_app_that_keeps_its_target_keeps_alle_and_a_new_target_loses_it_for_good()
+    {
+        await using var w = await StartAsync();
+        await w.PutAsync(true);
+        await w.ChooseAsync("open", sure: true);
+        await w.PutAsync(true, reach: "home");
+        Assert.False(await w.ProtectedAsync());
+        Assert.True(await w.ChosenAsync());
+        await w.PutAsync(false, upstream: "other-app:80");
+        Assert.False(await w.ChosenAsync());
+        await w.PutAsync(true, upstream: "other-app:80");
+        Assert.True(await w.ProtectedAsync());
+    }
+
+    [Fact]
+    public async Task An_alle_does_not_reach_a_target_the_route_got_after_a_delete()
+    {
+        await using var w = await StartAsync();
+        await w.PutAsync(true);
+        await w.ChooseAsync("open", sure: true);
+        await w.DeleteByAppAsync();
+        await w.PutAsync(false, upstream: "other-app:80");
+        await w.PutAsync(true, upstream: "other-app:80");
+        Assert.True(await w.ProtectedAsync());
     }
 }
