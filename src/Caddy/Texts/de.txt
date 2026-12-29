@@ -1958,6 +1958,7 @@ apply.discard.text = {n} wartende Änderungen an Routen werden verworfen. Der Pr
 apply.opens = Nach dem Anwenden ohne Anmeldung erreichbar: {hosts}
 apply.opens_more = Alle weiteren Adressen
 apply.row.opens = {address}: ohne Anmeldung erreichbar
+apply.row.opens_badge = Öffnet eine Adresse
 apply.kind.new = Neu
 apply.kind.changed = Geändert
 apply.kind.off = Aus

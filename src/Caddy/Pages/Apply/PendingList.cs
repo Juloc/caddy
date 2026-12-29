@@ -80,7 +80,12 @@ internal sealed class PendingList(IReadOnlyList<PendingRow> rows, bool canDrop, 
         // the line's own address open to all says it in its access words; another address it opens (the old one of a moved route) is named
         var own = r.Opens && r.After == Reach.Open && string.Equals(r.Opened, r.Address, StringComparison.OrdinalIgnoreCase);
         if (says) { if (own) red = access; else parts.Add(access); }
-        if (r.Opens && red is null) red = h.Plain("apply.row.opens").Replace("{address}", r.Opened, StringComparison.Ordinal);
+        if (r.Opens && red is null)
+        {
+            // the address stands in the line under the name, which wraps; the badge beside the name stays short
+            parts.Add(h.Plain("apply.row.opens").Replace("{address}", r.Opened, StringComparison.Ordinal));
+            red = h.Plain("apply.row.opens_badge");
+        }
         if (By(ref h, r) is { Length: > 0 } by) parts.Add(by);
         return (string.Join(" · ", parts), red);
     }

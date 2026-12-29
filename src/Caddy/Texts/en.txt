@@ -1958,6 +1958,7 @@ apply.discard.text = {n} waiting changes of routes are dropped. The proxy keeps 
 apply.opens = Reachable without a sign-in after applying: {hosts}
 apply.opens_more = All other addresses
 apply.row.opens = {address}: reachable without a sign-in
+apply.row.opens_badge = Opens an address
 apply.kind.new = New
 apply.kind.changed = Changed
 apply.kind.off = Off
