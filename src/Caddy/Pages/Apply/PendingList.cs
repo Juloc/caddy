@@ -34,10 +34,7 @@ internal sealed class PendingList(IReadOnlyList<PendingRow> rows, bool canDrop, 
         if (rows.Count > Max) new Muted(new Markup((ref Html w) => w.Plural("apply.more_changes", rows.Count - Max))).Write(ref h);
     }
 
-    /// <summary>The addresses the apply opens to everybody (the warning at the top of the window).</summary>
-    public static IReadOnlyList<string> Opened(IReadOnlyList<PendingRow> rows) => [.. rows.Where(static r => r.Opens).Select(static r => r.Change.Subject)];
-
-    private static string AccessKey(Reach reach) => reach switch { Reach.SignIn => "rt.zugang.login", Reach.Home => "rt.zugang.home", Reach.Open => "rt.zugang.open", _ => "apply.reach.none" };
+    private static string AccessKey(Reach reach) => reach switch { Reach.SignIn => "rt.zugang.login", Reach.SignInHome => "rt.zugang.login_home", Reach.Home => "rt.zugang.home", Reach.Open => "rt.zugang.open", _ => "apply.reach.none" };
 
     private sealed class Kind(string kind) : IComponent
     {
@@ -80,7 +77,10 @@ internal sealed class PendingList(IReadOnlyList<PendingRow> rows, bool canDrop, 
                 break;
             default: parts.Add(h.Plain("apply.row.other")); break;
         }
-        if (says) { if (r.Opens) red = access; else parts.Add(access); }
+        // the line's own address open to all says it in its access words; another address it opens (the old one of a moved route) is named
+        var own = r.Opens && r.After == Reach.Open && string.Equals(r.Opened, r.Address, StringComparison.OrdinalIgnoreCase);
+        if (says) { if (own) red = access; else parts.Add(access); }
+        if (r.Opens && red is null) red = h.Plain("apply.row.opens").Replace("{address}", r.Opened, StringComparison.Ordinal);
         if (By(ref h, r) is { Length: > 0 } by) parts.Add(by);
         return (string.Join(" · ", parts), red);
     }

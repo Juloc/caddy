@@ -67,7 +67,7 @@ public sealed record RevisionPage(Revision Revision, IReadOnlyList<RevisionStep>
 public sealed record PlanIn(Guid? Back = null);
 
 /// <summary>What an apply would do, from the data alone (no call to the proxy): the changes in words, the warnings and the digest the apply must be given back (the data may not change between the look and the apply).</summary>
-public sealed record ApplyPlan(string Digest, IReadOnlyList<Change> Changes, IReadOnlyList<Warning> Warnings, IReadOnlyList<PendingRow>? Rows = null);
+public sealed record ApplyPlan(string Digest, IReadOnlyList<Change> Changes, IReadOnlyList<Warning> Warnings, IReadOnlyList<PendingRow>? Rows = null, IReadOnlyList<Opening>? Opened = null);
 
 /// <summary>What only the proxy can say about an apply: whether it answers, whether it runs something else than the last apply left, whether it runs nothing at all, and the technical change.</summary>
 public sealed record ApplyLive(bool LiveReadable, bool Drift, bool LiveEmpty, IReadOnlyList<DiffLine> Diff);

@@ -25,7 +25,7 @@ internal static class ApplyLogic
     {
         var built = BuildCache.Build(snapshot, settings);
         if (!built.Ok) return built.Error!;
-        return new ApplyPlan(ConfigBuilder.ExpectDigest(snapshot, settings, built.Value.Digest), Changes.Compute(before, snapshot), Changes.Warnings(before, snapshot));
+        return new ApplyPlan(ConfigBuilder.ExpectDigest(snapshot, settings, built.Value.Digest), Changes.Compute(before, snapshot), Changes.Warnings(before, snapshot), Opened: Reachability.Openings(before, snapshot));
     }
 
     /// <summary>What only the proxy can say (one read of its live configuration): whether it answers, whether it runs something other than the last apply left, whether it runs nothing, and the technical change.</summary>

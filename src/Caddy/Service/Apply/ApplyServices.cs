@@ -31,7 +31,7 @@ public sealed class PlanApply(ShieldService shield, SettingRules rules, DockerGa
         var by = batch.Add("select route_id, actor, tool from pending_by order by at", r => (Id: r.GetGuid(0), Who: new Author(r.GetString(1), r.GetBoolean(2))));
         var apps = batch.Add("select id, label from app_grants", r => (Id: r.GetGuid(0), Label: r.GetString(1)));
         await batch.RunAsync(c.Ct);
-        var rows = PendingRows.Of(read.Value.Before, read.Value.Wanted, plan.Value.Changes, by.Items.ToLookup(x => x.Id, x => x.Who), apps.Items.ToDictionary(x => x.Id, x => x.Label));
+        var rows = PendingRows.Of(read.Value.Before, read.Value.Wanted, plan.Value.Changes, by.Items.ToLookup(x => x.Id, x => x.Who), apps.Items.ToDictionary(x => x.Id, x => x.Label), plan.Value.Opened);
         return plan.Value with { Rows = rows };
     }
 }

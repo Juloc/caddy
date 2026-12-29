@@ -76,8 +76,12 @@ public abstract class ApplyPreviewBase(PlanApply plan, StartApply start, DropPen
             page.AddDialog(new DialogCard(TitleKey, BackHref, [new Notice("danger", new T("apply.invalid")), new InvalidFields(_invalid.Fields)], [], [new LinkButton(BackHref, "common.close", ButtonKind.Quiet) { IconName = Ic.X }]));
             return;
         }
-        if (PendingList.Opened(rows) is { Count: > 0 } opened)
-            body.Add(new Notice("danger", new Say("apply.opens", ("hosts", string.Join(", ", opened.Take(10)) + (opened.Count > 10 ? " …" : "")))));
+        if (_plan.Opened is { Count: > 0 } opened)
+        {
+            // every one is named: the first ten in the sentence, the rest in a list that folds open
+            body.Add(new Notice("danger", new Say("apply.opens", ("hosts", string.Join(", ", opened.Take(10).Select(static o => o.Address))))));
+            if (opened.Count > 10) body.Add(new FoldCard("apply.opens_more", [.. opened.Skip(10).Select(static o => (IComponent)new Muted(new Text(o.Address)))]) { Quiet = true });
+        }
         if (_refused is not null) body.Add(new Notice(_refused.Code == "apply.drift" ? "warn" : "danger", new ErrorLine(_refused)));
         var drift = _refused?.Code == "apply.drift";
         var back = _back is not null;

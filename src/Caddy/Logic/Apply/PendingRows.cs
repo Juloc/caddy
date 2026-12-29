@@ -1,12 +1,8 @@
 using Base.Data;
 using Base.Service;
 using Caddy.Proxy;
-using RouteData = Caddy.Proxy.RouteData;
 
 namespace Caddy;
-
-/// <summary>Who reaches an address: nobody (no route answers it), behind the sign-in, only the home network, or everybody.</summary>
-public enum Reach { None, SignIn, Home, Open }
 
 /// <summary>Who made a waiting change: a person's name, or the name of a tool's key.</summary>
 public sealed record Author(string Name, bool Tool);
@@ -14,43 +10,79 @@ public sealed record Author(string Name, bool Tool);
 /// <summary>One change of the apply window: what happens in the kind of a route, where it points before and after, who reaches it before and after, who made it, and whether it can be dropped alone.</summary>
 public sealed record PendingRow(Change Change, string Kind, string? TargetBefore, string? TargetAfter, Reach Before, Reach After, IReadOnlyList<Author> By, string? App, bool CanDrop)
 {
-    /// <summary>The apply would let everybody reach an address that not everybody reached before.</summary>
-    public bool Opens => After == Reach.Open && Before != Reach.Open;
+    /// <summary>The route's address as the change leaves it (the old one for a removed route).</summary>
+    public string? Address { get; init; }
+
+    /// <summary>An address the apply opens to everybody that belongs to this change (its old or new address, or its domain); null when there is none.</summary>
+    public string? Opened { get; init; }
+
+    public bool Opens => Opened is not null;
 }
 
 /// <summary>The rows of the apply window from the two states (the live revision and the saved one). Pure logic, no I/O.</summary>
 public static class PendingRows
 {
-    public static Reach ReachOf(RouteData r) => r.Protected || r.AccessGroupId is not null ? Reach.SignIn : r.HomeOnly ? Reach.Home : Reach.Open;
-
-    /// <summary>Who reaches the address of a path under a host in a state: the switched-on route of that host with the longest path the address starts with (a sign-in of a path goes away with its route, and the host's own route answers it then).</summary>
-    public static Reach At(Snapshot? data, Guid domain, string label, string path)
+    public static IReadOnlyList<PendingRow> Of(Snapshot? before, Snapshot after, IReadOnlyList<Change> changes, ILookup<Guid, Author> by, IReadOnlyDictionary<Guid, string> apps, IReadOnlyList<Opening>? openings = null)
     {
-        if (data is null || data.Domains.FirstOrDefault(d => d.Id == domain) is not { Enabled: true }) return Reach.None;
-        var best = data.Routes.Where(r => r.Enabled && r.DomainId == domain && r.Label == label && Covers(r.PathPrefix, path)).OrderByDescending(r => r.PathPrefix.Length).FirstOrDefault();
-        return best is null ? Reach.None : ReachOf(best);
-
-        static bool Covers(string prefix, string path) => prefix == "/" || path == prefix || path.StartsWith(prefix.TrimEnd('/') + "/", StringComparison.Ordinal);
-    }
-
-    public static IReadOnlyList<PendingRow> Of(Snapshot? before, Snapshot after, IReadOnlyList<Change> changes, ILookup<Guid, Author> by, IReadOnlyDictionary<Guid, string> apps)
-    {
+        openings ??= Reachability.Openings(before, after);
+        var states = (Was: Reachability.Of(before), Will: Reachability.Of(after));
         var old = (before?.Routes ?? []).ToDictionary(r => r.Id);
         var now = after.Routes.ToDictionary(r => r.Id);
+        var oldDomains = (before?.Domains ?? []).ToDictionary(d => d.Id);
+        var newDomains = after.Domains.ToDictionary(d => d.Id);
+        var exact = openings.ToDictionary(o => (o.Host, o.Path.ToLowerInvariant()));
+        var byHost = openings.ToLookup(o => o.Host, StringComparer.Ordinal);
+        // the hosts of each domain in either state, for the line of a domain
+        var hostsOf = (before?.Routes ?? []).Where(r => oldDomains.ContainsKey(r.DomainId)).Select(r => (r.DomainId, Host: ProxyValidator.HostOf(oldDomains[r.DomainId], r)))
+            .Concat(after.Routes.Where(r => newDomains.ContainsKey(r.DomainId)).Select(r => (r.DomainId, Host: ProxyValidator.HostOf(newDomains[r.DomainId], r))))
+            .ToLookup(x => x.DomainId, x => x.Host);
+
         var rows = new List<PendingRow>(changes.Count);
+        var places = new List<(int Row, string Host, string Path)>();
+        var claimed = new HashSet<Opening>();
         foreach (var c in changes)
         {
             var route = c.Code.StartsWith("route.", StringComparison.Ordinal);
             var kind = c.Code[(c.Code.IndexOf('.') + 1)..] switch { "added" => "new", "removed" => "removed", "disabled" => "off", "enabled" => "on", _ => "changed" };
-            if (!route || c.Id is not { } id) { rows.Add(new PendingRow(c, kind, null, null, Reach.None, Reach.None, [], null, false)); continue; }
+            if (!route || c.Id is not { } id)
+            {
+                var of = c.Code.StartsWith("domain.", StringComparison.Ordinal) && c.Id is { } domain ? hostsOf[domain].Distinct(StringComparer.Ordinal).SelectMany(h => byHost[h]).ToList() : [];
+                claimed.UnionWith(of);
+                rows.Add(new PendingRow(c, kind, null, null, Reach.None, Reach.None, [], null, false) { Opened = of.Count > 0 ? of[0].Address : null });
+                continue;
+            }
             var was = old.GetValueOrDefault(id);
             var will = now.GetValueOrDefault(id);
             var at = will ?? was!;
             var made = at.MadeBy is { } grant ? apps.GetValueOrDefault(grant) : null;
+            var newHost = will is not null && newDomains.TryGetValue(will.DomainId, out var nd) ? ProxyValidator.HostOf(nd, will) : null;
+            var oldHost = was is not null && oldDomains.TryGetValue(was.DomainId, out var od) ? ProxyValidator.HostOf(od, was) : null;
+            var host = newHost ?? oldHost ?? "";
+            Opening? opened = null;
+            foreach (var (h, path) in new[] { (newHost, will?.PathPrefix), (oldHost, was?.PathPrefix) })
+            {
+                if (h is null) continue;
+                places.Add((rows.Count, h, path!));
+                if (!exact.TryGetValue((h, path!.ToLowerInvariant()), out var o)) continue;
+                claimed.Add(o);
+                opened ??= o;
+            }
             rows.Add(new PendingRow(c, kind, was is null ? null : Changes.Target(was), will is null ? null : Changes.Target(will),
-                At(before, at.DomainId, at.Label, at.PathPrefix), At(after, at.DomainId, at.Label, at.PathPrefix), [.. by[id]], made, at.MadeBy is null));
+                states.Was.At(host, at.PathPrefix), states.Will.At(host, at.PathPrefix), [.. by[id]], made, at.MadeBy is null) { Address = new Opening(host, at.PathPrefix).Address, Opened = opened?.Address });
+        }
+
+        // an address that is no route's own (under a new path, a wildcard that now covers it): the lines whose route lies over it say it
+        var rest = openings.Where(o => !claimed.Contains(o)).ToList();
+        if (rest.Count > 0)
+        {
+            var under = rest.ToLookup(o => o.Host, StringComparer.Ordinal);
+            var covered = rest.ToLookup(o => Reachability.Wildcard(o.Host), StringComparer.Ordinal);
+            foreach (var (row, host, path) in places)
+                if (rows[row].Opened is null && under[host].Concat(covered[host]).FirstOrDefault(o => Covers(path, o.Path)) is { } found) rows[row] = rows[row] with { Opened = found.Address };
         }
         return rows;
+
+        static bool Covers(string prefix, string path) => prefix == "/" || path.Equals(prefix, StringComparison.OrdinalIgnoreCase) || path.StartsWith(prefix + "/", StringComparison.OrdinalIgnoreCase);
     }
 }
 

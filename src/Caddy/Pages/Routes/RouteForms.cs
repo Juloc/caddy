@@ -185,7 +185,7 @@ internal static class RouteForm
     }
 
     /// <summary>
-    /// What follows a save of a route: applied at once when the person may apply and nothing but this route waits (<c>then=save</c> only saves), with the message of how it went. While the address of the saved route <paramref name="id"/>
+    /// What follows a save of a route: applied at once when the person may apply nothing but this route waits and no other address opens to everybody (<c>then=save</c> only saves), with the message of how it went. While the address of the saved route <paramref name="id"/>
     /// still runs open, the message says that instead.
     /// </summary>
     public static async ValueTask<PageResult> ApplySavedAsync(PageContext c, string then, PlanApply plan, StartApply start, Guid? id, ReadRouteForm read)
@@ -196,7 +196,7 @@ internal static class RouteForm
         // a window that saved leads back to its list: the message carries the way to the apply window
         return hint switch
         {
-            "route.saved_review" => PageResult.Redirect(to, hint, null, new HintAction("/apply", "apply.review")),
+            "route.saved_review" or "route.saved_opens" => PageResult.Redirect(to, hint, null, new HintAction("/apply", "apply.review")),
             "route.saved_no_address" => PageResult.Redirect(to, hint, null, new HintAction(InvalidPlan.AddressSetting, "apply.to_address")),
             _ => PageResult.Redirect(to, hint),
         };
@@ -209,6 +209,9 @@ internal static class RouteForm
         if (!planned.Ok) return ("/routes", InvalidPlan.NoSignInAddress(planned.Error!) ? "route.saved_no_address" : "route.saved_not_applied");
         if (planned.Value.Changes.Any(x => x.Id != id)) return ("/apply", "route.saved_review");
         // another person's or a tool's change of this same route would go along: the window names it first
+        // an address other than the saved route's own would open (the old one of a moved route, one a wildcard now answers): the window names it first
+        var own = planned.Value.Rows?.FirstOrDefault(r => r.Change.Id == id)?.Address;
+        if (planned.Value.Opened?.Any(o => !string.Equals(o.Address, own, StringComparison.OrdinalIgnoreCase)) == true) return ("/apply", "route.saved_opens");
         if (planned.Value.Rows?.Any(r => r.By.Any(a => a.Tool || a.Name != c.Caller!.Name)) == true) return ("/apply", "route.saved_review");
         var started = await c.Run(start, new StartApplyIn(planned.Value.Digest));
         if (!started.Ok) return ("/apply", "route.saved_review");
