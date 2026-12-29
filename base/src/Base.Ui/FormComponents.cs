@@ -147,6 +147,7 @@ public sealed class FormControl : IComponent
     private readonly FormState _state;
     private readonly ControlKind _kind;
     private int _maxLength;
+    private int? _rows;
     private bool _labelHidden, _required, _echo = true, _raw, _autofocus, _reveal, _first, _dial;
     private static readonly Attr DataFirst = Attr.Data("first");
     private string? _placeholderKey, _autocomplete, _inputmode, _class, _capitalize, _hintKey, _min, _max, _pattern, _unit;
@@ -271,6 +272,17 @@ public sealed class FormControl : IComponent
         return this;
     }
 
+    /// <summary>
+    /// A multiline field (<see cref="ControlKind.Multiline"/> or <see cref="ControlKind.Code"/>) that starts <paramref name="rows"/> lines high and still grows with its words; 2 to 16, a number outside is taken as the nearer end
+    /// (decision 1131). Without it the field is as high as its words. In a composing window the field takes the room that is left, with or without it.
+    /// </summary>
+    public FormControl Rows(int rows)
+    {
+        if (_kind is not (ControlKind.Multiline or ControlKind.Code)) throw new InvalidOperationException($"The field '{_name}' is not a multiline field: only that has rows.");
+        _rows = Math.Clamp(rows, 2, 16);
+        return this;
+    }
+
     public FormControl Autofocus() { _autofocus = true; return this; }
 
     /// <summary>The value is never written back into the page, even when the form is shown again (a password, a code: they must be typed anew).</summary>
@@ -290,7 +302,8 @@ public sealed class FormControl : IComponent
         if (_kind is ControlKind.Multiline or ControlKind.Code)
         {
             var code = _kind == ControlKind.Code;
-            h.Open(Tag.Textarea); h.Class("textarea"u8); if (code) h.Class("mono"u8); h.Set(Attr.Id, _id); h.Set(Attr.NameOf, _name); h.Set(Attr.Rows, code ? "8" : "4");
+            h.Open(Tag.Textarea); h.Class("textarea"u8); if (code) h.Class("mono"u8); if (_rows is not null) h.Class("as-rows"u8); h.Set(Attr.Id, _id); h.Set(Attr.NameOf, _name);
+            h.Set(Attr.Rows, _rows?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? (code ? "8" : "4"));
             if (code)
             {
                 // the helpers of the browser change code (quotes, capitals, words): off; one line stays one line (wrap off)
@@ -865,11 +878,12 @@ public sealed class Hint : IComponent
     private readonly (string Name, int Value)[] _values = [];
     private readonly HintAction? _action;
     private readonly string? _name;
+    private readonly bool _problem;
 
     public Hint(string? key) => _key = key;
 
     /// <summary>A hint with whole numbers in its text (<c>{changed}</c>, <c>{kept}</c>) and, perhaps, one link of the own server ("Undo"); see <see cref="HintCookie"/>.</summary>
-    private Hint(HintData data) { _key = data.Key; _values = data.Values; _action = data.Action; _name = data.Name; }
+    private Hint(HintData data) { _key = data.Key; _values = data.Values; _action = data.Action; _name = data.Name; _problem = data.Problem; }
 
     /// <summary>The hint the cookie carried (checked by <see cref="HintCookie.Decode"/>); none for null.</summary>
     public static Hint Of(HintData? data) => data is null ? new Hint((string?)null) : new Hint(data);
@@ -909,14 +923,15 @@ public sealed class Hint : IComponent
         // the region of the 0.x toasts (fixed above the menu); without script nothing removes the line, so the stylesheet fades it out after a few seconds (pages.css; later when it has a link)
         h.Use("c/Toast.css");
         h.Open(Tag.Div); h.Class("toasts"u8); h.Set(Attr.Role, "region"); h.Set(Attr.AriaLive, "polite"); h.AttrT(Attr.AriaLabel, "toast.region");
-        h.Open(Tag.Div); h.Class("toast"u8); h.Class("ok"u8); h.Class("hint"u8); if (action is not null) h.Class("has-action"u8); h.Set(Attr.Role, "status");
-        Toast.Sign(ref h, Ic.Check, true);
+        h.Open(Tag.Div); h.Class("toast"u8); if (_problem) h.Class("danger"u8); else h.Class("ok"u8); h.Class("hint"u8); if (action is not null) h.Class("has-action"u8); h.Set(Attr.Role, _problem ? "alert" : "status");
+        Toast.Sign(ref h, _problem ? Ic.Alert : Ic.Check, !_problem);
         h.Open(Tag.Span); h.Class("toast-text"u8);
         if (named) h.T(key, WordsOf(_values, _name!));
         else if (_values.Length > 0) h.T(key, _values);
         else h.T(key);
         h.Close(Tag.Span);
         if (action is { } link) Toast.WriteAction(ref h, link);
+        if (_problem) Toast.CloseKey(ref h);
         h.Close(Tag.Div);
         h.Close(Tag.Div);
     }

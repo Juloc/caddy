@@ -27,7 +27,7 @@ public sealed class OverPanel(string id, string titleKey, params IComponent[] bo
         h.Set(Attr.Id, id); h.Set(Attr.Role, Held ? "group" : "dialog"); h.AttrT(Attr.AriaLabel, titleKey); Put(ref h, Data);
         h.Open(Tag.Div); h.Class("over-head"u8);
         h.Open(Tag.H2); h.T(titleKey); h.Close(Tag.H2);
-        h.Open(Tag.Button); h.Class("over-key"u8); h.Set(Attr.Type, "button"); h.Set(Attr.PopoverTarget, id); h.Set(Attr.PopoverTargetAction, "hide"); h.AttrT(Attr.AriaLabel, "common.close");
+        h.Open(Tag.Button); h.Class("btn icon-only over-key"u8); h.Set(Attr.Type, "button"); h.Set(Attr.PopoverTarget, id); h.Set(Attr.PopoverTargetAction, "hide"); h.AttrT(Attr.AriaLabel, "common.close");
         Icon.Write(ref h, Ic.X, "over-x"); Icon.Write(ref h, Ic.Left, "over-back");
         h.Close(Tag.Button);
         h.Close(Tag.Div);
@@ -216,12 +216,12 @@ public sealed class OverStep(string textKey, string value, string lessKey, strin
 
     private static void Key(ref Html h, string word, string icon, IReadOnlyList<(string Name, string Value)> data)
     {
-        h.Open(Tag.Button); h.Class("over-key"u8); h.Set(Attr.Type, "button"); h.AttrT(Attr.AriaLabel, word); h.AttrT(Attr.Title, word); OverPanel.Put(ref h, data); Icon.Write(ref h, icon); h.Close(Tag.Button);
+        h.Open(Tag.Button); h.Class("btn icon-only over-key"u8); h.Set(Attr.Type, "button"); h.AttrT(Attr.AriaLabel, word); h.AttrT(Attr.Title, word); OverPanel.Put(ref h, data); Icon.Write(ref h, icon); h.Close(Tag.Button);
     }
 }
 
-/// <summary>How large an <see cref="OverKey"/> is: the usual 44 px, 56 px for the keys that matter while it plays, 76 px in the accent for the one main key.</summary>
-public enum OverKeySize { Usual, Large, Main }
+/// <summary>How large an <see cref="OverKey"/> is: the usual 44 px, 56 px for the keys that matter while it plays, 72 px in the accent for the one main key, and that key in a bar, 48 px.</summary>
+public enum OverKeySize { Usual, Large, Main, MainInBar }
 
 /// <summary>
 /// A round key with a sign over a thing that has to stay in sight (a video, a book, a cover): play, back, the next one. It has no plate of its own, so that the thing stays free; the main one wears the accent.
@@ -243,7 +243,7 @@ public sealed class OverKey(string textKey, string iconName) : IComponent
 
     public void Write(ref Html h)
     {
-        h.Open(Tag.Button); h.Class("over-key"u8); if (Size == OverKeySize.Large) h.Class("large"u8); else if (Size == OverKeySize.Main) h.Class("main"u8); if (OtherIcon is not null) h.Class("two"u8);
+        h.Open(Tag.Button); h.Class("btn icon-only over-key"u8); if (Size == OverKeySize.Large) h.Class("large"u8); else if (Size == OverKeySize.Main) h.Class("go main"u8); else if (Size == OverKeySize.MainInBar) h.Class("go in-bar"u8); if (OtherIcon is not null) h.Class("two"u8);
         h.Set(Attr.Type, "button"); if (Opens is not null) h.Set(Attr.PopoverTarget, Opens); if (Pressed is { } on) h.Set(Attr.AriaPressed, on ? "true" : "false");
         h.AttrT(Attr.AriaLabel, textKey); h.AttrT(Attr.Title, textKey); OverPanel.Put(ref h, Data);
         Icon.Write(ref h, iconName); if (OtherIcon is not null) Icon.Write(ref h, OtherIcon);
@@ -271,7 +271,7 @@ public sealed class OverTool(string textKey, string iconName) : IComponent
     public void Write(ref Html h)
     {
         var tag = Href is null ? Tag.Button : Tag.A;
-        h.Open(tag); h.Class("over-tool"u8); if (Href is null) h.Set(Attr.Type, "button"); else h.Set(Attr.Href, Href);
+        h.Open(tag); h.Class("btn over-tool"u8); if (Href is null) h.Set(Attr.Type, "button"); else h.Set(Attr.Href, Href);
         if (Opens is not null) h.Set(Attr.PopoverTarget, Opens); if (Pressed is { } on) h.Set(Attr.AriaPressed, on ? "true" : "false");
         if (Text is not null) h.AttrT(Attr.AriaLabel, textKey); OverPanel.Put(ref h, Data);
         Icon.Write(ref h, iconName);
