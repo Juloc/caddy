@@ -78,7 +78,9 @@ public sealed class ServiceTests : IDisposable
         Assert.Equal(
         [
             "DELETE /api/routes/{id}",
+            "GET /api/base/chat-demo/resume", /* the made-up chat of base's catalogue: signed in only, in memory, nothing real */
             "GET /api/blocks", "GET /api/ddns-jobs", "GET /api/dns/{id}/records", "GET /api/proxy/log", "GET /api/proxy/status", "GET /api/revisions", "GET /api/revisions/{id}", "GET /api/shield", "GET /api/shield/country", "GET /api/stats/reader",
+            "POST /api/base/chat-demo/stop", "POST /api/base/chat-demo/turn",
             "POST /api/blocks", "POST /api/desk", "POST /api/dns/{id}/apply", "POST /api/dns/{id}/preview", "POST /api/proxy/apply", "POST /api/proxy/preview", "POST /api/revisions/{id}/back-to", "POST /api/revisions/{id}/preview", "POST /api/shield/refresh", "POST /api/stats/maintain",
         ], declared);
         Assert.All(declared, a => Assert.StartsWith("/api/", a[(a.IndexOf(' ') + 1)..]));
