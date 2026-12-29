@@ -191,6 +191,25 @@ public sealed class MediaItem(string title, string href) : IComponent
     }
 }
 
+/// <summary>
+/// A state of a thing in a management list, with the sign and the colour the same state has on every cover, and words of the page's own ("2 missing", "in 5 days", "Loading 42 %"): plain, never a plate. What is missing is red here, because somebody has to act.
+/// </summary>
+/// <param name="State">Which sign and colour.</param>
+/// <param name="Text">The words, written escaped.</param>
+public sealed record MediaNote(MediaAvailability State, string Text) : IComponent
+{
+    /// <summary>The ring of a download (whole percent).</summary>
+    public int? Percent { get; init; }
+
+    public void Write(ref Html h)
+    {
+        h.Open(Tag.Span); h.Class("media-state"u8); h.Class(MediaState.Look(State).Class); h.Class("note"u8);
+        h.Open(Tag.Span); h.Class("media-state-ic"u8); h.Set(Attr.AriaHidden, "true"); MediaCard.WriteSign(ref h, State, MediaState.Look(State).Icon, Percent, null); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Text(Text); h.Close(Tag.Span);
+        h.Close(Tag.Span);
+    }
+}
+
 /// <summary>What the availability tags of <see cref="MediaCard"/> and <see cref="MediaItem"/> share: the class and icon of a state, the arc of its ring and its words.</summary>
 internal static class MediaState
 {

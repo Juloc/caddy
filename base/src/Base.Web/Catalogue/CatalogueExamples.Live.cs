@@ -264,6 +264,19 @@ internal static partial class CatalogueExamples
         // end
     }
 
+    [Example("Dialogs", "Keys over a picture", "The keys of a player or a reader, without a plate of their own so the thing under them stays free. OverKey is a round key with a sign, in three sizes; with OtherIcon it shows the second sign while the page's program has set data-on on it (play and pause). OverTool has a word beside its sign, or under it where the row around it sets --tool-way: column.", typeof(OverKey), typeof(OverTool))]
+    private static IComponent OverKeysExample()
+    {
+        // show
+        return new El(Tag.Div,
+            new OverKey("catalog.live.over.back", Ic.SkipBack) { Size = OverKeySize.Large },
+            new OverKey("catalog.live.over.play", "play") { OtherIcon = Ic.Pause, Size = OverKeySize.Main },
+            new OverKey("catalog.live.over.next", Ic.SkipNext) { Size = OverKeySize.Large },
+            new OverTool("catalog.live.over.opens", Ic.Gauge) { Text = "1×", Opens = "over-look" },
+            new OverTool("catalog.live.over.title", Ic.Palette) { Pressed = true }).Class("row wrap");
+        // end
+    }
+
     [Example("Parts with script", "File drop", "A real file input in a real form (multipart, the session's token first), so it works without script. With script the field takes dropped files (it lights up while you drag over it), a button opens the chooser, the chosen files are listed with their sizes and can be removed, and a file that does not fit is refused in words. This form posts to the catalogue, whose body limit is 64 KiB: an upload page needs a larger MaxBody and reads c.Request.Form.Files. Folder chooses a whole folder: each file arrives with its path inside it, and UploadPaths.Read checks them (no .. , no absolute path, no backslash, no control characters, caps on depth, count and bytes). FilesAndFolder is one box with two choosers (files, folder) that also takes a dropped folder, each file arriving with its path inside it; SendOnChoose posts the form as soon as something is chosen or dropped (the button stays without script). Capture (\"environment\" or \"user\", with Accept = \"image/*\") makes a phone open its camera for a picture instead of the chooser. Zip also takes one .zip instead of files (a hint says so): ZipFiles.In finds it in the post and ZipFiles.OpenAsync gives its files with their paths, checked and counted before the app writes anything.", typeof(FileDrop), typeof(UploadPaths), typeof(ZipFiles))]
     private static IComponent FileDropExample()
     {

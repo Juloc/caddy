@@ -101,6 +101,12 @@ a.row:hover > .chev { transform: translateX(3px); }
 .switch input:checked + .sw, .switch[aria-checked="true"] > .sw, button.sw[aria-checked="true"] { background: var(--switch-on); }
 .switch input:checked + .sw::after, .switch[aria-checked="true"] > .sw::after { transform: translateX(22px); --own: var(--accent); background: var(--own); box-shadow: var(--raised); }     /* on: the knob is the coloured key */
 .switch:active input:checked + .sw::after, .switch[aria-checked="true"]:active > .sw::after { width: 31px; transform: translateX(18px); }
+/* small, in a table and on a key (PostSwitch.Key) */
+:is(.table.rich .switch, .switch.key) .sw { width: 36px; height: 20px; border-radius: 10px; }
+:is(.table.rich .switch, .switch.key) .sw::after { top: 2px; left: 2px; width: 16px; height: 16px; box-shadow: var(--raised-small); }
+:is(.table.rich .switch, .switch.key):active .sw::after { width: 16px; }
+:is(.table.rich .switch, .switch.key) input:checked + .sw::after, :is(.table.rich .switch, .switch.key)[aria-checked="true"] > .sw::after, :is(.table.rich .switch, .switch.key):active input:checked + .sw::after, :is(.table.rich .switch, .switch.key)[aria-checked="true"]:active > .sw::after { width: 16px; transform: translateX(16px); }
+:is(.table.rich .switch, .switch.key) input:checked + .sw, :is(.table.rich .switch, .switch.key)[aria-checked="true"] > .sw { animation: none; }
 .switch input:focus-visible + .sw, .switch:focus-visible > .sw { outline: none; box-shadow: var(--field-focus); }
 .switch input:checked:focus-visible + .sw { box-shadow: var(--field-focus); }
 .capsule { -webkit-user-select: none; user-select: none; align-items: center; gap: 2px; backdrop-filter: none; -webkit-backdrop-filter: none; max-width: 100%; overflow-x: auto; scrollbar-width: none; position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 3px; border: 0; border-radius: var(--r-btn); background: var(--set-in-fill-deep); box-shadow: var(--shadow-field); min-width: 186px; }

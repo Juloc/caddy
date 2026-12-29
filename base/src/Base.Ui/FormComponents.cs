@@ -383,6 +383,9 @@ internal static class FieldFrame
         return words;
     }
 
+    /// <summary>The words of an error a service names by a code: its own, or those of "not valid" for a code without words, so that a new code never breaks the page.</summary>
+    internal static string ErrorKey(in Html h, string error) => h.Texts.Has("form.error." + error) ? "form.error." + error : "form.error.invalid";
+
     public static void End(ref Html h, string id, string? hintKey, string? error, (string Name, string Value)[]? words = null)
     {
         if (hintKey is not null)
@@ -393,8 +396,7 @@ internal static class FieldFrame
         }
         if (error is not null)
         {
-            var key = "form.error." + error;
-            if (!h.Texts.Has(key)) key = "form.error.invalid";
+            var key = ErrorKey(in h, error);
             h.Open(Tag.P); h.Class("field-error"u8); h.Set(Attr.Id, id + "-error"); Icon.WriteSmall(ref h, Ic.Alert);
             h.Open(Tag.Span); h.T(key); h.Close(Tag.Span);
             h.Close(Tag.P);

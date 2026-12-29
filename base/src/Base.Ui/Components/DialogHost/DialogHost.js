@@ -7,7 +7,7 @@
 // Back closes the dialog first (Step.js, decision 1067): it has one entry of the history while it is open, and a link that leaves from inside it takes that entry's place.
 import { dialogUrl, isDialogPage } from './DialogUrl.js';
 import pages from './dialog-pages.js';
-import { styled, onPage, inert } from './dom.js';
+import { styled, onPage, inert, methodOf } from './dom.js';
 import { placesFor, sent, before } from './Return.js';   // back means back (decision 1061)
 import { leaveOr, leaves } from './LeaveGuard.js';        // an edit in the dialog asks before it is closed unsaved
 import { opened } from './Step.js';
@@ -215,7 +215,7 @@ addEventListener('click', (e) => {
 
 async function post(e) {
   const form = e.target;
-  if (!(form instanceof HTMLFormElement) || (form.method || '').toLowerCase() !== 'post') return;
+  if (!(form instanceof HTMLFormElement) || methodOf(form) !== 'post') return;
   e.preventDefault();
   // one post at a time: a second tap or Enter while the first is on its way does nothing, so a bank login is never sent twice (Finanzen, 15 Dec)
   if (sending.has(form)) return;

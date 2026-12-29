@@ -16,7 +16,7 @@
   font-family: inherit; font-size: inherit; font-style: inherit; font-variant: inherit; font-stretch: inherit; font-weight: 600; letter-spacing: 0.02em; text-decoration: none;
   cursor: pointer;}
 .btn .icon { width: 16px; height: 16px; }
-.btn > span:empty { display: none; }
+.btn > span:empty:not(.sw) { display: none; }
 
 /* ---------- kinds ---------- */
 .btn.go { --own: var(--accent); --btn-ink: var(--on-accent); overflow: hidden; }
