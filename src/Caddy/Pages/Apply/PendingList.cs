@@ -20,13 +20,13 @@ internal sealed class PendingList(IReadOnlyList<PendingRow> rows, bool canDrop, 
             var r = row;
             List<IComponent> keys = [];
             if (canDrop && r.CanDrop && r.Change.Id is { } id)
-                keys.Add(new PostButton(action, "apply.drop") { Mini = true, IconName = Ic.X, Fields = [("do", "drop"), ("id", id.ToString("D"))] });
+                keys.Add(new PostButton(action, "apply.drop") { Mini = true, PhoneRound = true, IconName = Ic.X, Fields = [("do", "drop"), ("id", id.ToString("D"))] });
             var (line, red) = Words(ref h, r);
             new FoldCard("apply.changes", new Details(r))
             {
                 TitleText = r.Change.Subject,
                 SubText = line,
-                Lead = new El(Tag.Span, new Kind(r.Kind)).Class("rt-below"),     // the tag stays whole beside a long name
+                Lead = new El(Tag.Span, new Kind(r.Kind)).Class("rt-below").Class("rt-kind"),     // the tag stays whole beside a long name, and the names stand under one another
                 Values = red is null ? null : new Markup((ref Html w) => Badge.Text(ref w, red, "danger", "unlock")),
                 Actions = [.. keys],
             }.Write(ref h);

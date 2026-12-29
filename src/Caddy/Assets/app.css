@@ -24,7 +24,7 @@
 b-table:is([data-key^="routes-"], [data-key^="pr-"]) { --t-h: 48px; }
 b-table:is([data-key^="routes-"], [data-key^="pr-"]) .badge { white-space: nowrap; }
 b-table:is([data-key^="routes-"], [data-key^="pr-"]) .meter-row .meter { height: 6px; }
-b-table:is([data-key^="routes-"], [data-key^="pr-"]) .table.rich td.c-title .t-text:not(.wrap), b-table:is([data-key^="routes-"], [data-key^="pr-"]) .table.rich td.c-title .t-text a { display: block; min-width: 0; overflow: hidden; }
+b-table:is([data-key^="routes-"], [data-key^="pr-"]) .table.rich td.c-title .t-text:not(.wrap), b-table:is([data-key^="routes-"], [data-key^="pr-"]) .table.rich td.c-title .t-text a:not(.btn) { display: block; min-width: 0; overflow: hidden; }
 @container t-table (max-width: 639px) {
   b-table:is([data-key^="routes-"], [data-key^="pr-"]) .table.rich tr.t-row .t-ln { display: none; }
   b-table:is([data-key^="routes-"], [data-key^="pr-"]) .table.rich tr.t-row .t-sub-m { display: flex; align-items: center; gap: var(--s2); min-width: 0; min-height: 20px; font-size: var(--text-s); white-space: nowrap; }     /* a tag and plain words make a line of the same height */
@@ -45,6 +45,7 @@ b-table:is([data-key^="routes-"], [data-key^="pr-"]) .table.rich td.c-title .t-t
 .rt-cut { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .rt-cut wbr { display: none; }
 .rt-below { display: flex; flex: none; white-space: nowrap; }     /* the key that folds the paths away stays on one line */
+@media (min-width: 600px) { .rt-kind { min-width: 5.75rem; } }     /* the tags of the apply window take the same room, so every address begins at the same place */
 .rt-num { flex: none; min-width: 3.5rem; font-variant-numeric: tabular-nums; }
 
 /* below 900 px (domains, certificates): what waits for an apply floats above the phone's menu, not in its top bar */

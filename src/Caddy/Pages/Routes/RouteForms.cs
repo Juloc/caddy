@@ -77,7 +77,7 @@ internal static class RouteForm
         // who reaches it: three choices, each with its sentence; behind the sign-in it can stay closed to the outside too
         var access = new IComponent[]
         {
-            new ChoiceTiles("access", "rt.access", state, [new("login", "rt.access.login", "rt.access.login.line"), new("home", "rt.access.home", "rt.access.home.line"), new("open", "rt.access.open", "rt.access.open.line")], d.Access),
+            new ChoiceTiles("access", "rt.access", state, [new("login", "rt.access.login", "rt.access.login.line"), new("home", "rt.access.home", "rt.access.home.line"), new("open", "rt.access.open", "rt.access.open.line")], d.Access) { Stacked = true },
             new ShownWhen(state, "access", ["login"], new FormSwitch("homeToo", "rt.access.home_too", state, d.HomeToo)),
         };
         var certificate = new FormSelect("certSource", "rt.cert", state, [new("inherit", "route.cert.inherit"), new("wildcard", "route.cert.wildcard"), new("own", "route.cert.own")], d.CertSource);
