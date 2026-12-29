@@ -150,7 +150,7 @@ public sealed class NotifyRound(NpgsqlDataSource db, HubMessages messages, Notif
 
     /// <summary>Everybody who holds Caddy's role admin and can sign in.</summary>
     private async Task<List<(Guid Id, string? Language)>> AdminsAsync(CancellationToken ct) =>
-        [.. await db.QueryAsync("select u.id, (select value #>> '{}' from user_settings where user_id = u.id and key = 'lang') from users u where u.state = $1 and $2 = any(u.roles) order by u.id", r => (r.GetGuid(0), r.IsDBNull(1) ? null : r.GetString(1)), ct, PersonState.Active, Roles.Admin)];
+        [.. await db.QueryAsync("select u.id, (select value #>> '{}' from person_settings where user_id = u.id and key = 'lang') from users u where u.state = $1 and $2 = any(u.roles) order by u.id", r => (r.GetGuid(0), r.IsDBNull(1) ? null : r.GetString(1)), ct, PersonState.Active, Roles.Admin)];
 
     private static string Say(TextSet words, string key, params (string Name, string Value)[] values)
     {
