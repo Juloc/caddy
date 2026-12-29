@@ -221,10 +221,11 @@ public sealed class RoutesPage(ReadRouteTable read, ReadHostRequests requests, C
         {
             var closed = n.Closed ? _closed.Where(id => id != r.Id) : _closed.Append(r.Id);
             h.Open(Tag.Span); h.Class("rt-below"u8);
-            new LinkButton(Address(_after, _sort, closed), n.Closed ? "rt.below.show" : "rt.below.hide", ButtonKind.Quiet)
-            {
-                IconName = n.Closed ? Ic.Right : Ic.Down, Mini = true, Words = [("n", (Size(n) - 1).ToString(System.Globalization.CultureInfo.InvariantCulture))],
-            }.Write(ref h);
+            // an element of its own and no button of the kit: the links of this cell are blocks, which would stand the sign over the number
+            var size = (Size(n) - 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            h.Open(Tag.A); h.Class("rt-fold"u8); h.Set(Attr.Href, Address(_after, _sort, closed)); h.AttrT(Attr.AriaLabel, "rt.below.name", ("n", size));
+            h.Open(Tag.Span); Icon.WriteSmall(ref h, n.Closed ? Ic.Right : Ic.Down); h.Text(size); h.Close(Tag.Span);
+            h.Close(Tag.A);
             h.Close(Tag.Span);
         }
         h.Close(Tag.Span);
