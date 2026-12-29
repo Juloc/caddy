@@ -35,13 +35,14 @@ public sealed class RevisionStore(NpgsqlDataSource db) : IRevisionStore
     public Task SetStateAsync(Guid revisionId, string state, string? errorCode, string? errorDetail, CancellationToken ct) =>
         db.ExecAsync("update revisions set state = $2, error_code = $3, error_detail = $4 where id = $1", ct, revisionId, state, errorCode, errorDetail);
 
-    public async Task SealAppliedAsync(Guid revisionId, string digest, CancellationToken ct)
+    public async Task SealAppliedAsync(Guid revisionId, string digest, CancellationToken ct, DateTimeOffset? read = null)
     {
         await db.InTransactionAsync(async (conn, tx) =>
         {
             await conn.ExecAsync(tx, "update revisions set state = 'applied', applied_at = now(), error_code = null, error_detail = null where id = $1", ct, revisionId);
             await conn.ExecAsync(tx, "delete from tool_staged", ct);   // the draft is what runs now: nothing is staged any more
-            await conn.ExecAsync(tx, "delete from pending_by", ct);
+            // only what was noted before the applied data were read goes, with 10 seconds of margin: a change written while the apply ran still waits and keeps its author (a row kept too long is harmless)
+            await conn.ExecAsync(tx, "delete from pending_by where at < coalesce($1::timestamptz, (select created_at from revisions where id = $2)) - interval '10 seconds'", ct, read, revisionId);
             await conn.ExecAsync(tx, "update proxy_state set live_revision_id = $1, live_digest = $2, checked_at = now() where id = 1", ct, revisionId, digest);
             // the body of the sent config is kept for the newest revisions only: their data and steps stay
             await conn.ExecAsync(tx, "update revisions set config = null where config is not null and id not in (select id from revisions order by id desc limit $1)", ct, KeepConfigs);

@@ -170,6 +170,7 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
         if (drift && !req.AcceptDrift) return Error.Conflict("apply.drift", "The running configuration is not the one this app applied last.");
 
         // 1 build
+        var readAt = _clock.GetUtcNow();   // who made a change noted from now on still waits after the seal
         var data = req.Snapshot ?? await snapshots.ReadAsync(ct);
         // what this revision changes against the one that is live now: kept with it, so the history can say it in words later
         var changes = Changes.Compute(recorded.RevisionId is { } liveId && !recorded.Adopt ? await revisions.DataAsync(liveId, ct) : null, data);
@@ -292,7 +293,7 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
             // 5 seal
             try
             {
-                await revisions.SealAppliedAsync(revision.Id, candidate.Digest, CancellationToken.None);
+                await revisions.SealAppliedAsync(revision.Id, candidate.Digest, CancellationToken.None, readAt);
                 steps.Add("seal", "ok");
                 await sync.CommitStale(CancellationToken.None);   // only now are the files nobody names any more deleted
             }

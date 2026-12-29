@@ -80,8 +80,8 @@ public interface IRevisionStore
     Task<Revision> InsertAsync(NewRevision revision, CancellationToken ct);
     Task AddStepsAsync(Guid revisionId, IReadOnlyList<RevisionStep> steps, CancellationToken ct);
     Task SetStateAsync(Guid revisionId, string state, string? errorCode, string? errorDetail, CancellationToken ct);
-    /// <summary>One transaction: the revision is applied and becomes the live one.</summary>
-    Task SealAppliedAsync(Guid revisionId, string digest, CancellationToken ct);
+    /// <summary>One transaction: the revision is applied and becomes the live one. <paramref name="read"/> is when the applied data were read (null: when the revision was recorded): who made a change noted since then stays.</summary>
+    Task SealAppliedAsync(Guid revisionId, string digest, CancellationToken ct, DateTimeOffset? read = null);
     Task<LiveState> LiveAsync(CancellationToken ct);
     Task<Snapshot?> DataAsync(Guid revisionId, CancellationToken ct);
     /// <summary>The config that was sent with the revision (kept for the newest ones), or null.</summary>

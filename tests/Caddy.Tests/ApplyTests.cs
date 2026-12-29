@@ -52,7 +52,7 @@ internal sealed class MemoryRevisions : IRevisionStore
     public Revision Get(Guid id) => Items.Single(i => i.Rev.Id == id).Rev;
     private void Set(Guid id, Func<Revision, Revision> f) { var i = Items.FindIndex(x => x.Rev.Id == id); Items[i] = (f(Items[i].Rev), Items[i].Data, Items[i].Config); }
     public Task SetStateAsync(Guid id, string state, string? code, string? detail, CancellationToken ct) { Set(id, r => r with { State = state, ErrorCode = code, ErrorDetail = detail }); return Task.CompletedTask; }
-    public Task SealAppliedAsync(Guid id, string digest, CancellationToken ct)
+    public Task SealAppliedAsync(Guid id, string digest, CancellationToken ct, DateTimeOffset? read = null)
     {
         if (FailSeal) throw new InvalidOperationException("database down");
         Seals++;

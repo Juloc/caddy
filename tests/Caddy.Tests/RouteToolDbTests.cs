@@ -24,6 +24,19 @@ public sealed class RouteToolDbTests : IClassFixture<TestDb>
     }
 
     [Fact]
+    public async Task What_waits_during_the_update_gets_the_ai_as_its_author()
+    {
+        _t.SkipIfMissing();
+        await _t.Db.ExecAsync("truncate tool_staged, pending_by", default);
+        var mine = Guid.CreateVersion7();
+        await _t.Db.ExecAsync("insert into tool_staged (route_id) values ($1)", default, mine.ToString());
+        using var sql = new StreamReader(typeof(RevisionStore).Assembly.GetManifestResourceStream(typeof(RevisionStore).Assembly.GetManifestResourceNames().Single(n => n.EndsWith("038_pending_by.sql", StringComparison.Ordinal)))!);
+        var seed = (await sql.ReadToEndAsync(TestContext.Current.CancellationToken)).Split('\n').Single(l => l.StartsWith("insert into pending_by", StringComparison.Ordinal));
+        await _t.Db.ExecAsync(seed, default);
+        Assert.Equal([(mine, "AI", true)], await _t.Db.QueryAsync("select route_id, actor, tool from pending_by", r => (r.GetGuid(0), r.GetString(1), r.GetBoolean(2)), default));
+    }
+
+    [Fact]
     public async Task What_a_tool_staged_is_remembered_until_a_seal_or_a_discard_clears_it()
     {
         _t.SkipIfMissing();

@@ -144,6 +144,19 @@ public class OpeningPageTests
     }
 
     [Fact]
+    public async Task A_change_noted_while_an_apply_runs_keeps_its_author()
+    {
+        await using var w = await StartAsync();
+        var d = await w.Kit.DomainAsync("example.com");
+        var early = await w.Kit.RouteAsync(d, "early");
+        var late = await w.Kit.RouteAsync(d, "late", port: 9001);
+        await w.SqlAsync("insert into pending_by (route_id, actor, tool, at) values ($1, 'before', true, now() - interval '1 minute')", early);
+        w.Proxy.Fake.AfterLoad = _ => w.SqlAsync("insert into pending_by (route_id, actor, tool) values ($1, 'during', true)", late).GetAwaiter().GetResult();
+        await w.ApplyAsync();
+        Assert.Equal(["during"], await w.Kit.Data.QueryAsync("select actor from pending_by", r => r.GetString(0), default));
+    }
+
+    [Fact]
     public async Task More_than_ten_openings_are_all_named()
     {
         await using var w = await StartAsync();
