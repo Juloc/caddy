@@ -21,30 +21,30 @@
 }
 
 /* a table of one line a row, 48 high; base's two lines on a narrow table */
-b-table[data-key^="pr-"] { --t-h: 48px; }
-b-table[data-key^="pr-"] .badge { white-space: nowrap; }
-b-table[data-key^="pr-"] .meter-row .meter { height: 6px; }
-b-table[data-key^="pr-"] .table.rich td.c-title .t-text:not(.wrap), b-table[data-key^="pr-"] .table.rich td.c-title .t-text a { display: block; min-width: 0; overflow: hidden; }
+b-table:is([data-key^="routes-"], [data-key^="pr-"]) { --t-h: 48px; }
+b-table:is([data-key^="routes-"], [data-key^="pr-"]) .badge { white-space: nowrap; }
+b-table:is([data-key^="routes-"], [data-key^="pr-"]) .meter-row .meter { height: 6px; }
+b-table:is([data-key^="routes-"], [data-key^="pr-"]) .table.rich td.c-title .t-text:not(.wrap), b-table:is([data-key^="routes-"], [data-key^="pr-"]) .table.rich td.c-title .t-text a { display: block; min-width: 0; overflow: hidden; }
 @container t-table (max-width: 639px) {
-  b-table[data-key^="pr-"] .table.rich tr.t-row .t-ln { display: none; }
-  b-table[data-key^="pr-"] .table.rich tr.t-row .t-sub-m { display: flex; align-items: center; gap: var(--s2); min-width: 0; min-height: 20px; font-size: var(--text-s); white-space: nowrap; }     /* a tag and plain words make a line of the same height */
-  b-table[data-key^="pr-"] .table.rich tr.t-row .t-sub-m > span:empty { display: none; }
-  b-table[data-key^="pr-"] .table.rich tr.t-row .t-sub-m .meter-row { display: none; }
+  b-table:is([data-key^="routes-"], [data-key^="pr-"]) .table.rich tr.t-row .t-ln { display: none; }
+  b-table:is([data-key^="routes-"], [data-key^="pr-"]) .table.rich tr.t-row .t-sub-m { display: flex; align-items: center; gap: var(--s2); min-width: 0; min-height: 20px; font-size: var(--text-s); white-space: nowrap; }     /* a tag and plain words make a line of the same height */
+  b-table:is([data-key^="routes-"], [data-key^="pr-"]) .table.rich tr.t-row .t-sub-m > span:empty { display: none; }
+  b-table:is([data-key^="routes-"], [data-key^="pr-"]) .table.rich tr.t-row .t-sub-m .meter-row { display: none; }
 }
 /* a table is wide enough for the columns of a very wide one only from 1480 px: before that they give their room to the first ones */
-@container t-table (max-width: 1479px) { b-table[data-key^="pr-"] .table.rich :is(th, td).t-from-xl.t-from-xl { display: none; } }
+@container t-table (max-width: 1479px) { b-table:is([data-key^="routes-"], [data-key^="pr-"]) .table.rich :is(th, td).t-from-xl.t-from-xl { display: none; } }
 
 /* ---------- the list of routes (/routes): what stands in a cell ---------- */
 .rt-host { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
-.rt-host > svg { flex: none; }
-.rt-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.rt-sign { display: inline-flex; flex: none; color: var(--text-2); }
-.rt-zugang { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
-.rt-zugang > svg { flex: none; color: var(--text-2); }
+.rt-host.rt-d1 { padding-inline-start: var(--s5); }
+.rt-host.rt-d2 { padding-inline-start: calc(var(--s5) * 2); }
+/* the own part of a name stays whole, the domain behind it gives way first */
+.rt-name { display: flex; align-items: baseline; min-width: 0; overflow: hidden; white-space: nowrap; }
+.rt-name > strong { flex: 0 0 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.rt-name > :not(strong) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .rt-cut { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .rt-cut wbr { display: none; }
 .rt-num { flex: none; min-width: 3.5rem; font-variant-numeric: tabular-nums; }
-@container t-table (max-width: 1199px) { .rt-zugang > svg { display: none; } }     /* a narrow table and a phone have room for the words only */
 
 /* below 900 px (domains, certificates): what waits for an apply floats above the phone's menu, not in its top bar */
 .rt-review { display: none; }
@@ -53,6 +53,12 @@ b-table[data-key^="pr-"] .table.rich td.c-title .t-text:not(.wrap), b-table[data
   .rt-review { display: flex; justify-content: center; position: fixed; z-index: 15; left: var(--s3); right: var(--s3); bottom: calc(88px + env(safe-area-inset-bottom)); pointer-events: none; }
   .rt-review > a { pointer-events: auto; }
   body:has(.rt-review) .shell-main { padding-bottom: 160px; }
+}
+@media (max-width: 899px) {
+  @container t-table (max-width: 639px) {
+    body:has(.fbar.on-ask:not(.kept)) b-table[data-key^="routes-"] .table-bar:not(:has(.list-bar-search:target)) { padding-block: 0; }
+    body:has(.fbar.on-ask:not(.kept)) b-table[data-key^="routes-"] .table-bar:not(:has(.list-bar-search:target)) > .t-select { display: none; }
+  }
 }
 
 /* ---------- the statistics (/statistics): one row of choices, the chart card, the lists; what base has no option for stands here ---------- */

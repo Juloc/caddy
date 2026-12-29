@@ -71,13 +71,14 @@ public class RoutePageTests
         // the address of a route opens in a new tab, with its path; the paths stand under their host, with a key that says how many
         Assert.Contains("href=\"https://www.example.com/docs\" target=\"_blank\"", html);
         Assert.Contains($"href=\"/routes?closed={www}\"", html);
-        Assert.Contains($"<tr class=\"t-row t-child", html);
+        Assert.Contains("class=\"rt-host rt-d1\"", html);                                           // a path is indented, never a block of its own colour
+        Assert.DoesNotContain("t-child", html);
         var closed = (await kit.VisitAsync($"/routes?closed={www}", admin)).Html;                        // folded away: a real page, the other paths stay
         Assert.DoesNotContain($"action=\"/routes/{wwwPath}/active\"", closed);
         Assert.Contains($"action=\"/routes/{www}/active\"", closed);
         Assert.Contains("Open to all", html); Assert.Contains("Sign-in", html);                      // who reaches a route has a column
         Assert.Contains("Certificate 10 d", html);                                   // the certificate of admin.example.com runs out in ten days
-        foreach (var head in new[] { "Host", "Reachability", "Target", "Access", "Requests 24 h" }) Assert.Matches($"<th[^>]*>(?:<[^>]*>)*{head}<", html);
+        foreach (var head in new[] { "Host", "State", "Target", "Access", "Requests 24 h" }) Assert.Matches($"<th[^>]*>(?:<[^>]*>)*{head}<", html);
         Assert.Contains("/routes/{id}?stats=1", html);                                                  // the menu of a row leads to its statistics
         Assert.Contains("href=\"/routes/history\"", html);                                              // the history is the other tab of the same head
         Assert.Contains("table-bar", html); Assert.DoesNotContain("table-status", html);                 // ONE bar above the table holds the search and the filters (UI-20); what waits stands in the page's pill
@@ -98,18 +99,31 @@ public class RoutePageTests
     }
 
     [Theory]
-    [InlineData(true, false, "badge ok", "")]                 // on and applied: the panel and the page say "Active", the list says nothing (its switch does)
-    [InlineData(false, false, "badge no", "")]                // off: the switch and the reachability say it in the list
-    [InlineData(true, true, "badge wait", "title=\"Waiting\"")] // not applied yet: a sign behind the name
-    public void The_list_says_only_what_is_special_under_the_name_and_the_route_panel_shows_the_state(bool enabled, bool pending, string panel, string note)
+    [InlineData(true, false, "badge ok")]                     // on and applied: the page of the route says "Active"
+    [InlineData(false, false, "badge no")]
+    [InlineData(true, true, "badge wait")]                    // not applied yet
+    public void The_page_of_a_route_shows_its_state(bool enabled, bool pending, string panel)
     {
         var d = new Caddy.Proxy.DomainData(Guid.NewGuid(), "example.com", "single", true, "http", null, true);
         var route = new Caddy.Proxy.RouteData(Guid.NewGuid(), d.Id, "wiki", "/", "proxy", 0, enabled, "inherit", "up", 9000, false, false, false, null, false, null, null, null, null);
         var node = new RouteNode("host", new RouteDomain(d.Id, d.Name, true, 1), "wiki", route, null, pending, null);
         string Write(RouteNodeWriter w) { var b = new System.Buffers.ArrayBufferWriter<byte>(); var h = new Html(b, Texts.Load(typeof(Page).Assembly, typeof(CaddyHost).Assembly)["en"]); w(ref h, node); return System.Text.Encoding.UTF8.GetString(b.WrittenSpan); }
         Assert.Contains(panel, Write(RoutesPage.State));
-        var shown = Write(RoutesPage.Notes);
-        if (note.Length == 0) Assert.Empty(shown); else Assert.Contains(note, shown);
+    }
+
+    [Fact]
+    public async Task A_row_says_in_a_word_what_waits_and_whether_its_address_is_open_to_everyone()
+    {
+        await using var kit = await AppKit.StartAsync();
+        var admin = await kit.AdminAsync();
+        var d = await kit.DomainAsync("example.com");
+        await kit.RouteAsync(d, "open");
+        await kit.RouteAsync(d, "closed", protect: true);
+        var html = (await kit.VisitAsync("/routes", admin)).Html;
+        Assert.Contains("title=\"New: it runs only after applying.\"", html);
+        Assert.Contains(">new<", html);
+        Assert.Matches("badge gone\"><svg[^>]*><use href=\"[^\"]*#unlock\"></use></svg>Open to all", html);   // amber, with an open lock
+        Assert.Matches("title=\"Sign-in\"", html);
     }
 
     private delegate void RouteNodeWriter(ref Html h, RouteNode n);
@@ -215,7 +229,7 @@ public class RoutePageTests
         await kit.Data.ExecAsync("insert into certificate_checks (subject, probed_host, issuer, not_before, not_after, names, error, checked_at) values ('example.com', 'example.com', 'Test CA', now() - interval '80 days', now() + interval '10 days 12 hours', '{example.com}', null, now())", default);
         var list = (await kit.VisitAsync("/routes", admin)).Html;
         var page = (await kit.VisitAsync($"/routes/{wiki}", admin)).Html;
-        Assert.Contains("Waiting", list);
+        Assert.DoesNotContain("title=\"Waiting\"", list);                                              // the row says the certificate first; the page of the route says that it waits
         Assert.Contains("Waiting", page);
         // the certificate is not repeated in the facts of the page any more (slice 3): the list says it
         Assert.Contains("Certificate 10 d", list);
@@ -451,7 +465,8 @@ public class RoutePageTests
         await kit.Data.ExecAsync("update proxy_state set live_revision_id = $1, live_digest = 'live' where id = 1", default, rev);
 
         var list = PageKit.Dump("routes-wait", (await kit.VisitAsync("/routes", admin)).Html);
-        Assert.Equal(2, Regex.Matches(list, "class=\"rt-sign\"[^>]*title=\"Waiting\"").Count);                              // moved and fresh have the sign "Waiting" behind their name, once each
+        Assert.Equal(2, Regex.Matches(list, "title=\"New: it runs only after applying.\"").Count);                                    // the new one says so in its column and in the line of a phone
+        Assert.Equal(2, Regex.Matches(list, "title=\"Changed: the proxy runs the change only after applying.\"").Count);          // and the one that moved
         var waiting = (await kit.VisitAsync("/routes?f=wait", admin)).Html;
         Assert.Contains($"href=\"/routes/{moved}\"", waiting); Assert.Contains($"href=\"/routes/{fresh}\"", waiting);
         Assert.DoesNotContain($"href=\"/routes/{same}\"", waiting);

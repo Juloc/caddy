@@ -28,6 +28,12 @@ internal sealed class RouteNode(string kind, RouteDomain domain, string label, R
     /// <summary>The days the certificate of a host still holds, whether they are few or not (the column; <see cref="CertDays"/> is the mark under the name).</summary>
     public int? Days { get; init; }
 
+    /// <summary>What an apply would do with the route ("new", "changed", "off", "on"); null while nothing waits.</summary>
+    public string? Change { get; init; }
+
+    /// <summary>How far under a host of the list the row stands (0: at the first level).</summary>
+    public int Depth { get; set; }
+
     public string Host => Label.Length == 0 ? Domain.Name : Label + "." + Domain.Name;
 
     /// <summary>The person folded the rows under this one away (<c>?closed=</c>).</summary>
@@ -67,6 +73,7 @@ public sealed class RoutesPage(ReadRouteTable read, ReadHostRequests requests, C
     private bool _canWrite, _stats;
     private int _waiting, _count;
     private List<RouteNode> _shown = [];
+    private readonly List<RouteNode> _rows = [];
     private Guid? _next;
 
     public override async ValueTask Load(PageContext c)
@@ -105,20 +112,20 @@ public sealed class RoutesPage(ReadRouteTable read, ReadHostRequests requests, C
             rows += Size(top[from]);
         }
         _next = from < top.Count && _shown.Count > 0 ? _shown[^1].Route!.Id : null;
-        Fold(_shown, _closed);
+        foreach (var n in _shown) Lay(n, 0);
         // the key "Review changes (n)": only for a person who may apply, and only when something waits (one trip)
         _waiting = await PendingKey.Count(c, pending);
     }
 
     private static int Size(RouteNode n) => 1 + (n.Kids?.Sum(Size) ?? 0);
 
-    private static void Fold(IEnumerable<RouteNode> level, Guid[] closed)
+    /// <summary>The rows of the table in order: a route, then what stands under it unless it was folded away. The table is flat; how deep a row stands is said by its indentation.</summary>
+    private void Lay(RouteNode n, int depth)
     {
-        foreach (var n in level)
-        {
-            n.Closed = closed.Contains(n.Route!.Id);
-            if (n.Kids is { } kids) Fold(kids, closed);
-        }
+        n.Depth = depth;
+        n.Closed = _closed.Contains(n.Route!.Id);
+        _rows.Add(n);
+        if (n.Kids is { } kids && !n.Closed) foreach (var kid in kids) Lay(kid, depth + 1);
     }
 
     private static void Count(IEnumerable<RouteNode> level, IReadOnlyDictionary<string, HostCount> byHost)
@@ -168,7 +175,7 @@ public sealed class RoutesPage(ReadRouteTable read, ReadHostRequests requests, C
         {
             if (row.Route is not { } r) continue;
             var host = r.PathPrefix == "/";
-            var node = new RouteNode(host ? "host" : "path", domain, r.Label, r, row.MadeByLabel, row.Pending, RoutePending.MarkedDays(row.CertDays, warnDays), row.Target, stillOpen: row.StillOpen) { Days = host ? row.CertDays : null };   // a certificate is marked from the days the settings say
+            var node = new RouteNode(host ? "host" : "path", domain, r.Label, r, row.MadeByLabel, row.Pending, RoutePending.MarkedDays(row.CertDays, warnDays), row.Target, stillOpen: row.StillOpen) { Days = host ? row.CertDays : null, Change = row.Change };   // a certificate is marked from the days the settings say
             RouteNode? above = null;
             if (host)
             {
@@ -191,14 +198,15 @@ public sealed class RoutesPage(ReadRouteTable read, ReadHostRequests requests, C
     internal static string? AddressOf(RouteNode n) => n.Route is not { } r || n.Host.Contains('*') ? null : "https://" + n.Host + (r.PathPrefix == "/" ? "" : r.PathPrefix);
 
     /// <summary>
-    /// The sign of the kind, the name (it leads to the address itself), how many stand under it with the key that folds them away, and the marks. What is new at its level is strong ("docs", "nas", a path), the rest of the host quiet behind it.
+    /// The name (it leads to the address itself) and how many stand under it, with the key that folds them away. What is new at its level is strong ("docs", "nas", a path) and stays whole; the rest of the host is quiet and gives way first.
     /// </summary>
     private void Host(ref Html h, RouteNode n)
     {
         var r = n.Route!;
-        h.Open(Tag.Span); h.Class("rt-host"u8); h.Set(Attr.Title, r.PathPrefix == "/" ? n.Host : n.Host + r.PathPrefix);
-        Icon.Write(ref h, KindIcon(r.Kind));
         var address = AddressOf(n);
+        var title = r.PathPrefix == "/" ? n.Host : n.Host + r.PathPrefix;
+        if (n.MadeBy is { } app) title += " · " + h.Plain("rt.note.app").Replace("{app}", app, StringComparison.Ordinal);
+        h.Open(Tag.Span); h.Class("rt-host"u8); if (n.Depth > 0) h.Class(n.Depth == 1 ? "rt-d1"u8 : "rt-d2"u8); h.Set(Attr.Title, title);
         h.Open(address is null ? Tag.Span : Tag.A); h.Class("rt-name"u8);
         if (address is not null) { h.Set(Attr.Href, address); h.NewTab(); }
         if (n.Kind == "path" && n.Under is not null) { h.Open(Tag.Strong); new MonoText(r.PathPrefix).Write(ref h); h.Close(Tag.Strong); }
@@ -209,8 +217,7 @@ public sealed class RoutesPage(ReadRouteTable read, ReadHostRequests requests, C
             if (r.PathPrefix != "/") { h.Text(" "); new MonoText(r.PathPrefix).Write(ref h); }
         }
         h.Close(address is null ? Tag.Span : Tag.A);
-        Notes(ref h, n);
-        if (n.Kids is { Count: > 0 } kids)
+        if (n.Kids is { Count: > 0 })
         {
             var closed = n.Closed ? _closed.Where(id => id != r.Id) : _closed.Append(r.Id);
             new LinkButton(Address(_after, _sort, closed), n.Closed ? "rt.below.show" : "rt.below.hide", ButtonKind.Quiet)
@@ -221,23 +228,38 @@ public sealed class RoutesPage(ReadRouteTable read, ReadHostRequests requests, C
         h.Close(Tag.Span);
     }
 
-    /// <summary>Who reaches a route; a sign-in the proxy does not run yet is never called one (the address is served open until the apply) and stands out.</summary>
+    /// <summary>Who reaches a route, as a tag: behind the sign-in and home only are calm, open to everybody stands out in amber with an open lock. A sign-in the proxy does not run yet is never called one (the address is served open until the apply).</summary>
     private static void Access(ref Html h, RouteNode n)
     {
         var r = n.Route!;
-        if (n.StillOpen) { StateTag.Write(ref h, "warn", text: h.Plain("rt.state.still_open"), even: false); return; }
-        var (icon, key) = r.Protected ? (Ic.Lock, r.HomeOnly ? "rt.zugang.login_home" : "rt.zugang.login") : r.HomeOnly ? ("home", "rt.zugang.home") : (Ic.Globe, "rt.zugang.open");
-        var words = h.Plain(key);
-        h.Open(Tag.Span); h.Class("rt-zugang"u8); h.Set(Attr.Title, words);
-        Icon.WriteSmall(ref h, icon);
-        h.Open(Tag.Span); h.Class("rt-cut"u8); h.Text(words); h.Close(Tag.Span);
+        if (n.StillOpen) { StateTag.Write(ref h, "warn", text: h.Plain("rt.state.still_open"), icon: "unlock", even: false); return; }
+        var (state, icon, key, more) = r.Protected ? ("hidden", r.HomeOnly ? "home" : Ic.Lock, "rt.zugang.login", r.HomeOnly ? "rt.zugang.login_home" : null)
+            : r.HomeOnly ? ("hidden", "home", "rt.zugang.home", (string?)null) : ("warn", "unlock", "rt.zugang.open", null);
+        h.Open(Tag.Span); h.Set(Attr.Title, h.Plain(more ?? key));
+        StateTag.Write(ref h, state, key, icon: icon, even: false);
         h.Close(Tag.Span);
     }
 
-    /// <summary>Whether the target answers, as ONE tag: the time when it does, else the words.</summary>
+    /// <summary>
+    /// How a row stands, as ONE tag with a word: a target that does not answer first, else a certificate that runs out, else what an apply would do with the route, else whether the target answers. What the word means is in its title.
+    /// </summary>
     private static void Reach(ref Html h, RouteNode n)
     {
-        if (n.Target is { } t) Health.Pill(ref h, t);
+        var down = n.Target is { State: TargetState.Down or TargetState.Errors };
+        if (!down && n.Kind == "host" && n.CertDays is { } days)
+        {
+            var left = days < 0 ? h.Plain("rt.mark.expired") : days < 1 ? h.Plain("rt.mark.less_day") : h.Plain("rt.mark.days").Replace("{n}", days.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            Word(ref h, "warn", Ic.Alert, "rt.badge.cert", h.Plain("rt.note.cert") + " " + left);
+        }
+        else if (!down && n.Change is { } change) Word(ref h, "waiting", Ic.Clock, "rt.badge." + change, h.Plain("rt.badge." + change + ".line"));
+        else if (n.Target is { } t) Health.Pill(ref h, t);
+
+        static void Word(ref Html h, string state, string icon, string key, string line)
+        {
+            h.Open(Tag.Span); h.Set(Attr.Title, line);
+            StateTag.Write(ref h, state, key, icon: icon, even: false);
+            h.Close(Tag.Span);
+        }
     }
 
     /// <summary>The target on one line, the whole of it in the title.</summary>
@@ -293,38 +315,16 @@ public sealed class RoutesPage(ReadRouteTable read, ReadHostRequests requests, C
             new("rt.col.host", (ref Html h, RouteNode n) => Host(ref h, n)) { SortKey = "host", KeepWide = true },
             new("rt.col.target", static (ref Html h, RouteNode n) => TargetCell(ref h, n)) { SortKey = "target", Width = ColumnWidth.Wide, PhoneHide = true, Priority = ColumnPriority.Medium },
             new("rt.access", static (ref Html h, RouteNode n) => Access(ref h, n)) { SortKey = "access", Width = ColumnWidth.Narrow, },
-            new("rt.col.health", static (ref Html h, RouteNode n) => Reach(ref h, n)) { SortKey = "health", Width = ColumnWidth.Narrow, State = true, PhoneOrder = 0 },
+            new("rt.col.state", static (ref Html h, RouteNode n) => Reach(ref h, n)) { SortKey = "health", Width = ColumnWidth.Narrow, State = true, PhoneOrder = 0 },
         };
         if (_stats)
             list.Add(new("rt.col.requests", static (ref Html h, RouteNode n) => Requests(ref h, n))
             {
-                SortKey = "requests", Width = ColumnWidth.Medium, Priority = ColumnPriority.Low,
+                SortKey = "requests", Width = ColumnWidth.Narrow, Priority = ColumnPriority.Low,
                 PhoneHide = true,
             });
         return [.. list];
     }
-
-    /// <summary>What is special about a route, as small signs behind its name (the words in the title): it waits for an apply, its certificate runs out, an app made it. A route that is as most are has none.</summary>
-    internal static void Notes(ref Html h, RouteNode n)
-    {
-        var r = n.Route!;
-        if (n.Pending && r.Enabled && !n.StillOpen) Sign(ref h, Ic.Clock, h.Plain("rt.state.wait"));     // an address that is still open says so in the column "access"
-        if (n.Kind == "host" && n.CertDays is { } days)
-        {
-            var left = days < 0 ? h.Plain("rt.mark.expired") : days < 1 ? h.Plain("rt.mark.less_day") : h.Plain("rt.mark.days").Replace("{n}", days.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
-            Sign(ref h, Ic.Alert, h.Plain("rt.note.cert") + " " + left);
-        }
-        if (n.MadeBy is { } app) Sign(ref h, Ic.Grid, h.Plain("rt.note.app").Replace("{app}", app, StringComparison.Ordinal));
-
-        static void Sign(ref Html h, string icon, string words)
-        {
-            h.Open(Tag.Span); h.Class("rt-sign"u8); h.Set(Attr.Role, "img"); h.Set(Attr.AriaLabel, words); h.Set(Attr.Title, words);
-            Icon.WriteSmall(ref h, icon);
-            h.Close(Tag.Span);
-        }
-    }
-
-    internal static string KindIcon(string kind) => kind switch { RouteKinds.Proxy => "bolt", RouteKinds.Redirect => "external", RouteKinds.Answer => "file", _ => "sliders" };
 
     /// <summary>What a route does, in one line: the service it passes on to, where it sends, the fixed answer, or the custom text.</summary>
     internal static void Target(ref Html h, RouteNode n)
@@ -405,11 +405,10 @@ public sealed class RoutesPage(ReadRouteTable read, ReadHostRequests requests, C
         };
         var here = _here;
         var shown = new List<(string, string)> { ("n", _count.ToString(System.Globalization.CultureInfo.InvariantCulture)) };
-        page.Add(new Table<RouteNode>(_shown, Columns(), "routes.none.title")
+        page.Add(new Table<RouteNode>(_rows, Columns(), "routes.none.title")
         {
             LabelKey = "nav.routes",
             Explorer = true,
-            Children = static n => n.Closed ? null : n.Kids,
             Key = "routes-6",
             Head = head,
             Sort = new TableSort(_sort.Key, _sort.Descending, Address(null, ("host", false))),

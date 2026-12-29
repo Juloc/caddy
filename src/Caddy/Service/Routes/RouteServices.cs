@@ -139,10 +139,13 @@ public sealed class ReadRoutes(TargetView targets) : Service<RouteListQuery, Rou
         var next = more ? Cursor.Encode(kept[^1].Cursor) : null;
         // what waits for an apply, per row: the one rule (RoutePending.For) against the twin the route has in the live revision (it came with the rows)
         bool Waits(RouteRows.Row x) => x.Route is not null && RoutePending.For(x.Route, x.Eligible, x.LiveJson, x.Domain.Id, x.Domain.Name);
+        // what an apply would do with a route that waits: it is new, it is switched off or on, or else it is changed
+        static string ChangeKind(RouteData r, string? live) =>
+            RoutePending.FromJson(live) is not { } twin ? "new" : twin.Enabled && !r.Enabled ? "off" : !twin.Enabled && r.Enabled ? "on" : "changed";
         var m = meta.Items[0];
         static string Host(RouteRows.Row x) => x.Route!.Label.Length == 0 ? x.Domain.Name : x.Route.Label + "." + x.Domain.Name;
         var warn = int.TryParse(m.Warn, out var days) ? days : ProxySettingRules.DefaultWarnDays;
-        return new RouteList([.. kept.Select(x => new RouteListRow(x.Domain, x.Route, x.MadeLabel, Waits(x), x.CertDays, x.Route is { } rt ? targets.Of(rt, Host(x), x.Domain.Enabled) : null, x.StillOpen))], next, m.FromApps, m.AnyRoute, m.AnyDomain, warn, m.Home, down.Count, m.Domains.Split(',', StringSplitOptions.RemoveEmptyEntries));
+        return new RouteList([.. kept.Select(x => new RouteListRow(x.Domain, x.Route, x.MadeLabel, Waits(x), x.CertDays, x.Route is { } rt ? targets.Of(rt, Host(x), x.Domain.Enabled) : null, x.StillOpen, Waits(x) ? ChangeKind(x.Route!, x.LiveJson) : null))], next, m.FromApps, m.AnyRoute, m.AnyDomain, warn, m.Home, down.Count, m.Domains.Split(',', StringSplitOptions.RemoveEmptyEntries));
     }
 }
 
