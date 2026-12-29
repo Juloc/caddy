@@ -99,9 +99,9 @@ const show = (card) => {
     host.addEventListener('base:saving', (e) => { posted = true; saving = e.detail; });
     host.addEventListener('close', () => { const o = opener, again = posted, to = leaveTo, was = step; forget(); opener = null; posted = false; leaveTo = null; step = null; host.remove(); host = null; was?.done(); if (again) { done(to || location.href, was); return; } if (o && o.isConnected) o.focus({ preventScroll: true }); });
     // the Back gesture of Android closes a modal dialog by this event, without a key: an unsaved form asks, as with Escape (a file field's own "cancel" bubbles here too)
-    host.addEventListener('cancel', (e) => { if (e.target !== host) return; e.preventDefault(); const way = wayBack(host); if (way) open(null, way.href); else leaveOr(host, () => host.close()); });
-    // over a sheet or a side panel Escape belongs to this window alone: theirs would close too
-    host.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.querySelector('b-sheet[aria-modal], b-panel')) e.stopPropagation(); });
+    host.addEventListener('cancel', (e) => { if (e.target !== host) return; e.preventDefault(); const sheet = host.querySelector('b-sheet[aria-modal]'); if (sheet) { sheet.close(); return; } const way = wayBack(host); if (way) open(null, way.href); else leaveOr(host, () => host.close()); });
+    // a sheet inside the window takes Escape first; over a sheet or a side panel Escape belongs to this window alone: theirs would close too
+    host.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !host.querySelector('b-sheet[aria-modal]') && document.querySelector('b-sheet[aria-modal], b-panel')) e.stopPropagation(); });
     document.body.append(host);
   }
   fill(host, card);
@@ -213,8 +213,32 @@ addEventListener('click', (e) => {
   location.replace(a.href);
 });
 
+// a form of the card over the page that only asks (a filter bar in a window): its answer is shown in the window, the page under it stays. The field somebody types in keeps the cursor, and only the last answer counts
+let asks = 0;
+const askInside = async (e, form) => {
+  const url = new URL(form.action, location.href);
+  url.search = new URLSearchParams([...new FormData(form, e.submitter)].filter(([, value]) => value !== ''));
+  const to = dialogUrl(url.href, location.href);
+  if (!to) return;
+  e.preventDefault();
+  form.closest('b-sheet')?.close?.();
+  const mine = ++asks;
+  let got = {};
+  try { got = await send(to); } catch { /* the plain way below */ }
+  if (mine !== asks || !host) return;
+  if (!got.card) { location.assign(to); return; }
+  const was = host.contains(document.activeElement) ? document.activeElement : null, typed = was?.value, at = was?.type === 'search' || was?.type === 'text' ? was.selectionStart : null;
+  show(got.card);
+  const now = was?.name ? host.querySelector(`[name="${CSS.escape(was.name)}"]`) : null;
+  if (!now) return;
+  if (at !== null) now.value = typed;      // what was typed while the answer was on its way
+  now.focus({ preventScroll: true });
+  if (at !== null) now.setSelectionRange(at, at);
+};
+
 async function post(e) {
   const form = e.target;
+  if (form instanceof HTMLFormElement && e.currentTarget === host && methodOf(form) === 'get' && !e.defaultPrevented) { askInside(e, form); return; }
   if (!(form instanceof HTMLFormElement) || methodOf(form) !== 'post') return;
   e.preventDefault();
   // one post at a time: a second tap or Enter while the first is on its way does nothing, so a bank login is never sent twice (Finanzen, 15 Dec)

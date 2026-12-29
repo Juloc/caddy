@@ -8,7 +8,7 @@ list only shrinks: a line that is no longer found is named, `--write` takes it o
 
   base/tools/kit-override.py [--write] [--root <app folder>]        exit 0 green, 1 new hits, 2 usage
 """
-import re, sys
+import re, subprocess, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -62,9 +62,16 @@ def changes_kit(selector, kit):
     return False
 
 
+def written(folder):
+    """what git ignores (the output of a build) is nobody's rule; None outside of a repository"""
+    try: names = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.css"], cwd=folder, capture_output=True, check=True, text=True).stdout
+    except (OSError, subprocess.CalledProcessError): return None
+    return {folder / n for n in names.split("\0") if n}
+
+
 def styles(folder, inside=False):
-    skip = {"bin", "obj", "node_modules"} | (set() if inside else {"base"})
-    return sorted(p for p in folder.rglob("*.css") if not skip & set(p.relative_to(folder).parts))
+    skip, ours = {"bin", "obj", "node_modules"} | (set() if inside else {"base"}), None if inside else written(folder)
+    return sorted(p for p in folder.rglob("*.css") if not skip & set(p.relative_to(folder).parts) and (ours is None or p in ours))
 
 
 def hits(root, kit):

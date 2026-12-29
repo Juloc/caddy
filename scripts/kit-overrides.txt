@@ -44,7 +44,6 @@ src/Caddy/Assets/app.css	b-table:is([data-key=""], [data-key=""]) .table.rich tr
 src/Caddy/Assets/app.css	b-table:is([data-key^=""], [data-key^=""]) .badge
 src/Caddy/Assets/app.css	b-table:is([data-key^=""], [data-key^=""]) .meter-row .meter
 src/Caddy/Assets/app.css	b-table:is([data-key^=""], [data-key^=""]) .table.rich :is(th, td).t-from-xl.t-from-xl
-src/Caddy/Assets/app.css	b-table:is([data-key^=""], [data-key^=""]) .table.rich td.c-title .t-text:not(.wrap), b-table:is([data-key^=""], [data-key^=""]) .table.rich td.c-title .t-text a
 src/Caddy/Assets/app.css	b-table:is([data-key^=""], [data-key^=""]) .table.rich tr.t-row .t-ln
 src/Caddy/Assets/app.css	b-table:is([data-key^=""], [data-key^=""]) .table.rich tr.t-row .t-sub-m
 src/Caddy/Assets/app.css	b-table:is([data-key^=""], [data-key^=""]) .table.rich tr.t-row .t-sub-m .meter-row

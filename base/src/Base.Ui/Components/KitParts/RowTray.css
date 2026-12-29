@@ -11,7 +11,11 @@
 @container row-slot (min-width: 520px) {
   .list.v-tray > li .row > .row-slot { flex: 0 1 45%; }
   .list.v-tray > li .row:has(> .row-slot) > .row-amount { min-width: 6.5rem; }
+  .list.v-tray > li .row:has(> .row-slot) > .g { min-width: 12rem; }     /* the bar gives way before the name breaks into pieces */
 }
+/* a row with an amount and no bar is one line at every width: the name takes the lines it needs, the amount and the arrow stay at the edge */
+.list.v-tray > li .row:has(> .row-amount):not(:has(> .row-slot)) { flex-wrap: nowrap; }
+.list.v-tray > li .row:has(> .row-amount):not(:has(> .row-slot)) > .g { flex: 1 1 0; min-width: 0; }
 /* RowList.Two: a second column where each has 26rem; never a third. The rows of one line are equally high, unless one of them is open */
 .list.v-tray.two { grid-template-columns: repeat(auto-fit, minmax(min(100%, max(26rem, (100% - var(--s2)) / 2)), 1fr)); }
 .list.v-tray.two:has(> li > details[open]) { align-items: start; }

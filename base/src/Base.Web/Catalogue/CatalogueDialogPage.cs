@@ -5,7 +5,7 @@ namespace Base.Web.Catalogue;
 
 /// <summary>
 /// "Dialog: everything at once" (decision 1121), the measure of the one look of a dialog: a card with facts, a notice, two columns, fields, a switch, a folded card, a list of thirty rows, a long title and every key of a foot.
-/// <c>?size=s|m|l</c> picks the width, <c>?over=1</c> lays it over the page, <c>?short=1</c> leaves the content small, <c>?pick=1</c> is a line of words above an open calendar. The browser test measures it.
+/// <c>?size=s|m|l|w</c> picks the width, <c>?over=1</c> lays it over the page, <c>?short=1</c> leaves the content small, <c>?pick=1</c> is a line of words above an open calendar, <c>?ask=1</c> a search with its filter sheet inside the window. The browser test measures it.
 /// </summary>
 [Page(CatalogueDialogPage.Path, Permissions.Session, Window = PageWindow.Never)]
 [Budget(Kb = 150)]
@@ -13,14 +13,18 @@ internal sealed class CatalogueDialogPage : Page
 {
     public const string Path = "/base/catalog/dialog";
     private char _size = 'l';
-    private bool _over, _short, _pick;
+    private bool _over, _short, _pick, _ask;
+    private string _asked = "", _kind = "";
 
     public override ValueTask Load(PageContext c)
     {
-        _size = c.Query("size") is "s" ? 's' : c.Query("size") is "m" ? 'm' : 'l';
+        _size = c.Query("size") is "s" ? 's' : c.Query("size") is "m" ? 'm' : c.Query("size") is "w" ? 'w' : 'l';
         _over = c.Query("over") == "1";
         _short = c.Query("short") == "1";
         _pick = c.Query("pick") == "1";
+        _ask = c.Query("ask") == "1";
+        _asked = c.Query("q") is { Length: <= 60 } q ? q : "";
+        _kind = c.Query("kind") is "b" ? "b" : "a";
         return ValueTask.CompletedTask;
     }
 
@@ -31,6 +35,14 @@ internal sealed class CatalogueDialogPage : Page
         var kinds = new Choice[] { new("a", "catalog.dlg.kind_a"), new("b", "catalog.dlg.kind_b") };
         IComponent[] body;
         if (_pick) body = [new El(Tag.P, new T("catalog.dlg.chosen")).Class("muted"), new Form(Path, new HiddenField("id", "1"), new CalendarPick("day", null, "catalog.dlg.day")) { Id = form, Layout = "stack" }];
+        else if (_ask)
+            body =
+            [
+                new Form(Path, new HiddenField("ask", "1"), new HiddenField("size", "w"), new HiddenField("kind", _kind), new FormControl("q", "common.search", state, ControlKind.Search, 60, _asked)) { Id = form, Get = true },
+                new LinkButton(BottomSheet.Opener("ask-filter"), "catalog.dlg.kind", ButtonKind.Neutral) { IconName = Ic.Filter },
+                new El(Tag.P, new Text(_asked + " / " + _kind)).Class("muted"),
+                new BottomSheet("ask-filter", "catalog.dlg.kind", new Form(Path, new HiddenField("ask", "1"), new HiddenField("size", "w"), new HiddenField("q", _asked), new FormSelect("kind", "catalog.dlg.kind", state, kinds, _kind), Button.Primary("common.search", Ic.Search)) { Id = "ask-kind", Get = true }),
+            ];
         else if (_short) body = [new Form(Path) { Id = form }, new El(Tag.P, new T("catalog.dlg.short"))];
         else
         {

@@ -375,10 +375,10 @@ li:has(> .row.wrap > .badge):has(> .row.wrap > :is(.btn, .row-end), > .row.wrap 
 .fld-pair > * { min-width: 0; }
 .schip { --tone: var(--accent); --own: var(--tag-fill); display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 12px 0 var(--s2); border-radius: var(--r-btn); background: var(--own); color: var(--tag-ink); font-size: 12.5px; font-weight: 600; white-space: nowrap; box-shadow: var(--raised-tag); }
 .schip .icon { width: 14px; height: 14px; stroke-width: 2.2; }
-.schip > i { flex: none; width: 12px; height: 12px; border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; }
+:is(.schip, .chip) > i { flex: none; width: 12px; height: 12px; border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; }
 .schip.ok { --tone: var(--ok); }
 .schip.fail { --tone: var(--danger); }
-@media (prefers-reduced-motion: reduce) { .schip > i { animation: none; } }
+@media (prefers-reduced-motion: reduce) { :is(.schip, .chip) > i { animation: none; } }
 .badge.countdown .icon { width: 13px; height: 13px; }
 .late-text { color: var(--danger); font-weight: 600; }
 .tint-dot { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--cat, var(--text-3)); vertical-align: middle; }

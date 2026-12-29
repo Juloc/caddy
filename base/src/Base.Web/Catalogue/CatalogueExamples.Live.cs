@@ -68,6 +68,23 @@ internal static partial class CatalogueExamples
         // end
     }
 
+    private readonly record struct AskedRow(string Name, string State);
+
+    [Example("Choose and tidy", "Search that runs", "Several sources are asked and answer one after the other: a chip per source with a ring while it is asked (Chip.Waiting), then its number, or in red why it has none; and a table whose last rows are still on their way (Table.Waiting), so nothing moves when they come. TwoWordActions keeps room for two keys with words from the start. In a LiveRegion with Waiting the piece is asked for once more as soon as the stream is open, so an answer from before is not missed. In a window use the size 'w' of DialogCard: as wide as a page and always as high as the window.", typeof(Chips), typeof(Table<>))]
+    private static IComponent SearchThatRunsExample()
+    {
+        // show
+        Column<AskedRow>[] columns = [new("catalog.table.name", static (ref Html h, AskedRow r) => h.Text(r.Name)), new("catalog.table.state", static (ref Html h, AskedRow r) => h.Text(r.State)) { Width = ColumnWidth.Narrow, End = true }];
+        return new El(Tag.Div,
+            new Chips("catalog.live.asked", new Chip(Here, null, Text: "Alpha", IconName: Ic.Check, Count: 2), new Chip(Here, null, Text: "Beta") { Waiting = true }, new Chip(Here, null, Text: "Gamma · no answer", IconName: Ic.Alert, Tone: "danger")),
+            new Table<AskedRow>([new("backup-2026-12.zip", "Ready"), new("backup-2026-11.zip", "Ready")], columns, "catalog.empty.title")
+            {
+                Explorer = true, Waiting = 2, TwoWordActions = true,
+                Actions = static (ref Html h, AskedRow r) => { RowAction.Link(ref h, "/base/catalog#", "queue", "", "docview.download", Ic.Download, RowKind.Main); RowAction.Link(ref h, "/base/catalog#", "start", "", "common.search", Ic.Search, RowKind.Main); },
+            }).Class("stack");
+        // end
+    }
+
     [Example("Parts with script", "Job panel", "What a long job looks like on its page: the step in words, n of m with a bar, the way on when it is done, the reason and \"try again\" when it failed, and a way to start again when it is gone (JobPanel, decision 679). Inside JobPanel.Region it follows the app's stream and the page reloads itself when the job is done; without script a refresh every 3 seconds does the same. The registry of jobs and the step texts (StepPrefix + step) are the app's; these examples use made-up steps.", typeof(JobPanel), typeof(JobProgress), typeof(NoScriptRefresh))]
     private static IComponent JobPanels()
     {

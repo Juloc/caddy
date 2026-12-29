@@ -757,9 +757,11 @@ internal static class ButtonLook
     }
 
     /// <summary>The content of a button: its icon and its label; an icon-only button has the label for a screen reader as <c>aria-label</c> and <c>title</c> instead.</summary>
-    public static void Content(ref Html h, string labelKey, string? icon, bool iconOnly)
+    public static void Content(ref Html h, string labelKey, string? icon, bool iconOnly, (string Name, string Value)[]? words = null)
     {
-        if (iconOnly) { h.AttrT(Attr.AriaLabel, labelKey); h.AttrT(Attr.Title, labelKey); }
+        if (!iconOnly) return;
+        if (words is null) { h.AttrT(Attr.AriaLabel, labelKey); h.AttrT(Attr.Title, labelKey); }
+        else { h.AttrT(Attr.AriaLabel, labelKey, words); h.AttrT(Attr.Title, labelKey, words); }
     }
 
     /// <summary>Whether the button draws its icon above 18 px (and so takes the 24 px drawing, decision 925): a key of the top bar or the dock, and an icon-only button of normal size or larger.</summary>
@@ -846,7 +848,7 @@ public sealed class Button(string labelKey, ButtonKind kind) : IComponent
         if (NoValidate) h.Flag(Attr.FormNoValidate);
         if (Disabled) h.Flag(Attr.Disabled);
         if (menu) { ButtonLook.MenuInside(ref h, labelKey, IconName, Words); h.Close(Tag.Button); return; }
-        ButtonLook.Content(ref h, labelKey, IconName, iconOnly);
+        ButtonLook.Content(ref h, labelKey, IconName, iconOnly, Words);
         if (tip && !iconOnly) h.AttrT(Attr.Title, labelKey);
         ButtonLook.Inside(ref h, labelKey, IconName, iconOnly, Words, slot, ButtonLook.Large(iconOnly, Size, extra));
         h.Close(Tag.Button);

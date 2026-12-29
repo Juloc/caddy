@@ -444,6 +444,12 @@ public sealed class Table<TRow> : IComponent, IMarksFrame
     /// <summary>On a phone the row's quiet buttons stay in the row (they are hidden there otherwise: the row's own page has them). A table with no "⋯" menu whose row link opens something else (a column with <see cref="Column{TRow}.NewTab"/>) has this on by itself (Remote, round 2b), because then no page of the row offers its actions.</summary>
     public bool ShowActionsOnPhone { get; init; }
 
+    /// <summary>A row has two keys with their words ("Queue" and "Start now"): the column of the keys is wide enough for both from the first drawing on, also while the rows are only on their way. From 640 px on; below, the keys are round.</summary>
+    public bool TwoWordActions { get; init; }
+
+    /// <summary>So many rows are still on their way (a search whose sources have not all answered): skeleton rows after the last one (decision 810), in the columns of the table. Not in a table with groups.</summary>
+    public int Waiting { get; init; }
+
     private static bool HasNewTabLink(Column<TRow>[] columns) { for (var c = 0; c < columns.Length; c++) if (columns[c].NewTab) return true; return false; }
 
     private static ReadOnlySpan<byte> PriorityClass(ColumnPriority p) => p switch { ColumnPriority.Medium => "t-p-m"u8, ColumnPriority.Low => "t-p-l"u8, _ => default };
@@ -452,7 +458,7 @@ public sealed class Table<TRow> : IComponent, IMarksFrame
 
     public void Write(ref Html h)
     {
-        var none = _groups is null ? _rows.Count == 0 : _groups.Count == 0;
+        var none = Waiting == 0 && (_groups is null ? _rows.Count == 0 : _groups.Count == 0);
         // a search or filter that finds nothing keeps the bar and the header and says so in the body; a table that is empty without one shows only the empty state
         var noMatches = none && Explorer && Head is not null && (KeepHeadWhenEmpty || Head is IFilterHead { Filtered: true });
         if (none && !noMatches)
@@ -574,7 +580,7 @@ public sealed class Table<TRow> : IComponent, IMarksFrame
         }
         if (hasActs)
         {
-            h.Open(Tag.Th); h.Class("c-act"u8); h.Set(Attr.Scope, "col");
+            h.Open(Tag.Th); h.Class("c-act"u8); if (TwoWordActions) h.Class("c-act-2"u8); h.Set(Attr.Scope, "col");
             h.Open(Tag.Span); h.Class("sr-only"u8); h.T("table.actions"); h.Close(Tag.Span);
             h.Close(Tag.Th);
         }
@@ -602,6 +608,7 @@ public sealed class Table<TRow> : IComponent, IMarksFrame
         {
             h.Open(Tag.Tbody);
             WriteRows(ref h, _rows, 0, false, false, ref previous, 0, cells);
+            for (var i = 0; i < Waiting; i++) WriteWaiting(ref h, cells);
             h.Close(Tag.Tbody);
         }
         else
@@ -916,6 +923,16 @@ public sealed class Table<TRow> : IComponent, IMarksFrame
             h.Close(Tag.Td);
         }
         h.Close(Tag.Tr);
+    }
+
+    /// <summary>A row that is on its way: as high as a row, a skeleton over its whole width; said once, by the page's own words, so it is hidden from a screen reader.</summary>
+    private static void WriteWaiting(ref Html h, int cells)
+    {
+        h.Open(Tag.Tr); h.Class("t-wait"u8); h.Set(Attr.AriaHidden, "true");
+        h.Open(Tag.Td); h.Set(Attr.Colspan, cells.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        h.Open(Tag.Span); h.Class("skeleton"u8); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("skeleton"u8); h.Class("short"u8); h.Close(Tag.Span);
+        h.Close(Tag.Td); h.Close(Tag.Tr);
     }
 
     private static void WriteCell(ref Html h, Column<TRow> col, TRow row, bool withLink)

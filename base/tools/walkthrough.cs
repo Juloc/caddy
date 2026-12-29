@@ -3145,15 +3145,15 @@ await BehaveOwn("the bar's button sends the chosen rows to the confirmation, a d
         {
             await OpenCatalogWith("#c-chart-with-legend");
             // the script makes the keys buttons after the page loaded: wait for it, a busy machine is slow (the AI app's check, 13 Dec)
-            expect(await Until("document.querySelectorAll('#c-chart-with-legend .ch-legend button.ch-key[aria-pressed=true]').length === 4", 8000), "the four legend keys are not buttons that are pressed");
+            expect(await Until("document.querySelectorAll('#c-chart-with-legend .ch-legend .ch-key[aria-pressed=true]').length === 4", 8000), "the four legend keys are not buttons that are pressed");
             var scale = await Eval("[...document.querySelectorAll('#c-chart-with-legend .ch-y span')].map((s) => s.textContent).join('|')");
             var cells = await Eval("document.querySelectorAll('#c-chart-with-legend table.ch-data td').length.toString()");
             var plot = await Eval("Math.round(document.querySelector('#c-chart-with-legend .ch-plot').getBoundingClientRect().height).toString()");
             // the keys are made buttons by the script after the load; on a busy runner a click that came before its listener was lost (one app a night, 20 Dec):
             // the click is given once more when the first changed nothing, and the key must then be unpressed
-            const string key1 = "document.querySelectorAll('#c-chart-with-legend .ch-legend button.ch-key')[1].getAttribute('aria-pressed') === 'false'";
-            await Click("#c-chart-with-legend .ch-legend button.ch-key", 1);
-            if (!await Until(key1, 1500)) await Click("#c-chart-with-legend .ch-legend button.ch-key", 1);
+            const string key1 = "document.querySelectorAll('#c-chart-with-legend .ch-legend .ch-key')[1].getAttribute('aria-pressed') === 'false'";
+            await Click("#c-chart-with-legend .ch-legend .ch-key", 1);
+            if (!await Until(key1, 1500)) await Click("#c-chart-with-legend .ch-legend .ch-key", 1);
             expect(await Until(key1, 2000), "the key is not unpressed after a click");
             expect(await Eval("getComputedStyle(document.querySelector('#c-chart-with-legend .ch-layer[data-k=\"1\"]')).display") == "none", "the layer is still drawn");
             expect(await Eval("document.querySelectorAll('#c-chart-with-legend .ch-layer').length - [...document.querySelectorAll('#c-chart-with-legend .ch-layer')].filter((l) => getComputedStyle(l).display === 'none').length") == "3", "more than one layer is hidden");
@@ -3170,7 +3170,7 @@ await BehaveOwn("the bar's button sends the chosen rows to the confirmation, a d
             expect(keep == "true", "the layer under the hidden one moved");
             await Shot("chart-legend-off");
             // a second click shows the layer again; a key is a real button, so Enter and Space work as they do on any button
-            await Click("#c-chart-with-legend .ch-legend button.ch-key", 1);
+            await Click("#c-chart-with-legend .ch-legend .ch-key", 1);
             expect(await Eval("getComputedStyle(document.querySelector('#c-chart-with-legend .ch-layer[data-k=\"1\"]')).display") != "none", "a second click did not show the layer again");
             var back = await Eval("String((" + top0 + ")(document.querySelector('#c-chart-with-legend .ch-layer[data-k=\"2\"]')))");
             expect(back != want, "showing the layer again did not stack the layers above it back");
