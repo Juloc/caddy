@@ -373,6 +373,12 @@ public readonly record struct NavLink(string Href, string TextKey, bool Current 
 
     /// <summary>In a dialog over the page the link loads its card into that dialog (<c>data-dialog</c>, decision 1044): the ways of one window. Without script, and in a card that is the page itself, it is the link it always is.</summary>
     public bool Dialog { get; init; }
+
+    /// <summary>In <see cref="Tabs"/>: what stands before the words instead of an icon (a <see cref="CatMark"/>); null (the default): none. <c>Capsule</c> and the other bars do not show it.</summary>
+    public IComponent? Mark { get; init; }
+
+    /// <summary>In <see cref="Tabs"/>: a quiet number after the words; null (the default): none.</summary>
+    public int? Count { get; init; }
 }
 
 /// <summary>
@@ -420,8 +426,10 @@ public sealed class Tabs(string labelKey, params NavLink[] items) : IComponent
         {
             h.Open(Tag.A); h.Class("tabbar-item"u8); h.Set(Attr.Href, i.Href);
             if (i.Current) h.Set(Attr.AriaCurrent, "page");
-            if (i.IconName is not null) Icon.Write(ref h, i.IconName);
+            if (i.Mark is { } mark) { h.Use("c/TabFill.css"); mark.Write(ref h); }
+            else if (i.IconName is not null) Icon.Write(ref h, i.IconName);
             h.Open(Tag.Span); if (i.Text is { } own) h.Text(own); else h.T(i.TextKey); h.Close(Tag.Span);
+            if (i.Count is { } n) { h.Open(Tag.Span); h.Class("tabbar-note"u8); h.Text(n.ToString(System.Globalization.CultureInfo.InvariantCulture)); h.Close(Tag.Span); }
             h.Close(Tag.A);
         }
         if (!Wrap) { h.Open(Tag.BSwipe); h.Close(Tag.BSwipe); }

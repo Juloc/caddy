@@ -1,3 +1,4 @@
+a-board-of-task-cards
 a-choice-for-all-of-a-card
 a-day-to-type-or-to-pick--and-a-range-of-days
 a-field-in-error
@@ -48,6 +49,9 @@ chart-donut
 chart-lines
 chart-with-gaps
 chart-with-legend
+chat
+chat-blocks
+chat-list-and-head
 check-chips
 check-list
 check-list-with-colours-and-sparks
@@ -246,6 +250,7 @@ period-stepper
 phone-top-bar-switch
 pick-field
 pick-field--a-tree
+pick-field--several
 pill
 popover-anchored-to-a-button
 post-and-swap
@@ -255,6 +260,7 @@ problem-notice
 problem-of-a-form
 profile
 progress-and-numbers
+proposed-changes
 push-switch
 qr-code-and-steps
 quiet-link
@@ -300,6 +306,7 @@ side-panel
 single-choice-list
 size-of-the-titles
 small-bars
+small-layouts-for-tables-and-forms
 small-month
 sortable-list
 sound
@@ -335,6 +342,8 @@ table-with-pinned-columns
 table-with-row-keys
 table-with-switches
 table-with-tinted-rows
+tabs-that-fill-the-page
+task-cards-by-day
 task-row-with-a-tick-ring
 taskbar--the-list-of-a-click-and-the-lines-of-a-menu
 taskbar--windows-of-an-app
