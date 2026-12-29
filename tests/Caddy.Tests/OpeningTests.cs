@@ -121,6 +121,28 @@ public class OpeningPageTests
         Assert.DoesNotContain(Opens, html);
     }
 
+    [Theory]
+    [InlineData(false)]   // the app's route is gone
+    [InlineData(true)]    // the app has only asked for the removal: the row is still there
+    public async Task Drop_all_skips_a_route_an_app_made_and_drops_the_rest(bool asked)
+    {
+        await using var w = await StartAsync();
+        var d = await w.Kit.DomainAsync("example.com");
+        var grant = Guid.CreateVersion7();
+        await w.SqlAsync("insert into app_grants (id, name, label, upstream_host, upstream_port, mode, key_id, key_hash, enabled) values ($1, 'notes', 'Notes', 'notes-app', 8080, 'public', 'k1', 'x', true)", grant);
+        var own = await w.Kit.RouteAsync(d, "own");
+        var app = await w.Kit.RouteAsync(d, "notes", port: 9001, madeBy: grant);
+        await w.ApplyAsync();
+
+        await w.SqlAsync("update routes set upstream_port = 9999 where id = $1", own);
+        await w.SqlAsync(asked ? "update routes set removal_asked = true where id = $1" : "delete from routes where id = $1", app);
+        var (response, html) = await w.Kit.PostAsync("/apply/discard", w.Admin);
+        Assert.True(response.StatusCode == HttpStatusCode.SeeOther, PageKit.Plain(html));
+        Assert.Equal(9000, await w.Kit.Data.ScalarAsync<int>("select upstream_port from routes where id = $1", default, own));
+        Assert.Equal(asked ? 1L : 0L, await w.Kit.Data.ScalarAsync<long>("select count(*) from routes where id = $1", default, app));
+        Assert.Equal(0L, await w.Kit.Data.ScalarAsync<long>("select count(*) from routes where id = $1 and made_by is null", default, app));   // never the owner's own
+    }
+
     [Fact]
     public async Task More_than_ten_openings_are_all_named()
     {

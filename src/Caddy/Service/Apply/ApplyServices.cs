@@ -60,6 +60,9 @@ public sealed class DropPending(RevisionStore revisions, ProxyStore store, IAppl
         var changes = Changes.Compute(back.Value, now).Where(x => x.Code.StartsWith("route.", StringComparison.Ordinal) && x.Id is { } id && (c.In.Id is null || c.In.Id == id)).ToList();
         var old = back.Value.Routes.ToDictionary(r => r.Id);
         var saved = now.Routes.ToDictionary(r => r.Id);
+        // who made a route is read from the live revision as it was recorded (the way back strips it: an app's route would come back as the owner's own) and from the rows, also those a removal is asked for
+        var apps = (await revisions.DataAsync(rev, c.Ct))?.Routes.Where(r => r.MadeBy is not null).Select(r => r.Id).ToHashSet() ?? [];
+        apps.UnionWith(await c.Tx.QueryAsync("select id from routes where made_by is not null", r => r.GetGuid(0), c.Ct));
         var done = 0;
         // the new ones go first and the removed ones come back last, so an address that is free again is free when it is taken
         foreach (var change in changes.OrderBy(x => x.Code == "route.added" ? 0 : x.Code == "route.removed" ? 2 : 1))
@@ -67,7 +70,7 @@ public sealed class DropPending(RevisionStore revisions, ProxyStore store, IAppl
             var id = change.Id!.Value;
             var was = old.GetValueOrDefault(id);
             var will = saved.GetValueOrDefault(id);
-            if ((will ?? was)!.MadeBy is not null) continue;
+            if (apps.Contains(id)) continue;
             Result<RouteData>? put = null;
             if (was is null) await c.Tx.QueryAsync(RouteInput.DeleteSql, r => r.GetInt64(0), c.Ct, (object)new[] { id }, Guid.NewGuid());
             else if (will is null) put = await CreateRoute.Insert(c.Tx, was, c.Ct, id);
