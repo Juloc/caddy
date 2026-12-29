@@ -125,7 +125,7 @@ internal static class RouteForm
     /// Saves what the form describes: for a custom route the text goes to Caddy's adapter first (a call outside, in a service of its own), then the route is written. An error that names no field (the same host and path twice) is shown at the label
     /// it is about, so the form comes back with what was typed.
     /// </summary>
-    public static async ValueTask<(Error? Error, string Then)> SaveAsync(PageContext c, FormData form, Guid? id, CheckCustomRoute check, CreateRoute create, UpdateRoute update)
+    public static async ValueTask<(Error? Error, string Then, Guid? Saved)> SaveAsync(PageContext c, FormData form, Guid? id, CheckCustomRoute check, CreateRoute create, UpdateRoute update)
     {
         var request = Read(form, id);
         var then = form.Get("then") == "save" ? "save" : "apply";
@@ -136,45 +136,45 @@ internal static class RouteForm
         if (request.Kind == RouteKinds.Custom)
         {
             var checkedText = await c.Run(check, new CustomText(request.CustomText));
-            if (!checkedText.Ok) return (Missing(WithDetail(checkedText.Error), missing), then);
+            if (!checkedText.Ok) return (Missing(WithDetail(checkedText.Error), missing), then, null);
             adapted = checkedText.Value.Adapted;
         }
         var save = new RouteSave(request, adapted);
-        var error = id is null ? (await c.Run(create, save)).Error : (await c.Run(update, save)).Error;
-        return (Missing(Refusal(error), missing), then);
+        Guid? saved = id;
+        Error? error;
+        if (id is null) { var made = await c.Run(create, save); error = made.Error; if (made.Ok) saved = made.Value.Id; }
+        else error = (await c.Run(update, save)).Error;
+        return (Missing(Refusal(error), missing), then, saved);
     }
 
-    /// <summary>The most changes that "Speichern" applies at once: one route is one or two changes. More waiting changes go to the review page (C3, the "N Änderungen" bar).</summary>
-    public const int AtOnceMax = 3;
-
     /// <summary>
-    /// One "Speichern" (C3): saves, and applies at once when the person may apply and few changes wait; the result is the message after the redirect. Many waiting changes (or a refusal of the apply that needs a look: drift, busy) lead to the review page.
-    /// <c>then=save</c> (scripts, tests) only saves.
+    /// One "Speichern" (C3): saves, and applies at once when the person may apply and the saved route is the only thing that waits; the result is the message after the redirect. When anything else waits (a change of another person or of a tool), nothing is applied:
+    /// the apply window opens and names all of it. <c>then=save</c> (scripts, tests) only saves.
     /// </summary>
     public static async ValueTask<(Error? Error, PageResult? Result)> SaveAndApplyAsync(PageContext c, FormData form, Guid? id, CheckCustomRoute check, CreateRoute create, UpdateRoute update, PlanApply plan, StartApply start, ReadRouteForm read)
     {
-        var (error, then) = await SaveAsync(c, form, id, check, create, update);
+        var (error, _, saved) = await SaveAsync(c, form, id, check, create, update);
         if (error is not null) return (error, null);
-        return (null, await ApplySavedAsync(c, form.Get("then"), plan, start, id, read));
+        return (null, await ApplySavedAsync(c, form.Get("then"), plan, start, saved, read));
     }
 
     /// <summary>
-    /// What follows a save of a route: applied at once when the person may apply and few changes wait (<c>then=save</c> only saves), with the message of how it went. While the address of the saved route <paramref name="id"/>
+    /// What follows a save of a route: applied at once when the person may apply and nothing but this route waits (<c>then=save</c> only saves), with the message of how it went. While the address of the saved route <paramref name="id"/>
     /// still runs open, the message says that instead.
     /// </summary>
     public static async ValueTask<PageResult> ApplySavedAsync(PageContext c, string then, PlanApply plan, StartApply start, Guid? id, ReadRouteForm read)
     {
-        var (to, hint) = await ApplyAsync(c, then, plan, start);
+        var (to, hint) = await ApplyAsync(c, then, plan, start, id);
         if (id is not null && await c.Run(read, new RouteFormQuery(id)) is { Ok: true, Value.StillOpen: true }) hint = "route.still_open";
         return hint is null ? PageResult.Redirect(to) : PageResult.Redirect(to, hint);
     }
 
-    private static async ValueTask<(string To, string? Hint)> ApplyAsync(PageContext c, string then, PlanApply plan, StartApply start)
+    private static async ValueTask<(string To, string? Hint)> ApplyAsync(PageContext c, string then, PlanApply plan, StartApply start, Guid? id)
     {
         if (then == "save" || !c.Allows("proxy.apply")) return ("/routes", "hint.saved");
         var planned = await c.Run(plan, new PlanIn(null));
         if (!planned.Ok) return ("/routes", "route.saved_not_applied");
-        if (planned.Value.Changes.Count > AtOnceMax) return ("/apply", "route.saved_review");
+        if (planned.Value.Changes.Any(x => x.Id != id)) return ("/apply", "route.saved_review");
         var started = await c.Run(start, new StartApplyIn(planned.Value.Digest));
         if (!started.Ok) return ("/apply", "route.saved_review");
         if (started.Value.RevisionId is not { } rev) return ("/routes", "hint.saved");

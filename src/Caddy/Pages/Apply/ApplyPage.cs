@@ -9,7 +9,7 @@ namespace Caddy.Pages;
 /// else, the technical change). "Apply" posts the digest of what was shown; the answer is the page of the revision that was made. A change that was made after the look is refused by the engine (<c>apply.changed_since_preview</c>) and the page shows the new state.
 /// The page itself asks the proxy nothing; the part does, on this machine, and is cut off after 2 s into one error line.
 /// </summary>
-public abstract class ApplyPreviewBase(PlanApply plan, StartApply start) : Page
+public abstract class ApplyPreviewBase(PlanApply plan, StartApply start, DropPending drop) : Page
 {
     /// <summary>The revision to go back to; null for the saved state.</summary>
     protected abstract Guid? BackTo(PageContext c);
@@ -38,6 +38,16 @@ public abstract class ApplyPreviewBase(PlanApply plan, StartApply start) : Page
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         _back = BackTo(c);
+        // "Verwerfen" in a line: that one change goes, the window comes again with what is left (the way back to a revision has nothing to drop)
+        if (form.Get("do") == "drop" && _back is null && Guid.TryParse(form.Get("id"), out var one))
+        {
+            var dropped = await c.Run(drop, new DropIn(one));
+            // the window stays: it comes again with what is left (a redirect would close it)
+            if (dropped.Ok) { await Load(c); return PageResult.Render(200); }
+            _refused = dropped.Error;
+            await Load(c);
+            return PageResult.Render(dropped.Error!.Status);
+        }
         var started = await c.Run(start, new StartApplyIn(form.Get("expect"), form.Get("acceptDrift") == "1", _back));
         if (started.Ok)
             return started.Value.RevisionId is { } id ? PageResult.Redirect("/apply/" + id) : PageResult.Redirect("/routes", "apply.outcome.no_changes");
@@ -49,30 +59,68 @@ public abstract class ApplyPreviewBase(PlanApply plan, StartApply start) : Page
 
     public override void Define(PageBody page)
     {
-        page.Title(TitleKey).Back(BackHref).Layout("narrow stack");
+        var rows = _plan.Rows ?? [];
+        var count = _plan.Changes.Count;
+        var title = TitleKey != "apply.title" || count == 0 ? TitleKey : count == 1 ? "apply.window.one" : "apply.window.many";
+        page.Title(TitleKey);     // the address alone: the window carries the number
+        List<IComponent> body = [];
         if (_invalid is not null)
         {
-            page.Add(new Notice("danger", new T("apply.invalid")));
-            page.Add(new Card(null, new InvalidFields(_invalid.Fields)));
+            page.AddDialog(new DialogCard(TitleKey, BackHref, [new Notice("danger", new T("apply.invalid")), new InvalidFields(_invalid.Fields)], [], [new LinkButton(BackHref, "common.close", ButtonKind.Quiet) { IconName = Ic.X }]));
             return;
         }
-        if (_refused is not null) page.Add(new Notice(_refused.Code == "apply.drift" ? "warn" : "danger", new ErrorLine(_refused)));
+        if (PendingList.Opened(rows) is { Count: > 0 } opened)
+            body.Add(new Notice("danger", new Say("apply.opens", ("hosts", string.Join(", ", opened.Take(10)) + (opened.Count > 10 ? " …" : "")))));
+        if (_refused is not null) body.Add(new Notice(_refused.Code == "apply.drift" ? "warn" : "danger", new ErrorLine(_refused)));
         var drift = _refused?.Code == "apply.drift";
-        // what is wanted first: the counts, the warnings and the buttons stand together at the top; the full list of changes is a closed fold below them
-        page.Add(new Card("apply.changes", new ChangeWords.Counts(_plan.Changes, "apply.none.text"), new ChangeWords.Warnings(_plan.Warnings, _plan.Changes.Count > 0)));
-        page.Add(new Deferred(_live, 80, 120));
+        var back = _back is not null;
+        body.Add(new PendingList(rows, !back, "/apply"));
+        body.Add(new ChangeWords.Warnings(_plan.Warnings, count > 0));
         List<IComponent> fields = [new HiddenField("expect", _plan.Digest)];
         if (drift) fields.Add(new Notice("warn", new T("apply.drift")));
         if (drift) fields.Add(new FormCheck("acceptDrift", "apply.drift_accept", Form));
-        fields.Add(new El(Tag.Div, new Button("apply.apply", _plan.Changes.Count > 0 ? ButtonKind.Primary : ButtonKind.Tonal) { IconName = Ic.Check }, new LinkButton(BackHref, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }).Class("cluster"));
-        page.Add(new Form(Action(_back), [.. fields]) { Id = "apply-form" });
-        if (_plan.Changes.Count > 0) page.Add(new FoldCard("apply.changes_all", new ChangeWords.Lines(_plan.Changes, "apply.none.text")));
+        body.Add(new Form(Action(_back), [.. fields]) { Id = "apply-form" });
+        // the technical text, and what only the proxy can say, are behind "Technik"
+        body.Add(new Deferred(_live, 80, 120));
+        List<IComponent> end = [];
+        if (!back && rows.Any(static r => r.CanDrop)) end.Add(new LinkButton("/apply/discard", "apply.drop_all", ButtonKind.QuietDanger) { IconName = Ic.Trash });
+        end.Add(new Button("apply.apply", count > 0 ? ButtonKind.Primary : ButtonKind.Tonal) { FormId = "apply-form", IconName = Ic.Check });
+        var card = new DialogCard(title, BackHref, [.. body], [], [.. end]) { TitleValues = [("n", count.ToString(System.Globalization.CultureInfo.InvariantCulture))] };
+        page.AddDialog(card);
     }
+}
+
+/// <summary>"Alle verwerfen": asked once, then every waiting change of a route goes (<see cref="DropPending"/>); what belongs to a domain, a provider or an app stays and the window shows it.</summary>
+[Page("/apply/discard", "proxy.apply", MaxBody = 4096)]
+public sealed class ApplyDiscardPage(PlanApply plan, DropPending drop) : Page
+{
+    private int _n;
+    private Error? _refused;
+
+    public override async ValueTask Load(PageContext c)
+    {
+        var result = await c.Run(plan, new PlanIn(null));
+        if (!result.Ok) { c.Fail(result.Error!); return; }
+        _n = result.Value.Rows?.Count(static r => r.CanDrop) ?? 0;
+        if (_n == 0 && c.Request.Method == "GET") c.Redirect("/apply");
+    }
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var dropped = await c.Run(drop, new DropIn());
+        if (dropped.Ok) return PageResult.Redirect("/routes", "apply.dropped");
+        _refused = dropped.Error;
+        await Load(c);
+        return PageResult.Render(dropped.Error!.Status);
+    }
+
+    public override void Define(PageBody page) => page.Title("apply.discard.title").AddDialog(new ConfirmDialog("apply.discard.title",
+        [new Muted(new Say("apply.discard.text", ("n", _n.ToString(System.Globalization.CultureInfo.InvariantCulture))))], "apply.drop_all", "/apply/discard", "/apply", problem: _refused));
 }
 
 /// <summary>Apply the saved state.</summary>
 [Page("/apply", "proxy.apply", MaxBody = 4096)]
-public sealed class ApplyPage(PlanApply plan, StartApply start) : ApplyPreviewBase(plan, start)
+public sealed class ApplyPage(PlanApply plan, StartApply start, DropPending drop) : ApplyPreviewBase(plan, start, drop)
 {
     protected override Guid? BackTo(PageContext c) => null;
     protected override string Action(Guid? back) => "/apply";
@@ -82,7 +130,7 @@ public sealed class ApplyPage(PlanApply plan, StartApply start) : ApplyPreviewBa
 
 /// <summary>"Back to this one": the same page for the data of an earlier revision (a route that was open then is open again at once, so it is shown first).</summary>
 [Page("/apply/back/{id:guid}", "proxy.apply", MaxBody = 4096)]
-public sealed class ApplyBackPage(PlanApply plan, StartApply start) : ApplyPreviewBase(plan, start)
+public sealed class ApplyBackPage(PlanApply plan, StartApply start, DropPending drop) : ApplyPreviewBase(plan, start, drop)
 {
     protected override Guid? BackTo(PageContext c) => c.RouteGuid("id") ?? Guid.Empty;
     protected override string Action(Guid? back) => "/apply/back/" + back;

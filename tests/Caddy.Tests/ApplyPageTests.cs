@@ -74,14 +74,14 @@ public class ApplyPageTests
         PageKit.Dump("apply", html);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(reads + 1, proxy.Reads);                                                                // one look at the proxy (same machine): the part that asks it is written with the page (base 2.0.1-dev.89), cut off after 2 s into an error line
-        Assert.Contains("1 domain added, 1 route added", html);                                           // the counts stand on top; the full list is a closed fold
+        Assert.Contains("Apply 2 changes", html);                                                       // the window says how many; every change is one folding line
         Assert.Contains("class=\"panel fold-card\"", html);
-        Assert.Contains("Domain example.com added", html);
-        Assert.Contains("Route wiki.example.com added", html);
-        Assert.Contains("wiki-up:8081", html);                                                           // the target of a new route stands beside its change
+        Assert.Contains("example.com", html);
+        Assert.Contains("wiki.example.com", html);
+        Assert.Contains("Points to wiki-up:8081", html);                                                           // the target of a new route stands beside its change
         Assert.Matches("name=\"expect\" value=\"[0-9a-f]{16,}\"", html);                                 // the digest of what was shown goes back with the post
         Assert.Contains("action=\"/apply\"", html); Assert.Contains("id=\"apply-form\"", html);
-        Assert.Contains("Technical change (JSON,", html);                                                  // what only the proxy can say is in the page
+        Assert.Contains("Technical change (JSON,", html);                                                  // what only the proxy can say is in the page, behind "Technical"
         // the part has its own address too: here the proxy answers with nothing, so it runs nothing at all
         var part = (await kit.PartAsync("/apply/live", admin)).Html;
         Assert.Equal(reads + 2, proxy.Reads);
@@ -200,7 +200,7 @@ public class ApplyPageTests
         var (post, html) = await kit.PostAsync("/apply", admin, ("expect", digest));
         Assert.Equal(HttpStatusCode.Conflict, post.StatusCode);
         Assert.Contains("The data changed after the preview. Review it again.", html);
-        Assert.Contains("Route other.example.com added", html);                                          // the page shows what is now
+        Assert.Contains("other.example.com", html);                                                        // the window shows what is now
         Assert.NotEqual(digest, ProxyKit.Digest(html));
         Assert.Empty(proxy.Fake.Loads);                                                                  // nothing was loaded
         Assert.Equal(0L, await kit.Data.ScalarAsync<long>("select count(*) from revisions where state = 'applied'", default));
@@ -310,8 +310,8 @@ public class ApplyPageTests
         var url = $"/apply/back/{first}";
         var preview = await Preview(kit, admin, url);
         Assert.Contains("Go back to this state?", preview);
-        Assert.Contains("Route wiki.example.com added", preview);                                        // what the old state brings back
-        Assert.Contains("Route second.example.com removed", preview);
+        Assert.Contains("wiki.example.com", preview);                                                     // what the old state brings back
+        Assert.Contains("second.example.com", preview); Assert.Contains("Removed", preview);
         Assert.Contains($"action=\"{url}\"", preview);
         var (post, _) = await kit.PostAsync(url, admin, ("expect", ProxyKit.Digest(preview)));
         Assert.Equal(HttpStatusCode.SeeOther, post.StatusCode);

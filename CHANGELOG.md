@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased (1.0.0)
 
+- "Apply" is a window over the page: the number of changes in its title, one line for each with what changes in plain words and who made it (a person or an AI tool), a red warning for an address that will be reachable without a sign-in, the facts of a line folded under it, the technical change behind "Technical". One change can be dropped in its line, or all of them after a question. Saving a route applies it at once only when nothing else waits; otherwise the window opens and names everything.
 - The routes page is one list: the paths stand indented under their host and fold away with their number, every line has a key that opens the address and one that opens the route, the requests of the last 24 hours are a number with their course, who reaches a route and how a row stands are tags with a word (open to everyone in amber with an open lock), the columns sort, and "History" is the other tab of the same head. The domain lines in the list are gone (a domain is switched and edited under "Domains").
 - The shared base 2.0.1-dev.159
 - Every page has one list of actions at every width, no press changes a page by script, phone messages arrive at once

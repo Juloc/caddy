@@ -204,6 +204,8 @@ The owner's decision: a fourth kind, free Caddy text per route, administrator on
 
 Editing a domain or route writes the tables and bumps nothing else: the app shows "3 changes not applied" and the Overview shows the same. **Preview** builds the config from the current data and shows (1) the plain-words list, (2) warnings (a certificate that will be ordered, a route to a name outside any domain, a protected route without members), (3) the JSON diff against the **live** config as read from Caddy, not against the database. **Apply** is one button that runs the steps below. There is no separate "validate" click: validation is the first thing the apply does, and a failed validation changes nothing. (The old app had write modes `disabled`, `shadow`, `active`, read in its code; here the only way to not touch a proxy is not to point the app at one.)
 
+The window of the apply pages (`/apply`) names every change with its kind, what changes, who made it (`pending_by`, written by the route services, emptied by an apply) and an address that will be open to everybody. One change of a route, or all of them, can be dropped there (`DropPending`): the route is again what the live revision holds, and an address behind the sign-in by choice stays there. Changes of domains, providers and of routes an app made cannot be dropped there. "Speichern" of a route applies at once only when that route is the only thing that waits.
+
 ### The steps of an apply
 
 One apply at a time: a PostgreSQL advisory lock (so also with two app processes) plus an in-process lock. Every step is a row in `revision_steps`. "Nothing changed" means the running proxy still serves what it served before.

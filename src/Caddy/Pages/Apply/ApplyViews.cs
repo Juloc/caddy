@@ -19,7 +19,7 @@ internal static class ChangeWords
         h.T(key, ("subject", c.Subject), ("fields", fields));
     }
 
-    private static string Label(ref Html h, string field)
+    internal static string Label(ref Html h, string field)
     {
         // the texts are snake_case, the fields of a change camelCase ("upstreamHost" is the text "label.upstream_host")
         var key = "label." + string.Concat(field.Select(ch => char.IsUpper(ch) ? "_" + char.ToLowerInvariant(ch) : ch.ToString()));
@@ -45,30 +45,6 @@ internal static class ChangeWords
             }
             new RowList(rows).Write(ref h);
             if (changes.Count > max) new Muted(new Markup((ref Html w) => w.Plural("apply.more_changes", changes.Count - max))).Write(ref h);
-        }
-    }
-
-    /// <summary>The changes as counts ("5 domains added, 21 routes added, 3 providers added"): one phrase per kind of change, in the order they first occur; the full list is in a fold below.</summary>
-    public sealed class Counts(IReadOnlyList<Change> changes, string emptyKey) : IComponent
-    {
-        public void Write(ref Html h)
-        {
-            if (changes.Count == 0) { new Muted(emptyKey).Write(ref h); return; }
-            var order = new System.Collections.Generic.List<string>();
-            var count = new System.Collections.Generic.Dictionary<string, int>();
-            foreach (var c in changes)
-            {
-                if (!h.Texts.Has("change.sum." + c.Code + ".other")) { count["?"] = count.GetValueOrDefault("?") + 1; if (!order.Contains("?")) order.Add("?"); continue; }
-                count[c.Code] = count.GetValueOrDefault(c.Code) + 1;
-                if (!order.Contains(c.Code)) order.Add(c.Code);
-            }
-            h.Open(Tag.P);
-            for (var i = 0; i < order.Count; i++)
-            {
-                if (i > 0) h.Text(", ");
-                if (order[i] == "?") h.Plural("apply.sum.other", count["?"]); else h.Plural("change.sum." + order[i], count[order[i]]);
-            }
-            h.Close(Tag.P);
         }
     }
 

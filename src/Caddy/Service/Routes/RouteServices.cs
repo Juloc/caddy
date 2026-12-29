@@ -252,11 +252,13 @@ public sealed class CreateRoute : Service<RouteSave, RouteData>
         var domain = c.In.Route.DomainId is { } id ? (await c.Tx.QueryAsync($"select {RouteInput.DomainColumns} from domains where id = $1", RouteInput.ReadDomain, c.Ct, id)).FirstOrDefault() : null;
         var (route, error) = RouteInput.Build(Guid.Empty, c.In.Route, domain, c.In.Adapted);
         if (error is not null) return error;
-        return await Insert(c.Tx, route!, c.Ct);
+        var made = await Insert(c.Tx, route!, c.Ct);
+        if (made.Ok) await PendingBy.Note(c.Tx, c.Caller, c.Ct, made.Value.Id);
+        return made;
     }
 
     /// <summary>The insert of a route that was built and checked (also the tool's).</summary>
-    internal static async Task<Result<RouteData>> Insert(SqlTx tx, RouteData r, CancellationToken ct)
+    internal static async Task<Result<RouteData>> Insert(SqlTx tx, RouteData r, CancellationToken ct, Guid? keep = null)
     {
         try
         {
@@ -266,7 +268,7 @@ public sealed class CreateRoute : Service<RouteSave, RouteData>
                                      preserve_host, redirect_target, redirect_permanent, custom_text, custom_adapted, answer_status, answer_body, note, protected, access_group_id, abroad_path, world)
                  values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::text::jsonb, $18, $19, $20, $21, $22, $23, $24)
                  returning {ProxyStore.RouteColumns}
-                 """, ProxyStore.ReadRoute, ct, Ids.New(), r.DomainId, r.Label, r.PathPrefix, r.Kind, r.Position, r.Enabled, r.CertSource, r.UpstreamHost, r.UpstreamPort, r.UpstreamTls,
+                 """, ProxyStore.ReadRoute, ct, keep ?? Ids.New(), r.DomainId, r.Label, r.PathPrefix, r.Kind, r.Position, r.Enabled, r.CertSource, r.UpstreamHost, r.UpstreamPort, r.UpstreamTls,
                 r.UpstreamTlsSkipVerify, r.PreserveHost, r.RedirectTarget, r.RedirectPermanent, r.CustomText, r.CustomAdapted?.ToJsonString(), r.AnswerStatus, r.AnswerBody, r.Note, r.Protected, r.AccessGroupId, r.AbroadPath, r.World);
             return rows[0];
         }
@@ -290,12 +292,15 @@ public sealed class UpdateRoute : Service<RouteSave, RouteWithApp>
         if (held.MadeBy is not null)
         {
             if (ProxyInput.ChangesMoreThanEnabled(c.In.Route, held)) return Error.Conflict("route.made_by_app", "A route made by an app can only be switched off or deleted.");
+            await PendingBy.Note(c.Tx, c.Caller, c.Ct, id);
             return await Switch(c.Tx, id, c.In.Route.Enabled ?? held.Enabled, c.Ct);
         }
         var domain = c.In.Route.DomainId is { } did ? (await c.Tx.QueryAsync($"select {RouteInput.DomainColumns} from domains where id = $1", RouteInput.ReadDomain, c.Ct, did)).FirstOrDefault() : null;
         var (route, error) = RouteInput.Build(id, c.In.Route, domain, c.In.Adapted, held.HomeOnly);
         if (error is not null) return error;
-        return await Save(c.Tx, route!, c.Ct);
+        var saved = await Save(c.Tx, route!, c.Ct);
+        if (saved.Ok) await PendingBy.Note(c.Tx, c.Caller, c.Ct, id);
+        return saved;
     }
 
     /// <summary>The update of a route that was built and checked (also the tool's).</summary>
@@ -341,6 +346,7 @@ public sealed class SetAppRouteAccess : Service<AppRouteAccess, None>
         if (held is null) return Error.NotFound();
         if (held.MadeBy is null) return Error.Conflict("route.not_app", "This route was not made by an app.");
         await c.Tx.ExecAsync("update routes set protected = $2, updated_at = now() where id = $1", c.Ct, c.In.Id, c.In.Protected);
+        await PendingBy.Note(c.Tx, c.Caller, c.Ct, c.In.Id);
         await c.Tx.ExecAsync(
             """
             insert into app_access_choices (domain_id, label, path_prefix, protected, grant_id)
@@ -360,6 +366,7 @@ public sealed class SetRouteActive : Service<ActiveChange, None>
     protected override async ValueTask<Result<None>> Run(Call<ActiveChange> c)
     {
         var result = await UpdateRoute.Switch(c.Tx, c.In.Id, c.In.Enabled, c.Ct);
+        if (result.Ok) await PendingBy.Note(c.Tx, c.Caller, c.Ct, c.In.Id);
         return result.Ok ? default(None) : result.Error!;
     }
 }
@@ -377,6 +384,7 @@ public sealed class SetRoutesActive : Service<RoutesActive, Changed>
         try
         {
             var n = await c.Tx.ExecAsync("update routes set enabled = $2, updated_at = now() where id = any($1) and enabled <> $2", c.Ct, (object)c.In.Ids.ToArray(), c.In.Enabled);
+            await PendingBy.Note(c.Tx, c.Caller, c.Ct, [.. c.In.Ids]);
             return new Changed(n);
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("route.duplicate", "A route for this host and prefix exists."); }
@@ -389,8 +397,12 @@ public sealed class DeleteRoute : Service<ById, None>
 {
     public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin) { Danger = Danger.Dangerous };
 
-    protected override async ValueTask<Result<None>> Run(Call<ById> c) =>
-        (await c.Tx.QueryAsync(RouteInput.DeleteSql, r => r.GetInt64(0), c.Ct, (object)new[] { c.In.Id }, c.In.Id))[0] == 1 ? default(None) : Error.NotFound();
+    protected override async ValueTask<Result<None>> Run(Call<ById> c)
+    {
+        if ((await c.Tx.QueryAsync(RouteInput.DeleteSql, r => r.GetInt64(0), c.Ct, (object)new[] { c.In.Id }, c.In.Id))[0] != 1) return Error.NotFound();
+        await PendingBy.Note(c.Tx, c.Caller, c.Ct, c.In.Id);
+        return default(None);
+    }
 }
 
 /// <summary>The name of a domain, for a sentence about one of its routes.</summary>
@@ -422,7 +434,7 @@ public sealed class RestoreRoutes : Service<BinBatch, Changed>
         // bin_items.payload in the same step (set the new key for kind = 'route' / 'app_grant'). Docs: LESSONS.md.
         try
         {
-            var n = (await c.Tx.QueryAsync(
+            var n = await c.Tx.QueryAsync(
                 """
                 with got as (delete from bin_items where batch = $1 and kind = 'route' and deleted_at > now() - interval '30 days' returning payload, extra),
                      chosen as (insert into app_access_choices select (jsonb_populate_record(null::app_access_choices, extra)).* from got where extra is not null
@@ -431,9 +443,10 @@ public sealed class RestoreRoutes : Service<BinBatch, Changed>
                      put as (insert into routes select (jsonb_populate_record(null::routes, payload)).* from got returning id, made_by, domain_id, label),
                      gone as (delete from app_removed a using put p join domains dm on dm.id = p.domain_id
                               where p.made_by is not null and a.grant_id = p.made_by and a.host = case when p.label = '' then dm.name else p.label || '.' || dm.name end returning 1)
-                select count(*) from put
-                """, r => r.GetInt64(0), c.Ct, c.In.Batch))[0];
-            return n == 0 ? Error.NotFound() : new Changed((int)n);
+                select id from put
+                """, r => r.GetGuid(0), c.Ct, c.In.Batch);
+            await PendingBy.Note(c.Tx, c.Caller, c.Ct, [.. n]);
+            return n.Count == 0 ? Error.NotFound() : new Changed(n.Count);
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("route.duplicate", "A route for this host and prefix exists."); }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.Conflict("route.restore_missing", "The domain, the app or the access group of the route was deleted meanwhile."); }
@@ -448,8 +461,12 @@ public sealed class DeleteRoutes : Service<RouteIds, Changed>
 
     protected override Error? Validate(RouteIds input) => input.Ids.Count is 0 or > 500 ? Error.Invalid("invalid", "Between 1 and 500 routes.") : null;
 
-    protected override async ValueTask<Result<Changed>> Run(Call<RouteIds> c) =>
-        new Changed((int)(await c.Tx.QueryAsync(RouteInput.DeleteSql, r => r.GetInt64(0), c.Ct, (object)c.In.Ids.ToArray(), c.In.Batch ?? Guid.NewGuid()))[0]);
+    protected override async ValueTask<Result<Changed>> Run(Call<RouteIds> c)
+    {
+        var n = (int)(await c.Tx.QueryAsync(RouteInput.DeleteSql, r => r.GetInt64(0), c.Ct, (object)c.In.Ids.ToArray(), c.In.Batch ?? Guid.NewGuid()))[0];
+        await PendingBy.Note(c.Tx, c.Caller, c.Ct, [.. c.In.Ids]);
+        return new Changed(n);
+    }
 }
 
 /// <summary>The switch of a domain's head in the list of routes: its routes go with it, as they did when the domain was edited with "active" off.</summary>

@@ -220,10 +220,12 @@ public sealed class RoutesPage(ReadRouteTable read, ReadHostRequests requests, C
         if (n.Kids is { Count: > 0 })
         {
             var closed = n.Closed ? _closed.Where(id => id != r.Id) : _closed.Append(r.Id);
+            h.Open(Tag.Span); h.Class("rt-below"u8);
             new LinkButton(Address(_after, _sort, closed), n.Closed ? "rt.below.show" : "rt.below.hide", ButtonKind.Quiet)
             {
                 IconName = n.Closed ? Ic.Right : Ic.Down, Mini = true, Words = [("n", (Size(n) - 1).ToString(System.Globalization.CultureInfo.InvariantCulture))],
             }.Write(ref h);
+            h.Close(Tag.Span);
         }
         h.Close(Tag.Span);
     }

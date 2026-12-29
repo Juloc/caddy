@@ -44,6 +44,7 @@ b-table:is([data-key^="routes-"], [data-key^="pr-"]) .table.rich td.c-title .t-t
 .rt-name > :not(strong) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .rt-cut { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .rt-cut wbr { display: none; }
+.rt-below { display: flex; flex: none; white-space: nowrap; }     /* the key that folds the paths away stays on one line */
 .rt-num { flex: none; min-width: 3.5rem; font-variant-numeric: tabular-nums; }
 
 /* below 900 px (domains, certificates): what waits for an apply floats above the phone's menu, not in its top bar */

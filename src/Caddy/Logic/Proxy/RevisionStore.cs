@@ -41,6 +41,7 @@ public sealed class RevisionStore(NpgsqlDataSource db) : IRevisionStore
         {
             await conn.ExecAsync(tx, "update revisions set state = 'applied', applied_at = now(), error_code = null, error_detail = null where id = $1", ct, revisionId);
             await conn.ExecAsync(tx, "delete from tool_staged", ct);   // the draft is what runs now: nothing is staged any more
+            await conn.ExecAsync(tx, "delete from pending_by", ct);
             await conn.ExecAsync(tx, "update proxy_state set live_revision_id = $1, live_digest = $2, checked_at = now() where id = 1", ct, revisionId, digest);
             // the body of the sent config is kept for the newest revisions only: their data and steps stay
             await conn.ExecAsync(tx, "update revisions set config = null where config is not null and id not in (select id from revisions order by id desc limit $1)", ct, KeepConfigs);
@@ -95,7 +96,7 @@ public sealed class RevisionStore(NpgsqlDataSource db) : IRevisionStore
 
     /// <summary>The routes a tool staged since the last apply, and the marks that clear them.</summary>
     public async Task<IReadOnlySet<string>> StagedByToolsAsync(CancellationToken ct) => (await db.QueryAsync("select route_id from tool_staged", r => r.GetString(0), ct)).ToHashSet();
-    public Task ClearStagedAsync(CancellationToken ct) => db.ExecAsync("delete from tool_staged", ct);
+    public Task ClearStagedAsync(CancellationToken ct) => db.ExecAsync("with p as (delete from pending_by) delete from tool_staged", ct);
 
     /// <summary>Whether this key of the tool door started an apply less than <paramref name="gap"/> ago, and the stamp for when one really starts.</summary>
     public async Task<bool> AppliedRecentlyAsync(string keyId, TimeSpan gap, CancellationToken ct) =>

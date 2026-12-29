@@ -4,6 +4,7 @@ using Base.Service;
 using Base.Web.Settings;
 using Caddy.Proxy;
 using Caddy.Shield;
+using RouteData = Caddy.Proxy.RouteData;
 
 namespace Caddy.Services;
 
@@ -22,7 +23,66 @@ public sealed class PlanApply(ShieldService shield, SettingRules rules, DockerGa
     protected override async ValueTask<Result<ApplyPlan>> Run(Call<PlanIn> c)
     {
         var read = await ApplyReads.RunAsync(c.Sql, shield, rules, gateways, c.In.Back, c.Ct);
-        return read.Ok ? ApplyLogic.Plan(read.Value.Wanted, read.Value.Settings, read.Value.Before) : read.Error!;
+        if (!read.Ok) return read.Error!;
+        var plan = ApplyLogic.Plan(read.Value.Wanted, read.Value.Settings, read.Value.Before);
+        if (!plan.Ok) return plan.Error!;
+        // who made each change and which app made a route: what the window says beside a line
+        var batch = c.Sql.Batch();
+        var by = batch.Add("select route_id, actor, tool from pending_by order by at", r => (Id: r.GetGuid(0), Who: new Author(r.GetString(1), r.GetBoolean(2))));
+        var apps = batch.Add("select id, label from app_grants", r => (Id: r.GetGuid(0), Label: r.GetString(1)));
+        await batch.RunAsync(c.Ct);
+        var rows = PendingRows.Of(read.Value.Before, read.Value.Wanted, plan.Value.Changes, by.Items.ToLookup(x => x.Id, x => x.Who), apps.Items.ToDictionary(x => x.Id, x => x.Label));
+        return plan.Value with { Rows = rows };
+    }
+}
+
+/// <summary>One waiting change of a route goes (<c>Id</c> null: every one): the route is again what the proxy runs. A change of a domain or a provider stays, and so does one of a route an app made.</summary>
+public sealed record DropIn(Guid? Id = null);
+
+/// <summary>
+/// "Verwerfen" in the apply window. Under the apply lock. A new route goes to the bin, a removed one comes back under its own number, a changed or switched one gets the live data again; the choices of who reaches an address stay
+/// (an address put behind the sign-in never comes back open, <see cref="ProxyStore.BackTo"/>). The running proxy is not touched.
+/// </summary>
+[NoTool("a person's decision in the page; a tool has discard_staged, which never drops a change made in the page")]
+public sealed class DropPending(RevisionStore revisions, ProxyStore store, IApplyLock applyLock) : Service<DropIn, Changed>
+{
+    public override ServiceInfo Info => new(Op.Write, "proxy.apply", Area.Admin);
+
+    protected override async ValueTask<Result<Changed>> Run(Call<DropIn> c)
+    {
+        await using var held = await applyLock.TryAcquireAsync(c.Ct);
+        if (held is null) return Error.Conflict("apply.busy", "Another apply is running.");
+        var live = await revisions.LiveAsync(c.Ct);
+        if (live.RevisionId is not { } rev || live.Adopt) return Error.Conflict("apply.locked_unknown", "The live revision is not known.");
+        var back = await ApplyLogic.BackToData(rev, revisions, store, c.Ct);
+        if (!back.Ok) return back.Error!;
+        var now = await store.SnapshotAsync(c.Ct);
+        var changes = Changes.Compute(back.Value, now).Where(x => x.Code.StartsWith("route.", StringComparison.Ordinal) && x.Id is { } id && (c.In.Id is null || c.In.Id == id)).ToList();
+        var old = back.Value.Routes.ToDictionary(r => r.Id);
+        var saved = now.Routes.ToDictionary(r => r.Id);
+        var done = 0;
+        // the new ones go first and the removed ones come back last, so an address that is free again is free when it is taken
+        foreach (var change in changes.OrderBy(x => x.Code == "route.added" ? 0 : x.Code == "route.removed" ? 2 : 1))
+        {
+            var id = change.Id!.Value;
+            var was = old.GetValueOrDefault(id);
+            var will = saved.GetValueOrDefault(id);
+            if ((will ?? was)!.MadeBy is not null) continue;
+            Result<RouteData>? put = null;
+            if (was is null) await c.Tx.QueryAsync(RouteInput.DeleteSql, r => r.GetInt64(0), c.Ct, (object)new[] { id }, Guid.NewGuid());
+            else if (will is null) put = await CreateRoute.Insert(c.Tx, was, c.Ct, id);
+            else
+            {
+                var update = await UpdateRoute.Save(c.Tx, was, c.Ct);
+                if (!update.Ok) return update.Error!;
+            }
+            if (put is { Ok: false }) return put.Value.Error!;
+            if (was is not null) await c.Tx.ExecAsync("update routes set home_only = $2 where id = $1", c.Ct, id, was.HomeOnly);
+            await c.Tx.ExecAsync("delete from pending_by where route_id = $1", c.Ct, id);
+            await c.Tx.ExecAsync("delete from tool_staged where route_id = $1", c.Ct, id.ToString());
+            done++;
+        }
+        return done == 0 ? Error.NotFound() : new Changed(done);
     }
 }
 

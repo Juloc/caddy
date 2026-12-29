@@ -86,7 +86,11 @@ public sealed class StageRouteCreate(IProxySettingsSource settings) : Service<St
         if (error is not null) return error;
         if (RouteToolRules.Refused(await settings.ReadAsync(c.Ct), ProxyValidator.HostOf(domain, route!)) is { } locked) return locked;
         var made = await CreateRoute.Insert(c.Tx, route!, c.Ct);
-        if (made.Ok) await RouteToolRules.Staged(c.Tx, made.Value.Id, c.Ct);
+        if (made.Ok)
+        {
+            await RouteToolRules.Staged(c.Tx, made.Value.Id, c.Ct);
+            await PendingBy.Note(c.Tx, c.Caller, c.Ct, made.Value.Id);
+        }
         return made;
     }
 }
@@ -115,6 +119,7 @@ public sealed class StageRouteUpdate(IProxySettingsSource settings) : Service<St
         var saved = await UpdateRoute.Save(c.Tx, route!, c.Ct);
         if (!saved.Ok) return saved.Error!;
         await RouteToolRules.Staged(c.Tx, held.Id, c.Ct);
+        await PendingBy.Note(c.Tx, c.Caller, c.Ct, held.Id);
         return saved.Value.Route;
     }
 }
@@ -134,6 +139,7 @@ public sealed class StageRouteEnabled(IProxySettingsSource settings) : Service<A
         var done = await UpdateRoute.Switch(c.Tx, c.In.Id, c.In.Enabled, c.Ct);
         if (!done.Ok) return done.Error!;
         await RouteToolRules.Staged(c.Tx, c.In.Id, c.Ct);
+        await PendingBy.Note(c.Tx, c.Caller, c.Ct, c.In.Id);
         return done.Value.Route;
     }
 }
@@ -152,6 +158,7 @@ public sealed class StageRouteDelete(IProxySettingsSource settings) : Service<By
         if (domain is not null && RouteToolRules.Refused(await settings.ReadAsync(c.Ct), ProxyValidator.HostOf(domain, held), held.Kind) is { } locked) return locked;
         await c.Tx.QueryAsync(RouteInput.DeleteSql, r => r.GetInt64(0), c.Ct, (object)new[] { c.In.Id }, c.In.Id);
         await RouteToolRules.Staged(c.Tx, c.In.Id, c.Ct);
+        await PendingBy.Note(c.Tx, c.Caller, c.Ct, c.In.Id);
         return default(None);
     }
 }

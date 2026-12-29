@@ -50,7 +50,7 @@ public sealed class ApplyLivePart(ReadApplyLive read) : Part
             {
                 // the base's folding card (its chevron and its touch target) holds the technical change
                 var title = System.Text.Encoding.UTF8.GetString(h.Texts.Get("apply.json")).Replace("{n}", lines.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
-                new FoldCard("apply.json", new Technical(live.Diff)) { TitleText = title }.Write(ref h);
+                new FoldCard("apply.technik", new Technical(live.Diff)) { SubText = title }.Write(ref h);
             }
             h.Close(Tag.Div);
         }
