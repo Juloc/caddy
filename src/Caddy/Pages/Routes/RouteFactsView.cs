@@ -4,23 +4,14 @@ using Base.Ui;
 namespace Caddy.Pages;
 
 /// <summary>
-/// The facts of a route (C1: one view): reachability (Erreichbarkeit), state and the last requests: what the form below does not say. Host, path, target and access are in the form and are not repeated. The cells are the list's own.
+/// What the window of a route says besides its form: the path from abroad and the last requests.
 /// </summary>
 internal static class RouteFactsView
 {
-    public static IComponent Of(RouteNode n) => new El(Tag.Div, Rows(n), Recent(n)).Class("stack");
-
-    private static IComponent Rows(RouteNode n)
-    {
-        var rows = new List<(string, IComponent)>
-        {
-            ("rt.col.health", new Piece((ref Html h) => Health.Write(ref h, n.Target, h.Context.Now))),
-            ("rt.col.state", new Piece((ref Html h) => RoutesPage.State(ref h, n))),
-        };
-        if (n.Route?.AbroadPath is { Length: > 0 } abroad)
-            rows.Add(("rt.abroad.fact", new Piece((ref Html h) => { new MonoText(abroad).Write(ref h); h.Text(" "); Badge.Write(ref h, "rt.abroad.tag", "warn"); })));
-        return new Base.Ui.Facts([.. rows]);
-    }
+    /// <summary>What the window says under "More": the path that is reachable from abroad, and the last requests. How the route stands is the one line on top (<see cref="RouteStatusLine"/>).</summary>
+    public static IComponent Of(RouteNode n) => n.Route?.AbroadPath is { Length: > 0 } abroad
+        ? new El(Tag.Div, new Base.Ui.Facts(("rt.abroad.fact", new Piece((ref Html h) => { new MonoText(abroad).Write(ref h); h.Text(" "); Badge.Write(ref h, "rt.abroad.tag", "warn"); }))), Recent(n)).Class("stack")
+        : Recent(n);
 
     /// <summary>The last requests of this host (newest first) from the live ring of the access log: time, method, path, status.</summary>
     private static IComponent Recent(RouteNode n)

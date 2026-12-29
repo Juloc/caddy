@@ -209,7 +209,7 @@ public class RoutePageTests
         var d = await kit.DomainAsync("example.com");
         var wiki = await kit.RouteAsync(d, "wiki");
         var page = (await kit.VisitAsync($"/routes/{wiki}", admin)).Html;
-        Assert.Contains("class=\"facts\"", page);
+        Assert.Contains("class=\"cluster\"", page);                                                                            // how it stands is one line on top
         Assert.Contains("badge wait", page);                                                                                           // the route's own page shows the state, here "Waiting" (a new route is not applied)
         Assert.Contains("value=\"wiki\"", page);                                                                                       // host, path, target and access are the form's: the facts do not repeat them
         Assert.True(page.IndexOf("class=\"facts\"", StringComparison.Ordinal) < page.IndexOf("name=\"hostMode\"", StringComparison.Ordinal));   // the facts stand above the form
@@ -375,8 +375,8 @@ public class RoutePageTests
         var (form, html) = await kit.VisitAsync($"/routes/new?domain={d}&label=wiki", admin);
         PageKit.Dump("route-new", html);
         Assert.Equal(HttpStatusCode.OK, form.StatusCode);
-        Assert.Contains("<dialog class=\"sheet as-page size-l\"", html);
-        Assert.Contains("<div class=\"sheet-cols\">", html);
+        Assert.Contains("<dialog class=\"sheet as-page\"", html);                                            // a window of 720 px
+        Assert.Contains("<div class=\"sheet-cols late\">", html);
         Assert.Contains("action=\"/routes/new\"", html);
         Assert.DoesNotContain("name=\"then\"", html);   // one "Speichern" that applies at once (round 3): no split button; a script or test posts then=save to only save
         Assert.Contains("value=\"wiki\"", html);

@@ -18,15 +18,15 @@ internal static class DomainLinks
 /// <summary>What the fields of the route form start with: a stored route, or what a new route starts as.</summary>
 internal sealed record RouteDraft(
     string Mode, string Label, Guid DomainId, string Path, string CertSource, string Kind, string UpstreamHost, string UpstreamPort, bool UpstreamTls, bool UpstreamTlsSkipVerify, bool PreserveHost,
-    string RedirectTarget, bool RedirectPermanent, string AnswerStatus, string AnswerBody, string CustomText, string Access, bool Enabled, int Position, string Note, string AbroadPath = "", bool World = false)
+    string RedirectTarget, bool RedirectPermanent, string AnswerStatus, string AnswerBody, string CustomText, string Access, bool Enabled, int Position, string Note, string AbroadPath = "", bool World = false, bool HomeToo = false)
 {
     public static RouteDraft Of(RouteData r) => new(
         r.Label == "*" ? "all" : r.Label.Length == 0 ? "apex" : "sub", r.Label == "*" ? "" : r.Label, r.DomainId, r.PathPrefix == "/" ? "" : r.PathPrefix, r.CertSource, r.Kind, r.UpstreamHost ?? "", r.UpstreamPort?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "",
         r.UpstreamTls, r.UpstreamTlsSkipVerify, r.PreserveHost, r.RedirectTarget ?? "", r.RedirectPermanent, r.AnswerStatus?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "200", r.AnswerBody ?? "", r.CustomText ?? "",
-        r.Protected ? "login" : "open", r.Enabled, r.Position, r.Note, r.AbroadPath ?? "", r.World);
+        r.Protected ? "login" : r.HomeOnly ? "home" : "open", r.Enabled, r.Position, r.Note, r.AbroadPath ?? "", r.World, r.Protected && r.HomeOnly);
 
-    /// <summary>A new route: for the domain (and host) the person came from, or the first domain.</summary>
-    public static RouteDraft New(Guid domain, string? label) => new(label is null or { Length: > 0 } ? "sub" : "apex", label ?? "", domain, "", "inherit", "proxy", "", "80", false, false, false, "", false, "200", "", "", "open", true, 0, "");
+    /// <summary>A new route: for the domain (and host) the person came from, or the first domain, behind the sign-in until the person says otherwise.</summary>
+    public static RouteDraft New(Guid domain, string? label) => new(label is null or { Length: > 0 } ? "sub" : "apex", label ?? "", domain, "", "inherit", "proxy", "", "80", false, false, false, "", false, "200", "", "", "login", true, 0, "");
 }
 
 /// <summary>
@@ -40,56 +40,78 @@ internal static class RouteForm
     /// <summary>The words of the custom text the server says in detail after the code (the adapter's own message).</summary>
     public static readonly string[] Detailed = ["custom.syntax", "custom.handler", "custom.matcher", "custom.upstream", "custom.transport"];
 
-    public static DialogCard Dialog(string titleKey, string action, string closeHref, FormState state, RouteDraft d, IReadOnlyList<RouteDomainChoice> domains, IComponent[] start, IComponent[] top, params IComponent[] more)
+    public static DialogCard Dialog(string titleKey, string action, string closeHref, FormState state, RouteDraft d, IReadOnlyList<RouteDomainChoice> domains, IComponent[] start, IComponent[] top, bool isNew, IComponent[] later, params IComponent[] more)
     {
         var domainChoices = new Choice[domains.Count];
         for (var i = 0; i < domainChoices.Length; i++) domainChoices[i] = new Choice(domains[i].Id.ToString(), "", Text: domains[i].Name);
-        var proxy = new ShownWhen(state, "kind", ["proxy"],
-            new FieldPair(
-                new FormControl("upstreamHost", "rt.target", state, maxLength: 253, start: d.UpstreamHost).Placeholder("rt.target.ph").Hints("off").Raw(),
-                new FormControl("upstreamPort", "route.upstream_port", state, ControlKind.Number, start: d.UpstreamPort).Hints("off", "numeric").Range("1", "65535")));
-        // HTTPS to the target, the Host header and the certificate choice: seldom changed, so in a closed fold of the form (they stay in the form and are posted closed)
-        var advanced = new FoldCard("rt.advanced",
-            new ShownWhen(state, "kind", ["proxy"],
-                new FormSwitch("upstreamTls", "rt.tls", state, d.UpstreamTls),
-                new ShownWhen(state, "upstreamTls", ["1"], new FormSwitch("upstreamTlsSkipVerify", "rt.skip_verify", state, d.UpstreamTlsSkipVerify)),
-                new FormSwitch("preserveHost", "rt.preserve_host", state, d.PreserveHost)),
-            new FormSelect("certSource", "rt.cert", state, [new("inherit", "route.cert.inherit"), new("wildcard", "route.cert.wildcard"), new("own", "route.cert.own")], d.CertSource),
-            // the one path a signed webhook may call from abroad (section 12): in the fold, because it is seldom needed and a choice to make with care
-            new FormControl("abroadPath", "rt.abroad", state, maxLength: ProxyValidator.MaxAbroadPath, start: d.AbroadPath).Placeholder("rt.abroad.ph").Hint("rt.abroad.hint").Hints("off").Raw(),
-            // the whole host skips the country rule (section 12), e.g. for search engines
-            new FormSwitch("world", "rt.world", state, d.World, "rt.world.hint"))
-        {
-            Open = state.Error("certSource") is { Length: > 0 } || state.Error("upstreamTls") is { Length: > 0 } || state.Error("abroadPath") is { Length: > 0 } || state.Error("world") is { Length: > 0 },          // a wrong field inside the fold opens it
-        };
-        var redirect = new ShownWhen(state, "kind", ["redirect"],
-            new FormControl("redirectTarget", "rt.redirect_to", state, maxLength: 2000, start: d.RedirectTarget).Placeholder("rt.redirect_to.ph").Hints("off").Raw(),
-            new FormSwitch("redirectPermanent", "rt.permanent", state, d.RedirectPermanent));
-        var answer = new ShownWhen(state, "kind", ["answer"],
-            new FormControl("answerStatus", "route.answer_status", state, ControlKind.Number, start: d.AnswerStatus).Hints("off", "numeric").Range("100", "599"),
-            new FormControl("answerBody", "route.answer_body", state, ControlKind.Multiline, 4096, d.AnswerBody).Placeholder("rt.body.ph"));
-        var custom = new ShownWhen(state, "kind", ["custom"],
-            new Notice("warn", new T("route.custom_warning")),
-            Detail(state),
-            new FormControl("customText", "route.custom_text", state, ControlKind.Multiline, 16384, d.CustomText).Placeholder("rt.custom.ph").Raw().InputClass("mono"));
+        var domain = domains.FirstOrDefault(x => x.Id == d.DomainId)?.Name ?? "";
+        var host = d.Mode == "apex" || d.Label.Length == 0 ? domain : d.Label + "." + domain;
+        if (d.Mode == "all") host = "*." + domain;
 
-        var left = new IComponent[]
+        var address = new IComponent[]
         {
             new FormSegmented("hostMode", "rt.host", state, [new("sub", "rt.mode.sub"), new("apex", "rt.mode.apex"), new("all", "rt.mode.all")], d.Mode),
-            new ShownWhen(state, "hostMode", ["sub"], new FormControl("label", "rt.subdomain", state, maxLength: 200, start: d.Label).Placeholder("rt.subdomain.ph").Hints("off").Raw()),
+            new FieldPair(
+                new ShownWhen(state, "hostMode", ["sub"], new FormControl("label", "rt.subdomain", state, maxLength: 200, start: d.Label).Placeholder("rt.subdomain.ph").Hints("off").Raw()),
+                new FormControl("pathPrefix", "rt.path", state, maxLength: 200, start: d.Path).Placeholder("rt.path.ph.short").Hints("off").Raw()),
             new FormSelect("domainId", "route.domain", state, domainChoices, d.DomainId.ToString()),
-            new FormControl("pathPrefix", "rt.path", state, maxLength: 200, start: d.Path).Placeholder("rt.path.ph").Hints("off").Raw(),
         };
-        var right = new IComponent[]
+        var target = new IComponent[]
         {
-            new ChoiceTiles("kind", "rt.type", state, [new("proxy", "rt.type.proxy", "rt.type.proxy.line"), new("redirect", "rt.type.redirect", "rt.type.redirect.line"), new("answer", "rt.type.answer", "rt.type.answer.line"), new("custom", "rt.type.custom", "rt.type.custom.line")], d.Kind),
-            proxy, redirect, answer, custom,
+            new FormSelect("kind", "rt.type", state, [new("proxy", "rt.type.proxy"), new("redirect", "rt.type.redirect"), new("answer", "rt.type.answer"), new("custom", "rt.type.custom")], d.Kind),
+            new ShownWhen(state, "kind", ["proxy"],
+                new FieldPair(
+                    new FormControl("upstreamHost", "rt.target", state, maxLength: 253, start: d.UpstreamHost).Placeholder("rt.target.ph").Hints("off").Raw(),
+                    new FormControl("upstreamPort", "route.upstream_port", state, ControlKind.Number, start: d.UpstreamPort).Hints("off", "numeric").Range("1", "65535"))),
+            new ShownWhen(state, "kind", ["redirect"],
+                new FormControl("redirectTarget", "rt.redirect_to", state, maxLength: 2000, start: d.RedirectTarget).Placeholder("rt.redirect_to.ph").Hints("off").Raw(),
+                new FormSwitch("redirectPermanent", "rt.permanent", state, d.RedirectPermanent)),
+            new ShownWhen(state, "kind", ["answer"],
+                new FormControl("answerStatus", "route.answer_status", state, ControlKind.Number, start: d.AnswerStatus).Hints("off", "numeric").Range("100", "599"),
+                new FormControl("answerBody", "route.answer_body", state, ControlKind.Multiline, 4096, d.AnswerBody).Placeholder("rt.body.ph")),
+            new ShownWhen(state, "kind", ["custom"],
+                new Notice("warn", new T("route.custom_warning")),
+                Detail(state),
+                new FormControl("customText", "route.custom_text", state, ControlKind.Multiline, 16384, d.CustomText).Placeholder("rt.custom.ph").Raw().InputClass("mono")),
         };
-        // who reaches the route: a section of its own below the two columns, so it is not read as one more detail of the address (0.x, the owner's wish of 2026-11-28)
-        var access = Access(state, d.Access);
-        var form = new Form(action, new DialogCols(left, right), access, advanced, new HiddenField("enabled", d.Enabled ? "1" : "0"), new HiddenField("position", d.Position.ToString(System.Globalization.CultureInfo.InvariantCulture)), new HiddenField("note", d.Note)) { Id = FormId };
+        // who reaches it: three choices, each with its sentence; behind the sign-in it can stay closed to the outside too
+        var access = new IComponent[]
+        {
+            new ChoiceTiles("access", "rt.access", state, [new("login", "rt.access.login", "rt.access.login.line"), new("home", "rt.access.home", "rt.access.home.line"), new("open", "rt.access.open", "rt.access.open.line")], d.Access),
+            new ShownWhen(state, "access", ["login"], new FormSwitch("homeToo", "rt.access.home_too", state, d.HomeToo)),
+        };
+        var certificate = new FormSelect("certSource", "rt.cert", state, [new("inherit", "route.cert.inherit"), new("wildcard", "route.cert.wildcard"), new("own", "route.cert.own")], d.CertSource);
+
+        var left = new FoldRows(
+            new WordsRow("rt.address", Ic.Globe, (ref Html h) => d.Label.Length == 0 && d.Mode == "sub" ? "" : host + d.Path, state, ["hostMode", "label", "domainId", "pathPrefix"], isNew, address),
+            new WordsRow("rt.col.target", "bolt", (ref Html h) => d.Kind switch
+            {
+                "proxy" => d.UpstreamHost.Length == 0 ? "" : d.UpstreamHost + ":" + d.UpstreamPort,
+                "redirect" => d.RedirectTarget,
+                "answer" => h.Plain("rt.type.answer") + " " + d.AnswerStatus,
+                _ => h.Plain("rt.type.custom"),
+            }, state, ["kind", "upstreamHost", "upstreamPort", "redirectTarget", "answerStatus", "answerBody", "customText"], isNew, target),
+            new WordsRow("rt.cert", Ic.Shield, (ref Html h) => h.Plain("route.cert." + d.CertSource), state, ["certSource"], false, certificate));
+
+        // what is seldom needed, closed: the options of the way to the target and of the country rule
+        var rare = new FoldCard("rt.more",
+            [
+                new ShownWhen(state, "kind", ["proxy"],
+                    new FormSwitch("upstreamTls", "rt.tls", state, d.UpstreamTls),
+                    new ShownWhen(state, "upstreamTls", ["1"], new FormSwitch("upstreamTlsSkipVerify", "rt.skip_verify", state, d.UpstreamTlsSkipVerify)),
+                    new FormSwitch("preserveHost", "rt.preserve_host", state, d.PreserveHost)),
+                // the one path a signed webhook may call from abroad (section 12), and the whole host without the country rule, e.g. for search engines
+                new FormControl("abroadPath", "rt.abroad", state, maxLength: ProxyValidator.MaxAbroadPath, start: d.AbroadPath).Placeholder("rt.abroad.ph").Hint("rt.abroad.hint").Hints("off").Raw(),
+                new FormSwitch("world", "rt.world", state, d.World, "rt.world.hint"),
+                .. later,
+            ])
+        {
+            Quiet = true,
+            Open = state.Error("upstreamTls") is { Length: > 0 } || state.Error("abroadPath") is { Length: > 0 } || state.Error("world") is { Length: > 0 },          // a wrong field inside the fold opens it
+        };
+        var form = new Form(action, new DialogCols([left], access) { LateColumns = true }, rare, new HiddenField("enabled", d.Enabled ? "1" : "0"), new HiddenField("position", d.Position.ToString(System.Globalization.CultureInfo.InvariantCulture)), new HiddenField("note", d.Note)) { Id = FormId };
         return new DialogCard(titleKey, closeHref, [.. top, form, .. more], start,
-            [new LinkButton(closeHref, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { FormId = FormId, IconName = Ic.Check }], 'l');
+            [new LinkButton(closeHref, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { FormId = FormId, IconName = Ic.Check }]);
     }
 
     /// <summary>The choice of who reaches a route, the same two cards for a route made by hand and one an app made: "open" or "login".</summary>
@@ -111,6 +133,10 @@ internal static class RouteForm
     {
         var mode = f.Get("hostMode");
         var path = f.Get("pathPrefix").Trim();
+        var access = f.Get("access");
+        // a new route that says nothing about its access is behind the sign-in; an edit that says nothing keeps the home-only mark
+        var signIn = access == "login" || (id is null && access.Length == 0);
+        bool? homeOnly = access == "home" ? true : access == "open" ? false : access == "login" ? f.Get("homeToo") == "1" : null;
         return new RouteRequest(
             Guid.TryParse(f.Get("domainId"), out var domain) ? domain : null,
             mode == "apex" ? "" : mode == "all" ? "*" : f.Get("label").Trim().ToLowerInvariant(),
@@ -118,7 +144,7 @@ internal static class RouteForm
             f.Get("kind"), int.TryParse(f.Get("position"), out var position) ? position : 0, f.Get("enabled") != "0", f.Get("certSource"),
             f.Get("upstreamHost"), int.TryParse(f.Get("upstreamPort"), out var port) ? port : null, f.Get("upstreamTls") == "1", f.Get("upstreamTlsSkipVerify") == "1", f.Get("preserveHost") == "1",
             f.Get("redirectTarget"), f.Get("redirectPermanent") == "1", f.Get("customText"), int.TryParse(f.Get("answerStatus"), out var status) ? status : null, f.Get("answerBody"), f.Get("note"),
-            f.Get("access") == "login", id, f.Get("abroadPath").Trim(), f.Get("world") == "1");
+            signIn, id, f.Get("abroadPath").Trim(), f.Get("world") == "1", homeOnly);
     }
 
     /// <summary>
@@ -166,7 +192,9 @@ internal static class RouteForm
     {
         var (to, hint) = await ApplyAsync(c, then, plan, start, id);
         if (id is not null && await c.Run(read, new RouteFormQuery(id)) is { Ok: true, Value.StillOpen: true }) hint = "route.still_open";
-        return hint is null ? PageResult.Redirect(to) : PageResult.Redirect(to, hint);
+        if (hint is null) return PageResult.Redirect(to);
+        // a window that saved leads back to its list: the message carries the way to the apply window
+        return hint == "route.saved_review" ? PageResult.Redirect(to, hint, null, new HintAction("/apply", "apply.review")) : PageResult.Redirect(to, hint);
     }
 
     private static async ValueTask<(string To, string? Hint)> ApplyAsync(PageContext c, string then, PlanApply plan, StartApply start, Guid? id)

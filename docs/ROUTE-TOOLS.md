@@ -30,8 +30,8 @@ Names follow the read tools (`proxy.*`). "Stage" tools change the draft only: th
 
 | Tool | Input | Kind | Danger | Notes |
 |---|---|---|---|---|
-| `StageRouteCreate` | domain, label, path prefix, kind `proxy` or `redirect` or `static_response`, upstream host+port (+tls), enabled | stage | normal | Same validator as the page (`RouteInput.Build`). Custom routes (raw Caddy text) are **not** offered. |
-| `StageRouteUpdate` | route id, any of the same fields | stage | normal | Refused on a protected route (below). |
+| `StageRouteCreate` | domain, label, path prefix, kind `proxy` or `redirect` or `static_response`, upstream host+port (+tls), enabled, `signIn` (default true: a new route asks for a sign-in; its apply therefore goes through `ApplyStagedWithApproval`) | stage | normal | Same validator as the page (`RouteInput.Build`). Custom routes (raw Caddy text) are **not** offered. |
+| `StageRouteUpdate` | route id, any of the same fields but `signIn` (who reaches a route is changed in the page) | stage | normal | Refused on a protected route (below). |
 | `StageRouteEnabled` | route id, on/off | stage | normal | Refused on a protected route. |
 | `StageRouteDelete` | route id | stage | normal | Refused on a protected route. Marks for removal; nothing is removed from the live proxy until an apply. |
 | `DiscardStaged` | none | stage | normal | Resets the draft to the live revision's data (the same as "back to this one" for the live revision, without an apply). |

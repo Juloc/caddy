@@ -73,6 +73,7 @@ public class AppRouteAccessTests
         var admin = await kit.AdminAsync();
         await kit.Data.ExecAsync("insert into instance_settings (key, value) values ('gate.appUrl', to_jsonb('https://caddy.example.com'::text))", default);
         var domain = await kit.DomainAsync("example.com");
+        await kit.App.Services.GetRequiredService<ApplyRunner>().StartAsync(null, "test", new StartApplyIn(null), default);   // the domain runs: a later save finds nothing else waiting
         var store = kit.App.Services.GetRequiredService<AppStore>();
         var installer = kind == GrantKinds.Installer;
         var made = await store.CreateAsync(installer
@@ -167,7 +168,7 @@ public class AppRouteAccessTests
         Assert.True(html.IndexOf("name=\"access\"", StringComparison.Ordinal) < html.IndexOf("notes.example.com", html.IndexOf("class=\"sheet-body\"", StringComparison.Ordinal), StringComparison.Ordinal));
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(PageKit.Plain(html), @"\bAccess\b"));
         var words = PageKit.Plain(html);
-        foreach (var word in new[] { "Sign-in required", "Everyone", "Switch off", "Delete", "Close", "Save", "belong to the app" }) Assert.Contains(word, words);
+        foreach (var word in new[] { "Sign-in required", "Open to all", "Switch off", "Delete", "Close", "Save", "belong to the app" }) Assert.Contains(word, words);
         Assert.DoesNotContain("btn ghost fold", html);
         Assert.DoesNotContain(" fold\" type=\"submit\"", html);
     }

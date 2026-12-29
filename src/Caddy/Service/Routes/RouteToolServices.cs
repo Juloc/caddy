@@ -38,7 +38,7 @@ internal static class RouteToolHistory
 
 /// <summary>What a route tool may say: only the three kinds that have no raw Caddy text.</summary>
 public sealed record StageRouteIn(Guid? Id = null, string? Domain = null, string? Label = null, string? PathPrefix = null, string? Kind = null, string? UpstreamHost = null, int? UpstreamPort = null,
-    bool? UpstreamTls = null, string? RedirectTarget = null, bool? RedirectPermanent = null, int? AnswerStatus = null, string? AnswerBody = null, bool? Enabled = null);
+    bool? UpstreamTls = null, string? RedirectTarget = null, bool? RedirectPermanent = null, int? AnswerStatus = null, string? AnswerBody = null, bool? Enabled = null, bool? SignIn = null);
 
 public sealed record StagedPreview(PreviewResult Preview, IReadOnlyList<string> LockedChanged, bool TooMany, IReadOnlyList<string>? ProtectedHosts = null);
 
@@ -67,7 +67,7 @@ internal static class RouteToolRules
         domainId ?? held?.DomainId, i.Label ?? held?.Label, i.PathPrefix ?? held?.PathPrefix, i.Kind ?? held?.Kind ?? RouteKinds.Proxy, held?.Position, i.Enabled ?? held?.Enabled, held?.CertSource,
         i.UpstreamHost ?? held?.UpstreamHost, i.UpstreamPort ?? held?.UpstreamPort, i.UpstreamTls ?? held?.UpstreamTls, held?.UpstreamTlsSkipVerify, held?.PreserveHost,
         i.RedirectTarget ?? held?.RedirectTarget, i.RedirectPermanent ?? held?.RedirectPermanent, null, i.AnswerStatus ?? held?.AnswerStatus, i.AnswerBody ?? held?.AnswerBody, held?.Note,
-        held?.Protected, held?.Id, held?.AbroadPath, held?.World);
+        held is null ? i.SignIn ?? true : held.Protected, held?.Id, held?.AbroadPath, held?.World);
 }
 
 [Tool(Main = true)]
@@ -105,6 +105,8 @@ public sealed class StageRouteUpdate(IProxySettingsSource settings) : Service<St
     {
         var i = c.In;
         if (i.Kind is not null && !RouteToolRules.Kinds.Contains(i.Kind)) return Error.Invalid("route.kind_not_for_tools", "A tool makes proxy, redirect and answer routes only.");
+        // who reaches a route that exists is the owner's choice in the page
+        if (i.SignIn is not null) return Error.Invalid("route.sign_in_not_for_tools", "A tool sets the sign-in only when it creates a route.");
         var held = (await c.Tx.QueryAsync($"select {ProxyStore.RouteColumns} from routes where id = $1 for update", ProxyStore.ReadRoute, c.Ct, i.Id!.Value)).FirstOrDefault();
         if (held is null) return Error.NotFound();
         if (held.MadeBy is not null) return Error.Conflict("route.made_by_app", "A route made by an app belongs to the app.");

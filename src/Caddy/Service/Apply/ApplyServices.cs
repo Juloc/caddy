@@ -77,7 +77,6 @@ public sealed class DropPending(RevisionStore revisions, ProxyStore store, IAppl
                 if (!update.Ok) return update.Error!;
             }
             if (put is { Ok: false }) return put.Value.Error!;
-            if (was is not null) await c.Tx.ExecAsync("update routes set home_only = $2 where id = $1", c.Ct, id, was.HomeOnly);
             await c.Tx.ExecAsync("delete from pending_by where route_id = $1", c.Ct, id);
             await c.Tx.ExecAsync("delete from tool_staged where route_id = $1", c.Ct, id.ToString());
             done++;

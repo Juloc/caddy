@@ -41,8 +41,8 @@ read_overview = Reads the overview page: proxy state, today's numbers, certifica
 read_today_numbers = Reads today's request, refusal and error numbers from the access log.
 
 # The route tools of the chief (docs/ROUTE-TOOLS.md). A change is staged first and reaches the live proxy only through apply_staged.
-stage_route_create = Stages a new route (kind proxy, redirect or answer) for a domain by name. Changes the draft only; the live proxy keeps running as it is. Refused for a locked host.
-stage_route_update = Stages a change to one route by id (any of the fields of stage_route_create). Draft only. Refused for a locked host or a route an app made.
+stage_route_create = Stages a new route (kind proxy, redirect or answer) for a domain by name. It asks for a sign-in unless signIn is false. Changes the draft only; the live proxy keeps running as it is. Refused for a locked host.
+stage_route_update = Stages a change to one route by id (any of the fields of stage_route_create except signIn: who reaches a route is changed in the page). Draft only. Refused for a locked host or a route an app made.
 stage_route_enabled = Stages switching one route on or off. Draft only. Refused for a locked host.
 stage_route_delete = Stages the removal of one route by id. Draft only. Refused for a locked host.
 discard_staged = Drops everything staged and not applied: the draft goes back to the data of the live revision. Dangerous: the staged work is lost, so the owner approves each call. Refused when the draft holds a change made in the page, not by a tool.

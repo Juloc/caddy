@@ -37,6 +37,6 @@ public sealed class RouteNewPage(ReadRouteForm read, CheckCustomRoute check, Cre
             page.AddDialog(new DialogCard("route.new", "/routes", [new Notice("warn", new T("routes.empty.no_domain"))], [], [new LinkButton("/routes", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new LinkButton(DomainLinks.List, "domains.new", ButtonKind.Primary) { IconName = Ic.Plus }]));
             return;
         }
-        page.AddDialog(RouteForm.Dialog("route.new", "/routes/new", "/routes", Form, _draft, _domains, [], []));
+        page.AddDialog(RouteForm.Dialog("route.new", "/routes/new", "/routes", Form, _draft, _domains, [], [], true, []));
     }
 }

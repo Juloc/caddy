@@ -48,7 +48,7 @@ public sealed class RouteEditPage(ReadRouteForm read, ReadRouteFacts factsRead, 
         var onOff = new Button(r.Enabled ? "rt.disable" : "rt.enable", r.MadeBy is null ? ButtonKind.Quiet : ButtonKind.Tonal) { FormId = "toggle-form", IconName = r.Enabled ? "power" : "play" };
         var remove = new Button("common.delete", ButtonKind.QuietDanger) { FormId = "delete-form", IconName = Ic.Trash };
         IComponent[] start = [onOff, remove];
-        var facts = _facts is null ? null : new IComponent[] { new Card("rt.facts", RouteFactsView.Of(_facts)) };
+        IComponent[] status = _facts is null ? [] : [new RouteStatusLine(_facts)];
         // chosen but not yet running: said above the choice, with the way to apply
         IComponent[] open = _stillOpen ? [StillOpen(_canApply)] : [];
         var delete = new Form($"/routes/{r.Id}/delete", new HiddenField("next", "/routes")) { Id = "delete-form", Layout = "" };
@@ -56,11 +56,13 @@ public sealed class RouteEditPage(ReadRouteForm read, ReadRouteFacts factsRead, 
         {
             // who reaches it is the one thing the administrator chooses here; the rest belongs to the app
             var access = new Form($"/routes/{r.Id}/access", RouteForm.Access(FormState.Empty, r.Protected ? "login" : "open")) { Id = "access-form" };
-            page.AddDialog(new DialogCard("route.edit", "/routes", [new AppRouteView(_route, _domains, _twins, open, facts ?? [], [onOff, remove], access), toggle, delete], [],
+            page.AddDialog(new DialogCard("route.edit", "/routes", [new AppRouteView(_route, _domains, _twins, open, status, [onOff, remove], access), toggle, delete], [],
                 [new LinkButton("/routes", "common.close", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { FormId = "access-form", IconName = Ic.Check }]));
             return;
         }
-        var dialog = RouteForm.Dialog("route.edit", $"/routes/{r.Id}", "/routes", Form, RouteDraft.Of(r), _domains, start, [.. open, .. facts ?? []], toggle, delete);
+        // how it stands is one line on top; the last requests are with the seldom needed
+        IComponent[] later = _facts is null ? [] : [RouteFactsView.Of(_facts)];
+        var dialog = RouteForm.Dialog("route.edit", $"/routes/{r.Id}", "/routes", Form, RouteDraft.Of(r), _domains, start, [.. status, .. open], false, later, toggle, delete);
         page.AddDialog(dialog);
     }
 
