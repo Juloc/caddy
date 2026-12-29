@@ -194,15 +194,22 @@ internal static class RouteForm
         if (id is not null && await c.Run(read, new RouteFormQuery(id)) is { Ok: true, Value.StillOpen: true }) hint = "route.still_open";
         if (hint is null) return PageResult.Redirect(to);
         // a window that saved leads back to its list: the message carries the way to the apply window
-        return hint == "route.saved_review" ? PageResult.Redirect(to, hint, null, new HintAction("/apply", "apply.review")) : PageResult.Redirect(to, hint);
+        return hint switch
+        {
+            "route.saved_review" => PageResult.Redirect(to, hint, null, new HintAction("/apply", "apply.review")),
+            "route.saved_no_address" => PageResult.Redirect(to, hint, null, new HintAction(InvalidPlan.AddressSetting, "apply.to_address")),
+            _ => PageResult.Redirect(to, hint),
+        };
     }
 
     private static async ValueTask<(string To, string? Hint)> ApplyAsync(PageContext c, string then, PlanApply plan, StartApply start, Guid? id)
     {
         if (then == "save" || !c.Allows("proxy.apply")) return ("/routes", "hint.saved");
         var planned = await c.Run(plan, new PlanIn(null));
-        if (!planned.Ok) return ("/routes", "route.saved_not_applied");
+        if (!planned.Ok) return ("/routes", InvalidPlan.NoSignInAddress(planned.Error!) ? "route.saved_no_address" : "route.saved_not_applied");
         if (planned.Value.Changes.Any(x => x.Id != id)) return ("/apply", "route.saved_review");
+        // another person's or a tool's change of this same route would go along: the window names it first
+        if (planned.Value.Rows?.Any(r => r.By.Any(a => a.Tool || a.Name != c.Caller!.Name)) == true) return ("/apply", "route.saved_review");
         var started = await c.Run(start, new StartApplyIn(planned.Value.Digest));
         if (!started.Ok) return ("/apply", "route.saved_review");
         if (started.Value.RevisionId is not { } rev) return ("/routes", "hint.saved");

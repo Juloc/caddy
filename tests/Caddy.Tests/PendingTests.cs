@@ -80,4 +80,35 @@ public class PendingTests
         Assert.Equal("/apply", await Save(9200));                           // nothing is applied, the window names all of it
         Assert.Equal(loads + 1, proxy.Fake.Loads.Count);
     }
+
+    [Fact]
+    public async Task A_save_never_takes_a_tool_s_change_of_the_same_route_along_unnamed()
+    {
+        var (kit, proxy) = await ProxyKit.StartAsync();
+        await using var _ = kit;
+        var admin = await kit.AdminAsync();
+        var d = await kit.DomainAsync("example.com");
+        var one = await kit.RouteAsync(d, "one");
+        await kit.PostAsync("/apply", admin, ("expect", ProxyKit.Digest((await kit.VisitAsync("/apply", admin)).Html)));
+        var loads = proxy.Fake.Loads.Count;
+        await kit.Data.ExecAsync("update routes set upstream_host = 'elsewhere' where id = $1", default, one);          // what a tool staged on this very route
+        await kit.Data.ExecAsync("insert into pending_by (route_id, actor, tool) values ($1, 'helper', true)", default, one);
+        var (saved, _) = await kit.PostAsync($"/routes/{one}", admin, ("hostMode", "sub"), ("label", "one"), ("domainId", d.ToString()), ("pathPrefix", ""), ("kind", "proxy"), ("upstreamHost", "elsewhere"), ("upstreamPort", "9300"), ("certSource", "inherit"), ("access", "open"));
+        Assert.Equal("/apply", PageKit.Location(saved));
+        Assert.Equal(loads, proxy.Fake.Loads.Count);
+        Assert.Contains("helper", (await kit.VisitAsync("/apply", admin)).Html);
+    }
+
+    [Fact]
+    public async Task Without_the_app_s_own_address_a_sign_in_route_says_what_is_missing_and_where()
+    {
+        var (kit, proxy) = await ProxyKit.StartAsync();
+        await using var _ = kit;
+        var admin = await kit.AdminAsync();
+        var d = await kit.DomainAsync("example.com");
+        var (saved, _) = await kit.PostAsync("/routes/new", admin, ("hostMode", "sub"), ("label", "fresh"), ("domainId", d.ToString()), ("pathPrefix", ""), ("kind", "proxy"), ("upstreamHost", "up"), ("upstreamPort", "1"), ("certSource", "inherit"));
+        Assert.Equal("/routes", PageKit.Location(saved));
+        Assert.Empty(proxy.Fake.Loads);
+        Assert.Contains("href=\"/settings/proxy#gate\"", (await kit.VisitAsync("/apply", admin)).Html);
+    }
 }

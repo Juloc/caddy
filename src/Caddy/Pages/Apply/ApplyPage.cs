@@ -64,6 +64,13 @@ public abstract class ApplyPreviewBase(PlanApply plan, StartApply start, DropPen
         var title = TitleKey != "apply.title" || count == 0 ? TitleKey : count == 1 ? "apply.window.one" : "apply.window.many";
         page.Title(TitleKey);     // the address alone: the window carries the number
         List<IComponent> body = [];
+        if (_invalid is not null && InvalidPlan.NoSignInAddress(_invalid))
+        {
+            // one cause for all of them, and one step that mends it: no list of fields
+            page.AddDialog(new DialogCard(TitleKey, BackHref, [new Notice("danger", new T("apply.no_address")), new Muted("apply.no_address.text")], [],
+                [new LinkButton(BackHref, "common.close", ButtonKind.Quiet) { IconName = Ic.X }, new LinkButton(InvalidPlan.AddressSetting, "apply.to_address", ButtonKind.Primary) { IconName = Ic.Settings }]));
+            return;
+        }
         if (_invalid is not null)
         {
             page.AddDialog(new DialogCard(TitleKey, BackHref, [new Notice("danger", new T("apply.invalid")), new InvalidFields(_invalid.Fields)], [], [new LinkButton(BackHref, "common.close", ButtonKind.Quiet) { IconName = Ic.X }]));
@@ -136,6 +143,16 @@ public sealed class ApplyBackPage(PlanApply plan, StartApply start, DropPending 
     protected override string Action(Guid? back) => "/apply/back/" + back;
     protected override string TitleKey => "history.back_title";
     protected override string BackHref => "/routes/history";
+}
+
+/// <summary>Why a plan cannot be built, where the pages say more than "not valid".</summary>
+internal static class InvalidPlan
+{
+    /// <summary>The card of the proxy's settings where the app's own address is typed.</summary>
+    public const string AddressSetting = "/settings/proxy#gate";
+
+    /// <summary>Whether nothing is wrong but that routes ask for the sign-in and the app does not know its own address (<c>gate.appUrl</c>): the proxy would not know where to send people.</summary>
+    public static bool NoSignInAddress(Error error) => error.Fields is { Count: > 0 } f && f.Values.All(static code => code == "gate.not_configured");
 }
 
 /// <summary>A reason of the server in the language of the request: the text of its code, else its own words.</summary>
