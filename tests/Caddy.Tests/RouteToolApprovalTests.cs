@@ -212,10 +212,38 @@ public sealed class RouteToolApprovalTests : IDisposable
     }
 
     [Fact]
-    public async Task A_routine_change_still_applies_through_the_routine_tool()
+    public async Task The_routine_apply_refuses_a_set_that_opens_an_address()
     {
         var (engine, door, julos) = await Live();
         _data.Data = Snap(julos, door, Route("fresh"));
+        var done = await RouteToolApply.RunAsync(new ToolApplyIn(Digest()), "key", false, Ports(engine), default);
+        Assert.Equal("route.needs_owner", done.Error!.Code);
+        Assert.Empty(_starts);
+        Assert.True((await RouteToolApply.RunAsync(new ToolApplyIn(Digest()), "key", true, Ports(engine), default)).Ok);   // the approved one may
+    }
+
+    [Fact]
+    public async Task The_routine_apply_refuses_a_moved_route_whose_old_address_falls_open()
+    {
+        var (engine, door, julos) = await Live();
+        var under = Route("box");
+        var home = Route("box", "/secret") with { HomeOnly = true };
+        _data.Data = Snap(julos, door, under, home);
+        Assert.True((await RouteToolApply.RunAsync(new ToolApplyIn(Digest()), "key", true, Ports(engine), default)).Ok);
+        _starts.Clear();
+        _data.Data = Snap(julos, door, under, home with { PathPrefix = "/other" });
+        var shown = ApprovalPreviewBuilder.Build(LiveData(), _data.Data, Digest(), Digest(), Changes.Compute(LiveData(), _data.Data));
+        Assert.Equal(["box.example.com/secret"], shown.Opens);
+        Assert.Contains("box.example.com/secret", shown.Summary);
+        Assert.Equal("route.needs_owner", (await RouteToolApply.RunAsync(new ToolApplyIn(Digest()), "key", false, Ports(engine), default)).Error!.Code);
+        Assert.Empty(_starts);
+    }
+
+    [Fact]
+    public async Task A_routine_change_still_applies_through_the_routine_tool()
+    {
+        var (engine, door, julos) = await Live();
+        _data.Data = Snap(julos, door, Route("fresh") with { HomeOnly = true });   // nothing becomes reachable to everybody
         var done = await RouteToolApply.RunAsync(new ToolApplyIn(Digest()), "key", false, Ports(engine), default);
         Assert.True(done.Ok, done.Error?.Code);
         Assert.Equal(ApplyState.Applied, done.Value.Done!.State);

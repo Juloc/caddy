@@ -40,7 +40,8 @@ internal static class RouteToolHistory
 public sealed record StageRouteIn(Guid? Id = null, string? Domain = null, string? Label = null, string? PathPrefix = null, string? Kind = null, string? UpstreamHost = null, int? UpstreamPort = null,
     bool? UpstreamTls = null, string? RedirectTarget = null, bool? RedirectPermanent = null, int? AnswerStatus = null, string? AnswerBody = null, bool? Enabled = null, bool? SignIn = null);
 
-public sealed record StagedPreview(PreviewResult Preview, IReadOnlyList<string> LockedChanged, bool TooMany, IReadOnlyList<string>? ProtectedHosts = null);
+/// <summary><c>Opens</c> are the addresses everybody would reach afterwards and not before (<see cref="Reachability.Openings"/>).</summary>
+public sealed record StagedPreview(PreviewResult Preview, IReadOnlyList<string> LockedChanged, bool TooMany, IReadOnlyList<string>? ProtectedHosts = null, IReadOnlyList<string>? Opens = null);
 
 public sealed record ToolApplyIn(string Expect, string? Reason = null);
 
@@ -204,7 +205,8 @@ public sealed class PreviewStaged(ProxyStore data, RevisionStore revisions, IPro
         var s = await settings.ReadAsync(c.Ct);
         var live = await revisions.LiveDataAsync(c.Ct);
         var moved = live is null ? LockedRoutes.Hosts(s).ToList() : LockedRoutes.Differences(live, snapshot, s);
-        return new StagedPreview(preview.Value, moved, preview.Value.Changes.Count > RouteToolRules.MaxChanges, GatedHosts.Touched(live, snapshot).Select(h => h.Host).Distinct().ToList());
+        return new StagedPreview(preview.Value, moved, preview.Value.Changes.Count > RouteToolRules.MaxChanges, GatedHosts.Touched(live, snapshot).Select(h => h.Host).Distinct().ToList(),
+            RouteToolApply.Opens(live, snapshot));
     }
 }
 
@@ -224,10 +226,12 @@ internal sealed record ToolApplyPorts(
 internal static class RouteToolApply
 {
     public const string NeedsOwnerCode = "route.needs_owner";
-    public static Error NeedsOwner() => Error.Conflict(NeedsOwnerCode, "This change touches a host with a sign-in. Use apply_staged_with_approval; the owner approves it.");
+    public static Error NeedsOwner() => Error.Conflict(NeedsOwnerCode, "This change touches a host with a sign-in or opens an address to everybody. Use apply_staged_with_approval; the owner approves it.");
+
+    public static IReadOnlyList<string> Opens(Snapshot? live, Snapshot saved) => [.. Reachability.Openings(live, saved).Select(o => o.Address)];
 
     /// <summary>
-    /// The apply of both tools. <paramref name="approved"/> is false for the routine tool: it refuses, before anything else, a staged set that is near a gate (<see cref="GatedHosts"/>) and applies nothing. The approved tool is
+    /// The apply of both tools. <paramref name="approved"/> is false for the routine tool: it refuses, before anything else, a staged set that is near a gate (<see cref="GatedHosts"/>), and one that opens an address to everybody (<see cref="Reachability.Openings"/>), and applies nothing. The approved tool is
     /// asked only after the owner approved exactly its arguments (the digest of the preview is one of them), and applies that set.
     /// </summary>
     public static async Task<Result<ApplyStarted>> RunAsync(ToolApplyIn input, string key, bool approved, ToolApplyPorts ports, CancellationToken ct)
@@ -238,6 +242,7 @@ internal static class RouteToolApply
         var changes = Changes.Compute(live, snapshot);
         if (changes.Count > RouteToolRules.MaxChanges) return Error.Conflict("apply.too_many", $"More than {RouteToolRules.MaxChanges} changes: apply fewer at once.");
         if (await ports.AppliedRecently(key, ct)) return Error.Conflict("apply.too_soon", "An apply by a tool at most every 30 seconds.");
+        if (!approved && Opens(live, snapshot).Count > 0) return NeedsOwner();
         var started = await ports.Start(RouteToolHistory.Reason(changes, snapshot, approved ? "apply (approved)" : "apply"), input.Expect, ct);
         // stamped only when an apply really started: a refusal (a locked host, a stale digest) costs nothing
         if (started.Ok) await ports.Stamp(key);
@@ -267,7 +272,7 @@ internal static class RouteToolApply
     };
 }
 
-/// <summary>The only routine tool that changes the live proxy for a staged state: the digest of the preview, the guard of the locked hosts, the watch with its own rollback. It refuses a staged set that is near a gate (a host with a sign-in or an access group): that goes through <see cref="ApplyStagedWithApproval"/>.</summary>
+/// <summary>The only routine tool that changes the live proxy for a staged state: the digest of the preview, the guard of the locked hosts, the watch with its own rollback. It refuses a staged set that is near a gate (a host with a sign-in or an access group) or that opens an address to everybody: that goes through <see cref="ApplyStagedWithApproval"/>.</summary>
 [Tool(Main = true)]
 public sealed class ApplyStaged(ApplyRunner runner, ProxyStore data, RevisionStore revisions) : Service<ToolApplyIn, ApplyStarted>
 {
@@ -281,7 +286,7 @@ public sealed class ApplyStaged(ApplyRunner runner, ProxyStore data, RevisionSto
         await RouteToolApply.RunAsync(c.In, c.Caller.SessionId.ToString(), false, ToolApplyPorts.Of(runner, c.UserId, c.Caller.Name, data, revisions), c.Ct);   // the key is the id of the token
 }
 
-/// <summary>The same apply for a staged set near a gate. Dangerous: it is never freed, each call goes to the owner's approval, which shows <see cref="PreviewApplyStagedWithApproval"/> and binds the arguments, the digest of the preview among them.</summary>
+/// <summary>The same apply for a staged set near a gate or one that opens an address. Dangerous: it is never freed, each call goes to the owner's approval, which shows <see cref="PreviewApplyStagedWithApproval"/> and binds the arguments, the digest of the preview among them.</summary>
 [Tool(Main = true)]
 public sealed class ApplyStagedWithApproval(ApplyRunner runner, ProxyStore data, RevisionStore revisions) : Service<ToolApplyIn, ApplyStarted>
 {
@@ -293,8 +298,8 @@ public sealed class ApplyStagedWithApproval(ApplyRunner runner, ProxyStore data,
         await RouteToolApply.RunAsync(c.In, c.Caller.SessionId.ToString(), true, ToolApplyPorts.Of(runner, c.UserId, c.Caller.Name, data, revisions), c.Ct);
 }
 
-/// <summary>What the owner is asked to approve: the staged changes in plain words and the hosts with a sign-in they touch.</summary>
-public sealed record ApprovalPreview(IReadOnlyList<string> Changes, IReadOnlyList<string> ProtectedHosts, bool DigestMatches, bool TooMany, string Summary);
+/// <summary>What the owner is asked to approve: the staged changes in plain words, the hosts with a sign-in they touch and the addresses everybody would reach afterwards.</summary>
+public sealed record ApprovalPreview(IReadOnlyList<string> Changes, IReadOnlyList<string> ProtectedHosts, bool DigestMatches, bool TooMany, string Summary, IReadOnlyList<string> Opens);
 
 internal static class ApprovalPreviewBuilder
 {
@@ -302,11 +307,13 @@ internal static class ApprovalPreviewBuilder
     {
         var hits = GatedHosts.Touched(live, saved);
         var hosts = hits.Select(h => $"{h.Host}: {h.Why}").Distinct().ToList();
+        var opens = RouteToolApply.Opens(live, saved);
         var matches = string.Equals(expect, currentDigest, StringComparison.Ordinal);
         var summary = (changes.Count == 0 ? "Nothing is staged." : $"{changes.Count} change{(changes.Count == 1 ? "" : "s")} will be applied.")
             + (hosts.Count > 0 ? $" It touches {hits.Select(h => h.Host).Distinct().Count()} host(s) with a sign-in or an access group." : " It touches no host with a sign-in.")
+            + (opens.Count > 0 ? $" Reachable without a sign-in afterwards: {string.Join(", ", opens)}." : " It opens no address to everybody.")
             + (matches ? "" : " The staged changes are not the ones this call names: the apply will be refused.");
-        return new ApprovalPreview(RouteToolApply.Words(changes), hosts, matches, changes.Count > RouteToolRules.MaxChanges, summary);
+        return new ApprovalPreview(RouteToolApply.Words(changes), hosts, matches, changes.Count > RouteToolRules.MaxChanges, summary, opens);
     }
 }
 
