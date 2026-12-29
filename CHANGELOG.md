@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased (1.0.0)
 
+- The routes page is one list with sub-paths under their host; editing and applying are windows; the apply window warns by name of every address that opens without a sign-in
 - **A new route asks for a sign-in unless said otherwise**, from the page and from a tool (`signIn: false` turns it off; a tool cannot change it on a route that exists). "Edit route" and "New route" are a 720 px window: how it stands in one line on top, address, target and certificate as rows that open, who reaches it as three choices with a sentence each (sign-in required, home only, open to all), the seldom needed under "More".
 - The apply window names every address that opens to everybody, not only the one of a changed line: the old address of a moved route, what a wildcard or a shorter path takes over after a route is deleted or switched off, and what a domain opens that is switched on or renamed. Taking "home only" away from a route with a sign-in is said. "Save" does not apply at once when another address would open.
 - "Drop all" never turns a route an app made into your own, and no longer fails when an app has asked for a removal.
