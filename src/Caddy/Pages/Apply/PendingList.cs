@@ -24,7 +24,7 @@ internal sealed class PendingList(IReadOnlyList<PendingRow> rows, bool canDrop, 
             var (line, red) = Words(ref h, r);
             new FoldCard("apply.changes", new Details(r))
             {
-                TitleText = r.Change.Subject,
+                TitleText = r.Change.Subject.Replace("/", "\u200B/", StringComparison.Ordinal),     // a long address breaks before its path, not in a word and not under the key
                 SubText = line,
                 Lead = new El(Tag.Span, new Kind(r.Kind)).Class("rt-below").Class("rt-kind"),     // the tag stays whole beside a long name, and the names stand under one another
                 Values = red is null ? null : new Markup((ref Html w) => Badge.Text(ref w, red, "danger", "unlock")),
