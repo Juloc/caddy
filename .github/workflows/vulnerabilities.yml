@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Red for every hole our binary can reach.
+      # Red for every hole our binary can reach, but for the four named below.
       - name: Go modules of the proxy (govulncheck)
         run: |
           image=$(sed -n 's/^FROM \(golang:[^ ]*\) AS build$/\1/p' caddy/Dockerfile)
@@ -26,7 +26,17 @@ jobs:
           cat found.txt
           # govulncheck ends with 3 when it found something, and "go run" turns that into 1 and says so; anything else: the look itself failed
           [ "$code" -eq 0 ] || grep -q '^exit status 3$' found.txt || exit "$code"
-          ! grep -E '^ +Found in:' found.txt
+          # Known and open, by the owner's decision of 30 Dec 2026, only these four: github.com/go-jose/go-jose/v3 has no fixed version. Caddy's internal issuer (caddypki, smallstep) can
+          # reach it by the call graph; the app writes no such issuer. Every other finding is red. An entry goes when a fixed version exists, or when it is no longer found (said below).
+          known="GO-2026-6810 GO-2026-6811 GO-2026-6812 GO-2026-6813"
+          found=$(sed -nE 's/^Vulnerability #[0-9]+: (GO-[0-9]+-[0-9]+)$/\1/p' found.txt | sort -u)
+          # the numbers must account for every finding, else the output has changed its shape and this list proves nothing
+          [ "$(grep -cE '^Vulnerability #' found.txt)" -eq "$(sed -nE '/^Vulnerability #[0-9]+: GO-[0-9]+-[0-9]+$/p' found.txt | wc -l)" ]
+          [ "$code" -eq 0 ] || [ -n "$found" ]
+          if grep -E '^ +Fixed in: ' found.txt | grep -v 'Fixed in: N/A'; then echo "::error::A fixed version exists: raise the module."; exit 1; fi
+          for k in $known; do grep -qx "$k" <<<"$found" || echo "::warning::$k is no longer found: take it off the list."; done
+          new=$(grep -vxF "$(tr ' ' '\n' <<<"$known")" <<<"$found" || true)
+          [ -z "$new" ] || { echo "::error::New known holes: $(tr '\n' ' ' <<<"$new")"; exit 1; }
 
   dotnet:
     runs-on: ubuntu-latest
