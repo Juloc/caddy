@@ -160,7 +160,7 @@ public class GatePageTests
             Assert.Equal(status, (int)response.StatusCode);
             Assert.Contains(words, System.Net.WebUtility.HtmlDecode(html));
             Assert.Contains("no-store", response.Headers.CacheControl!.ToString());
-            Assert.DoesNotContain("<script", html.Replace("<script type=\"module\"", ""));   // no script of its own in the page (the base's loader files are linked, never written in)
+            Assert.DoesNotContain("<script", System.Text.RegularExpressions.Regex.Replace(html, "<script(?: type=\"module\")? src=\"/a/[^\"]*\"[^>]*></script>", ""));   // no script written into the page: the base's own files are linked from /a/ and empty
             Assert.DoesNotContain(code.Contains('.') ? "denied/" + code : "/" + code + "<", html);
         }
     }
