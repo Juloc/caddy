@@ -26,8 +26,8 @@ public sealed class MaintenanceConfigTests
     private static JsonObject Config(Snapshot data) => (JsonObject)JsonNode.Parse(ConfigBuilder.Build(data, Settings).Value.Json)!;
     private static JsonObject MainServer(JsonObject config) => (JsonObject)config["apps"]!["http"]!["servers"]!["main"]!;
 
-    /// <summary>The digest of this fixture's document made by the code before the wait page existed (measured on the parent commit of this slice; since then the closed door of the ACME challenge is the one route more at the start, and the logs are written without headers).</summary>
-    private const string DigestBefore = "58605e4aa77e798d9e623f6cbcabe55d051552ae6a27591ed59c5b2fdf648560";
+    /// <summary>The digest of this fixture's document made by the code before the wait page existed (measured on the parent commit of this slice; since then the closed door of the ACME challenge is the one route more at the start, the logs are written without headers, and a host with a sign-in is cleaned of identity headers).</summary>
+    private const string DigestBefore = "0b1f1a94a00ac7ba99f5b72c64cb67afd78a3c915e7ef28ba56429b011df531c";
 
     [Fact]
     public void Without_a_mark_the_document_is_byte_identical_to_the_one_before_the_wait_page()
