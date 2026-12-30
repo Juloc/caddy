@@ -223,3 +223,28 @@ func TestGuardMarksEveryRefusalWithItsRule(t *testing.T) {
 		t.Fatalf("a temporary block after repeated violations is a block: got %q", last.Header().Get("X-Caddy-Refused"))
 	}
 }
+
+// A front proxy may add a line of its own instead of extending the one that is there: the lines are one list, in their order.
+func TestGuardReadsEveryForwardedLine(t *testing.T) {
+	guard := &Guard{Requests: 10, Window: "1m", Block: "15m", TrustedProxy: []string{"192.0.2.10/32", "192.0.2.11/32"}}
+	if err := guard.initialize(); err != nil {
+		t.Fatalf("initialize: %v", err)
+	}
+	for _, c := range []struct {
+		lines []string
+		want  string
+	}{
+		{[]string{"203.0.113.99", "198.51.100.7"}, "198.51.100.7"},
+		{[]string{"203.0.113.99, 198.51.100.7", "192.0.2.11"}, "198.51.100.7"},
+		{[]string{"198.51.100.7", "192.0.2.11"}, "198.51.100.7"},
+	} {
+		request := httptest.NewRequest("GET", "https://example.com/", nil)
+		request.RemoteAddr = "192.0.2.10:4567"
+		for _, line := range c.lines {
+			request.Header.Add("X-Forwarded-For", line)
+		}
+		if got := guard.clientIP(request); got != c.want {
+			t.Fatalf("lines %q: got %q, want %q", c.lines, got, c.want)
+		}
+	}
+}
