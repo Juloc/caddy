@@ -59,14 +59,14 @@ public sealed partial class ProtectionPageBudgetTests
             return html;
         }
 
-        var first = await Ask("/protection", contains: "class=\"panel chart\"");
+        var first = await Ask("/protection", contains: "class=\"panel chart plot-tall\"");
         var next = Next().Match(first).Groups[1].Value.Replace("&amp;", "&");
         Assert.NotEmpty(next);
-        await Ask(next, contains: "class=\"panel chart\"");       // the card stands on every tab and page
+        await Ask(next, contains: "class=\"panel chart plot-tall\"");       // the card stands on every tab and page
         await Ask("/protection?q=198.51&from=manual"); await Ask("/protection/events?q=203&kind=rate"); await Ask("/protection/countries");
         await Ask("/protection?span=7d"); await Ask("/protection?span=90d");
-        await Ask("/protection/chart", part: true, contains: "class=\"panel chart\"");
-        await Ask("/protection/chart?span=90d", part: true, contains: "class=\"panel chart\"");
+        await Ask("/protection/chart", part: true, contains: "class=\"panel chart plot-tall\"");
+        await Ask("/protection/chart?span=90d", part: true, contains: "class=\"panel chart plot-tall\"");
         await Ask("/protection/guard", part: true);
         var events = await Ask("/protection/events");
         await Ask(Next().Match(events).Groups[1].Value.Replace("&amp;", "&"));

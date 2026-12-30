@@ -106,7 +106,7 @@ public class ProtectionPageTests
         // the four tabs are links to pages of their own; the span is a choice in the address
         foreach (var tab in new[] { "/protection/events", "/protection/rules", "/protection/exceptions" }) Assert.Contains($"href=\"{tab}\"", html);
         Assert.Contains("href=\"/protection?span=30d\"", html);
-        Assert.Contains("class=\"panel chart\"", html);                                                  // the chart and the proxy's guard are in the page
+        Assert.Contains("class=\"panel chart plot-tall\"", html);                                                  // the chart and the proxy's guard are in the page
         Assert.Matches("The proxy runs the guard|could not be checked|has no guard", html);
         // the blocks: each has its release button (a form that posts), an automatic one the way to "never block again", and a box for the bulk release
         foreach (var id in new[] { auto, manual, forever }) Assert.Contains($"action=\"/protection/blocks/{id}/release\"", html);
@@ -298,7 +298,7 @@ public class ProtectionPageTests
         await EventAsync(kit, "other", "203.0.113.4", now);                                          // another kind is no refused request
         var (today, html) = await kit.PartAsync("/protection/chart", admin);
         Assert.Equal(HttpStatusCode.OK, today.StatusCode);
-        Assert.Contains("class=\"panel chart\"", html);
+        Assert.Contains("class=\"panel chart plot-tall\"", html);
         Assert.Contains("Refused requests per hour", html);
         Assert.Contains($"{now.UtcDateTime.Hour + 1} values", Flat(html));     // one point per hour up to the hour that runs
         var span = (await kit.PartAsync("/protection/chart?span=7d", admin)).Html;
