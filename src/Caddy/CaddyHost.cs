@@ -161,6 +161,9 @@ public static class CaddyHost
         services.AddSingleton<GatewaySource>();
         services.AddSingleton<DockerGateways>();   // reads /proc/net/route once, at start
         services.AddSingleton<IProxySettingsSource, ProxySettingsSource>();
+        // what route targets reach (Docker's names and addresses), asked when a question needs it
+        services.TryAddSingleton<ITargetResolver, DnsTargetResolver>();
+        services.AddSingleton<TargetReaches>();
         // block lists and countries (milestone 8): the data, the fetching, and the one worker that applies new data from the live snapshot
         services.AddSingleton(_ => new Caddy.Shield.ShieldFetcher());
         services.AddSingleton<Caddy.Shield.ShieldService>();

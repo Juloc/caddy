@@ -193,7 +193,7 @@ public sealed class DiscardStaged(RevisionStore revisions, ProxyStore store, IAp
 
 /// <summary>What the apply would do, and whether a tool may do it (a locked host differs, or more than twenty changes); a host with a sign-in that the staged set touches is listed: that apply needs the owner's approval.</summary>
 [Tool(Main = true)]
-public sealed class PreviewStaged(ProxyStore data, RevisionStore revisions, IProxyGateway gateway, IProxySettingsSource settings) : Service<None, StagedPreview>
+public sealed class PreviewStaged(ProxyStore data, RevisionStore revisions, IProxyGateway gateway, IProxySettingsSource settings, TargetReaches reaches) : Service<None, StagedPreview>
 {
     public override ServiceInfo Info => new(Op.Read, "proxy.apply", Area.Admin);
 
@@ -205,7 +205,8 @@ public sealed class PreviewStaged(ProxyStore data, RevisionStore revisions, IPro
         var s = await settings.ReadAsync(c.Ct);
         var live = await revisions.LiveDataAsync(c.Ct);
         var moved = live is null ? LockedRoutes.Hosts(s).ToList() : LockedRoutes.Differences(live, snapshot, s);
-        return new StagedPreview(preview.Value, moved, preview.Value.Changes.Count > RouteToolRules.MaxChanges, GatedHosts.Touched(live, snapshot).Select(h => h.Host).Distinct().ToList(),
+        var reach = await reaches.ForAsync(GatedHosts.TargetHosts(live, snapshot), c.Ct);
+        return new StagedPreview(preview.Value, moved, preview.Value.Changes.Count > RouteToolRules.MaxChanges, GatedHosts.Touched(live, snapshot, reach).Select(h => h.Host).Distinct().ToList(),
             RouteToolApply.Opens(live, snapshot));
     }
 }
@@ -216,11 +217,12 @@ internal sealed record ToolApplyPorts(
     Func<CancellationToken, Task<Snapshot?>> Live,
     Func<string, CancellationToken, Task<bool>> AppliedRecently,
     Func<string, string?, CancellationToken, Task<Result<ApplyStarted>>> Start,
-    Func<string, Task> Stamp)
+    Func<string, Task> Stamp,
+    Func<IEnumerable<string>, CancellationToken, Task<TargetReach>> Reach)
 {
-    public static ToolApplyPorts Of(ApplyRunner runner, Guid? actorId, string actorName, ProxyStore data, RevisionStore revisions) => new(
+    public static ToolApplyPorts Of(ApplyRunner runner, Guid? actorId, string actorName, ProxyStore data, RevisionStore revisions, TargetReaches reaches) => new(
         data.SnapshotAsync, revisions.LiveDataAsync, (key, ct) => revisions.AppliedRecentlyAsync(key, ApplyStaged.Gap, ct),
-        (reason, expect, ct) => runner.StartToolAsync(actorId, actorName, reason, expect, null, ct), key => revisions.StampAppliedAsync(key, CancellationToken.None));
+        (reason, expect, ct) => runner.StartToolAsync(actorId, actorName, reason, expect, null, ct), key => revisions.StampAppliedAsync(key, CancellationToken.None), reaches.ForAsync);
 }
 
 internal static class RouteToolApply
@@ -238,7 +240,7 @@ internal static class RouteToolApply
     {
         var snapshot = await ports.Saved(ct);
         var live = await ports.Live(ct);
-        if (!approved && GatedHosts.Touched(live, snapshot).Count > 0) return NeedsOwner();
+        if (!approved && GatedHosts.Touched(live, snapshot, await ports.Reach(GatedHosts.TargetHosts(live, snapshot), ct)).Count > 0) return NeedsOwner();
         var changes = Changes.Compute(live, snapshot);
         if (changes.Count > RouteToolRules.MaxChanges) return Error.Conflict("apply.too_many", $"More than {RouteToolRules.MaxChanges} changes: apply fewer at once.");
         if (await ports.AppliedRecently(key, ct)) return Error.Conflict("apply.too_soon", "An apply by a tool at most every 30 seconds.");
@@ -274,7 +276,7 @@ internal static class RouteToolApply
 
 /// <summary>The only routine tool that changes the live proxy for a staged state: the digest of the preview, the guard of the locked hosts, the watch with its own rollback. It refuses a staged set that is near a gate (a host with a sign-in or an access group) or that opens an address to everybody: that goes through <see cref="ApplyStagedWithApproval"/>.</summary>
 [Tool(Main = true)]
-public sealed class ApplyStaged(ApplyRunner runner, ProxyStore data, RevisionStore revisions) : Service<ToolApplyIn, ApplyStarted>
+public sealed class ApplyStaged(ApplyRunner runner, ProxyStore data, RevisionStore revisions, TargetReaches reaches) : Service<ToolApplyIn, ApplyStarted>
 {
     // dangerous: it changes the running proxy for every service behind it; the owner sees the same preview as for the approved apply
     public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin) { Danger = Danger.Dangerous, Preview = typeof(PreviewApplyStagedWithApproval) };
@@ -283,19 +285,19 @@ public sealed class ApplyStaged(ApplyRunner runner, ProxyStore data, RevisionSto
     protected override Error? Validate(ToolApplyIn input) => RouteToolApply.Check(input);
 
     protected override async ValueTask<Result<ApplyStarted>> Run(Call<ToolApplyIn> c) =>
-        await RouteToolApply.RunAsync(c.In, c.Caller.SessionId.ToString(), false, ToolApplyPorts.Of(runner, c.UserId, c.Caller.Name, data, revisions), c.Ct);   // the key is the id of the token
+        await RouteToolApply.RunAsync(c.In, c.Caller.SessionId.ToString(), false, ToolApplyPorts.Of(runner, c.UserId, c.Caller.Name, data, revisions, reaches), c.Ct);   // the key is the id of the token
 }
 
 /// <summary>The same apply for a staged set near a gate or one that opens an address. Dangerous: it is never freed, each call goes to the owner's approval, which shows <see cref="PreviewApplyStagedWithApproval"/> and binds the arguments, the digest of the preview among them.</summary>
 [Tool(Main = true)]
-public sealed class ApplyStagedWithApproval(ApplyRunner runner, ProxyStore data, RevisionStore revisions) : Service<ToolApplyIn, ApplyStarted>
+public sealed class ApplyStagedWithApproval(ApplyRunner runner, ProxyStore data, RevisionStore revisions, TargetReaches reaches) : Service<ToolApplyIn, ApplyStarted>
 {
     public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin) { Danger = Danger.Dangerous, Preview = typeof(PreviewApplyStagedWithApproval) };
 
     protected override Error? Validate(ToolApplyIn input) => RouteToolApply.Check(input);
 
     protected override async ValueTask<Result<ApplyStarted>> Run(Call<ToolApplyIn> c) =>
-        await RouteToolApply.RunAsync(c.In, c.Caller.SessionId.ToString(), true, ToolApplyPorts.Of(runner, c.UserId, c.Caller.Name, data, revisions), c.Ct);
+        await RouteToolApply.RunAsync(c.In, c.Caller.SessionId.ToString(), true, ToolApplyPorts.Of(runner, c.UserId, c.Caller.Name, data, revisions, reaches), c.Ct);
 }
 
 /// <summary>What the owner is asked to approve: the staged changes in plain words, the hosts with a sign-in they touch and the addresses everybody would reach afterwards.</summary>
@@ -303,9 +305,9 @@ public sealed record ApprovalPreview(IReadOnlyList<string> Changes, IReadOnlyLis
 
 internal static class ApprovalPreviewBuilder
 {
-    public static ApprovalPreview Build(Snapshot? live, Snapshot saved, string currentDigest, string? expect, IReadOnlyList<Change> changes)
+    public static ApprovalPreview Build(Snapshot? live, Snapshot saved, string currentDigest, string? expect, IReadOnlyList<Change> changes, TargetReach reach)
     {
-        var hits = GatedHosts.Touched(live, saved);
+        var hits = GatedHosts.Touched(live, saved, reach);
         var hosts = hits.Select(h => $"{h.Host}: {h.Why}").Distinct().ToList();
         var opens = RouteToolApply.Opens(live, saved);
         var matches = string.Equals(expect, currentDigest, StringComparison.Ordinal);
@@ -319,7 +321,7 @@ internal static class ApprovalPreviewBuilder
 
 /// <summary>A read that says what apply_staged_with_approval would do with exactly these arguments.</summary>
 [NoTool("shown to the owner with the approval of apply_staged_with_approval")]
-public sealed class PreviewApplyStagedWithApproval(ProxyStore data, RevisionStore revisions, IProxySettingsSource settings) : Service<ToolApplyIn, ApprovalPreview>
+public sealed class PreviewApplyStagedWithApproval(ProxyStore data, RevisionStore revisions, IProxySettingsSource settings, TargetReaches reaches) : Service<ToolApplyIn, ApprovalPreview>
 {
     public override ServiceInfo Info => new(Op.Read, "proxy.apply", Area.Admin);
 
@@ -329,7 +331,7 @@ public sealed class PreviewApplyStagedWithApproval(ProxyStore data, RevisionStor
         var live = await revisions.LiveDataAsync(c.Ct);
         var plan = ApplyLogic.Plan(saved, await settings.ReadAsync(c.Ct), live);
         if (!plan.Ok) return plan.Error!;
-        return ApprovalPreviewBuilder.Build(live, saved, plan.Value.Digest, c.In.Expect, plan.Value.Changes);
+        return ApprovalPreviewBuilder.Build(live, saved, plan.Value.Digest, c.In.Expect, plan.Value.Changes, await reaches.ForAsync(GatedHosts.TargetHosts(live, saved), c.Ct));
     }
 }
 
@@ -339,15 +341,16 @@ internal sealed record ToolRollbackPorts(
     Func<Guid, CancellationToken, Task<Revision?>> Find,
     Func<CancellationToken, Task<IReadOnlyList<Revision>>> Applied,
     Func<Guid, CancellationToken, Task<Snapshot?>> Data,
-    Func<Guid, string, CancellationToken, Task<Result<ApplyStarted>>> Start)
+    Func<Guid, string, CancellationToken, Task<Result<ApplyStarted>>> Start,
+    Func<IEnumerable<string>, CancellationToken, Task<TargetReach>> Reach)
 {
-    public static ToolRollbackPorts Of(ApplyRunner runner, Guid? actorId, string actorName, RevisionStore revisions) => new(
+    public static ToolRollbackPorts Of(ApplyRunner runner, Guid? actorId, string actorName, RevisionStore revisions, TargetReaches reaches) => new(
         revisions.LiveAsync, revisions.FindAsync, async ct => await revisions.AppliedAsync(50, ct), revisions.DataAsync,
-        (before, reason, ct) => runner.StartToolAsync(actorId, actorName, reason, null, before, ct));
+        (before, reason, ct) => runner.StartToolAsync(actorId, actorName, reason, null, before, ct), reaches.ForAsync);
 }
 
 /// <summary>Where a rollback would go: the revision, its data and the live data it replaces.</summary>
-internal sealed record RollbackPlan(Revision Target, Snapshot Back, Snapshot? Live, IReadOnlyList<Change> Changes);
+internal sealed record RollbackPlan(Revision Target, Snapshot Back, Snapshot? Live, IReadOnlyList<Change> Changes, TargetReach Reach);
 
 public sealed record RollbackApprovalIn(Guid? Revision = null);
 
@@ -365,7 +368,7 @@ internal static class RouteToolRollback
         if (await ports.Find(before, ct) is not { } target) return None();
         if (await ports.Data(before, ct) is not { } back) return None();   // read once: a revision without its data cannot be rolled back to
         var liveData = await ports.Data(id, ct);
-        return new RollbackPlan(target, back, liveData, Changes.Compute(liveData, back));
+        return new RollbackPlan(target, back, liveData, Changes.Compute(liveData, back), await ports.Reach(GatedHosts.TargetHosts(liveData, back), ct));
     }
 
     /// <summary>
@@ -377,7 +380,7 @@ internal static class RouteToolRollback
         var plan = await PlanAsync(ports, ct);
         if (!plan.Ok) return plan.Error!;
         var p = plan.Value;
-        if (!approved && GatedHosts.Touched(p.Live, p.Back).Count > 0)
+        if (!approved && GatedHosts.Touched(p.Live, p.Back, p.Reach).Count > 0)
             return Error.Conflict(RouteToolApply.NeedsOwnerCode, $"This change touches a host with a sign-in. Use rollback_to_last_good_with_approval with revision {p.Target.Id}; the owner approves it.");
         if (approved && approvedRevision != p.Target.Id) return Error.Conflict("rollback.changed_since_preview", "The last good revision is not the one the preview named.");
         return await ports.Start(p.Target.Id, RouteToolHistory.Reason(p.Changes, p.Back, approved ? "rollback (approved)" : "rollback"), ct);
@@ -385,7 +388,7 @@ internal static class RouteToolRollback
 
     public static RollbackPreview Preview(RollbackPlan p, Guid? named)
     {
-        var hits = GatedHosts.Touched(p.Live, p.Back);
+        var hits = GatedHosts.Touched(p.Live, p.Back, p.Reach);
         var matches = named == p.Target.Id;
         var summary = $"The proxy goes back to the revision of {p.Target.CreatedAt:yyyy-MM-dd HH:mm} UTC; {p.Changes.Count} change{(p.Changes.Count == 1 ? "" : "s")}."
             + (hits.Count > 0 ? $" It touches {hits.Select(h => h.Host).Distinct().Count()} host(s) with a sign-in or an access group." : " It touches no host with a sign-in.")
@@ -397,35 +400,35 @@ internal static class RouteToolRollback
 
 /// <summary>Back to the last good state: the plain applied revision before the one the live one was built on or restored from (see <see cref="RollbackTarget"/>), with the same guard and watch. Refused (route.needs_owner) when the way back touches a host with a sign-in or an access group: that goes through <see cref="RollbackToLastGoodWithApproval"/>.</summary>
 [Tool]
-public sealed class RollbackToLastGood(ApplyRunner runner, RevisionStore revisions) : Service<None, ApplyStarted>
+public sealed class RollbackToLastGood(ApplyRunner runner, RevisionStore revisions, TargetReaches reaches) : Service<None, ApplyStarted>
 {
     // dangerous: it overwrites the running state with an earlier one
     public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin) { Danger = Danger.Dangerous };
 
     protected override async ValueTask<Result<ApplyStarted>> Run(Call<None> c) =>
-        await RouteToolRollback.RunAsync(null, false, ToolRollbackPorts.Of(runner, c.UserId, c.Caller.Name, revisions), c.Ct);
+        await RouteToolRollback.RunAsync(null, false, ToolRollbackPorts.Of(runner, c.UserId, c.Caller.Name, revisions, reaches), c.Ct);
 }
 
 /// <summary>The same rollback for a way back that touches a gate. Dangerous: never freed, each call goes to the owner's approval, which shows <see cref="PreviewRollbackToLastGoodWithApproval"/> and binds the revision named; only that revision is loaded.</summary>
 [Tool]
-public sealed class RollbackToLastGoodWithApproval(ApplyRunner runner, RevisionStore revisions) : Service<RollbackApprovalIn, ApplyStarted>
+public sealed class RollbackToLastGoodWithApproval(ApplyRunner runner, RevisionStore revisions, TargetReaches reaches) : Service<RollbackApprovalIn, ApplyStarted>
 {
     public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin) { Danger = Danger.Dangerous, Preview = typeof(PreviewRollbackToLastGoodWithApproval) };
     protected override Error? Validate(RollbackApprovalIn input) => input.Revision is null ? Error.Invalid("rollback.revision_required", "Name the revision from the refusal or the preview.") : null;
 
     protected override async ValueTask<Result<ApplyStarted>> Run(Call<RollbackApprovalIn> c) =>
-        await RouteToolRollback.RunAsync(c.In.Revision, true, ToolRollbackPorts.Of(runner, c.UserId, c.Caller.Name, revisions), c.Ct);
+        await RouteToolRollback.RunAsync(c.In.Revision, true, ToolRollbackPorts.Of(runner, c.UserId, c.Caller.Name, revisions, reaches), c.Ct);
 }
 
 /// <summary>A read that says which revision the rollback would load, the changes in words and the hosts with a sign-in they touch.</summary>
 [NoTool("shown to the owner with the approval of rollback_to_last_good_with_approval")]
-public sealed class PreviewRollbackToLastGoodWithApproval(RevisionStore revisions) : Service<RollbackApprovalIn, RollbackPreview>
+public sealed class PreviewRollbackToLastGoodWithApproval(RevisionStore revisions, TargetReaches reaches) : Service<RollbackApprovalIn, RollbackPreview>
 {
     public override ServiceInfo Info => new(Op.Read, "proxy.apply", Area.Admin);
 
     protected override async ValueTask<Result<RollbackPreview>> Run(Call<RollbackApprovalIn> c)
     {
-        var plan = await RouteToolRollback.PlanAsync(ToolRollbackPorts.Of(null!, null, "", revisions), c.Ct);
+        var plan = await RouteToolRollback.PlanAsync(ToolRollbackPorts.Of(null!, null, "", revisions, reaches), c.Ct);
         return plan.Ok ? RouteToolRollback.Preview(plan.Value, c.In.Revision) : plan.Error!;
     }
 }

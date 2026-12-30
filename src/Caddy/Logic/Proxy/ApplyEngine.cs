@@ -172,6 +172,7 @@ public sealed class ApplyEngine(IProxyGateway gateway, IApplyLock applyLock, ISn
         // 1 build
         var readAt = _clock.GetUtcNow();   // who made a change noted from now on still waits after the seal
         var data = req.Snapshot ?? await snapshots.ReadAsync(ct);
+        settings = await settingsSource.WithAppAliasesAsync(settings, data.Routes, ct);   // what these routes reach today
         // what this revision changes against the one that is live now: kept with it, so the history can say it in words later
         var changes = Changes.Compute(recorded.RevisionId is { } liveId && !recorded.Adopt ? await revisions.DataAsync(liveId, ct) : null, data);
         var built = ConfigBuilder.Build(data, settings);

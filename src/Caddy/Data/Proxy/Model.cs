@@ -53,7 +53,9 @@ public sealed record ProxySettings(string AcmeIssuer = "acme", string? AcmeEmail
     IReadOnlyList<string>? Gateways = null,
     // section 16: where a request by IP address goes while the instance has no domain (host:port); null = nowhere (the 404 of a host nobody owns)
     string? BootUpstream = null,
-    IReadOnlyList<string>? BootRoutes = null);   // the entries "host=host:port" of CADDY_BOOT_ROUTES (section 16): the endpoint the proxy asks before it makes a certificate on demand knows their hosts
+    IReadOnlyList<string>? BootRoutes = null,   // the entries "host=host:port" of CADDY_BOOT_ROUTES (section 16): the endpoint the proxy asks before it makes a certificate on demand knows their hosts
+    // other names under which route targets reach this app (found by resolving them when the settings are read): their hosts get the same closed door as the app's own
+    IReadOnlyList<string>? AppAliases = null);
 
 /// <summary>The document sent to Caddy, in canonical form (keys sorted, no spaces), and its SHA-256.</summary>
 public sealed record ProxyConfig(string Json, string Digest);

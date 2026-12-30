@@ -19,7 +19,7 @@ public sealed record DoorResult(int Status, object? Body, string? Audit, string?
 /// What the calls of the door do (ARCHITECTURE.md, section 11): ask, read, list, delete. The rules are <see cref="AppRules"/>; this class is the database around them
 /// and the state machine of a host. It never trusts what an app sends beyond the host and the one flag.
 /// </summary>
-public sealed class AppService(AppStore store, AppLimiter limiter, AppApplier applier, RevisionStore revisions, IProxySettingsSource settings, TimeProvider clock, TargetView? targets = null)
+public sealed class AppService(AppStore store, AppLimiter limiter, AppApplier applier, RevisionStore revisions, IProxySettingsSource settings, TimeProvider clock, TargetView? targets = null, TargetReaches? reaches = null)
 {
     public static bool IsHost(string host) => host == host.ToLowerInvariant() && ProxyValidator.IsDomainName(host);
 
@@ -63,12 +63,21 @@ public sealed class AppService(AppStore store, AppLimiter limiter, AppApplier ap
     /// <summary>An installer's ask (ARCHITECTURE.md, section 13): the shape of the body is checked first, then the same rules as for any ask.</summary>
     public async Task<DoorResult> PutInstallerAsync(AppPrincipal who, string host, InstallerBody? body, CancellationToken ct)
     {
-        if (InstallerRules.Parse(body, await OwnNamesAsync(ct)) is not { } ask) return new(400, new { state = AppStates.Refused, reason = AppReasons.InvalidRequest }, "invalid");
+        if (InstallerRules.Parse(body, await OwnNamesAsync(ct)) is not { } ask || await IsThisAppAsync(ask, ct)) return new(400, new { state = AppStates.Refused, reason = AppReasons.InvalidRequest }, "invalid");
         return await PutAsync(who, host, ask.Protected, ask, ct);
     }
 
     /// <summary>The app's own names: its alias on the proxy's network and its host name (the container's own name).</summary>
     private async Task<string[]> OwnNamesAsync(CancellationToken ct) => [(await settings.ReadAsync(ct)).AppUpstream.Split(':')[0].ToLowerInvariant(), System.Net.Dns.GetHostName().ToLowerInvariant()];
+
+    /// <summary>Does the upstream reach this app under a name that <see cref="OwnNamesAsync"/> does not know?</summary>
+    private async Task<bool> IsThisAppAsync(InstallerAsk ask, CancellationToken ct) =>
+        reaches is not null && await reaches.AppAliasesAsync([(ask.UpstreamHost, ask.UpstreamPort)], (await settings.ReadAsync(ct)).AppUpstream, ct) is not null;
+
+    /// <summary>The world with what the gated targets and this one reach now, for the rule that judges the target (<see cref="AppRules.GatedWhy"/>).</summary>
+    private async Task<AppWorld> ReachedAsync(AppWorld world, string? target, CancellationToken ct) =>
+        reaches is null || target is null || world.Gated is not { Count: > 0 } gated ? world
+            : world with { Reach = await reaches.ForAsync(gated.Select(g => g.Upstream).Append(target).Select(t => (string?)Address.Split(t, 80).Host), ct) };
 
     /// <summary>An installer's ask that was checked elsewhere (the first setup makes its names this way, section 16): the same rules, limits and audit as the PUT.</summary>
     public Task<DoorResult> PutAskAsync(AppPrincipal who, string host, InstallerAsk ask, CancellationToken ct) => PutAsync(who, host, ask.Protected, ask, ct);
@@ -80,6 +89,7 @@ public sealed class AppService(AppStore store, AppLimiter limiter, AppApplier ap
         // the owner's route on that host is only looked at when the installer said "adopt" (its label is the first one of the name)
         var world = await store.WorldAsync(grant, await settings.ReadAsync(ct), await revisions.LiveDataAsync(ct), ct, ask is { Adopt: true } ? host.Split('.')[0] : null, DownSince);
         var target = ask?.Upstream ?? $"{grant.View.UpstreamHost}:{grant.View.UpstreamPort}";   // where the route will lead: the installer's word, or the grant's own upstream
+        world = await ReachedAsync(world, target, ct);
         var reason = AppRules.Check(grant.Rule, host, wantProtected, world, ask?.Upstream, target);
         if (reason == AppReasons.InvalidHost) return Invalid(host, wantProtected);
         var held = world.Routes.Any(r => r.Host == host && r.MadeBy == grant.Id);
@@ -140,7 +150,7 @@ public sealed class AppService(AppStore store, AppLimiter limiter, AppApplier ap
         // an installer that names the upstream it will ask for gets the plain name back when the PUT with adopt could take it; without a (valid) upstream the proposal is as it was
         var ask = asker is null || !InstallerRules.IsAppId(app) ? null : InstallerRules.Parse(asker, await OwnNamesAsync(ct));
         var world = await store.WorldAsync(grant, await settings.ReadAsync(ct), await revisions.LiveDataAsync(ct), ct, ask is null ? null : app, DownSince);
-        var answer = InstallerRules.Propose(grant.Rule, app, await store.ProposalDomainAsync(ct), world, ask, clock.GetUtcNow());
+        var answer = InstallerRules.Propose(grant.Rule, app, await store.ProposalDomainAsync(ct), await ReachedAsync(world, ask?.Upstream, ct), ask, clock.GetUtcNow());
         return new(200, answer, answer.Host is null ? "proposal:" + answer.Reason : "proposal", answer.Host);
     }
 

@@ -414,18 +414,20 @@ public static class ConfigBuilder
         };
     }
 
-    /// <summary>Does this route lead to this app itself (the address the proxy reaches the app at, <see cref="ProxySettings.AppUpstream"/>)? A proxy route by its upstream, a custom route by any upstream its adapted routes dial; host and port are compared parsed.</summary>
+    /// <summary>Does this route lead to this app itself (the address the proxy reaches the app at, <see cref="ProxySettings.AppUpstream"/>, or another name of it, <see cref="ProxySettings.AppAliases"/>)?</summary>
     internal static bool IsThisApp(RouteData r, ProxySettings settings)
     {
         var app = Address.Split(settings.AppUpstream, 80);
-        bool Same((string Host, int Port) a) => string.Equals(a.Host, app.Host, StringComparison.OrdinalIgnoreCase) && a.Port == app.Port;
-        return r.Kind switch
-        {
-            RouteKinds.Proxy => r.UpstreamHost is { } host && r.UpstreamPort is { } port && Same((host, port)),
-            RouteKinds.Custom => Dials(r.CustomAdapted).Any(d => Same(Address.Split(d, 80))),
-            _ => false,
-        };
+        return Targets(r).Any(t => t.Port == app.Port && (string.Equals(t.Host, app.Host, StringComparison.OrdinalIgnoreCase) || settings.AppAliases?.Contains(TargetReach.Host(t.Host)) == true));
     }
+
+    /// <summary>Where a route leads: a proxy route's upstream, every upstream a custom route's adapted routes dial; none for a redirect or an answer.</summary>
+    internal static IEnumerable<(string Host, int Port)> Targets(RouteData r) => r.Kind switch
+    {
+        RouteKinds.Proxy when r.UpstreamHost is { Length: > 0 } host && r.UpstreamPort is { } port => [(host, port)],
+        RouteKinds.Custom => Dials(r.CustomAdapted).Select(d => Address.Split(d, 80)),
+        _ => [],
+    };
 
     private static IEnumerable<string> Dials(JsonNode? node) => node switch
     {

@@ -11,7 +11,9 @@ public class GatedTargetRuleTests
     private static readonly GrantRule Installer = new(G, true, "any", [Example.Id], [], true, 10, 10, GrantKinds.Installer);
     private static readonly GrantRule App = new(G, true, "public", [Example.Id], [], true, 10, 10);
 
-    private static AppWorld World(WorldRoute[] routes, params GatedRoute[] gated) => new([Example], routes, ["www"], 0, 0, 0, null, gated);
+    // every name of these tests resolves to a place of its own
+    private static readonly TargetReach Apart = new(new[] { "up", "other", "x" }.ToDictionary(h => h, h => (IReadOnlySet<string>)new HashSet<string> { h }));
+    private static AppWorld World(WorldRoute[] routes, params GatedRoute[] gated) => new([Example], routes, ["www"], 0, 0, 0, null, gated, Reach: Apart);
 
     [Fact]
     public void A_target_of_a_protected_route_of_the_owner_or_another_app_is_refused_with_its_why_and_a_different_port_is_not()

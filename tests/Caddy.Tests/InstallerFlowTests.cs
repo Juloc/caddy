@@ -41,7 +41,7 @@ public sealed class InstallerFlowTests : IClassFixture<TestDb>
         _door = new AppDoor(_store, limiter, _clock);
         var engine = new ApplyEngine(new FakeGateway(), new FakeLock(), new SnapshotSource(proxy), _data, _data, revisions);
         var applier = new AppApplier(_store, engine, revisions, null, _clock, NullLogger<AppApplier>.Instance);
-        _service = new AppService(_store, limiter, applier, revisions, _data, _clock);
+        _service = new AppService(_store, limiter, applier, revisions, _data, _clock, reaches: new TargetReaches(FakeResolver.Usual()));
         _example = Ids.New();
         await _t.Db.ExecAsync("insert into domains (id, name, cert_plan, challenge) values ($1, 'example.com', 'single', 'http')", default, _example);
     }
@@ -78,6 +78,30 @@ public sealed class InstallerFlowTests : IClassFixture<TestDb>
         // an app grant is read back as an app
         var app = await _store.CreateAsync(new GrantInput("pages", "Pages", "up", 9000, false, "public", [_example], [], true, 5, 5));
         Assert.Equal((GrantKinds.App, "up", 9000), (app.Value.Grant.Kind, app.Value.Grant.UpstreamHost, app.Value.Grant.UpstreamPort));
+    }
+
+    [Fact]
+    public async Task A_second_name_of_a_protected_container_or_of_the_app_is_not_given_to_an_installer()
+    {
+        await Setup();
+        var (_, key) = await MakeInstaller();
+        var who = await Who(key);
+        await _t.Db.ExecAsync("insert into routes (id, domain_id, label, path_prefix, kind, enabled, cert_source, upstream_host, upstream_port, protected) values ($1, $2, 'files', '/', 'proxy', true, 'inherit', 'files', 9000, true)", default, Ids.New(), _example);
+        var second = await _service.PutInstallerAsync(who, "second.example.com", new InstallerBody("files-alias:9000", "internet", false), default);
+        Assert.Equal(("refused", "gated_target"), (((RouteAnswer)second.Body!).State, ((RouteAnswer)second.Body!).Reason));
+        Assert.Equal(201, (await _service.PutInstallerAsync(who, "blog.example.com", new InstallerBody("blog:9000", "internet", false), default)).Status);
+        Assert.Equal(400, (await _service.PutInstallerAsync(who, "panel.example.com", new InstallerBody("panel:8080", "internet", false), default)).Status);
+    }
+
+    [Fact]
+    public async Task The_settings_of_a_build_name_the_other_names_of_the_app_among_the_targets()
+    {
+        await Setup();
+        await _t.Db.ExecAsync("insert into routes (id, domain_id, label, path_prefix, kind, enabled, cert_source, upstream_host, upstream_port) values ($1, $2, 'panel', '/', 'proxy', true, 'inherit', 'panel', 8080)", default, Ids.New(), _example);
+        var source = new ProxySettingsSource(new SettingsStore(_t.Db), _t.Db, reaches: new TargetReaches(FakeResolver.Usual()));
+        Assert.Equal(["panel"], (await source.ReadAsync(default)).AppAliases);
+        // stored settings of an earlier revision keep theirs
+        Assert.Equal(["old", "panel"], (await source.WithAppAliasesAsync(new ProxySettings(AppAliases: ["old"]), await _t.Db.QueryAsync(ProxyStore.WantedRoutesSql, ProxyStore.ReadRoute, default), default)).AppAliases);
     }
 
     [Fact]

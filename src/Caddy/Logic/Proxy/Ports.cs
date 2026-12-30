@@ -45,6 +45,9 @@ public interface IProxySettingsSource
 
     /// <summary>The gateway addresses as they are now (found plus the owner's setting): an apply built from stored settings takes these and never the ones the stored settings carry.</summary>
     async Task<IReadOnlyList<string>?> GatewaysAsync(CancellationToken ct) => (await ReadAsync(ct)).Gateways;
+
+    /// <summary>The settings with the other names under which targets of these routes reach the app (<see cref="ProxySettings.AppAliases"/>): an apply asks for the routes it is about to build.</summary>
+    Task<ProxySettings> WithAppAliasesAsync(ProxySettings settings, IReadOnlyList<RouteData> routes, CancellationToken ct) => Task.FromResult(settings);
 }
 
 /// <summary>Writes the provider secrets as files for Caddy's DNS module (it reads them at every load). Returns whether any file changed (then the load must be forced).</summary>

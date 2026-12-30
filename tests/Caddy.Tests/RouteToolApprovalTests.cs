@@ -22,7 +22,7 @@ public sealed class RouteToolApprovalTests : IDisposable
     private static RouteData Route(string label, string path = "/", int? port = null, bool signIn = false, Guid? group = null) =>
         new(Guid.CreateVersion7(), DomainId, label, path, "proxy", 0, true, "inherit", "up", port ?? Interlocked.Increment(ref _nextPort), false, false, false, null, false, null, null, null, null, "", signIn, group);
     private static Snapshot Snap(params RouteData[] r) => new([], [Domain()], r);
-    private static string[] Hosts(Snapshot? live, Snapshot next) => [.. GatedHosts.Touched(live, next).Select(h => h.Host).Distinct()];
+    private static string[] Hosts(Snapshot? live, Snapshot next) => [.. GatedHosts.Touched(live, next, TargetReach.Unknown).Select(h => h.Host).Distinct()];
 
     // ---------- the rule: near a gate
 
@@ -44,7 +44,7 @@ public sealed class RouteToolApprovalTests : IDisposable
     public void Switching_the_sign_in_off_is_near_a_gate()
     {
         var door = Route("app", signIn: true);
-        var hits = GatedHosts.Touched(Snap(door), Snap(door with { Protected = false }));
+        var hits = GatedHosts.Touched(Snap(door), Snap(door with { Protected = false }), TargetReach.Unknown);
         Assert.Equal(["app.example.com"], hits.Select(h => h.Host).Distinct());
         Assert.Contains(hits, h => h.Why.Contains("switched off"));
     }
@@ -53,7 +53,7 @@ public sealed class RouteToolApprovalTests : IDisposable
     public void Taking_an_access_group_away_is_near_a_gate()
     {
         var door = Route("app", group: Group);
-        var hits = GatedHosts.Touched(Snap(door), Snap(door with { AccessGroupId = null }));
+        var hits = GatedHosts.Touched(Snap(door), Snap(door with { AccessGroupId = null }), TargetReach.Unknown);
         Assert.Equal(["app.example.com"], hits.Select(h => h.Host).Distinct());
         Assert.Contains(hits, h => h.Why.Contains("access group"));
     }
@@ -96,7 +96,7 @@ public sealed class RouteToolApprovalTests : IDisposable
     public void Deleting_a_protected_route_is_near_a_gate()
     {
         var door = Route("app", signIn: true);
-        var hits = GatedHosts.Touched(Snap(door, Route("other")), Snap(Route("other")));
+        var hits = GatedHosts.Touched(Snap(door, Route("other")), Snap(Route("other")), TargetReach.Unknown);
         Assert.Equal(["app.example.com"], hits.Select(h => h.Host).Distinct());
         Assert.Contains(hits, h => h.Why.Contains("deleted"));
     }
@@ -122,18 +122,18 @@ public sealed class RouteToolApprovalTests : IDisposable
     {
         var door = Route("admin", signIn: true);
         var plain = Route("app", port: 9002);
-        Assert.Empty(GatedHosts.Touched(Snap(door), Snap(door, Route("fresh", port: 9001))));                       // a fresh host, a gate elsewhere
-        Assert.Empty(GatedHosts.Touched(Snap(door, plain), Snap(door, plain, Route("app", "/api", port: 9002))));   // a host of unprotected routes
-        Assert.Empty(GatedHosts.Touched(Snap(door, plain), Snap(door, plain with { UpstreamPort = 1 })));
-        Assert.Empty(GatedHosts.Touched(null, Snap(plain)));                                              // nothing live, no gate at all
-        Assert.Empty(GatedHosts.Touched(Snap(door, plain), Snap(door, plain with { Note = "x" })));       // nothing the proxy sees
+        Assert.Empty(GatedHosts.Touched(Snap(door), Snap(door, Route("fresh", port: 9001)), TargetReach.Unknown));                       // a fresh host, a gate elsewhere
+        Assert.Empty(GatedHosts.Touched(Snap(door, plain), Snap(door, plain, Route("app", "/api", port: 9002)), TargetReach.Unknown));   // a host of unprotected routes
+        Assert.Empty(GatedHosts.Touched(Snap(door, plain), Snap(door, plain with { UpstreamPort = 1 }), TargetReach.Unknown));
+        Assert.Empty(GatedHosts.Touched(null, Snap(plain), TargetReach.Unknown));                                              // nothing live, no gate at all
+        Assert.Empty(GatedHosts.Touched(Snap(door, plain), Snap(door, plain with { Note = "x" }), TargetReach.Unknown));       // nothing the proxy sees
     }
 
     [Fact]
     public void A_route_to_the_same_target_as_a_protected_route_is_near_that_gate()
     {
         var door = Route("admin", port: 9000, signIn: true);
-        var hits = GatedHosts.Touched(Snap(door), Snap(door, Route("second", port: 9000)));                       // a new name for the protected app
+        var hits = GatedHosts.Touched(Snap(door), Snap(door, Route("second", port: 9000)), TargetReach.Unknown);                       // a new name for the protected app
         Assert.Contains(hits, h => h.Host == "admin.example.com" && h.Why == "a route leads to the same target as a protected route");
         var other = Route("other", port: 9001);
         Assert.Equal(["admin.example.com"], Hosts(Snap(door, other), Snap(door, other with { UpstreamPort = 9000 })));   // an existing route turned to it
@@ -145,10 +145,10 @@ public sealed class RouteToolApprovalTests : IDisposable
     public void A_protected_or_switched_off_route_to_the_same_target_and_a_route_already_there_are_no_second_door()
     {
         var door = Route("admin", port: 9000, signIn: true);
-        Assert.DoesNotContain(GatedHosts.Touched(Snap(door), Snap(door, Route("admin2", port: 9000, signIn: true))), h => h.Why.Contains("same target"));   // asks for the sign-in itself
-        Assert.Empty(GatedHosts.Touched(Snap(door), Snap(door, Route("off", port: 9000) with { Enabled = false })));
+        Assert.DoesNotContain(GatedHosts.Touched(Snap(door), Snap(door, Route("admin2", port: 9000, signIn: true)), TargetReach.Unknown), h => h.Why.Contains("same target"));   // asks for the sign-in itself
+        Assert.Empty(GatedHosts.Touched(Snap(door), Snap(door, Route("off", port: 9000) with { Enabled = false }), TargetReach.Unknown));
         var twin = Route("twin", port: 9000);
-        Assert.Empty(GatedHosts.Touched(Snap(door, twin), Snap(door, twin with { Note = "x" })));          // unchanged for the proxy: nothing new
+        Assert.Empty(GatedHosts.Touched(Snap(door, twin), Snap(door, twin with { Note = "x" }), TargetReach.Unknown));          // unchanged for the proxy: nothing new
     }
 
     // ---------- the two apply tools, with the real engine and fakes
@@ -171,7 +171,7 @@ public sealed class RouteToolApprovalTests : IDisposable
             _starts.Add((reason, expect));
             var done = await engine.ApplyAsync(new ApplyRequest(null, "chief", reason, expect, KeepSecretFiles: true, GuardLocked: true, Watch: true), ct);
             return done.Ok ? new ApplyStarted(done.Value.RevisionId, done.Value) : done.Error!;
-        }, _ => { _stamps++; return Task.CompletedTask; });
+        }, _ => { _stamps++; return Task.CompletedTask; }, (_, _) => Task.FromResult(TargetReach.Unknown));
 
     private async Task<(ApplyEngine Engine, RouteData Door, RouteData Julos)> Live()
     {
@@ -232,7 +232,7 @@ public sealed class RouteToolApprovalTests : IDisposable
         Assert.True((await RouteToolApply.RunAsync(new ToolApplyIn(Digest()), "key", true, Ports(engine), default)).Ok);
         _starts.Clear();
         _data.Data = Snap(julos, door, under, home with { PathPrefix = "/other" });
-        var shown = ApprovalPreviewBuilder.Build(LiveData(), _data.Data, Digest(), Digest(), Changes.Compute(LiveData(), _data.Data));
+        var shown = ApprovalPreviewBuilder.Build(LiveData(), _data.Data, Digest(), Digest(), Changes.Compute(LiveData(), _data.Data), TargetReach.Unknown);
         Assert.Equal(["box.example.com/secret"], shown.Opens);
         Assert.Contains("box.example.com/secret", shown.Summary);
         Assert.Equal("route.needs_owner", (await RouteToolApply.RunAsync(new ToolApplyIn(Digest()), "key", false, Ports(engine), default)).Error!.Code);
@@ -257,7 +257,7 @@ public sealed class RouteToolApprovalTests : IDisposable
         var (engine, door, julos) = await Live();
         _data.Data = Snap(julos, door, Route("app", "/open", port: 9100));
         var digest = Digest();
-        var preview = ApprovalPreviewBuilder.Build(LiveData(), _data.Data, digest, digest, Changes.Compute(LiveData(), _data.Data));
+        var preview = ApprovalPreviewBuilder.Build(LiveData(), _data.Data, digest, digest, Changes.Compute(LiveData(), _data.Data), TargetReach.Unknown);
         Assert.True(preview.DigestMatches);
         Assert.Equal(["app.example.com: a route is added beside a protected route"], preview.ProtectedHosts);
         Assert.Equal(["Add the route app.example.com/open -> up:9100"], preview.Changes);
@@ -269,7 +269,7 @@ public sealed class RouteToolApprovalTests : IDisposable
         var late = await RouteToolApply.RunAsync(new ToolApplyIn(digest), "key", true, Ports(engine), default);
         Assert.Equal("apply.changed_since_preview", late.Error!.Code);
         Assert.Equal(loads, _gw.Loads.Count);
-        Assert.False(ApprovalPreviewBuilder.Build(LiveData(), _data.Data, Digest(), digest, Changes.Compute(LiveData(), _data.Data)).DigestMatches);
+        Assert.False(ApprovalPreviewBuilder.Build(LiveData(), _data.Data, Digest(), digest, Changes.Compute(LiveData(), _data.Data), TargetReach.Unknown).DigestMatches);
 
         // the described set runs
         _data.Data = staged;
@@ -314,7 +314,8 @@ public sealed class RouteToolApprovalTests : IDisposable
             (id, _) => Task.FromResult<Revision?>(new[] { Old, Live }.Single(r => r.Id == id)),
             _ => Task.FromResult<IReadOnlyList<Revision>>([Live, Old]),
             (id, _) => Task.FromResult(Data.TryGetValue(id, out var d) ? d : null),
-            (before, reason, _) => { Starts.Add((before, reason)); return Task.FromResult<Result<ApplyStarted>>(new ApplyStarted(Guid.NewGuid(), null)); });
+            (before, reason, _) => { Starts.Add((before, reason)); return Task.FromResult<Result<ApplyStarted>>(new ApplyStarted(Guid.NewGuid(), null)); },
+            (_, _) => Task.FromResult(TargetReach.Unknown));
     }
 
     [Fact]

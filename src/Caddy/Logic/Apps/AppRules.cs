@@ -15,7 +15,7 @@ public sealed record GatedRoute(string Host, Guid? MadeBy, string Upstream);
 /// Everything besides the grant that an ask depends on: the domains, every route host, the owner's reserved labels, how many routes the grant holds already
 /// (live, asked and removing all count) and the new names of the last day.
 /// </summary>
-public sealed record AppWorld(IReadOnlyList<DomainData> Domains, IReadOnlyList<WorldRoute> Routes, IReadOnlyList<string> Reserved, int InUse, int NewNamesToday, int NewSingleCertNamesToday, IReadOnlyList<HandRoute>? Hand = null, IReadOnlyList<GatedRoute>? Gated = null, IReadOnlyDictionary<string, AccessChoice>? Choices = null);
+public sealed record AppWorld(IReadOnlyList<DomainData> Domains, IReadOnlyList<WorldRoute> Routes, IReadOnlyList<string> Reserved, int InUse, int NewNamesToday, int NewSingleCertNamesToday, IReadOnlyList<HandRoute>? Hand = null, IReadOnlyList<GatedRoute>? Gated = null, IReadOnlyDictionary<string, AccessChoice>? Choices = null, Caddy.Proxy.TargetReach? Reach = null);
 
 /// <summary>What the administrator chose for an address: with the sign-in, or "Alle" for the app <paramref name="Grant"/>.</summary>
 public sealed record AccessChoice(bool Protected, Guid? Grant);
@@ -94,7 +94,7 @@ public static class AppRules
     }
 
     /// <summary>
-    /// The <c>why</c> of a <c>gated_target</c>, or null when the target is fine. <paramref name="target"/> is "host:port" (host without case). A route that leads where a gated route (sign-in or access group, live or saved) of another holder leads is refused;
+    /// The <c>why</c> of a <c>gated_target</c>, or null when the target is fine. <paramref name="target"/> is "host:port" (host without case); what reaches the same is told by <see cref="AppWorld.Reach"/> (none: every name on the same port may). A route that leads where a gated route (sign-in or access group, live or saved) of another holder leads is refused;
     /// when the grant holds that gated route itself, the new route has to ask for the sign-in as well. A route the grant holds on this very host that already leads there with the same protection is no change.
     /// What is judged is the sign-in the route gets (<see cref="Access"/>), which is not the asked one where the administrator chose it.
     /// </summary>
@@ -106,7 +106,8 @@ public static class AppRules
         if (grant.Kind == GrantKinds.App)
             gated = [.. gated.Where(g => g.MadeBy != grant.Id || world.Choices?.GetValueOrDefault(g.Host) is not { Protected: true })];
         if (world.Routes.Any(r => r.Host == host && r.MadeBy == grant.Id && r.Gated == wantProtected && string.Equals(r.Upstream, target, StringComparison.OrdinalIgnoreCase))) return null;
-        var same = gated.Where(g => string.Equals(g.Upstream, target, StringComparison.OrdinalIgnoreCase)).ToList();
+        var reach = world.Reach ?? Caddy.Proxy.TargetReach.Unknown;
+        var same = gated.Where(g => reach.MayBeSame(g.Upstream, target)).ToList();
         if (same.Any(g => g.MadeBy != grant.Id)) return AppReasons.SameTargetAsProtected;
         return same.Count > 0 && !wantProtected ? AppReasons.ProtectedRequired : null;
     }
