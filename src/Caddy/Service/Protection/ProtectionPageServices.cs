@@ -369,7 +369,7 @@ public sealed record BlockIds(IReadOnlyList<Guid> Ids);
 [Tool]
 public sealed class ReleaseBlocks(BlockService blocks) : Service<BlockIds, Changed>
 {
-    public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin) { Danger = Danger.Dangerous, GoesOut = true };
 
     protected override Error? Validate(BlockIds input) => input.Ids.Count is 0 or > 500 ? Error.Invalid("invalid", "Choose between one and 500 blocks.") : null;
 
@@ -412,7 +412,7 @@ public sealed class SaveProtectionSettings(SettingRules rules, SettingsStore sto
 {
     private static bool InArea(string key) => key.StartsWith("protection.", StringComparison.Ordinal) || key.StartsWith("guard.", StringComparison.Ordinal) || key == Caddy.Proxy.ProxySettingRules.Gateways;
 
-    public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Execute, "protection.write", Area.Admin) { Danger = Danger.Dangerous, GoesOut = true };
 
     protected override Error? Validate(SaveSettingsInput input) => AreaSettings.Clean(rules, input, InArea).Check.Error;
 
@@ -438,7 +438,7 @@ public sealed class SaveShieldSettings(SettingRules rules, SettingsStore store) 
 {
     private static bool InArea(string key) => key.StartsWith("shield.", StringComparison.Ordinal);
 
-    public override ServiceInfo Info => new(Op.Execute, "shield.write", Area.Admin) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Execute, "shield.write", Area.Admin) { Danger = Danger.Dangerous, GoesOut = true };
 
     protected override Error? Validate(SaveSettingsInput input) => AreaSettings.Clean(rules, input, InArea).Check.Error;
 

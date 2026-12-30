@@ -45,6 +45,7 @@ public sealed class AiToolTests : IDisposable
         Assert.True(main.Count <= 15, $"{main.Count} main tools: {string.Join(", ", main)}");
         foreach (var route in new[] { "stage_route_create", "stage_route_update", "stage_route_delete", "stage_route_enabled" }) Assert.Contains(route, main);
         Assert.Empty(ToolMarks.UnsaidOut(services));  // every tool that names an address says whether it goes out
+        Assert.Empty(services.Where(x => ToolMarks.IsTool(x.GetType()) && !x.Info.IsRead && x.Info.GoesOut is null).Select(x => x.GetType().Name));   // and every write says it: base takes silence as going out
         Assert.Empty(ToolMarks.Unmarked(services));   // every service of the areas User and Admin carries exactly one of [Tool] and [NoTool]
     }
 

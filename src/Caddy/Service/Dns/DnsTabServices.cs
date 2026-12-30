@@ -293,7 +293,7 @@ public sealed class UnstageDns : Service<ById, None>
 [Tool]
 public sealed class ClearStagedDns : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin) { Danger = Danger.Dangerous, GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {

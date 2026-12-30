@@ -281,7 +281,7 @@ internal static class GrantSwitch
 [Tool]
 public sealed class DisableGrant(AppStore store, AppApplier applier) : Service<ById, GrantView>
 {
-    public override ServiceInfo Info => new(Op.Execute, "apps.manage", Area.Admin) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Execute, "apps.manage", Area.Admin) { Danger = Danger.Dangerous, GoesOut = true };
     protected override async ValueTask<Result<GrantView>> Run(Call<ById> c) => await GrantSwitch.RunAsync(store, applier, c, c.In.Id, false);
 }
 
@@ -297,7 +297,7 @@ public sealed class RotateGrantKey(AppStore store) : Service<RotateIn, KeyRotate
 [Tool]
 public sealed class DeleteGrant(AppStore store) : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Execute, "apps.manage", Area.Admin) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Execute, "apps.manage", Area.Admin) { Danger = Danger.Dangerous, GoesOut = false };
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
         var result = await store.DeleteAsync(c.In.Id, c.Ct);

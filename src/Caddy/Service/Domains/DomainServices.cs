@@ -262,7 +262,7 @@ public sealed class CreateDomain : Service<DomainRequest, DomainData>
 [Tool]
 public sealed class UpdateDomain : Service<DomainRequest, DomainData>
 {
-    public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin) { Danger = Danger.Dangerous, GoesOut = true };
 
     protected override Error? Validate(DomainRequest input) => input.Id is null ? Error.Invalid("invalid", "The id is missing.") : null;
 
@@ -286,7 +286,7 @@ public sealed record EnabledChange(Guid Id, bool Enabled);
 [Tool]
 public sealed class SetDomainEnabled : Service<EnabledChange, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin) { Danger = Danger.Dangerous, GoesOut = true };
 
     protected override async ValueTask<Result<None>> Run(Call<EnabledChange> c) =>
         await c.Tx.ExecAsync("update domains set enabled = $2 where id = $1", c.Ct, c.In.Id, c.In.Enabled) == 1 ? default(None) : Error.NotFound();
@@ -295,7 +295,7 @@ public sealed class SetDomainEnabled : Service<EnabledChange, None>
 [Tool]
 public sealed class DeleteDomain : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, "proxy.write", Area.Admin) { Danger = Danger.Dangerous, GoesOut = false };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {

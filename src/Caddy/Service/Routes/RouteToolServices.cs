@@ -171,7 +171,7 @@ public sealed class StageRouteDelete(IProxySettingsSource settings) : Service<By
 public sealed class DiscardStaged(RevisionStore revisions, ProxyStore store, IApplyLock applyLock) : Service<None, Changed>
 {
     // dangerous: it throws the draft away (the owner's rule of 2026-12-22: what discards or overwrites is dangerous)
-    public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin) { Danger = Danger.Dangerous, GoesOut = false };
 
     protected override async ValueTask<Result<Changed>> Run(Call<None> c)
     {
@@ -279,7 +279,7 @@ internal static class RouteToolApply
 public sealed class ApplyStaged(ApplyRunner runner, ProxyStore data, RevisionStore revisions, TargetReaches reaches) : Service<ToolApplyIn, ApplyStarted>
 {
     // dangerous: it changes the running proxy for every service behind it; the owner sees the same preview as for the approved apply
-    public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin) { Danger = Danger.Dangerous, Preview = typeof(PreviewApplyStagedWithApproval) };
+    public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin) { Danger = Danger.Dangerous, GoesOut = true, Preview = typeof(PreviewApplyStagedWithApproval) };
     public static TimeSpan Gap { get; set; } = TimeSpan.FromSeconds(30);
 
     protected override Error? Validate(ToolApplyIn input) => RouteToolApply.Check(input);
@@ -292,7 +292,7 @@ public sealed class ApplyStaged(ApplyRunner runner, ProxyStore data, RevisionSto
 [Tool(Main = true)]
 public sealed class ApplyStagedWithApproval(ApplyRunner runner, ProxyStore data, RevisionStore revisions, TargetReaches reaches) : Service<ToolApplyIn, ApplyStarted>
 {
-    public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin) { Danger = Danger.Dangerous, Preview = typeof(PreviewApplyStagedWithApproval) };
+    public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin) { Danger = Danger.Dangerous, GoesOut = true, Preview = typeof(PreviewApplyStagedWithApproval) };
 
     protected override Error? Validate(ToolApplyIn input) => RouteToolApply.Check(input);
 
@@ -403,7 +403,7 @@ internal static class RouteToolRollback
 public sealed class RollbackToLastGood(ApplyRunner runner, RevisionStore revisions, TargetReaches reaches) : Service<None, ApplyStarted>
 {
     // dangerous: it overwrites the running state with an earlier one
-    public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin) { Danger = Danger.Dangerous, GoesOut = true };
 
     protected override async ValueTask<Result<ApplyStarted>> Run(Call<None> c) =>
         await RouteToolRollback.RunAsync(null, false, ToolRollbackPorts.Of(runner, c.UserId, c.Caller.Name, revisions, reaches), c.Ct);
@@ -413,7 +413,7 @@ public sealed class RollbackToLastGood(ApplyRunner runner, RevisionStore revisio
 [Tool]
 public sealed class RollbackToLastGoodWithApproval(ApplyRunner runner, RevisionStore revisions, TargetReaches reaches) : Service<RollbackApprovalIn, ApplyStarted>
 {
-    public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin) { Danger = Danger.Dangerous, Preview = typeof(PreviewRollbackToLastGoodWithApproval) };
+    public override ServiceInfo Info => new(Op.Execute, "proxy.apply", Area.Admin) { Danger = Danger.Dangerous, GoesOut = true, Preview = typeof(PreviewRollbackToLastGoodWithApproval) };
     protected override Error? Validate(RollbackApprovalIn input) => input.Revision is null ? Error.Invalid("rollback.revision_required", "Name the revision from the refusal or the preview.") : null;
 
     protected override async ValueTask<Result<ApplyStarted>> Run(Call<RollbackApprovalIn> c) =>

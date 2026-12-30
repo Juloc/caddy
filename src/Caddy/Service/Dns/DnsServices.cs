@@ -30,7 +30,7 @@ public sealed class PreviewDnsChange(DnsService dns) : Service<DnsOpsIn, DnsPrev
 [Tool]
 public sealed class ApplyDnsChange(DnsService dns, IProxySettingsSource settings) : Service<DnsOpsIn, DnsApplied>
 {
-    public override ServiceInfo Info => new(Op.Execute, "dns.write", Area.Admin) { Danger = Danger.Dangerous, Preview = typeof(PreviewDnsChange) };
+    public override ServiceInfo Info => new(Op.Execute, "dns.write", Area.Admin) { Danger = Danger.Dangerous, GoesOut = true, Preview = typeof(PreviewDnsChange) };
     protected override Error? Validate(DnsOpsIn input) => input.Ops is { Count: > 0 } ? null : Error.Invalid("dns.no_changes", "There is nothing to change.");
     protected override async ValueTask<Result<DnsApplied>> Run(Call<DnsOpsIn> c)
     {
@@ -50,7 +50,7 @@ public sealed class PreviewDnsUndo(DnsService dns) : Service<ById, DnsPreview>
 [Tool]
 public sealed class UndoDnsChange(DnsService dns, IProxySettingsSource settings) : Service<DnsOpsIn, DnsApplied>
 {
-    public override ServiceInfo Info => new(Op.Execute, "dns.write", Area.Admin) { Danger = Danger.Dangerous, Preview = typeof(PreviewUndoDnsChange) };
+    public override ServiceInfo Info => new(Op.Execute, "dns.write", Area.Admin) { Danger = Danger.Dangerous, GoesOut = true, Preview = typeof(PreviewUndoDnsChange) };
     protected override async ValueTask<Result<DnsApplied>> Run(Call<DnsOpsIn> c)
     {
         if (await dns.ChangeNamesAsync(c.In.Id, c.Ct) is { } touched && await LockedDns.RefusedAsync(settings, c.Caller, touched.Domain, touched.Names, c.Ct) is { } locked) return locked;
@@ -93,7 +93,7 @@ public sealed class PreviewDdnsJob(DdnsRunner runner) : Service<DdnsJobBody, Ddn
 public sealed class CreateDdnsJob(DdnsRunner runner, DnsService dns, IProxySettingsSource settings) : Service<DdnsJobBody, DdnsJob>
 {
     // dangerous: it takes a DNS record under its care and may overwrite it; the Confirm of the input is never the confirmation (the owner's approval of the call is)
-    public override ServiceInfo Info => new(Op.Execute, "dns.write", Area.Admin) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Execute, "dns.write", Area.Admin) { Danger = Danger.Dangerous, GoesOut = true };
     protected override Error? Validate(DdnsJobBody b) =>
         b.Confirm != true ? Error.Invalid("ddns.confirm_required", "Look at the first run and confirm it.") : b.DomainId is null ? Error.Invalid("ddns.not_under_domain", "Choose a domain.") : null;
     protected override async ValueTask<Result<DdnsJob>> Run(Call<DdnsJobBody> c)
@@ -111,7 +111,7 @@ public sealed class CreateDdnsJob(DdnsRunner runner, DnsService dns, IProxySetti
 public sealed class UpdateDdnsJob(TimeProvider clock, IProxySettingsSource settings) : Service<DdnsJobBody, DdnsJob>
 {
     // dangerous: it changes how a DNS record is kept; the Confirm of the input is never the confirmation (the owner's approval of the call is)
-    public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin) { Danger = Danger.Dangerous, GoesOut = true };
     protected override Error? Validate(DdnsJobBody b) => b.Id is null ? Error.Invalid("invalid", "The id is missing.") : null;
 
     protected override async ValueTask<Result<DdnsJob>> Run(Call<DdnsJobBody> c)
@@ -132,7 +132,7 @@ public sealed class UpdateDdnsJob(TimeProvider clock, IProxySettingsSource setti
 [Tool]
 public sealed class DeleteDdnsJob : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin) { Danger = Danger.Dangerous, GoesOut = true };
     protected override async ValueTask<Result<None>> Run(Call<ById> c) => await c.Tx.ExecAsync("delete from ddns_jobs where id = $1", c.Ct, c.In.Id) == 1 ? default(None) : Error.NotFound();
 }
 
@@ -141,7 +141,7 @@ public sealed class DeleteDdnsJob : Service<ById, None>
 public sealed class ResumeDdnsJob(TimeProvider clock, IProxySettingsSource settings) : Service<ById, None>
 {
     // dangerous: the job runs at once and writes the record
-    public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin) { Danger = Danger.Dangerous };
+    public override ServiceInfo Info => new(Op.Write, "dns.write", Area.Admin) { Danger = Danger.Dangerous, GoesOut = true };
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
         var held = await c.Tx.QueryAsync("select d.name, j.name from ddns_jobs j join domains d on d.id = j.domain_id where j.id = $1", r => (Domain: r.GetString(0), Name: r.GetString(1)), c.Ct, c.In.Id);
