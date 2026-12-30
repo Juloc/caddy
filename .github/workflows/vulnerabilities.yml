@@ -1,0 +1,38 @@
+# A weekly look for known holes in what the two images are built from. Reports only: no package of the product, nothing is changed.
+# A scheduled workflow runs on the default branch.
+name: vulnerabilities
+
+on:
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Go modules of the proxy (govulncheck)
+        run: |
+          image=$(sed -n 's/^FROM \(golang:[^ ]*\) AS build$/\1/p' caddy/Dockerfile)
+          docker run --rm -e CGO_ENABLED=0 -v "$PWD/caddy:/src:ro" -w /src "$image" go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
+  dotnet:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: NuGet packages
+        shell: bash   # pipefail: a list command that fails is red
+        env:
+          DOTNET_CLI_UI_LANGUAGE: en
+        run: |
+          dotnet restore Caddy.slnx
+          dotnet list Caddy.slnx package --vulnerable --include-transitive | tee vulnerable.txt
+          # the command answers 0 also when it found something
+          ! grep -q 'has the following vulnerable packages' vulnerable.txt

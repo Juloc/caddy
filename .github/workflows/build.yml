@@ -4,13 +4,15 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+  workflow_call:   # release.yml runs exactly these tests before it publishes
 
 permissions:
   contents: read
 
 # A new push to the same branch or pull request cancels the old run. Pushes to main all run to the end.
 concurrency:
-  group: build-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  # the workflow's name is in the group: called by release.yml, this run and the one of the tag push do not cancel each other
+  group: build-${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -26,3 +28,13 @@ jobs:
         run: base/tools/check.sh --quick
       - name: Image
         run: docker build -t caddy:ci .
+
+  # The tests of the proxy's own Go modules (caddy/), with the Go version the proxy image is built with.
+  proxy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Tests of the proxy modules
+        run: |
+          image=$(sed -n 's/^FROM \(golang:[^ ]*\) AS build$/\1/p' caddy/Dockerfile)
+          docker run --rm -e CGO_ENABLED=0 -v "$PWD/caddy:/src:ro" -w /src "$image" go test ./...

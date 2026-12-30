@@ -16,23 +16,21 @@ env:
   PROXY_IMAGE: ghcr.io/juloc/caddy-proxy
 
 jobs:
+  # nothing is published unless every test is green
+  check:
+    uses: ./.github/workflows/build.yml
+
   release:
+    needs: check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          global-json-file: global.json
-
       - name: The tag is the version of the code
         run: |
           version="${GITHUB_REF_NAME#v}"
           code=$(sed -n 's|.*<Version>\(.*\)</Version>.*|\1|p' Directory.Build.props | head -1)
           [ "$version" = "$code" ] || { echo "tag $version, but Directory.Build.props says $code"; exit 1; }
           echo "VERSION=$version" >> "$GITHUB_ENV"
-
-      - name: Build the code
-        run: dotnet build Caddy.slnx
 
       - name: Build the images
         run: |
