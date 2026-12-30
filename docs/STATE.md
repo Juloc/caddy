@@ -17,7 +17,8 @@ As of 30 Dec 2026.
 1. Stopgaps that wait for base parts (marked `stopgap` in the code): switch as each lands.
 2. The stores onto the request's connection (`docs/PLAN-STORES.md`): waits for a shared read interface in base.
 3. The route tools into base's part for AI changes.
-4. Renew the screenshots, then 1.0 with the owner's yes, the public repository from a fresh history after a scan.
+4. Known holes in Go modules of the proxy image (the weekly look, 30 Dec: 8, in `golang.org/x/net`, OpenTelemetry, `klauspost/compress` and `go-jose` v3; the last without a fixed version): raise the versions, check the rest.
+5. Renew the screenshots, then 1.0 with the owner's yes, the public repository from a fresh history after a scan.
 
 ## Not seen
 
@@ -27,4 +28,4 @@ As of 30 Dec 2026.
 
 - Undo links and at-once apply in a real browser against a real proxy, Caddy inside a JulOS window.
 - A fresh install from the store (refused by design: the fixed addresses come from the running stack).
-- The configuration of the unreleased changes against a running proxy (no `dev/smoke*.sh` run since).
+- The unreleased changes against a real installation and with `dev/smoke*.sh`. The check on GitHub loads the builder's document into the real proxy image, with a stand-in for the gate: logs, user and identity headers.
