@@ -17,26 +17,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Raise the modules once and print the result (temporary)
-        run: |
-          image=$(sed -n 's/^FROM \(golang:[^ ]*\) AS build$/\1/p' caddy/Dockerfile)
-          cp -r caddy /tmp/raised
-          docker run --rm -e CGO_ENABLED=0 -v /tmp/raised:/src -w /src "$image" sh -ec '
-            go get golang.org/x/net@v0.64.0 go.opentelemetry.io/otel@v1.47.0 go.opentelemetry.io/otel/sdk@v1.47.0 go.opentelemetry.io/otel/trace@v1.47.0 go.opentelemetry.io/otel/sdk/log@v1.47.0 github.com/klauspost/compress@v1.20.2
-            go mod tidy
-            go build ./...
-            go test ./...
-            echo IMPORTERS; go list -deps -f "{{.ImportPath}} imports {{join .Imports \" \"}}" . | tr " " "\n" | grep -c . >/dev/null
-            go list -deps -f "{{\$p := .ImportPath}}{{range .Imports}}{{\$p}} -> {{.}}{{println}}{{end}}" . | grep "> github.com/go-jose/go-jose/v3" | grep -v "^github.com/go-jose" || true
-            echo WHY; go mod why -m github.com/go-jose/go-jose/v3
-            echo TRACES; go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -show traces ./... || true
-          '
-          echo BEGIN-GOMOD; gzip -9 -c /tmp/raised/go.mod | base64 -w 160; echo END-GOMOD
-          echo BEGIN-GOSUM; gzip -9 -c /tmp/raised/go.sum | base64 -w 160; echo END-GOSUM
+      # Two steps, both red for a hole our binary can reach: the first for anything new, the second for what is known and open, so a new finding is not lost behind it.
       - name: Go modules of the proxy (govulncheck)
         run: |
           image=$(sed -n 's/^FROM \(golang:[^ ]*\) AS build$/\1/p' caddy/Dockerfile)
-          docker run --rm -e CGO_ENABLED=0 -v "$PWD/caddy:/src:ro" -w /src "$image" go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+          code=0
+          docker run --rm -e CGO_ENABLED=0 -v "$PWD/caddy:/src:ro" -w /src "$image" go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -show traces ./... > found.txt 2>&1 || code=$?
+          cat found.txt
+          [ "$code" -eq 0 ] || [ "$code" -eq 3 ] || exit "$code"   # 3: something was found; anything else: the look itself failed
+          ! grep -E '^ +Found in:' found.txt | grep -v 'github.com/go-jose/go-jose/v3@'
+      # Open since 30 Dec 2026: github.com/go-jose/go-jose/v3 (GO-2026-6810 to 6813), no fixed version. It comes with Caddy's standard modules: caddypki/acmeserver, then
+      # smallstep/certificates, then go.step.sm/crypto/jose. That code serves only an "acme_server" handler: the app writes none, and an own configuration may hold one only if the owner adds it to proxy.customHandlers. Goes when Caddy moves off v3.
+      - name: Known and open, go-jose v3
+        if: ${{ !cancelled() }}
+        run: "! grep -q 'Found in: github.com/go-jose/go-jose/v3@' found.txt"
 
   dotnet:
     runs-on: ubuntu-latest

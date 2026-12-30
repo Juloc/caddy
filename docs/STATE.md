@@ -17,7 +17,7 @@ As of 30 Dec 2026.
 1. Stopgaps that wait for base parts (marked `stopgap` in the code): switch as each lands.
 2. The stores onto the request's connection (`docs/PLAN-STORES.md`): waits for a shared read interface in base.
 3. The route tools into base's part for AI changes.
-4. Known holes in Go modules of the proxy image (the weekly look, 30 Dec: 8, in `golang.org/x/net`, OpenTelemetry, `klauspost/compress` and `go-jose` v3; the last without a fixed version): raise the versions, check the rest.
+4. Known holes: `go-jose` v3 (four, no fixed version) in Caddy's ACME server module, which the app never configures; the weekly look stays red for them (`.github/workflows/vulnerabilities.yml` says why) until Caddy moves off v3.
 5. Renew the screenshots, then 1.0 with the owner's yes, the public repository from a fresh history after a scan.
 
 ## Not seen
