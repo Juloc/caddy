@@ -24,7 +24,8 @@ jobs:
           code=0
           docker run --rm -e CGO_ENABLED=0 -v "$PWD/caddy:/src:ro" -w /src "$image" go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -show traces ./... > found.txt 2>&1 || code=$?
           cat found.txt
-          [ "$code" -eq 0 ] || [ "$code" -eq 3 ] || exit "$code"   # 3: something was found; anything else: the look itself failed
+          # govulncheck ends with 3 when it found something, and "go run" turns that into 1 and says so; anything else: the look itself failed
+          [ "$code" -eq 0 ] || grep -q '^exit status 3$' found.txt || exit "$code"
           ! grep -E '^ +Found in:' found.txt | grep -v 'github.com/go-jose/go-jose/v3@'
       # Open since 30 Dec 2026: github.com/go-jose/go-jose/v3 (GO-2026-6810 to 6813), no fixed version. It comes with Caddy's standard modules: caddypki/acmeserver, then
       # smallstep/certificates, then go.step.sm/crypto/jose. That code serves only an "acme_server" handler: the app writes none, and an own configuration may hold one only if the owner adds it to proxy.customHandlers. Goes when Caddy moves off v3.
