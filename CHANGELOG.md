@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased (1.0.0)
 
+- A turned phone keeps the phone view, ways out of the app stay inside the desk, an open page notices a new version
 - Language, light or dark, colour, density and time zone come from JulOS; notifications speak your language
 - The routes page is one list with sub-paths under their host; editing and applying are windows; the apply window warns by name of every address that opens without a sign-in
 - **A new route asks for a sign-in unless said otherwise**, from the page and from a tool (`signIn: false` turns it off; a tool cannot change it on a route that exists). "Edit route" and "New route" are a 720 px window: how it stands in one line on top, address, target and certificate as rows that open, who reaches it as three choices with a sentence each (sign-in required, home only, open to all), the seldom needed under "More".
