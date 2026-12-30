@@ -6,6 +6,8 @@ on:
   schedule:
     - cron: "23 4 * * 1"
   workflow_dispatch:
+  push:   # a change of this look runs it once, on any branch
+    paths: [".github/workflows/vulnerabilities.yml"]
 
 permissions:
   contents: read
