@@ -469,6 +469,7 @@ public class GateHostTests
         Assert.Contains("__Host-gate", HandlersOf("p.example.com", "/open"));
         Assert.DoesNotContain("__Host-gate", HandlersOf("other.example.com", "/"));
         Assert.Contains("(?i)", HandlersOf("p.example.com", "/"));   // case-insensitive, like the proxy's cookie handling
+        Assert.Contains("(?:-nonce|-out)?=", HandlersOf("p.example.com", "/"));   // every cookie of the gate
     }
 
     [Fact]

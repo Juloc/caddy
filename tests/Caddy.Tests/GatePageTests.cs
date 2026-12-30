@@ -60,6 +60,37 @@ public class GatePageTests
     }
 
     [Fact]
+    public async Task After_a_sign_out_at_the_protected_host_the_gate_asks_and_hands_out_nothing_until_the_person_says_so()
+    {
+        await using var kit = await StartAsync();
+        var admin = await kit.AdminAsync();
+        var secret = await kit.App.Services.GetRequiredService<GateService>().SecretAsync(default);
+        async Task<HttpResponseMessage> FromProxy(string path, string? cookie)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Get, path);
+            request.Headers.Add("X-Gate-Secret", secret); request.Headers.Add("X-Gate-Host", Host); request.Headers.Add("Sec-Fetch-Site", "same-origin");
+            if (cookie is not null) request.Headers.Add("Cookie", cookie);
+            return await kit.Client.SendAsync(request);
+        }
+        var check = "/api/gate/check?route=" + await kit.Data.ScalarAsync<Guid>("select id from routes where label = 'p'", default);
+        Assert.DoesNotContain("ask=1", (await FromProxy(check, null)).Headers.Location!.ToString());
+
+        var mark = (await FromProxy("/api/gate/out", null)).Headers.GetValues("Set-Cookie").Single(c => c.StartsWith(GateRules.OutCookie + "=1", StringComparison.Ordinal));
+        var asked = (await FromProxy(check, mark.Split(';')[0])).Headers.Location!.ToString();
+        Assert.EndsWith("?ask=1", asked);
+
+        var (response, html) = await kit.VisitAsync(new Uri(asked).PathAndQuery, admin);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("", Ticket(html));
+        Assert.DoesNotContain("id=\"gate-go\"", html);                     // nothing for the script to follow
+        Assert.Equal(0, await kit.CountAsync("gate_handoffs"));
+        // the way on is the same address without the mark: there the ticket is made
+        var on = new Uri(asked).AbsolutePath;
+        Assert.Contains("href=\"" + on + "\"", html);
+        Assert.StartsWith("https://p.example.com/__gate/accept?t=", Ticket((await kit.VisitAsync(on, admin)).Html));
+    }
+
+    [Fact]
     public async Task A_visitor_without_a_session_is_led_to_the_sign_in_and_back_to_the_same_address_and_no_ticket_is_made()
     {
         await using var kit = await StartAsync();

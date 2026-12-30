@@ -44,7 +44,7 @@ internal static class GateEndpoints
                 case GateDecision.SignIn si:
                     if (si.Minted) SetCookie(ctx, GateRules.NonceCookie, si.Nonce, GateRules.NonceLifetime);
                     ctx.Response.Headers.CacheControl = "no-store";
-                    return Results.Redirect(si.Location);
+                    return Results.Redirect(Cookie(ctx, GateRules.OutCookie) is null ? si.Location : si.Location + "?ask=1");
                 case GateDecision.Closed closed:
                     return Results.Text(closed.Code, "text/plain", statusCode: closed.Status);
             }
@@ -62,6 +62,7 @@ internal static class GateEndpoints
             if (!result.Ok) { gate.RecordFailure(client); return Denied(result.Error!.Code); }
             SetCookie(ctx, GateRules.SessionCookie, result.Value.SessionToken, GateRules.SessionLifetime);
             ClearCookie(ctx, GateRules.NonceCookie);
+            ClearCookie(ctx, GateRules.OutCookie);
             // noted for the tab "Unbekannte Anmeldungen" (an address on the fixed list is skipped there); never a reason to fail the sign-in
             try { if (System.Net.IPAddress.TryParse(client, out var ip) && GateRules.SplitAuthority(ctx.Request.Headers["X-Gate-Host"].FirstOrDefault()) is { } authority) await signIns.NoteAsync(ip, authority.Host, ctx.RequestAborted); }
             catch (Exception e) when (e is Npgsql.NpgsqlException or OperationCanceledException) { }
@@ -76,6 +77,7 @@ internal static class GateEndpoints
             {
                 await gate.EndAsync(Cookie(ctx, GateRules.SessionCookie), ctx.RequestAborted);
                 ClearCookie(ctx, GateRules.SessionCookie);
+                SetCookie(ctx, GateRules.OutCookie, "1", GateRules.SessionLifetime);
             }
             return Results.Redirect("/");
         });

@@ -9,7 +9,8 @@ public readonly record struct RequestSource(string? Origin = null, string? Fetch
 /// <summary>The pure rules of the gate (ARCHITECTURE.md, section 4): which return paths and hosts are safe, how secrets are compared.</summary>
 public static class GateRules
 {
-    public const string SessionCookie = "__Host-gate", NonceCookie = "__Host-gate-nonce";
+    /// <summary><see cref="OutCookie"/>: this browser signed out at this host, so the gate page asks before it hands out a ticket again; a sign-in takes it away.</summary>
+    public const string SessionCookie = "__Host-gate", NonceCookie = "__Host-gate-nonce", OutCookie = "__Host-gate-out";
     public static readonly TimeSpan HandoffLifetime = TimeSpan.FromSeconds(60), SessionLifetime = TimeSpan.FromHours(12), NonceLifetime = TimeSpan.FromMinutes(10);
 
     /// <summary>A nonce as <c>Ids.Token(32)</c> makes it: 43 characters of base64url. What a browser sends back is checked before it is reused.</summary>

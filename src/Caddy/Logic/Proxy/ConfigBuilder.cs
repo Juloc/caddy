@@ -409,7 +409,7 @@ public static class ConfigBuilder
     private static JsonObject CleanRequest() => new()
     {
         ["handler"] = "headers",
-        ["request"] = new JsonObject { ["delete"] = new JsonArray(IdentityHeaders.Select(h => (JsonNode)h).ToArray()), ["replace"] = new JsonObject { ["Cookie"] = new JsonArray(new JsonObject { ["search_regexp"] = @"(?i)(?:^|;\s*)__Host-gate(?:-nonce)?=[^;]*", ["replace"] = "" }) } },
+        ["request"] = new JsonObject { ["delete"] = new JsonArray(IdentityHeaders.Select(h => (JsonNode)h).ToArray()), ["replace"] = new JsonObject { ["Cookie"] = new JsonArray(new JsonObject { ["search_regexp"] = @"(?i)(?:^|;\s*)__Host-gate(?:-nonce|-out)?=[^;]*", ["replace"] = "" }) } },
     };
 
     private static JsonObject RouteJson(RouteData r, string host, ProxySettings settings, HashSet<string> protectedHosts)
