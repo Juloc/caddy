@@ -91,24 +91,27 @@ public sealed class ProtectionRulesPage(ReadRules read, ReadShield shield, ReadP
 
     private void Name(ref Html h, RuleDef r)
     {
-        h.Open(Tag.Span); h.Class("pr-from"u8);
-        Icon.Write(ref h, r.Icon);
-        h.Open(Tag.Strong); h.T("pr.name." + r.Key); h.Close(Tag.Strong);
-        h.Close(Tag.Span);
+        new MarkedText(new Markup((ref Html w) =>
+        {
+            Icon.Write(ref w, r.Icon);
+            w.Open(Tag.Strong); w.T("pr.name." + r.Key); w.Close(Tag.Strong);
+        })).Write(ref h);
     }
 
     private void When(ref Html h, RuleDef r)
     {
-        h.Open(Tag.Span); h.Class("pr-cut"u8);
-        var values = new List<(string, string)>(r.Numbers.Length + 1);
-        foreach (var n in r.Numbers) values.Add((n.Placeholder, ProtectionWords.Number(StoredRules.Int(_data.Stored, n.Key, n.Default))));
-        if (r.IsLimiter)
+        var data = _data;
+        new CutText(new Markup((ref Html h) =>
         {
-            var window = StoredRules.Text(_data.Stored, RuleDef.WindowKey, RuleDef.WindowDefault);
-            values.Add(("window", h.Texts.TryGet("pr.win." + window, out var words) ? System.Text.Encoding.UTF8.GetString(words) : window));   // "minute", "5 minutes"
-        }
-        h.T("pr.when." + r.Key, [.. values]);
-        h.Close(Tag.Span);
+                    var values = new List<(string, string)>(r.Numbers.Length + 1);
+            foreach (var n in r.Numbers) values.Add((n.Placeholder, ProtectionWords.Number(StoredRules.Int(data.Stored, n.Key, n.Default))));
+            if (r.IsLimiter)
+            {
+                var window = StoredRules.Text(data.Stored, RuleDef.WindowKey, RuleDef.WindowDefault);
+                values.Add(("window", h.Texts.TryGet("pr.win." + window, out var words) ? System.Text.Encoding.UTF8.GetString(words) : window));   // "minute", "5 minutes"
+            }
+            h.T("pr.when." + r.Key, [.. values]);
+        })).Write(ref h);
     }
 
     /// <summary>What the rule does as a badge: refuse (the limiter), only suggest, or block for the chosen time (the four lengths the rule accepts have a text of their own; a badge takes a key, no numbers).</summary>
@@ -132,15 +135,17 @@ public sealed class ProtectionRulesPage(ReadRules read, ReadShield shield, ReadP
         ProtectionFrame.Add(page, ProtectionFrame.Rules, _top);
         var here = _here;
         page.Add(new Table<RuleDef>(RuleDef.All, [
-            new("pr.col.rule", Name) { Width = ColumnWidth.Medium, Link = static (ref Html h, RuleDef r) => h.Set(Attr.Href, "/protection/rules/" + r.Key) },
+            new("pr.col.rule", Name) { Width = ColumnWidth.Name, Link = static (ref Html h, RuleDef r) => h.Set(Attr.Href, "/protection/rules/" + r.Key) },
             new("pr.col.when", When),
-            new("pr.col.then", Then) { Width = ColumnWidth.Medium, PhoneOrder = 0 },
+            new("pr.col.then", Then) { Width = ColumnWidth.Medium, PhoneOrder = 0, PhoneKeep = true },
             new("pr.col.today", Today) { Width = ColumnWidth.Narrow, From = ColumnFrom.M, End = true, PhoneHide = true },
         ], "pr.tab.rules")
         {
             LabelKey = "pr.tab.rules",
             Explorer = true,
             Key = "pr-rules",
+            OneLineRows = true,
+            SideBySide = true,
             Actions = Buttons,
             ShowActionsOnPhone = false,
             Active = _canWrite ? TableActive<RuleDef>.ByKey("rt.active", r => StoredRules.On(_data.Stored, r.On), static r => r.Key, "/protection/rules/", "/active", here) : null,

@@ -22,57 +22,37 @@ internal sealed class StatsFilters(StatsParams p, IReadOnlyList<string> hosts) :
         if (p.Host is { } chosen && !hosts.Contains(chosen)) names.Add(new Choice(chosen, "stats.host", null, chosen));          // a host that has no row (yet) is still the one that was asked for
         h.Use("c/FilterBar.js");
 
-        h.Open(Tag.Div); h.Class("st-bar"u8);
-        new Tabs("stats.period", [.. Spans.Select(x => new NavLink(p.Href(period: x), "stats.span." + x, x == p.Period))]).Write(ref h);
-        h.Open(Tag.Div); h.Class("st-key"u8);
-        new LinkButton("#" + Sheet, "filterbar.title", ButtonKind.Tonal) { IconName = Ic.Sliders, IconOnly = true }.Write(ref h);
-        h.Close(Tag.Div);
-        h.Open(Tag.Div); h.Class("st-choose"u8);
-        Choices(ref h, names, "st-host", "fb-form", sheet: false);
-        h.Close(Tag.Div);
-        h.Close(Tag.Div);
-
+        var key = new LinkButton("#" + Sheet, "filterbar.title", ButtonKind.Tonal) { IconName = Ic.Sliders, IconOnly = true };
         // what is chosen behind the key is said under the row (phone only), each with its way out
         var chips = new List<Chip>(3);
         if (p.Host is { } only) chips.Add(new Chip(p.Href(host: null), null, true, Text: StatsViewBody.Words(h.Texts, "stats.only_host", "host", only), IconName: Ic.X));
         if (p.ShowOwn) chips.Add(new Chip(p.Href(showOwn: false), "stats.own_counted", true, IconName: Ic.X));
         if (p.HideBlocked) chips.Add(new Chip(p.Href(hideBlocked: false), "stats.blocked_hidden", true, IconName: Ic.X));
-        if (chips.Count > 0)
+        new ReportBar(new Tabs("stats.period", [.. Spans.Select(x => new NavLink(p.Href(period: x), "stats.span." + x, x == p.Period))]), key, Choices(names, "st-host", "fb-form", sheet: false))
         {
-            h.Open(Tag.Div); h.Class("st-chosen"u8);
-            new Chips("filterbar.title", [.. chips]) { Wrap = true }.Write(ref h);
-            h.Close(Tag.Div);
-        }
-        new BottomSheet(Sheet, "filterbar.title", new Markup((ref Html w) => Choices(ref w, names, "st-host-m", "fb-stack", sheet: true))).Write(ref h);
+            Chosen = chips.Count > 0 ? new Chips("filterbar.title", [.. chips]) { Wrap = true } : null,
+        }.Write(ref h);
+        new BottomSheet(Sheet, "filterbar.title", new Markup((ref Html w) => { foreach (var c in Choices(names, "st-host-m", "fb-stack", sheet: true)) c.Write(ref w); })).Write(ref h);
     }
 
-    private void Choices(ref Html h, List<Choice> names, string id, string layout, bool sheet)
+    private IComponent[] Choices(List<Choice> names, string id, string layout, bool sheet)
     {
-        new Form("/statistics", new Markup((ref Html w) =>
+        var form = new Form("/statistics", new Markup((ref Html w) =>
         {
             if (p.Period != StatsParams.DefaultPeriod) Hidden(ref w, BackSpans.Param, BackSpans.Name(StatsParams.SpanOf(p.Period)));
             if (p.ShowOwn) Hidden(ref w, "own", "1");
             if (p.HideBlocked) Hidden(ref w, "hideblocked", "1");
             if (p.List != StatsParams.Lists[0]) Hidden(ref w, "list", p.List);
-            new FormSelect("host", "stats.host", FormState.Empty, [.. names], p.Host ?? "") { Dropdown = true, Search = true, Id = id, LabelInside = true }.Write(ref w);
+            new FormSelect("host", "stats.host", FormState.Empty, [.. names], p.Host ?? "") { Dropdown = true, Search = true, Id = id, LabelInside = true, HideLabel = true }.Write(ref w);
             w.Open(Tag.Div); w.Class("fb-actions"u8); new Button("stats.show", ButtonKind.Tonal) { Size = ButtonSize.FieldHigh }.Write(ref w); w.Close(Tag.Div);
-        })) { Get = true, Layout = layout }.Write(ref h);
-        h.Open(Tag.Div); h.Class("st-switches"u8);          // the two stay together when the row wraps
-        Switch(ref h, p.Href(showOwn: !p.ShowOwn), "stats.hide_own", !p.ShowOwn, sheet);
-        Switch(ref h, p.Href(hideBlocked: !p.HideBlocked), "stats.hide_blocked", p.HideBlocked, sheet);
-        h.Close(Tag.Div);
+        })) { Get = true, Layout = layout };
+        // the two switches apply at once; in the sheet they load the page, so the sheet is left
+        return [form, new SwitchGroup(
+            new SwitchLink(p.Href(showOwn: !p.ShowOwn), "stats.hide_own", !p.ShowOwn) { Leave = sheet },
+            new SwitchLink(p.Href(hideBlocked: !p.HideBlocked), "stats.hide_blocked", p.HideBlocked) { Leave = sheet })];
     }
 
     private static void Hidden(ref Html h, string name, string value) { h.Open(Tag.Input); h.Set(Attr.Type, "hidden"); h.Set(Attr.NameOf, name); h.Set(Attr.Value, value); }
-
-    /// <summary>The base's switch (its look) as a link that switches: applies at once, works without script. In the sheet it loads the page (<c>target="_self"</c>), so the sheet is left.</summary>
-    private static void Switch(ref Html h, string href, string labelKey, bool on, bool load)
-    {
-        h.Open(Tag.A); h.Class("switch"u8); h.Class("reverse"u8); h.Class("st-sw"u8); h.Set(Attr.Role, "switch"); h.Set(Attr.AriaChecked, on ? "true" : "false"); h.Set(Attr.Href, href); if (load) h.Set(Attr.Target, "_self");
-        h.Open(Tag.Span); h.Class("sw"u8); h.Close(Tag.Span);
-        h.Open(Tag.Span); h.Class("switch-text"u8); h.T(labelKey); h.Close(Tag.Span);
-        h.Close(Tag.A);
-    }
 }
 
 /// <summary>
@@ -108,12 +88,7 @@ internal sealed class StatsViewBody(StatsView v, ReaderLine? reader, StatsParams
         h.Close(Tag.Div);
     }
 
-    private static void Note(ref Html h, IComponent words)
-    {
-        h.Open(Tag.Div); h.Class("st-note"u8);
-        new Muted(words).Write(ref h);
-        h.Close(Tag.Div);
-    }
+    private static void Note(ref Html h, IComponent words) => new TightNote(words).Write(ref h);
 
     private void Notes(ref Html h)
     {
@@ -134,27 +109,24 @@ internal sealed class StatsViewBody(StatsView v, ReaderLine? reader, StatsParams
         var t = v.Totals; var before = v.Previous;
         var x = h.Texts;
         var errors = t.ErrorRate < 0.02 ? BadgeKind.Ok : t.ErrorRate < 0.05 ? BadgeKind.Gone : BadgeKind.Danger;
-        h.Open(Tag.Div); h.Class("st-tags"u8);
-        Fact(ref h, Ic.Activity, BadgeKind.Neutral, Number(x, t.Requests), "stats.requests", Against(x, StatChange.Of(t.Requests, before?.Requests)));
-        Fact(ref h, "file", BadgeKind.Neutral, Number(x, t.PageViews), "stats.page_views", Against(x, StatChange.Of(t.PageViews, before?.PageViews)));
-        Fact(ref h, "download", BadgeKind.Neutral, Bytes(x, t.Bytes), "stats.traffic", Against(x, StatChange.Of(t.Bytes, before?.Bytes)));
-        Fact(ref h, null, errors, Share(x, t.ErrorRate), "stats.errors_short", Against(x, StatChange.OfShare(t.ErrorRate, before?.ErrorRate, badWhenUp: true)));
-        if (t.P95Ms is { } ms)
-        {
-            h.Open(Tag.Span); h.Class("st-p95"u8);
-            Badge.OfText(Words(x, "stats.p95", "ms", Number(x, ms))).Write(ref h);
-            h.Close(Tag.Span);
-        }
-        h.Close(Tag.Div);
+        List<IComponent> tags =
+        [
+            Fact(Ic.Activity, BadgeKind.Neutral, Number(x, t.Requests), "stats.requests", Against(x, StatChange.Of(t.Requests, before?.Requests))),
+            Fact("file", BadgeKind.Neutral, Number(x, t.PageViews), "stats.page_views", Against(x, StatChange.Of(t.PageViews, before?.PageViews))),
+            Fact("download", BadgeKind.Neutral, Bytes(x, t.Bytes), "stats.traffic", Against(x, StatChange.Of(t.Bytes, before?.Bytes))),
+            Fact(null, errors, Share(x, t.ErrorRate), "stats.errors_short", Against(x, StatChange.OfShare(t.ErrorRate, before?.ErrorRate, badWhenUp: true))),
+        ];
+        if (t.P95Ms is { } ms) tags.Add(TagRow.Extra(Badge.OfText(Words(x, "stats.p95", "ms", Number(x, ms)))));
+        new TagRow([.. tags]).Write(ref h);
     }
 
-    private static void Fact(ref Html h, string? icon, BadgeKind kind, string number, string word, string? change) => Badge.Of(new Markup((ref Html w) =>
+    private static Badge Fact(string? icon, BadgeKind kind, string number, string word, string? change) => Badge.Of(new Markup((ref Html w) =>
     {
         if (icon is not null) Icon.Write(ref w, icon);
         w.Open(Tag.Strong); w.Text(number); w.Close(Tag.Strong);
         w.Open(Tag.Span); w.T(word); w.Close(Tag.Span);
         if (change is not null) { w.Open(Tag.Span); w.Text(change); w.Close(Tag.Span); }
-    }), kind).Write(ref h);
+    }), kind);
 
     /// <summary>The change against the period before, short ("+8 %", "−4.3 pts"); null when there is nothing to compare with.</summary>
     private static string? Against(TextSet texts, StatChange c)
@@ -184,7 +156,7 @@ internal sealed class StatsViewBody(StatsView v, ReaderLine? reader, StatsParams
         }
         var points = new ChartPoint[places.Count];
         for (var i = 0; i < points.Length; i++) points[i] = new ChartPoint(StatsSpan.Label(v.Period, places[i].At, texts), places[i].Values, StatsSpan.Title(v.Period, places[i].At, texts));
-        new Chart("st-chart", series, points) { TitleKey = weeks ? "stats.per_week" : v.Granularity == "day" ? "stats.per_day" : "stats.per_hour", Height = 160, Actions = new Markup((ref Html w) => Tags(ref w)) }.Write(ref h);
+        new Chart("st-chart", series, points) { Tall = true, TitleKey = weeks ? "stats.per_week" : v.Granularity == "day" ? "stats.per_day" : "stats.per_hour", Height = 160, Actions = new Markup((ref Html w) => Tags(ref w)) }.Write(ref h);
     }
 
     /// <summary>One line of a list: its name (a host, a path with its host, an address, a block list or a country), the number that ranks it, its data and, for a host, its errors.</summary>
@@ -194,22 +166,14 @@ internal sealed class StatsViewBody(StatsView v, ReaderLine? reader, StatsParams
     {
         var canRefused = refused is not null;
         var side = p.List == "refused" && !canRefused ? "paths" : p.List;
-        var third = side != "clients" && !Nothing;          // the visitors beside the two, on a very wide window only (app.css)
-        h.Open(Tag.Div); h.Set(Attr.Id, "lists"); h.Class("st-lists"u8); if (third) h.Class("st-three"u8);
-        Column(ref h, [new NavLink(p.Href(), "stats.hosts", true)], "hosts");
-        var tabs = StatsParams.Lists.Where(l => l != "refused" || canRefused).Select(l => new NavLink(p.Href(list: l) + "#lists", "stats.side." + l, l == side)).ToArray();     // a plain link that comes back to these lists
-        Column(ref h, tabs, side);
-        if (third)
-        {
-            h.Open(Tag.Div); h.Class("st-third"u8);
-            Column(ref h, [new NavLink(p.Href(), "stats.side.clients", true)], "clients");
-            h.Close(Tag.Div);
-        }
-        h.Close(Tag.Div);
+        var third = side != "clients" && !Nothing;          // the visitors beside the two, on a very wide window only (ReportPanels)
+        var tabs = StatsParams.Lists.Where(l => l != "refused" || canRefused).Select(l => new NavLink(p.Href(list: l) + "#lists", "stats.side." + l, l == side) { Spare = l == "clients" }).ToArray();     // a plain link that comes back to these lists
+        new ReportPanels(Column([new NavLink(p.Href(), "stats.hosts", true)], "hosts"), Column(tabs, side),
+            third ? Column([new NavLink(p.Href(), "stats.side.clients", true)], "clients") : null) { Id = "lists" }.Write(ref h);
     }
 
-    private void Column(ref Html h, NavLink[] tabs, string kind) =>
-        new TabPanel(new Tabs("stats.lists", tabs), new Markup((ref Html w) => ListOf(ref w, kind))) { Tray = false }.Write(ref h);
+    private TabPanel Column(NavLink[] tabs, string kind) =>
+        new(new Tabs("stats.lists", tabs), new Markup((ref Html w) => ListOf(ref w, kind))) { Tray = false };
 
     private void ListOf(ref Html h, string kind)
     {
@@ -252,7 +216,9 @@ internal sealed class StatsViewBody(StatsView v, ReaderLine? reader, StatsParams
     private static void Title(ref Html h, string kind, Line l)
     {
         if (kind == "clients") { ProtectionWords.Address(ref h, l.Name, l.Country); return; }
-        h.Open(Tag.Span); h.Class("st-name"u8); h.Set(Attr.Title, l.Host.Length > 0 && kind != "hosts" ? l.Name + " " + l.Host : l.Name);
+        var title = l.Host.Length > 0 && kind != "hosts" ? l.Name + " " + l.Host : l.Name;
+        new CutText(new Markup((ref Html h) =>
+        {
         if (kind == "refused")
         {
             var key = "country." + l.Name.ToLowerInvariant();
@@ -266,7 +232,7 @@ internal sealed class StatsViewBody(StatsView v, ReaderLine? reader, StatsParams
             new AddressText(l.Name).Write(ref h);
             if (kind != "hosts" && l.Host.Length > 0) { h.Text(" "); new Muted(new AddressText(l.Host)) { Inline = true }.Write(ref h); }
         }
-        h.Close(Tag.Span);
+        })) { Title = title }.Write(ref h);
     }
 
     private static void WriteReaderLine(ref Html h, ReaderLine r) =>

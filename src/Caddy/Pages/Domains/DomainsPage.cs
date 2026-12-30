@@ -26,13 +26,14 @@ public sealed class DomainsPage(ReadDomainList read, CountPending pending) : Pag
         var result = await c.Run(read, new PageIn(RowsPerPage, c.Query("after")));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _list = result.Value.Domains;
-        _open = [.. _list.Items.Select((r, i) => FoldItem.IsOpen(c, DomainCards.Set, i, r.Domain.Id))];
+        _open = [.. _list.Items.Select((r, i) => Folds.IsOpen(c, DomainCards.Set, i, r.Domain.Id))];
         _waiting = await PendingKey.Count(c, pending);
     }
 
     public override void Define(PageBody page)
     {
         page.Title("nav.domains").Layout("stack");
+        page.CompactHead();
         page.HeadTabs(new Capsule("dm.tabs", new NavLink("/domains", "nav.domains", true), new NavLink("/certificates", "cert.title")));
         List<IComponent> keys = [];
         if (_canWrite) keys.Add(new LinkButton("/domains/new", "domains.new", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true });

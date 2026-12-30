@@ -78,6 +78,7 @@ public sealed class CertificatesPage(ReadAllCertificates read, CheckCertificates
     public override void Define(PageBody page)
     {
         page.Title("nav.domains");
+        page.CompactHead();
         page.HeadTabs(new Capsule("dm.tabs", new NavLink("/domains", "nav.domains"), new NavLink("/certificates", "cert.title", true)));     // the same head as Domains, so nothing jumps between the two
         // the actions of the page in its bar: "Check now" is sent by the form at the end
         List<IComponent> keys = [];

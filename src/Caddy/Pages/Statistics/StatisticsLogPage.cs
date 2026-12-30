@@ -28,16 +28,17 @@ public sealed class StatisticsLogPage(ReadProxyLog read) : Page
     public override void Define(PageBody page)
     {
         page.Title("nav.stats").Layout("stack");
+        page.CompactHead();
         page.HeadTabs(StatisticsTabs.Bar(log: true));
-        // one row over the log: the kind, then what the log itself brings (search, times, pause, download); the log fills the window below it (app.css, .lg)
-        page.Add(new El(Tag.Div,
+        // one row over the log: the kind, then what the log itself brings (search, times, pause, download); the log fills the window below it (FillLog)
+        page.Add(new FillLog(
             new Capsule("st.log.chips",
                 new NavLink(Href("all"), "st.log.all", _cat == "all"),
                 new NavLink(Href("errors"), "st.log.errors", _cat == "errors"),
                 new NavLink(Href("certs"), "st.log.certs", _cat == "certs"),
                 new NavLink(Href("config"), "st.log.config", _cat == "config"),
                 new NavLink(Href("requests"), "st.log.requests", _cat == "requests")),
-            new ProxyLogBox(_cat, _rows)).Class("lg"));
+            new ProxyLogBox(_cat, _rows)));
     }
 }
 

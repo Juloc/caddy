@@ -37,15 +37,16 @@ internal static class ProtectionFrame
     public static void Add(PageBody page, string tab, ProtectionTop top)
     {
         page.Title("nav.protection");
+        page.CompactHead();
         page.HeadTabs(new Capsule("stats.period", [.. Spans.Select(x => new NavLink(Keep(Path(tab), x), x == "today" ? "span.today" : "stats.span." + x, x == top.Span))]));
-        if (top.Head is { } head && top.Chart is { } data) page.Add(ProtectionChart.Of(data, new HeadTags(head)));
+        if (top.Head is { } head && top.Chart is { } data) page.Add(ProtectionChart.Of(data, new HeadTags(head) { InCard = true }));
         // whether the guard runs never depends on the chart: without it the state stands alone
-        else page.Add(top.Head is { } alone ? new HeadTags(alone) : new El(Tag.Div, new Deferred("/protection/guard", 40)).Class("st-tags"));
+        else page.Add(top.Head is { } alone ? new HeadTags(alone) : new TagRow(new Deferred("/protection/guard", 40)));
         NavLink To(string name, string key) => new(Keep(Path(name), top.Span), key, tab == name);
         NavLink[] tabs = top.Countries
             ? [To(Blocks, "pr.tab.blocks"), To(Events, "pr.tab.events"), To(Rules, "pr.tab.rules"), To(Countries, "sh.country.title"), To(Exceptions, "pr.tab.exceptions")]
             : [To(Blocks, "pr.tab.blocks"), To(Events, "pr.tab.events"), To(Rules, "pr.tab.rules"), To(Exceptions, "pr.tab.exceptions")];
-        page.Add(new El(Tag.Div, new Tabs("nav.protection", tabs)).Class("pr-tabs"));
+        page.Add(new El(Tag.Div, new Tabs("nav.protection", tabs) { Fit = true }));
     }
 }
 
@@ -73,7 +74,7 @@ internal static class ProtectionChart
         }
         return new Chart("pr-refused", [ChartSeries.Keyed("pr.legend.rate", tone: "warn"), ChartSeries.Keyed("pr.legend.blocked", tone: "danger"), ChartSeries.Keyed("pr.legend.lists", tone: "neutral"), ChartSeries.Keyed("pr.legend.countries", 0)], points)
         {
-            TitleKey = today ? "pr.chart" : "pr.chart.days", Height = 160, Actions = actions,
+            Tall = true, TitleKey = today ? "pr.chart" : "pr.chart.days", Height = 160, Actions = actions,
         };
     }
 }
@@ -81,27 +82,28 @@ internal static class ProtectionChart
 /// <summary>The numbers of the head as small tags with a sign, in the head of the chart's card, and whether the guard runs (a tag; only what is wrong is said in words).</summary>
 internal sealed class HeadTags(ProtectionHead head) : IComponent
 {
+    /// <summary>In the head of the chart's card: the tags keep wrapping on a phone.</summary>
+    public bool InCard { get; init; }
+
     public void Write(ref Html h)
     {
-        h.Open(Tag.Div); h.Class("st-tags"u8);
-        Fact(ref h, "lock", head.ActiveBlocks, "pr.n.active", null);
-        Fact(ref h, "x-circle", head.Blocked, "pr.n.blocked", null);
-        Fact(ref h, "bolt", head.Limited, "pr.n.limited", null);
-        Fact(ref h, "alert", head.Suggestions, "pr.n.suggest", "/protection#suggestions");
-        new Deferred(head.FileError is not null ? "/protection/guard?file=1" : "/protection/guard", 40).Write(ref h);
-        h.Close(Tag.Div);
+        new TagRow(
+            Fact("lock", head.ActiveBlocks, "pr.n.active", null),
+            Fact("x-circle", head.Blocked, "pr.n.blocked", null),
+            Fact("bolt", head.Limited, "pr.n.limited", null),
+            Fact("alert", head.Suggestions, "pr.n.suggest", "/protection#suggestions"),
+            new Deferred(head.FileError is not null ? "/protection/guard?file=1" : "/protection/guard", 40)) { Wraps = InCard }.Write(ref h);
     }
 
-    private static void Fact(ref Html h, string icon, int number, string word, string? href)
+    private static IComponent Fact(string icon, int number, string word, string? href)
     {
-        if (href is not null) { h.Open(Tag.A); h.Class("pr-tag-link"u8); h.Set(Attr.Href, href); }
-        Badge.Of(new Markup((ref Html w) =>
+        var tag = Badge.Of(new Markup((ref Html w) =>
         {
             Icon.Write(ref w, icon);
             w.Open(Tag.Strong); w.Number(number); w.Close(Tag.Strong);
             w.Open(Tag.Span); w.T(word); w.Close(Tag.Span);
-        })).Write(ref h);
-        if (href is not null) h.Close(Tag.A);
+        }));
+        return href is null ? tag : new InlineBox(tag) { Href = href };
     }
 }
 
@@ -120,22 +122,19 @@ internal static class ProtectionWords
 
     public static void Country(ref Html h, string code)
     {
-        h.Open(Tag.Span); h.Class("pr-flag"u8);
         var key = "country." + code.ToLowerInvariant();
-        if (h.Texts.Has(key)) h.AttrT(Attr.Title, key);
-        new Flag(code) { Width = 20, Label = CountryName(h.Texts, code) }.Write(ref h);
-        h.Close(Tag.Span);
+        new MarkSlot(new Flag(code) { Width = 20, Label = CountryName(h.Texts, code) }) { TitleKey = h.Texts.Has(key) ? key : null }.Write(ref h);
     }
 
     /// <summary>The first cell of a row of the lists: the flag of the country (an empty place without one, so the addresses stand under one another) and the address.</summary>
     public static void Flagged(ref Html h, string? address, string? country)
     {
-        h.Open(Tag.Span); h.Class("pr-addr"u8); h.Set(Attr.Title, address ?? "");
-        h.Open(Tag.Span); h.Class("pr-flag"u8);
-        if (country is { Length: 2 }) new Flag(country) { Width = 20, Label = CountryName(h.Texts, country) }.Write(ref h);
-        h.Close(Tag.Span);
-        h.Open(Tag.Span); h.Class("pr-cut"u8); new MonoText(address ?? "").Write(ref h); h.Close(Tag.Span);
-        h.Close(Tag.Span);
+        var flag = country is { Length: 2 } ? new Flag(country) { Width = 20, Label = CountryName(h.Texts, country) } : null;
+        new MarkedText(new Markup((ref Html w) =>
+        {
+            new MarkSlot(flag).Write(ref w);
+            new CutText(new MonoText(address ?? "")).Write(ref w);
+        })) { Title = address ?? "" }.Write(ref h);
     }
 
     public static string? CountryName(TextSet texts, string code) =>
@@ -145,9 +144,7 @@ internal static class ProtectionWords
     public static void Land(ref Html h, string? country)
     {
         if (country is not { Length: 2 }) return;
-        h.Open(Tag.Span); h.Class("pr-cut"u8);
-        if (CountryName(h.Texts, country) is { } name) h.Text(System.Net.WebUtility.HtmlDecode(name)); else h.Text(country);
-        h.Close(Tag.Span);
+        new CutText(new Text(CountryName(h.Texts, country) is { } name ? System.Net.WebUtility.HtmlDecode(name) : country)).Write(ref h);
     }
 
     /// <summary>"12 min", "3 h", "2 days".</summary>
@@ -190,8 +187,7 @@ internal sealed class SettingRow(string titleKey, IComponent value, string textK
     public void Write(ref Html h) => new Card(null, new RowList([new Base.Ui.ListRow(null, new T(titleKey),
         new Markup((ref Html w) =>
         {
-            w.Open(Tag.Span); w.Class("pr-value"u8); value.Write(ref w); w.Close(Tag.Span);
-            w.Open(Tag.Span); w.Class("muted"u8); w.T(textKey); w.Close(Tag.Span);
+            new ValueNote(value, textKey).Write(ref w);
         }),
         editHref is null ? [] : [new LinkButton(editHref, editKey, ButtonKind.Neutral) { IconName = Ic.Edit, Mini = true }])]))
     { Flush = true }.Write(ref h);

@@ -23,16 +23,18 @@ internal sealed class SuggestionsSection(SuggestionsData data, bool canWrite)
 {
     private static void Rules(ref Html h, SuggestionView s)
     {
-        h.Open(Tag.Span); h.Class("pr-cut"u8);
-        for (var i = 0; i < s.Hits.Count; i++) { if (i > 0) h.Text(", "); h.T("pr.name." + s.Hits[i].Rule); }
-        h.Close(Tag.Span);
+        new CutText(new Markup((ref Html w) =>
+        {
+            for (var i = 0; i < s.Hits.Count; i++) { if (i > 0) w.Text(", "); w.T("pr.name." + s.Hits[i].Rule); }
+        })).Write(ref h);
     }
 
     private static void What(ref Html h, SuggestionView s)
     {
-        h.Open(Tag.Span); h.Class("pr-cut"u8);
-        for (var i = 0; i < s.Hits.Count; i++) { if (i > 0) h.Text(" · "); ProtectionWords.Hit(ref h, s.Hits[i].Rule, s.Hits[i].A, s.Hits[i].B); }
-        h.Close(Tag.Span);
+        new CutText(new Markup((ref Html w) =>
+        {
+            for (var i = 0; i < s.Hits.Count; i++) { if (i > 0) w.Text(" · "); ProtectionWords.Hit(ref w, s.Hits[i].Rule, s.Hits[i].A, s.Hits[i].B); }
+        })).Write(ref h);
     }
 
     /// <summary>The block form, filled: the address, the sentence of the hits (in the reader's language: it is a manual block, the text is the person's own), and the length of the first rule.</summary>
@@ -51,7 +53,7 @@ internal sealed class SuggestionsSection(SuggestionsData data, bool canWrite)
     public IComponent Section() => new PageSection("suggestions", "pr.tab.suggest", null,
         new Muted("pr.sug.note"),
         new Table<SuggestionView>(data.Items, [
-            new("prot.address", static (ref Html h, SuggestionView s) => ProtectionWords.Flagged(ref h, s.Address, s.Country)),
+            new("prot.address", static (ref Html h, SuggestionView s) => ProtectionWords.Flagged(ref h, s.Address, s.Country)) { Width = ColumnWidth.Address },
             new("pr.col.rule", static (ref Html h, SuggestionView s) => Rules(ref h, s)) { Width = ColumnWidth.Medium, From = ColumnFrom.M, PhoneHide = true },
             new("pr.col.what", static (ref Html h, SuggestionView s) => What(ref h, s)),
         ], "pr.sug.none")
@@ -59,6 +61,9 @@ internal sealed class SuggestionsSection(SuggestionsData data, bool canWrite)
             LabelKey = "pr.tab.suggest",
             Explorer = true,
             Key = "pr-suggest",
+            OneLineRows = true,
+            SideBySide = true,
+            ActionsWidth = ActionsWidth.Keys,
             Actions = Buttons,
             ShowActionsOnPhone = true,
         });

@@ -39,29 +39,34 @@ public sealed class ProtectionPage(ReadBlocksPage read, ReadSuggestions suggest,
 
     private static void Why(ref Html h, BlockView b)
     {
-        h.Open(Tag.Span); h.Class("pr-cut"u8);
-        ProtectionWords.Why(ref h, b.Source, b.Rule, b.RuleNumbers, b.Reason);
-        h.Close(Tag.Span);
+        new CutText(new Markup((ref Html w) => ProtectionWords.Why(ref w, b.Source, b.Rule, b.RuleNumbers, b.Reason))).Write(ref h);
     }
 
     private static void From(ref Html h, BlockView b)
     {
-        h.Open(Tag.Span); h.Class("pr-from"u8);
-        if (b.Source == "auto") { Icon.Write(ref h, "shield"); h.Open(Tag.Span); h.Class("pr-cut"u8); if (b.Rule is not null && h.Texts.Has("pr.name." + b.Rule)) h.T("pr.name." + b.Rule); else h.T("pr.from.rule"); h.Close(Tag.Span); }
-        else if (b.Source == "manual") { Icon.Write(ref h, "user"); h.T("pr.from.manual"); }
-        else { Icon.Write(ref h, "download"); h.T("prot.source.import"); }
-        h.Close(Tag.Span);
+        new MarkedText(new Markup((ref Html w) =>
+        {
+            if (b.Source == "auto")
+            {
+                Icon.Write(ref w, "shield");
+                new CutText(new T(b.Rule is not null && w.Texts.Has("pr.name." + b.Rule) ? "pr.name." + b.Rule : "pr.from.rule")).Write(ref w);
+            }
+            else if (b.Source == "manual") { Icon.Write(ref w, "user"); w.T("pr.from.manual"); }
+            else { Icon.Write(ref w, "download"); w.T("prot.source.import"); }
+        })).Write(ref h);
     }
 
     private void Ends(ref Html h, BlockView b)
     {
-        h.Open(Tag.Span); h.Class("pr-ends"u8);
-        if (ProtectionWords.Forever(b.ExpiresAt)) { h.Open(Tag.Span); h.T("pr.no_end"); h.Close(Tag.Span); h.Close(Tag.Span); return; }
-        var left = b.ExpiresAt - _now;
-        h.Open(Tag.Span); if (left > TimeSpan.Zero) ProtectionWords.Span(ref h, left); else h.T("pr.ending"); h.Close(Tag.Span);
-        var total = (int)Math.Max(1, (b.ExpiresAt - b.CreatedAt).TotalMinutes);
-        new Meter((int)Math.Max(0, left.TotalMinutes), total) { Bare = true, MinPercent = 3, LabelKey = "pr.col.ends" }.Write(ref h);
-        h.Close(Tag.Span);
+        var now = _now;
+        new TwoLines(new Markup((ref Html h) =>
+        {
+                    if (ProtectionWords.Forever(b.ExpiresAt)) { h.Open(Tag.Span); h.T("pr.no_end"); h.Close(Tag.Span); return; }
+            var left = b.ExpiresAt - now;
+            h.Open(Tag.Span); if (left > TimeSpan.Zero) ProtectionWords.Span(ref h, left); else h.T("pr.ending"); h.Close(Tag.Span);
+            var total = (int)Math.Max(1, (b.ExpiresAt - b.CreatedAt).TotalMinutes);
+            new Meter((int)Math.Max(0, left.TotalMinutes), total) { Bare = true, MinPercent = 3, LabelKey = "pr.col.ends" }.Write(ref h);
+        })).Write(ref h);
     }
 
     private void Net(ref Html h, BlockView b)
@@ -107,6 +112,8 @@ public sealed class ProtectionPage(ReadBlocksPage read, ReadSuggestions suggest,
             LabelKey = "pr.tab.blocks",
             Explorer = true,
             Key = "pr-blocks",
+            OneLineRows = true,
+            SideBySide = true,
             Head = head,
             Foot = _data.Next is { } next ? new Pager(Address(next)) : null,
             Actions = _canWrite ? Buttons : null,
@@ -118,21 +125,21 @@ public sealed class ProtectionPage(ReadBlocksPage read, ReadSuggestions suggest,
 
     private Column<BlockView>[] Columns() =>
     [
-        new("prot.address", static (ref Html h, BlockView b) => ProtectionWords.Flagged(ref h, b.Address, b.Country)),
+        new("prot.address", static (ref Html h, BlockView b) => ProtectionWords.Flagged(ref h, b.Address, b.Country)) { Width = ColumnWidth.Address },
         new("prot.reason", static (ref Html h, BlockView b) => Why(ref h, b)),
-        new("pr.col.from", static (ref Html h, BlockView b) => From(ref h, b)) { Width = ColumnWidth.Medium, From = ColumnFrom.M, PhoneHide = true },
-        new("pr.col.since", static (ref Html h, BlockView b) => { var at = b.CreatedAt; new Muted(new Markup((ref Html w) => w.Ago(at))).Write(ref h); }) { Width = ColumnWidth.Narrow, From = ColumnFrom.Xl, PhoneHide = true },
-        new("pr.col.country", static (ref Html h, BlockView b) => ProtectionWords.Land(ref h, b.Country)) { Width = ColumnWidth.Narrow, From = ColumnFrom.Xl, PhoneHide = true },
-        new("pr.col.net", Net) { Width = ColumnWidth.Narrow, From = ColumnFrom.Xl, PhoneHide = true },
-        new("pr.col.refused", Refused) { Width = ColumnWidth.Narrow, From = ColumnFrom.Xl, End = true, PhoneHide = true },
-        new("pr.col.ends", Ends) { Width = ColumnWidth.Narrow },
+        new("pr.col.from", static (ref Html h, BlockView b) => From(ref h, b)) { Width = ColumnWidth.Mid, From = ColumnFrom.M, PhoneHide = true },
+        new("pr.col.since", static (ref Html h, BlockView b) => { var at = b.CreatedAt; new Muted(new Markup((ref Html w) => w.Ago(at))).Write(ref h); }) { Width = ColumnWidth.Tight, From = ColumnFrom.Xl, PhoneHide = true },
+        new("pr.col.country", static (ref Html h, BlockView b) => ProtectionWords.Land(ref h, b.Country)) { Width = ColumnWidth.Tight, From = ColumnFrom.Xl, PhoneHide = true },
+        new("pr.col.net", Net) { Width = ColumnWidth.Tight, From = ColumnFrom.Xl, PhoneHide = true },
+        new("pr.col.refused", Refused) { Width = ColumnWidth.Tight, From = ColumnFrom.Xl, End = true, PhoneHide = true },
+        new("pr.col.ends", Ends) { Width = ColumnWidth.Tight, PhoneKeep = true },
     ];
 }
 
 /// <summary>What stands where a list has nothing: one short sentence with its sign, in the tray of a table.</summary>
 internal sealed class EmptyRow(string icon, string key) : IComponent
 {
-    public void Write(ref Html h) => new El(Tag.Div, new QuietLine(icon, new T(key))).Class("pr-empty").Write(ref h);
+    public void Write(ref Html h) => new QuietLine(icon, new T(key)) { Plate = true }.Write(ref h);
 }
 
 /// <summary>The addresses the limiter refuses on its own now (its escalation lives in the proxy's memory and ends by itself or with a reload of the proxy), and the way to the reload.</summary>

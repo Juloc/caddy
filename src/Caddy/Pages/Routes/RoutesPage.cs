@@ -206,29 +206,19 @@ public sealed class RoutesPage(ReadRouteTable read, ReadHostRequests requests, C
         var address = AddressOf(n);
         var title = r.PathPrefix == "/" ? n.Host : n.Host + r.PathPrefix;
         if (n.MadeBy is { } app) title += " · " + h.Plain("rt.note.app").Replace("{app}", app, StringComparison.Ordinal);
-        h.Open(Tag.Span); h.Class("rt-host"u8); if (n.Depth > 0) h.Class(n.Depth == 1 ? "rt-d1"u8 : "rt-d2"u8); h.Set(Attr.Title, title);
-        h.Open(address is null ? Tag.Span : Tag.A); h.Class("rt-name"u8);
-        if (address is not null) { h.Set(Attr.Href, address); h.NewTab(); }
-        if (n.Kind == "path" && n.Under is not null) { h.Open(Tag.Strong); new MonoText(r.PathPrefix).Write(ref h); h.Close(Tag.Strong); }
-        else
+        var path = n.Kind == "path" && n.Under is not null;
+        var rest = path ? null : new Markup((ref Html w) =>
         {
-            h.Open(Tag.Strong); h.Text(n.Own); h.Close(Tag.Strong);
-            if (n.Host.Length > n.Own.Length) new Muted(new Text(n.Host[n.Own.Length..])) { Inline = true }.Write(ref h);
-            if (r.PathPrefix != "/") { h.Text(" "); new MonoText(r.PathPrefix).Write(ref h); }
-        }
-        h.Close(address is null ? Tag.Span : Tag.A);
+            if (n.Host.Length > n.Own.Length) new Muted(new Text(n.Host[n.Own.Length..])) { Inline = true }.Write(ref w);
+            if (r.PathPrefix != "/") { w.Text(" "); new MonoText(r.PathPrefix).Write(ref w); }
+        });
+        (string, string, int, bool)? below = null;
         if (n.Kids is { Count: > 0 })
         {
             var closed = n.Closed ? _closed.Where(id => id != r.Id) : _closed.Append(r.Id);
-            h.Open(Tag.Span); h.Class("rt-below"u8);
-            // an element of its own and no button of the kit: the links of this cell are blocks, which would stand the sign over the number
-            var size = (Size(n) - 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
-            h.Open(Tag.A); h.Class("rt-fold"u8); h.Set(Attr.Href, Address(_after, _sort, closed)); h.AttrT(Attr.AriaLabel, "rt.below.name", ("n", size));
-            h.Open(Tag.Span); Icon.WriteSmall(ref h, n.Closed ? Ic.Right : Ic.Down); h.Text(size); h.Close(Tag.Span);
-            h.Close(Tag.A);
-            h.Close(Tag.Span);
+            below = (Address(_after, _sort, closed), "rt.below.name", Size(n) - 1, n.Closed);
         }
-        h.Close(Tag.Span);
+        new TreeName(path ? new MonoText(r.PathPrefix) : new Text(n.Own), rest) { Depth = Math.Min(n.Depth, 2), Title = title, Href = address, Below = below }.Write(ref h);
     }
 
     /// <summary>Who reaches a route, as a tag: behind the sign-in and home only are calm, open to everybody stands out in amber with an open lock. A sign-in the proxy does not run yet is never called one (the address is served open until the apply).</summary>
@@ -276,7 +266,7 @@ public sealed class RoutesPage(ReadRouteTable read, ReadHostRequests requests, C
             RouteKinds.Answer => h.Plain("route.answer.short").Replace("{status}", (r.AnswerStatus ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal),
             _ => h.Plain("route.custom.short"),
         };
-        h.Open(Tag.Span); h.Class("rt-cut"u8); h.Set(Attr.Title, whole); Target(ref h, n); h.Close(Tag.Span);
+        new CutText(new Markup((ref Html w) => Target(ref w, n))) { Title = whole }.Write(ref h);
     }
 
     /// <summary>The number of the last 24 hours and its course by the hour (nothing to draw without a request).</summary>
@@ -285,15 +275,8 @@ public sealed class RoutesPage(ReadRouteTable read, ReadHostRequests requests, C
         if (n.Kind != "host" || n.Host.Contains('*')) return;
         var count = n.Requests ?? default;
         var number = StatsViewBody.Number(h.Texts, count.Requests);
-        h.Open(Tag.Div); h.Class("line"u8);
-        h.Open(Tag.Span); h.Class("rt-num"u8); h.Text(number); h.Close(Tag.Span);
-        if (count.Requests > 0 && count.Hours is { } hours)
-        {
-            h.Open(Tag.Span); h.Class("grow"u8);
-            new Spark([.. hours.Select(static x => (double)x)]) { Form = PartForm.A }.Write(ref h);
-            h.Close(Tag.Span);
-        }
-        h.Close(Tag.Div);
+        var curve = count.Requests > 0 && count.Hours is { } hours ? new Spark([.. hours.Select(static x => (double)x)]) { Form = PartForm.A } : null;
+        new NumberCurve(number, curve).Write(ref h);
     }
 
     /// <summary>The two keys of a row: open the address, open the window of the route. A row without one of them keeps its place (UI-19).</summary>
@@ -373,7 +356,7 @@ public sealed class RoutesPage(ReadRouteTable read, ReadHostRequests requests, C
 
     /// <summary>The head of the list and of the history: the same title and the same tabs at the same place.</summary>
     internal static void Head(PageBody page, bool history) =>
-        page.Title("nav.routes").HeadTabs(new Capsule("rt.tabs", new NavLink("/routes", "nav.routes", !history), new NavLink("/routes/history", "rt.history", history)));
+        page.CompactHead().Title("nav.routes").HeadTabs(new Capsule("rt.tabs", new NavLink("/routes", "nav.routes", !history), new NavLink("/routes/history", "rt.history", history)));
 
     public override void Define(PageBody page)
     {
@@ -413,6 +396,8 @@ public sealed class RoutesPage(ReadRouteTable read, ReadHostRequests requests, C
             LabelKey = "nav.routes",
             Explorer = true,
             Key = "routes-6",
+            QuietBar = true,
+            OneLineRows = true,
             Head = head,
             Sort = new TableSort(_sort.Key, _sort.Descending, Address(null, ("host", false))),
             Foot = new El(Tag.Div, new Say("table.shown", [.. shown]), new Pager(_next is { } next ? Address(next, _sort) : null)).Class("table-foot-row"),

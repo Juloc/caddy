@@ -41,6 +41,7 @@ public sealed class StatisticsPage(ReadStatsHosts hosts, ReadStats read, ReadRea
     public override void Define(PageBody page)
     {
         page.Title("nav.stats").Layout("stack l");
+        page.CompactHead();
         page.HeadTabs(StatisticsTabs.Bar(log: false));
         page.Add(new ActionBar(null, null, new LinkButton("/statistics/log?cat=requests", "stats.open_live", ButtonKind.Primary) { IconName = Ic.Activity }));     // the live requests are on "Protokoll" only (user test C6)
         page.Add(new StatsFilters(_p, _hosts));

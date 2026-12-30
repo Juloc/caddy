@@ -12,7 +12,7 @@ if (bar) {
     let shown = 0;
     for (const r of rows) {
       const hide = !!((word && !r.name.dataset.name.includes(word)) || (c.value && r.name.dataset.cont !== c.value) || (only.checked && !r.box.checked));
-      r.tr.classList.toggle('pr-hide', hide);
+      r.tr.hidden = hide;
       if (!hide) shown++;
     }
     none.hidden = shown > 0;
