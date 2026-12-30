@@ -38,3 +38,6 @@ jobs:
         run: |
           image=$(sed -n 's/^FROM \(golang:[^ ]*\) AS build$/\1/p' caddy/Dockerfile)
           docker run --rm -e CGO_ENABLED=0 -v "$PWD/caddy:/src:ro" -w /src "$image" go test ./...
+      # the image as released takes the document the builder makes: its logs hold no key, the gate passes nobody without a user
+      - name: The proxy takes the generated document
+        run: dev/document-check.sh

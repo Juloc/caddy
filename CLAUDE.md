@@ -25,4 +25,5 @@ Gives every service on the owner's home server a web address with a certificate,
 
 - Test what you changed: `devq nice -n 10 dotnet test --project tests/Caddy.Tests/Caddy.Tests.csproj -- --filter-class "*<Name>*"` with `BASE_TEST_DB` set. All tests, of the app and of the Go modules, run on GitHub on every push; a release publishes its images only after they are green.
 - The test stack: `dev/demo.sh` and the `dev/smoke*.sh` scripts (Docker).
+- `dev/document-check.sh` loads the builder's document into the real proxy image (on GitHub with every push). After a change of the builder, write `caddy/testdata/document.json` again: the test `ProxyDocumentSampleTests` with `CADDY_WRITE_SAMPLE=1`.
 - Keep `scripts/walkthrough-seed.sql` and `scripts/walkthrough-pages.txt` in step, so every list is walked with rows in it.
