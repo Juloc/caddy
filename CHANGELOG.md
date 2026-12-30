@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased (1.0.0)
 
+- The pages look as before and are written with the shared parts; a page no longer fails now and then right after somebody clicked on
 - A turned phone keeps the phone view, ways out of the app stay inside the desk, an open page notices a new version
 - The pages look as before, now written with parts of the base: the app has no styles of its own left but its two colours
 - Language, light or dark, colour, density and time zone come from JulOS; notifications speak your language
