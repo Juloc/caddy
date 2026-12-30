@@ -36,7 +36,7 @@ public sealed class OwnerAddresses(NpgsqlDataSource db, TimeProvider clock, Sign
         if (_checked.TryGetValue(key, out var last) && now - last < TimeSpan.FromMinutes(10)) return;
         if (_checked.Count > 1000) _checked.Clear();
         _checked[key] = now;
-        var admin = await db.QueryAsync("select true from users where id = $1 and $2 = any(roles)", r => r.GetBoolean(0), CancellationToken.None, request.UserId, Roles.Admin);
+        var admin = await db.QueryAsync("select true from users where id = $1 and hub_ended_at is null and $2 = any(roles)", r => r.GetBoolean(0), CancellationToken.None, request.UserId, Roles.Admin);
         if (admin.Count > 0)
         {
             await SeenAsync(ip, CancellationToken.None);

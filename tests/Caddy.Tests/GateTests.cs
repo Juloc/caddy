@@ -287,6 +287,18 @@ public sealed class GateFlowTests : IClassFixture<TestDb>
     }
 
     [Fact]
+    public async Task An_account_whose_access_ended_in_the_hub_passes_no_gate_even_with_a_session_left()
+    {
+        await Setup();
+        var token = await Passed();
+        var nonce = Ids.Token(32);
+        var ticket = System.Web.HttpUtility.ParseQueryString(new Uri((await _gate.IssueTicketAsync(_user, _session, Host, "/", nonce, default)).Value.Url).Query)["t"]!;
+        await _t.Db.ExecAsync("update users set hub_ended_at = now() where id = $1", default, _user);
+        Assert.IsType<GateDecision.SignIn>(await _gate.CheckAsync(_route.ToString(), Host, "/", token, default));
+        Assert.Equal("gate.not_allowed", (await _gate.AcceptAsync(ticket, Host, nonce, default)).Error!.Code);
+    }
+
+    [Fact]
     public async Task A_base_session_that_is_idle_for_too_long_no_longer_opens_the_gate()
     {
         await Setup();

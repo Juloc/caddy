@@ -121,7 +121,7 @@ public sealed class GateService(NpgsqlDataSource db, SecretBox box, IProxySettin
                 join users u on u.id = g.user_id
                 where g.token_hash = $1 and g.host = $2 and g.expires_at > $3
                   and s.created_at > now() - interval '180 days' and s.last_seen > now() - interval '30 days'
-                  and u.state = 'active' and 'admin' = any(u.roles)
+                  and u.state = 'active' and u.hub_ended_at is null and 'admin' = any(u.roles)
                 """, ct, hash, authority.Host, clock.GetUtcNow());
             if (user is not null)
             {
@@ -183,7 +183,7 @@ public sealed class GateService(NpgsqlDataSource db, SecretBox box, IProxySettin
             """
             select exists (select 1 from sessions s join users u on u.id = s.user_id
               where s.id = $1 and s.user_id = $2 and s.created_at > now() - interval '180 days' and s.last_seen > now() - interval '30 days'
-                and u.state = 'active' and 'admin' = any(u.roles))
+                and u.state = 'active' and u.hub_ended_at is null and 'admin' = any(u.roles))
             """, ct, row.Session, row.UserId);
         if (!alive) return Error.Forbidden("gate.not_allowed", "Not allowed.");
 

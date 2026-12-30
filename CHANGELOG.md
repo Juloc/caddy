@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased (1.0.0)
 
+- Base 2.0.1-dev.189: whoever loses access loses every session and key at once; the gate counts an account whose access ended in the hub like a blocked one
 - After signing out on a protected host the next visit asks at the gate before it signs you in there again
 - On a host with a sign-in, identity headers from outside are dropped, and nobody passes the gate without a user. The limiter reads every `X-Forwarded-For` line. Apply once after the update
 - A protected target is recognised under every name it has on the Docker networks: a second route to it asks for your approval (tools) or is refused (apps and installers). A target that cannot be looked up counts as possibly the same on the same port
