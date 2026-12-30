@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Two steps, both red for a hole our binary can reach: the first for anything new, the second for what is known and open, so a new finding is not lost behind it.
+      # Red for every hole our binary can reach.
       - name: Go modules of the proxy (govulncheck)
         run: |
           image=$(sed -n 's/^FROM \(golang:[^ ]*\) AS build$/\1/p' caddy/Dockerfile)
@@ -26,12 +26,7 @@ jobs:
           cat found.txt
           # govulncheck ends with 3 when it found something, and "go run" turns that into 1 and says so; anything else: the look itself failed
           [ "$code" -eq 0 ] || grep -q '^exit status 3$' found.txt || exit "$code"
-          ! grep -E '^ +Found in:' found.txt | grep -v 'github.com/go-jose/go-jose/v3@'
-      # Open since 30 Dec 2026: github.com/go-jose/go-jose/v3 (GO-2026-6810 to 6813), no fixed version. It comes with Caddy's standard modules: caddypki/acmeserver, then
-      # smallstep/certificates, then go.step.sm/crypto/jose. That code serves only an "acme_server" handler: the app writes none, and an own configuration may hold one only if the owner adds it to proxy.customHandlers. Goes when Caddy moves off v3.
-      - name: Known and open, go-jose v3
-        if: ${{ !cancelled() }}
-        run: "! grep -q 'Found in: github.com/go-jose/go-jose/v3@' found.txt"
+          ! grep -E '^ +Found in:' found.txt
 
   dotnet:
     runs-on: ubuntu-latest
