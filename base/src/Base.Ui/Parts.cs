@@ -379,6 +379,9 @@ public readonly record struct NavLink(string Href, string TextKey, bool Current 
 
     /// <summary>In <see cref="Tabs"/>: a quiet number after the words; null (the default): none.</summary>
     public int? Count { get; init; }
+
+    /// <summary>In <see cref="Tabs"/> inside a <see cref="ReportPanels"/> with a third panel: this tab's list stands beside it on a very wide window, where the tab is left out.</summary>
+    public bool Spare { get; init; }
 }
 
 /// <summary>
@@ -418,13 +421,17 @@ public sealed class Tabs(string labelKey, params NavLink[] items) : IComponent
     /// <summary>The tabs wrap onto a second line on a phone instead of swiping sideways, and a tab is never wider than the row (class <c>wraps</c>, no swipe class, no script). false (the default): the row swipes, as before.</summary>
     public bool Wrap { get; init; }
 
+    /// <summary>The bar is as wide as its tabs need, not as the page, and has no margin.</summary>
+    public bool Fit { get; init; }
+
     public void Write(ref Html h)
     {
         if (!Wrap) h.Use("c/Swipe.js");
-        h.Open(Tag.Nav); h.Class("tabbar"u8); h.Class(Wrap ? "wraps"u8 : "swipe"u8); if (Small) h.Class("s"u8); h.AttrT(Attr.AriaLabel, labelKey);
+        if (Fit) h.Use("c/TabsFit.css");
+        h.Open(Tag.Nav); h.Class("tabbar"u8); if (Fit) h.Class("fit"u8); h.Class(Wrap ? "wraps"u8 : "swipe"u8); if (Small) h.Class("s"u8); h.AttrT(Attr.AriaLabel, labelKey);
         foreach (var i in items)
         {
-            h.Open(Tag.A); h.Class("tabbar-item"u8); h.Set(Attr.Href, i.Href);
+            h.Open(Tag.A); h.Class("tabbar-item"u8); if (i.Spare) h.Class("spare"u8); h.Set(Attr.Href, i.Href);
             if (i.Current) h.Set(Attr.AriaCurrent, "page");
             if (i.Mark is { } mark) { h.Use("c/TabFill.css"); mark.Write(ref h); }
             else if (i.IconName is not null) Icon.Write(ref h, i.IconName);
@@ -855,9 +862,13 @@ public sealed class PageHead(string? titleKey, string? titleText, string? subKey
     /// <summary>The page's tabs, right beside the title (<see cref="PageBody.HeadTabs"/>).</summary>
     internal IComponent? Tabs { get; init; }
 
+    /// <summary><see cref="PageBody.CompactHead"/>.</summary>
+    internal bool Compact { get; init; }
+
     public void Write(ref Html h)
     {
         h.Open(Tag.Div); h.Class("page-head"u8); if (keepOnPhone) h.Class("keep-title"u8); if (Tabs is not null) h.Class("with-tabs"u8);
+        if (Compact) { h.Use("c/CompactHead.css"); h.Class("compact-head"u8); }
         if (back is not null)
         {
             h.Open(Tag.Span); h.Class("page-back"u8); if (BackIsList) h.Class("page-back-list"u8);

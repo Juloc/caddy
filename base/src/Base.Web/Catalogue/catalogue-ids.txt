@@ -3,6 +3,9 @@ a-choice-for-all-of-a-card
 a-day-to-type-or-to-pick--and-a-range-of-days
 a-field-in-error
 a-key-that-is-off
+a-log-that-fills-the-window--and-a-floating-key
+a-record-that-folds-open
+a-report--choices--figures-and-lists
 action-bar
 action-bar-with-selection-and-save
 actions-that-fit-their-card--and-the-keys-at-a-row-s-end
@@ -112,6 +115,7 @@ explorer-table
 explorer-table-that-keeps-its-title
 facts
 field--help-and-button-in-one-line
+fields-that-narrow-a-table--and-a-card-s-foot
 file-drop
 file-lines
 file-pick
@@ -391,6 +395,7 @@ week-grid-and-weekday-strip
 week-square-year-grid
 weekday-chips
 what-is-missing-to-connect
+what-stands-in-a-cell
 which-medium-a-page-shows--on-a-phone
 widget-board
 widget-grid

@@ -396,6 +396,9 @@ public sealed partial class Chart(string id, IReadOnlyList<ChartSeries> series, 
     /// <summary>What stands at the right of the title: tabs, a link bar.</summary>
     public IComponent? Actions { get; init; }
 
+    /// <summary>Opt-in: the head wraps with its actions behind the title (a <see cref="TagRow"/>), and the plot grows on a very wide window (280 px from 1600 px, 380 px from 2200 px).</summary>
+    public bool Tall { get; init; }
+
     /// <summary>What stands in place of the plot when there is no value: the app's own sentence (an <see cref="EmptyState"/> with Compact), else the base's (decision 810).</summary>
     public IComponent? Empty { get; init; }
 
@@ -504,7 +507,7 @@ public sealed partial class Chart(string id, IReadOnlyList<ChartSeries> series, 
 
         h.Use("c/Chart.js");
         h.Use("c/ChartForms.css");
-        h.Open(Tag.Figure); h.Class("panel"u8); h.Class("chart"u8); h.Set(Attr.Id, id);
+        h.Open(Tag.Figure); h.Class("panel"u8); h.Class("chart"u8); if (Tall) { h.Use("c/ChartTall.css"); h.Class("plot-tall"u8); } h.Set(Attr.Id, id);
         if (TitleKey is not null || Actions is not null)
         {
             h.Open(Tag.Figcaption); h.Class("ch-head"u8);
