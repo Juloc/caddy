@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased (1.0.0)
 
+- The access log and the other logs of the proxy are written without headers and without the query of an address; the access log keeps only the user agent, the content type, the address of a redirect and the refusal mark. Apply once after the update
 - The pages look as before and are written with the shared parts; a page no longer fails now and then right after somebody clicked on
 - A turned phone keeps the phone view, ways out of the app stay inside the desk, an open page notices a new version
 - The pages look as before, now written with parts of the base: the app has no styles of its own left but its two colours

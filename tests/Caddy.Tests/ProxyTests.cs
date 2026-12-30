@@ -332,24 +332,54 @@ public class ProxyTests
     }
 
     [Fact]
-    public void The_access_log_is_filtered_at_the_source()
+    public void Every_log_of_the_proxy_is_written_without_headers_and_without_a_query()
     {
-        var logs = Doc(Build(Snap([])))["logging"]!["logs"]!["access"]!["encoder"]!["fields"]!;
-        Assert.Equal("delete", (string)logs["request>headers>Cookie"]!["filter"]!);
-        Assert.Equal("delete", (string)logs["request>headers>Authorization"]!["filter"]!);
-        Assert.Equal("delete", (string)logs["resp_headers>Set-Cookie"]!["filter"]!);
+        var logs = Doc(Build(Snap([])))["logging"]!["logs"]!;
+        foreach (var name in new[] { "access", "proxy", "default" })
+        {
+            var encoder = logs[name]!["encoder"]!;
+            Assert.Equal("filter", (string)encoder["format"]!);
+            Assert.Equal("json", (string)encoder["wrap"]!["format"]!);
+            var fields = encoder["fields"]!.AsObject();
+            Assert.Equal("delete", (string)fields["request>headers"]!["filter"]!);
+            Assert.Equal("delete", (string)fields["resp_headers"]!["filter"]!);
+            // the patterns mean the same in Caddy's RE2 and here
+            string Written(string field, string value) => System.Text.RegularExpressions.Regex.Replace(value, (string)fields[field]!["regexp"]!, (string)fields[field]!["value"]!);
+            Assert.Equal("/hook/in", Written("request>uri", "/hook/in?key=abc&x=1"));
+            Assert.Equal("/a", Written("uri", "/a#part?q=1"));
+            Assert.Equal("/", Written("request>uri", "/"));
+            Assert.Equal("https://example.com/back", Written("location", "https://example.com/back?code=abc"));
+            Assert.Equal(1000, Written("request>uri", "/" + new string('a', 5000)).Length);
+            Assert.Equal(200, Written("user_agent", new string('a', 5000)).Length);
+            Assert.Equal("", Written("user_agent", ""));
+            Assert.Equal("text/html; charset=utf-8", Written("content_type", "text/html; charset=utf-8"));
+        }
+    }
+
+    [Fact]
+    public void The_access_log_gets_only_the_header_values_the_app_reads()
+    {
+        var first = Doc(Build(Snap([])))["apps"]!["http"]!["servers"]!["main"]!["routes"]![0]!;
+        var added = first["handle"]!.AsArray().Where(h => (string)h!["handler"]! == "log_append").ToDictionary(h => (string)h!["key"]!, h => (string)h!["value"]!);
+        Assert.Equal(["content_type", "location", "refused", "user_agent"], added.Keys.Order());
+        Assert.Equal("{http.request.header.User-Agent}", added["user_agent"]);
+        Assert.Equal("{http.response.header.Content-Type}", added["content_type"]);
+        Assert.Equal("{http.response.header.Location}", added["location"]);
+        Assert.Equal("{http.response.header.X-Caddy-Refused}", added["refused"]);
+        // in front of the guard, which ends a refused request
+        Assert.Equal("caddy_ui_guard", (string)first["handle"]!.AsArray()[^1]!["handler"]!);
     }
 
     [Fact]
     public void The_proxy_log_leaves_out_the_requests_and_rolls_small_next_to_the_access_log()
     {
         var logs = Doc(Build(Snap([])))["logging"]!["logs"]!.AsObject();
-        Assert.Equal(["access", "proxy"], logs.Select(l => l.Key).Order());   // no log named "default": stderr goes on as before
+        Assert.Equal(["access", "default", "proxy"], logs.Select(l => l.Key).Order());
+        Assert.Equal(["encoder"], logs["default"]!.AsObject().Select(x => x.Key));   // stderr goes on as before, only its encoder is ours
         var proxy = logs["proxy"]!;
         Assert.Equal(["http.log.access"], proxy["exclude"]!.AsArray().Select(x => (string)x!));
         Assert.Null(proxy["include"]);
         Assert.Equal("INFO", (string)proxy["level"]!);
-        Assert.Equal("json", (string)proxy["encoder"]!["format"]!);
         var w = proxy["writer"]!.AsObject();
         Assert.Equal("file", (string)w["output"]!);
         Assert.Equal("/run/caddy/logs/proxy.json", (string)w["filename"]!);
@@ -471,16 +501,17 @@ public class GuardConfigTests
         Assert.True(r.Ok, r.Error?.Code); return System.Text.Json.Nodes.JsonNode.Parse(r.Value.Json)!;
     }
     private static System.Text.Json.Nodes.JsonNode First(System.Text.Json.Nodes.JsonNode doc) => doc["apps"]!["http"]!["servers"]!["main"]!["routes"]![0]!;
+    private static System.Text.Json.Nodes.JsonNode Guard(System.Text.Json.Nodes.JsonNode doc) => First(doc)["handle"]!.AsArray()[^1]!;
 
     [Fact]
     public void The_guard_is_the_first_route_with_the_limits_the_allow_list_and_the_two_files()
     {
-        var g = First(Doc(new ProxySettings(GuardRequests: 150, GuardWindow: "5m", GuardBurst: 35, GuardBlock: "1h", GuardAllowlist: ["203.0.113.5", "198.51.100.0/24"], GuardTrustedProxy: ["192.0.2.0/24"])))["handle"]![0]!;
+        var g = Guard(Doc(new ProxySettings(GuardRequests: 150, GuardWindow: "5m", GuardBurst: 35, GuardBlock: "1h", GuardAllowlist: ["203.0.113.5", "198.51.100.0/24"], GuardTrustedProxy: ["192.0.2.0/24"])));
         Assert.Equal("caddy_ui_guard", (string)g["handler"]!);
         Assert.Equal((150, "5m", 35, "1h"), ((int)g["requests"]!, (string)g["window"]!, (int)g["burst"]!, (string)g["block"]!));
         Assert.Equal(["203.0.113.5", "198.51.100.0/24"], g["allowlist"]!.AsArray().Select(x => (string)x!).ToArray());
         Assert.Equal("/run/caddy/guard/blocklist.txt", (string)g["blocklist_file"]!); Assert.Equal("/run/caddy/guard/events.json", (string)g["event_log"]!);
-        Assert.Null(First(Doc(new ProxySettings()))["handle"]![0]!["allowlist"]);                      // no empty list in the document
+        Assert.Null(Guard(Doc(new ProxySettings()))["allowlist"]);                      // no empty list in the document
         Assert.Null(First(Doc(new ProxySettings()))["terminal"]);                                      // it never ends the request: the other routes follow
     }
 
@@ -488,7 +519,7 @@ public class GuardConfigTests
     public void The_guard_can_be_switched_off_and_a_bad_address_list_is_refused()
     {
         // "off" keeps the handler (the block list and the allow-list live in it) and only raises the limit out of reach
-        var off = First(Doc(new ProxySettings(GuardEnabled: false, GuardAllowlist: ["203.0.113.5"])))["handle"]![0]!;
+        var off = Guard(Doc(new ProxySettings(GuardEnabled: false, GuardAllowlist: ["203.0.113.5"])));
         Assert.Equal("caddy_ui_guard", (string)off["handler"]!); Assert.Equal(ConfigBuilder.OffRequests, (int)off["requests"]!); Assert.Equal(0, (int)off["burst"]!);
         Assert.Equal(["203.0.113.5"], off["allowlist"]!.AsArray().Select(x => (string)x!).ToArray());
         Assert.NotNull(off["blocklist_file"]);

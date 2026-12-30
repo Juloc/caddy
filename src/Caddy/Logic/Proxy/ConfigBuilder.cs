@@ -167,7 +167,8 @@ public static class ConfigBuilder
         var list = new JsonArray();
         // the guard: the limiter and the block list, for every request on every host, before anything else (the module itself is unchanged: section 5)
         // always there: with the limiter "off" it only has a very high limit, because the same handler serves the block list and the owner's allow-list (review of milestone 4, point 5)
-        list.Add(new JsonObject { ["handle"] = new JsonArray(GuardHandler(settings)) });
+        // in front of it in the same route, so a refused request has them too: the few values of a request that the access log keeps (it keeps no headers)
+        list.Add(new JsonObject { ["handle"] = new JsonArray([.. LogFieldHandlers(), GuardHandler(settings)]) });
         // first of all, for every host and every route: a client cannot bring the headers the gate speaks in (they would reach an upstream as if the proxy had set them),
         // and the door of the gate is not reachable from outside at all (the secret is the second line, not the only one)
         list.Add(new JsonObject { ["handle"] = new JsonArray(new JsonObject { ["handler"] = "headers", ["request"] = new JsonObject { ["delete"] = new JsonArray(GateHeaders.Select(h => (JsonNode)h).ToArray()) } }) });
@@ -659,6 +660,52 @@ public static class ConfigBuilder
         return (cut >= 0 ? accessLogFile[..(cut + 1)] : "") + ProxyLogFileName;
     }
 
+    /// <summary>
+    /// The only header values the access log gets, each as a field of its own (<see cref="Caddy.Statistics.LogFields"/>): the statistics and the protection need the user agent and the content type,
+    /// the refusal counter the marker, the target check the address of a redirect. The request's is taken before the other handlers, the answer's on the way back.
+    /// </summary>
+    private static JsonNode[] LogFieldHandlers()
+    {
+        static JsonObject Field(string key, string value) => new() { ["handler"] = "log_append", ["key"] = key, ["value"] = value };
+        var agent = Field(Caddy.Statistics.LogFields.UserAgent, "{http.request.header.User-Agent}");
+        agent["early"] = true;
+        // on the way back the last of these writes first: the marker stays at the very end of the line (AccessLine reads it there when a line is too long)
+        return
+        [
+            agent,
+            Field(Caddy.Statistics.LogFields.Refused, "{http.response.header." + Caddy.Statistics.Refusal.Header + "}"),
+            Field(Caddy.Statistics.LogFields.Location, "{http.response.header.Location}"),
+            Field(Caddy.Statistics.LogFields.ContentType, "{http.response.header.Content-Type}"),
+        ];
+    }
+
+    /// <summary>
+    /// The encoder of every log of the proxy, so none holds a key: no headers at all (neither of the request nor of the answer), no query in an address, and the values of
+    /// <see cref="LogFieldHandlers"/> cut to what the app reads. All of it happens before a line exists.
+    /// </summary>
+    private static JsonObject LogEncoder()
+    {
+        static JsonObject Delete() => new() { ["filter"] = "delete" };
+        static JsonObject Keep(string pattern) => new() { ["filter"] = "regexp", ["regexp"] = pattern, ["value"] = "${1}" };
+        static JsonObject Address(int max) => Keep("(?s)^([^?#]{0," + max + "}).*$");
+        static JsonObject Text(int max) => Keep("(?s)^(.{0," + max + "}).*$");
+        return new()
+        {
+            ["format"] = "filter",
+            ["wrap"] = new JsonObject { ["format"] = "json" },
+            ["fields"] = new JsonObject
+            {
+                ["request>uri"] = Address(1000),
+                ["uri"] = Address(1000),
+                ["request>headers"] = Delete(),
+                ["resp_headers"] = Delete(),
+                [Caddy.Statistics.LogFields.UserAgent] = Text(200),
+                [Caddy.Statistics.LogFields.ContentType] = Text(80),
+                [Caddy.Statistics.LogFields.Location] = Address(200),
+            },
+        };
+    }
+
     private static JsonObject Logging(ProxySettings settings) => new()
     {
         ["logs"] = new JsonObject
@@ -667,27 +714,18 @@ public static class ConfigBuilder
             {
                 ["include"] = new JsonArray("http.log.access." + AccessLogger),
                 ["writer"] = new JsonObject { ["output"] = "file", ["filename"] = settings.LogFile, ["mode"] = "0640", ["roll"] = true, ["roll_size_mb"] = 100, ["roll_keep"] = 10 },   // 0640: the app reads the log through the shared group
-                // what must never be written: removed before the line exists (the old app cleaned afterwards)
-                ["encoder"] = new JsonObject
-                {
-                    ["format"] = "filter",
-                    ["wrap"] = new JsonObject { ["format"] = "json" },
-                    ["fields"] = new JsonObject
-                    {
-                        ["request>headers>Authorization"] = new JsonObject { ["filter"] = "delete" },
-                        ["request>headers>Cookie"] = new JsonObject { ["filter"] = "delete" },
-                        ["resp_headers>Set-Cookie"] = new JsonObject { ["filter"] = "delete" },
-                    },
-                },
+                // what must never be written is removed before the line exists (the old app cleaned afterwards)
+                ["encoder"] = LogEncoder(),
             },
-            // the proxy's own words (errors, certificates, the configuration): all but the requests. No log named "default" is defined, so stderr (docker logs) goes on as before:
-            // Caddy's default log leaves out only what another log INCLUDES by name, and this one includes nothing. Small on purpose (10 MB, three files): the app shows the last lines.
+            // stderr (docker logs): the default log as Caddy makes it (every logger, INFO, JSON), only with the same encoder, as an error line names its request
+            ["default"] = new JsonObject { ["encoder"] = LogEncoder() },
+            // the proxy's own words (errors, certificates, the configuration): all but the requests. Small on purpose (10 MB, three files): the app shows the last lines.
             [ProxyLog] = new JsonObject
             {
                 ["exclude"] = new JsonArray("http.log.access"),
                 ["level"] = "INFO",
                 ["writer"] = new JsonObject { ["output"] = "file", ["filename"] = ProxyLogPath(settings.LogFile), ["mode"] = "0640", ["roll"] = true, ["roll_size_mb"] = 10, ["roll_keep"] = 3 },
-                ["encoder"] = new JsonObject { ["format"] = "json" },
+                ["encoder"] = LogEncoder(),
             },
         },
     };

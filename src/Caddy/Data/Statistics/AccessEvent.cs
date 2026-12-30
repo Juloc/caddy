@@ -3,8 +3,9 @@ using System.Text.Json;
 namespace Caddy.Statistics;
 
 /// <summary>
-/// One line of Caddy's access log, reduced to what statistics and protection need (ARCHITECTURE.md, section 6). No body and no cookie is in the log; of the headers only
-/// the user agent and the response's content type are read. The path is shortened and has no query before it is kept anywhere (a query can carry a secret).
+/// One line of Caddy's access log, reduced to what statistics and protection need (ARCHITECTURE.md, section 6). No body, no query and no headers are in the log: the four values
+/// below stand as fields of their own (<see cref="LogFields"/>). A line of an older configuration still has the headers and is read from them. The path is shortened and has no query
+/// before it is kept anywhere.
 /// </summary>
 public sealed record AccessEvent(DateTimeOffset At, string Client, string Host, string Method, string Path, string RawPath, int Status, long Bytes, int DurationMs, string UserAgent, string ContentType)
 {
@@ -36,9 +37,17 @@ public static class Refusal
     }
 }
 
+/// <summary>The fields a line of the access log has instead of the headers, the only header values that are written: the proxy sets them (<c>ConfigBuilder</c>), <see cref="AccessLine"/> reads them.</summary>
+public static class LogFields
+{
+    public const string UserAgent = "user_agent", ContentType = "content_type", Location = "location", Refused = "refused";
+}
+
 public static class AccessLine
 {
     public const int MaxPath = 300;
+    /// <summary>The user agent of a line that says nothing about it (the proxy's own redirect from http to https runs no handler of the app): such a line is not judged by its agent.</summary>
+    public const string AgentNotLogged = "(not logged)";
 
     /// <summary>The first two segments of a path, without a query: <c>/item/8f3…/edit?x=1</c> becomes <c>/item/8f3…</c> would still be endless, so the second segment is kept only when it is short and not an identifier.</summary>
     public static string Shorten(string uri)
@@ -71,12 +80,12 @@ public static class AccessLine
             var host = req.TryGetProperty("host", out var h) ? h.GetString() ?? "" : "";
             var colon = host.LastIndexOf(':'); if (colon > 0 && !host.EndsWith(']') && host[(colon + 1)..].All(char.IsAsciiDigit)) host = host[..colon];   // no port in the name of a host
             var method = req.TryGetProperty("method", out var m) ? m.GetString() ?? "" : "";
-            var ua = Header(req, "headers", "User-Agent");
-            var type = Header(root, "resp_headers", "Content-Type");
+            var ua = root.TryGetProperty(LogFields.UserAgent, out _) || req.TryGetProperty("headers", out _) ? Kept(root, LogFields.UserAgent, req, "headers", "User-Agent") : AgentNotLogged;
+            var type = Kept(root, LogFields.ContentType, root, "resp_headers", "Content-Type");
             var bytes = root.TryGetProperty("size", out var sz) && sz.TryGetInt64(out var b) ? b : 0;
             var ms = root.TryGetProperty("duration", out var d) && d.TryGetDouble(out var secs) ? (int)Math.Clamp(secs * 1000, 0, int.MaxValue) : 0;
             return new AccessEvent(ts, Caddy.Protection.SafeText.Clean(client, 64), Caddy.Protection.SafeText.Clean(host, 253).ToLowerInvariant(), Method(method), Caddy.Protection.SafeText.Clean(Shorten(uri), 130), Caddy.Protection.SafeText.Clean(uri, MaxPath), status, bytes, ms, Caddy.Protection.SafeText.Clean(ua, 200), Caddy.Protection.SafeText.Clean(type, 80))
-            { Refused = Refusal.Known(Header(root, "resp_headers", Refusal.Header)), Location = LocationPath(Header(root, "resp_headers", "Location")) };
+            { Refused = Refusal.Known(Kept(root, LogFields.Refused, root, "resp_headers", Refusal.Header)), Location = LocationPath(Kept(root, LogFields.Location, root, "resp_headers", "Location")) };
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or ArgumentOutOfRangeException) { return null; }   // a field of the wrong type (GetString) or a time out of range is an unparsed line, not a failed cycle
     }
@@ -120,15 +129,22 @@ public static class AccessLine
         return new AccessEvent(ts, P(client, 64), P(host, 253).ToLowerInvariant(), Method(Field(head, "method", true)), P(Shorten(uri), 130), P(uri, MaxPath), status, bytes, ms, "(long line)", "") { Refused = Refusal.Known(TailMarker(tail)) };
     }
 
-    /// <summary>The marker in the end of a long line (the response headers come last in the log line): <c>"X-Caddy-Refused":["list"]</c>.</summary>
+    /// <summary>The marker in the end of a long line (it comes last in the log line): <c>"refused":"list"</c>, or in a line of an older configuration <c>"X-Caddy-Refused":["list"]</c>.</summary>
     private static string? TailMarker(string tail)
     {
-        var key = "\"" + Refusal.Header + "\":[\"";
-        var at = tail.IndexOf(key, StringComparison.Ordinal); if (at < 0) return null;
-        at += key.Length;
-        var end = tail.IndexOf('"', at);
-        return end < 0 ? null : tail[at..end];
+        foreach (var key in new[] { "\"" + LogFields.Refused + "\":\"", "\"" + Refusal.Header + "\":[\"" })
+        {
+            var at = tail.IndexOf(key, StringComparison.Ordinal); if (at < 0) continue;
+            at += key.Length;
+            var end = tail.IndexOf('"', at);
+            return end < 0 ? null : tail[at..end];
+        }
+        return null;
     }
+
+    /// <summary>A value of the line: the field of its own, or the header of a line written by an older configuration.</summary>
+    private static string Kept(JsonElement root, string field, JsonElement parent, string group, string header) =>
+        root.TryGetProperty(field, out var v) ? v.GetString() ?? "" : Header(parent, group, header);
 
     private static string Header(JsonElement parent, string group, string name) =>
         parent.TryGetProperty(group, out var hs) && hs.ValueKind == JsonValueKind.Object && hs.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Array && v.GetArrayLength() > 0 ? v[0].GetString() ?? "" : "";
