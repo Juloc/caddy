@@ -24,7 +24,7 @@ public sealed class ReadProxyLog(ProxyLogBook book, AccessLogReader requests) : 
     public const int DefaultLimit = 200;
     public static readonly string[] Cats = ["all", "errors", "certs", "config", "requests"];
 
-    public override ServiceInfo Info => new(Op.Execute, "stats.read", Area.Admin);
+    public override ServiceInfo Info => new(Op.Execute, "stats.read", Area.Admin) { ReadsOnly = true };   // the lines it gives stand in memory
 
     protected override Error? Validate(ProxyLogIn input) =>
         input.Cat is not null && Array.IndexOf(Cats, input.Cat) < 0 ? Error.Invalid("log.cat", "Unknown group.") : input.Limit is < 1 or > ProxyLogBook.RingSize ? Error.Invalid("log.limit", "Between 1 and 500 lines.") : null;
