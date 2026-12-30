@@ -472,6 +472,36 @@ public class GateHostTests
     }
 
     [Fact]
+    public void Identity_headers_from_outside_are_dropped_on_every_route_of_a_host_with_a_sign_in_and_only_there()
+    {
+        var c = Build(R("p", "/", true), R("p", "/open", false), R("other", "/", false));
+        var routes = System.Text.Json.Nodes.JsonNode.Parse(c.Json)!["apps"]!["http"]!["servers"]!["main"]!["routes"]!.AsArray();
+        string[] Dropped(string host, string prefix) => [.. routes.Where(x => x!["match"]?[0]?["host"]?[0]?.ToString() == host && (x["match"]![0]!["path"]?[0]?.ToString() ?? "/") == prefix)
+            .SelectMany(x => x!["handle"]!.AsArray()).Where(h => (string)h!["handler"]! == "headers").SelectMany(h => h!["request"]!["delete"]?.AsArray().Select(n => (string)n!) ?? [])];
+        foreach (var path in new[] { "/", "/open" })
+        {
+            var gone = Dropped("p.example.com", path);
+            foreach (var header in new[] { "Remote-Email", "Remote-Groups", "X-Forwarded-User", "X-Forwarded-Email", "X-Auth-Request-*", "X-Authentik-*", "X-WebAuth-*" }) Assert.Contains(header, gone);
+            Assert.DoesNotContain("Remote-User", gone);   // on the protected route the gate's own answer stands there by then
+        }
+        Assert.Empty(Dropped("other.example.com", "/"));
+    }
+
+    [Fact]
+    public void A_yes_of_the_gate_without_a_user_does_not_pass()
+    {
+        var routes = System.Text.Json.Nodes.JsonNode.Parse(Build(R("p", "/", true)).Json)!["apps"]!["http"]!["servers"]!["main"]!["routes"]!.AsArray();
+        var check = routes.Select(x => x!["handle"]![0]!).Single(h => h["handle_response"] is not null);
+        var steps = check["handle_response"]![0]!["routes"]!.AsArray();
+        var refusal = steps.Single(s => (string)s!["handle"]![0]!["handler"]! == "static_response")!;
+        Assert.Equal(403, (int)refusal["handle"]![0]!["status_code"]!);
+        Assert.Equal("", (string)refusal["match"]![0]!["vars"]!["{http.reverse_proxy.header.Remote-User}"]![0]!);
+        Assert.True((bool)refusal["terminal"]!);
+        // before anything is put on the request for the upstream
+        Assert.True(steps.IndexOf(refusal) < steps.ToList().FindIndex(s => s!["handle"]![0]!["request"]?["set"] is not null));
+    }
+
+    [Fact]
     public void The_underscore_spellings_of_the_gate_headers_are_removed_from_every_request()
     {
         var first = System.Text.Json.Nodes.JsonNode.Parse(Build(R("p", "/", true)).Json)!["apps"]!["http"]!["servers"]!["main"]!["routes"]![1]!.ToJsonString();

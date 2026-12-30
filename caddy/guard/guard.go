@@ -403,7 +403,8 @@ func (g *Guard) clientIP(r *http.Request) string {
 		return peer
 	}
 
-	forwarded := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
+	// every line of the header counts, as one list in their order
+	forwarded := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
 	for index := len(forwarded) - 1; index >= 0; index-- {
 		candidate := strings.TrimSpace(forwarded[index])
 		ip := net.ParseIP(candidate)

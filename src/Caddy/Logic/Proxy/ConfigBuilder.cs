@@ -332,6 +332,14 @@ public static class ConfigBuilder
 
     private static readonly string[] GateHeaders = ["Remote-User", "X-Gate-Secret", "X-Gate-Host", "X-Gate-Client", "Remote_User", "X_Gate_Secret", "X_Gate_Host", "X_Gate_Client"];
 
+    /// <summary>Headers an upstream commonly believes about who the visitor is. On a host with a sign-in none of them is taken from outside (<c>Remote-User</c> is the gate's own: gone before every route, set only from the gate's answer).</summary>
+    private static readonly string[] IdentityHeaders =
+    [
+        "Remote-Email", "Remote-Name", "Remote-Groups", "Remote_Email", "Remote_Name", "Remote_Groups",
+        "X-Remote-User", "X_Remote_User", "X-Forwarded-User", "X_Forwarded_User", "X-Forwarded-Email", "X_Forwarded_Email", "X-Forwarded-Groups", "X_Forwarded_Groups", "X-Forwarded-Preferred-Username",
+        "X-Auth-User", "X_Auth_User", "X-Auth-Email", "X-Auth-Request-*", "X-Authentik-*", "X-WebAuth-*",
+    ];
+
     /// <summary>The secret of the gate as the proxy reads it: from the file the app writes next to the DNS secrets, at every request. It is not in the document.</summary>
     public static string GateSecretPlaceholder(ProxySettings s) => "{file." + s.ProxySecretDirectory + "/GATE_SECRET}";
 
@@ -372,9 +380,9 @@ public static class ConfigBuilder
     }
 
     /// <summary>
-    /// What a protected route asks first: the app's gate (the shape Caddy's forward_auth makes, confirmed with /adapt). A 2xx answer lets the request on and the
-    /// upstream gets Remote-User from the answer; any other answer (the redirect to the sign-in) goes to the browser instead. Then the gate's cookies are taken out
-    /// of the request, so they never reach the upstream.
+    /// What a protected route asks first: the app's gate (the shape Caddy's forward_auth makes, confirmed with /adapt). A 2xx answer that names a user lets the request on and the
+    /// upstream gets Remote-User from the answer; a 2xx answer without one is refused; any other answer (the redirect to the sign-in) goes to the browser instead. Then the request
+    /// is cleaned (<see cref="CleanRequest"/>).
     /// </summary>
     private static JsonArray GateHandlers(RouteData r, ProxySettings s)
     {
@@ -384,21 +392,24 @@ public static class ConfigBuilder
             ["match"] = new JsonObject { ["status_code"] = new JsonArray(2) },
             ["routes"] = new JsonArray(
                 new JsonObject { ["handle"] = new JsonArray(new JsonObject { ["handler"] = "vars" }) },
-                new JsonObject { ["handle"] = new JsonArray(new JsonObject { ["handler"] = "headers", ["request"] = new JsonObject { ["delete"] = new JsonArray("Remote-User") } }) },
+                // no user, no pass
                 new JsonObject
                 {
-                    ["handle"] = new JsonArray(new JsonObject { ["handler"] = "headers", ["request"] = new JsonObject { ["set"] = new JsonObject { ["Remote-User"] = new JsonArray("{http.reverse_proxy.header.Remote-User}") } } }),
-                    ["match"] = new JsonArray(new JsonObject { ["not"] = new JsonArray(new JsonObject { ["vars"] = new JsonObject { ["{http.reverse_proxy.header.Remote-User}"] = new JsonArray("") } }) }),
-                }),
+                    ["match"] = new JsonArray(new JsonObject { ["vars"] = new JsonObject { ["{http.reverse_proxy.header.Remote-User}"] = new JsonArray("") } }),
+                    ["handle"] = new JsonArray(Static(403, "The sign-in named no user.")),
+                    ["terminal"] = true,
+                },
+                new JsonObject { ["handle"] = new JsonArray(new JsonObject { ["handler"] = "headers", ["request"] = new JsonObject { ["delete"] = new JsonArray("Remote-User") } }) },
+                new JsonObject { ["handle"] = new JsonArray(new JsonObject { ["handler"] = "headers", ["request"] = new JsonObject { ["set"] = new JsonObject { ["Remote-User"] = new JsonArray("{http.reverse_proxy.header.Remote-User}") } } }) }),
         });
-        return new JsonArray(check, DropGateCookies());
+        return new JsonArray(check, CleanRequest());
     }
 
-    /// <summary>Takes the gate's cookies out of the request (whatever the case of their names), so they never reach an upstream.</summary>
-    private static JsonObject DropGateCookies() => new()
+    /// <summary>What no upstream on a host with a sign-in gets from outside: the gate's cookies (whatever the case of their names) and the <see cref="IdentityHeaders"/>.</summary>
+    private static JsonObject CleanRequest() => new()
     {
         ["handler"] = "headers",
-        ["request"] = new JsonObject { ["replace"] = new JsonObject { ["Cookie"] = new JsonArray(new JsonObject { ["search_regexp"] = @"(?i)(?:^|;\s*)__Host-gate(?:-nonce)?=[^;]*", ["replace"] = "" }) } },
+        ["request"] = new JsonObject { ["delete"] = new JsonArray(IdentityHeaders.Select(h => (JsonNode)h).ToArray()), ["replace"] = new JsonObject { ["Cookie"] = new JsonArray(new JsonObject { ["search_regexp"] = @"(?i)(?:^|;\s*)__Host-gate(?:-nonce)?=[^;]*", ["replace"] = "" }) } },
     };
 
     private static JsonObject RouteJson(RouteData r, string host, ProxySettings settings, HashSet<string> protectedHosts)
@@ -408,8 +419,8 @@ public static class ConfigBuilder
         return new JsonObject
         {
             ["match"] = new JsonArray(matcher),
-            // on a host that has a protected route the others lose the gate's cookies as well: the cookie is the host's, not the route's
-            ["handle"] = r.Protected ? Concat(GateHandlers(r, settings), Handlers(r)) : protectedHosts.Contains(host) ? Concat(new JsonArray(DropGateCookies()), Handlers(r)) : Handlers(r),
+            // on a host that has a protected route the others are cleaned as well: the cookie is the host's, not the route's
+            ["handle"] = r.Protected ? Concat(GateHandlers(r, settings), Handlers(r)) : protectedHosts.Contains(host) ? Concat(new JsonArray(CleanRequest()), Handlers(r)) : Handlers(r),
             ["terminal"] = true,
         };
     }
