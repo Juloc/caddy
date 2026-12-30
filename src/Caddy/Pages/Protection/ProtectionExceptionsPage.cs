@@ -43,16 +43,17 @@ public sealed class ProtectionExceptionsPage(ReadExceptions read, ReadSignIns si
 
     private static void Address(ref Html h, ExRow r)
     {
-        h.Open(Tag.Span); h.Class("pr-cut"u8); h.Set(Attr.Title, r.Address); new MonoText(r.Address).Write(ref h); h.Close(Tag.Span);
+        new CutText(new MonoText(r.Address)) { Title = r.Address }.Write(ref h);
     }
 
     private static void Note(ref Html h, ExRow r)
     {
-        h.Open(Tag.Span); h.Class("pr-cut"u8);
-        if (r.Ignored) new Muted("pr.ex.ignored").Write(ref h);
-        else if (r.Kind == ExRow.List) h.T("pr.ex.list");
-        else h.Text(r.Note);
-        h.Close(Tag.Span);
+        new CutText(new Markup((ref Html w) =>
+        {
+            if (r.Ignored) new Muted("pr.ex.ignored").Write(ref w);
+            else if (r.Kind == ExRow.List) w.T("pr.ex.list");
+            else w.Text(r.Note);
+        })).Write(ref h);
     }
 
     private static void Origin(ref Html h, ExRow r) => h.T("pr.from.manual");
@@ -77,12 +78,12 @@ public sealed class ProtectionExceptionsPage(ReadExceptions read, ReadSignIns si
         if (_canWrite) page.Add(new ActionBar(null, null, new LinkButton("/protection/exceptions/new", "pr.ex.add", ButtonKind.Primary) { IconName = Ic.Plus }, new LinkButton("/protection/exceptions/own", "pr.ex.add_own", ButtonKind.Quiet) { IconName = Ic.Plus }));
         if (_rows.Count == 0) page.Add(new EmptyRow(Ic.Shield, "pr.ex.none"));
         else page.Add(new Table<ExRow>(_rows, [
-            new("prot.address", static (ref Html h, ExRow r) => Address(ref h, r)),
+            new("prot.address", static (ref Html h, ExRow r) => Address(ref h, r)) { Width = ColumnWidth.Address },
             new("pr.col.what", static (ref Html h, ExRow r) => Note(ref h, r)),
             new("pr.col.origin", static (ref Html h, ExRow r) => Origin(ref h, r)) { Width = ColumnWidth.Medium, From = ColumnFrom.M, PhoneHide = true },
         ], "pr.tab.exceptions")
         {
-            LabelKey = "pr.tab.exceptions", Explorer = true, Key = "pr-exceptions", Actions = _canWrite ? Buttons : null, ShowActionsOnPhone = true,
+            LabelKey = "pr.tab.exceptions", Explorer = true, Key = "pr-exceptions", OneLineRows = true, SideBySide = true, Actions = _canWrite ? Buttons : null, ShowActionsOnPhone = true,
             Foot = _data.Next is { } next ? new Pager(ProtectionFrame.Keep("/protection/exceptions?after=" + next, _top.Span)) : null,
         });
         page.Add(new Muted("prot.trusted_hint"));

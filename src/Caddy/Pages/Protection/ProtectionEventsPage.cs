@@ -30,15 +30,16 @@ public sealed class ProtectionEventsPage(ReadEventsList read, ReadProtectionHead
 
     private static void Kind(ref Html h, EventRow e)
     {
-        h.Open(Tag.Span); h.Class("pr-from"u8);
-        Icon.Write(ref h, e.Kind == "rate_limit" ? "bolt" : "x-circle");
-        h.Open(Tag.Span); h.Class("pr-cut"u8); h.T(e.Kind == "rate_limit" ? "pr.ev.rate" : e.Kind is "blocked" or "list_block" ? "pr.ev.blocked" : "prot.event.other"); h.Close(Tag.Span);
-        h.Close(Tag.Span);
+        new MarkedText(new Markup((ref Html w) =>
+        {
+            Icon.Write(ref w, e.Kind == "rate_limit" ? "bolt" : "x-circle");
+            new CutText(new T(e.Kind == "rate_limit" ? "pr.ev.rate" : e.Kind is "blocked" or "list_block" ? "pr.ev.blocked" : "prot.event.other")).Write(ref w);
+        })).Write(ref h);
     }
 
     private static void Host(ref Html h, EventRow e)
     {
-        h.Open(Tag.Span); h.Class("pr-cut"u8); h.Set(Attr.Title, e.Host ?? ""); new MonoText(e.Host ?? "").Write(ref h); h.Close(Tag.Span);
+        new CutText(new MonoText(e.Host ?? "")) { Title = e.Host ?? "" }.Write(ref h);
     }
 
     private void Buttons(ref Html h, EventRow e)
@@ -63,16 +64,18 @@ public sealed class ProtectionEventsPage(ReadEventsList read, ReadProtectionHead
         var filtered = _q.Length > 0 || _kind.Length > 0;
         if (_data.Rows.Count == 0 && !filtered && !_continued) { page.Add(new EmptyRow("activity", "pr.ev.none")); return; }
         page.Add(new Table<EventRow>(_data.Rows, [
-            new("prot.address", static (ref Html h, EventRow e) => ProtectionWords.Flagged(ref h, e.Address, e.Country)),
+            new("prot.address", static (ref Html h, EventRow e) => ProtectionWords.Flagged(ref h, e.Address, e.Country)) { Width = ColumnWidth.Address },
             new("prot.reason", static (ref Html h, EventRow e) => Kind(ref h, e)) { Width = ColumnWidth.Medium },
             new("pr.col.request", static (ref Html h, EventRow e) => Host(ref h, e)) { PhoneHide = true },
             new("pr.col.country", static (ref Html h, EventRow e) => ProtectionWords.Land(ref h, e.Country)) { Width = ColumnWidth.Medium, From = ColumnFrom.Xl, PhoneHide = true },
-            new("pr.col.time", static (ref Html h, EventRow e) => h.At(e.At)) { Width = ColumnWidth.Medium },
+            new("pr.col.time", static (ref Html h, EventRow e) => h.At(e.At)) { Width = ColumnWidth.Medium, PhoneKeep = true },
         ], "pr.ev.none")
         {
             LabelKey = "pr.tab.events",
             Explorer = true,
             Key = "pr-events",
+            OneLineRows = true,
+            SideBySide = true,
             Head = new FilterBar("pr.search_events", "/protection/events",
                 [FilterItem.Select("kind", "prot.reason", [new Choice("", "pr.ev.any"), new Choice("rate", "pr.ev.rate"), new Choice("blocked", "pr.ev.blocked")], _kind)])
             {

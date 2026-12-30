@@ -26,7 +26,7 @@ public class OpeningPageTests
             var html = await WindowAsync();
             var from = html.IndexOf(Opens, StringComparison.Ordinal);
             if (from < 0) return "";
-            var to = html.IndexOf("rt-kind", from, StringComparison.Ordinal);
+            var to = html.IndexOf("tag-slot", from, StringComparison.Ordinal);
             return PageKit.Plain(to < 0 ? html[from..] : html[from..to]);
         }
 

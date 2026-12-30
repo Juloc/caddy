@@ -60,9 +60,7 @@ public sealed class GuardStatePart(ReadGuardState read) : Part
             if (!bad && live == true)
             {
                 // all is well: a small green tag, the sentence is its title
-                h.Open(Tag.Span); h.Class("pr-guard"u8); h.AttrT(Attr.Title, "pr.guard_on");
-                Badge.Write(ref h, "pr.guard_tag", "ok");
-                h.Close(Tag.Span);
+                new InlineBox(new Badge("pr.guard_tag", "ok")) { TitleKey = "pr.guard_on" }.Write(ref h);
                 return;
             }
             var words = new Markup((ref Html w) => { w.T(live == false ? "prot.no_guard" : live == true ? "pr.guard_on" : "pr.guard_unknown"); if (fileError) { w.Text(" "); w.T("prot.file_error"); } });

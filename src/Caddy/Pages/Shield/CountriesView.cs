@@ -22,10 +22,7 @@ internal sealed class CountriesView(ShieldView view, FormState state, bool canWr
             if (c.Mode == "allow") card.Add(new Muted("sh.allow.warn"));
         }
         // what the data says stands compactly beside the Save button, so the table starts high on the page
-        IComponent[] foot = canWrite
-            ? [new El(Tag.Div, new CountryFacts(view)).Class("pr-facts"), new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check }]
-            : [new El(Tag.Div, new CountryFacts(view)).Class("pr-facts")];
-        card.Add(new El(Tag.Div, foot).Class("pr-foot"));
+        card.Add(new FootFacts(new CountryFacts(view), canWrite ? new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check } : null));
         var table = new Table<CountryRow>(rows, [
             new("pr.col.country", static (ref Html h, CountryRow r) => Name(ref h, r)),
             new("pr.col.continent", static (ref Html h, CountryRow r) => { if (r.Continent is { } k) h.T("sh.cont." + k.ToLowerInvariant()); else h.T("sh.whole_continent"); }) { Width = ColumnWidth.Medium },
@@ -34,6 +31,9 @@ internal sealed class CountriesView(ShieldView view, FormState state, bool canWr
             LabelKey = "sh.country.title",
             Explorer = true,
             Key = "pr-countries",
+            OneLineRows = true,
+            SideBySide = true,
+            BarOnPhone = true,
             Head = new CountryFilter(view.Continents),
             // the switch stands where a row's actions stand: the table writes that cell once (a column's cell is written again for the second line on a phone, and a box twice in the form would keep a country chosen that was switched off)
             Actions = (ref Html h, CountryRow r) => Switch(ref h, r, canWrite),
@@ -75,12 +75,11 @@ internal sealed class CountriesView(ShieldView view, FormState state, bool canWr
 
     private static void Name(ref Html h, CountryRow r)
     {
-        h.Open(Tag.Span); h.Class("pr-addr"u8); h.Set(Attr.Of("data-cont"), r.Country ? r.Continent ?? "" : r.Code); h.Set(Attr.Of("data-name"), (r.Name + " " + r.Code).ToLowerInvariant());
-        h.Open(Tag.Span); h.Class("pr-flag"u8);
-        if (r.Country) new Flag(r.Code) { Width = 20, Label = r.Name }.Write(ref h); else Icon.Write(ref h, Ic.Globe);
-        h.Close(Tag.Span);
-        h.Open(Tag.Span); h.Class("pr-cut"u8); h.Open(Tag.Strong); h.Text(r.Name); h.Close(Tag.Strong); h.Close(Tag.Span);
-        h.Close(Tag.Span);
+        new MarkedText(new Markup((ref Html w) =>
+        {
+            new MarkSlot(r.Country ? new Flag(r.Code) { Width = 20, Label = r.Name } : new Markup((ref Html f) => Icon.Write(ref f, Ic.Globe))).Write(ref w);
+            new CutText(new Markup((ref Html c) => { c.Open(Tag.Strong); c.Text(r.Name); c.Close(Tag.Strong); })).Write(ref w);
+        })) { Data = [("data-cont", r.Country ? r.Continent ?? "" : r.Code), ("data-name", (r.Name + " " + r.Code).ToLowerInvariant())] }.Write(ref h);
     }
 
     private static void Switch(ref Html h, CountryRow r, bool canWrite)
@@ -103,19 +102,25 @@ internal sealed class CountryFilter(IReadOnlyList<string> continents) : ICompone
 
     public void Write(ref Html h)
     {
-        h.Open(Tag.Div); h.Class("pr-cfilter"u8); h.Flag(Attr.Hidden); h.Set(Attr.Of("data-countries"), "1");
-        h.Open(Tag.Input); h.Set(Attr.Type, "search"); h.Class("input"u8); h.Set(FormAttr, "none"); h.Set(Attr.Of("data-q"), "1"); h.AttrT(Attr.Placeholder, "sh.country.search"); h.AttrT(Attr.AriaLabel, "sh.country.search"); h.Set(Attr.Autocomplete, "off");
-        h.Open(Tag.Select); h.Class("input"u8); h.Set(FormAttr, "none"); h.Set(Attr.Of("data-c"), "1"); h.AttrT(Attr.AriaLabel, "pr.col.continent");
-        h.Open(Tag.Option); h.Set(Attr.Value, ""); h.T("sh.continent_any"); h.Close(Tag.Option);
-        foreach (var k in continents) { h.Open(Tag.Option); h.Set(Attr.Value, k); h.T("sh.cont." + k.ToLowerInvariant()); h.Close(Tag.Option); }
-        h.Close(Tag.Select);
-        h.Open(Tag.Label); h.Class("switch"u8);
-        h.Open(Tag.Input); h.Set(Attr.Type, "checkbox"); h.Set(Attr.Role, "switch"); h.Set(FormAttr, "none"); h.Set(Attr.Of("data-only"), "1");
-        h.Open(Tag.Span); h.Class("sw"u8); h.Close(Tag.Span);
-        h.Open(Tag.Span); h.Class("switch-text"u8); h.T("sh.only_chosen"); h.Close(Tag.Span);
-        h.Close(Tag.Label);
-        h.Open(Tag.P); h.Class("muted"u8); h.Class("pr-none"u8); h.Flag(Attr.Hidden); h.T("sh.none_found"); h.Close(Tag.P);
-        h.Close(Tag.Div);
+        var search = new Markup((ref Html w) => { w.Open(Tag.Input); w.Set(Attr.Type, "search"); w.Class("input"u8); w.Set(FormAttr, "none"); w.Set(Attr.Of("data-q"), "1"); w.AttrT(Attr.Placeholder, "sh.country.search"); w.AttrT(Attr.AriaLabel, "sh.country.search"); w.Set(Attr.Autocomplete, "off"); });
+        var continent = new Markup((ref Html w) =>
+        {
+            w.Open(Tag.Select); w.Class("input"u8); w.Set(FormAttr, "none"); w.Set(Attr.Of("data-c"), "1"); w.AttrT(Attr.AriaLabel, "pr.col.continent");
+            w.Open(Tag.Option); w.Set(Attr.Value, ""); w.T("sh.continent_any"); w.Close(Tag.Option);
+            foreach (var k in continents) { w.Open(Tag.Option); w.Set(Attr.Value, k); w.T("sh.cont." + k.ToLowerInvariant()); w.Close(Tag.Option); }
+            w.Close(Tag.Select);
+        });
+        var only = new Markup((ref Html w) =>
+        {
+            w.Open(Tag.Label); w.Class("switch"u8);
+            w.Open(Tag.Input); w.Set(Attr.Type, "checkbox"); w.Set(Attr.Role, "switch"); w.Set(FormAttr, "none"); w.Set(Attr.Of("data-only"), "1");
+            w.Open(Tag.Span); w.Class("sw"u8); w.Close(Tag.Span);
+            w.Open(Tag.Span); w.Class("switch-text"u8); w.T("sh.only_chosen"); w.Close(Tag.Span);
+            w.Close(Tag.Label);
+        });
+        // "pr-none" is the script's hook only: the line that says nothing was found
+        var none = new Markup((ref Html w) => { w.Open(Tag.P); w.Class("muted"u8); w.Class("pr-none"u8); w.Flag(Attr.Hidden); w.T("sh.none_found"); w.Close(Tag.P); });
+        new NarrowRow(search, continent, only, none) { Data = [("data-countries", "1")] }.Write(ref h);
     }
 }
 

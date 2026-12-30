@@ -7,7 +7,7 @@ using Caddy.Services;
 namespace Caddy.Pages;
 
 /// <summary>
-/// The apps of the family that may ask this proxy for routes of their own (milestone 7): folding cards (<see cref="FoldItem"/>) with the target and the last call under the name, the routes against the maximum and the refused calls, "New key",
+/// The apps of the family that may ask this proxy for routes of their own (milestone 7): folding cards (<see cref="RecordCard"/>) with the target and the last call under the name, the routes against the maximum and the refused calls, "New key",
 /// "Edit" and the switch; open, what the app may do, its routes and its last calls. Two reads for the whole page (the grants, then the contents of all cards). Everything an app sends (names, hosts, results) is shown as text only (SEC-05).
 /// </summary>
 [Budget(Kb = 150)]       // twenty cards with up to five routes and four calls each
@@ -29,7 +29,7 @@ public sealed class AppsPage(ReadAppList read, ReadAppCards cards) : Page
         var result = await c.Run(read, new PageIn(AppRows.PerPage, c.Query("after")));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _list = result.Value;
-        _open = [.. _list.Apps.Items.Select((g, i) => FoldItem.IsOpen(c, Set, i, g.Id))];
+        _open = [.. _list.Apps.Items.Select((g, i) => Folds.IsOpen(c, Set, i, g.Id))];
         if (_list.Apps.Items.Count == 0) return;
         var contents = await c.Run(cards, new AppCardsQuery(_list.Apps.Items));
         if (!contents.Ok) { c.Fail(contents.Error!); return; }
@@ -63,17 +63,19 @@ public sealed class AppsPage(ReadAppList read, ReadAppCards cards) : Page
         new Facts([.. facts]).Write(ref h);
     }
 
-    private FoldItem Card(GrantView g, bool isOpen)
+    private RecordCard Card(GrantView g, bool isOpen)
     {
         var card = _cards.ByGrant.GetValueOrDefault(g.Id) ?? new AppCard([], [], 0);
         var page = "/apps/" + g.Id;
-        return new FoldItem(g.Id, Set, g.Label)
+        return new RecordCard(g.Label)
         {
             Open = isOpen,
             Off = !g.Enabled,
+            Data = [.. Folds.Data(g.Id, Set), .. g.Enabled ? Array.Empty<(string, string)>() : [("data-off", "1")]],
             Lead = new Avatar(g.Label),
             Sub = new Markup((ref Html h) =>
             {
+                h.Use("p/Fold.js");
                 if (g.IsInstaller) h.T("ap.kind.installer.short");
                 else if (g.IsSetup) h.T("ap.kind.setup.short");
                 else h.Text(g.UpstreamHost + ":" + Port(g));
@@ -83,8 +85,8 @@ public sealed class AppsPage(ReadAppList read, ReadAppCards cards) : Page
             }),
             Numbers =
             [
-                new FoldNumber(new Markup((ref Html h) => { h.Open(Tag.Strong); h.Num(g.RoutesUsed); h.Close(Tag.Strong); h.Text(" "); h.T("ap.of", ("max", g.MaxRoutes)); }), "nav.routes"),
-                FoldNumber.Of(card.Refused, "ap.refused", card.Refused > 0 ? page + "?calls=all" : null),
+                new CardNumber(new Markup((ref Html h) => { h.Open(Tag.Strong); h.Num(g.RoutesUsed); h.Close(Tag.Strong); h.Text(" "); h.T("ap.of", ("max", g.MaxRoutes)); }), "nav.routes"),
+                new CardNumber(new Markup((ref Html h) => h.Num(card.Refused)), "ap.refused", card.Refused > 0 ? page + "?calls=all" : null),
             ],
             Keys =
             [
@@ -98,7 +100,7 @@ public sealed class AppsPage(ReadAppList read, ReadAppCards cards) : Page
                 new("ap.its_routes", new Markup((ref Html h) => Routes(ref h, g, card, page))),
                 new("ap.last_calls", new Markup((ref Html h) => Calls(ref h, card))),
             ],
-            Foot = new El(Tag.Div, new MoreLink(page, "ap.more")).Class("fi-foot"),
+            Foot = new MoreLink(page, "ap.more"),
         };
     }
 
@@ -116,7 +118,7 @@ public sealed class AppsPage(ReadAppList read, ReadAppCards cards) : Page
         if (card.Routes.Count == 0) { new Muted("ap.no_routes").Write(ref h); return; }
         foreach (var r in card.Routes)
         {
-            new FoldLine(new AddressText(r.Host),
+            new CardLine(new AddressText(r.Host),
                 new Markup((ref Html w) =>
                 {
                     if (r.Upstream is { } target) w.Text(target);
@@ -139,7 +141,7 @@ public sealed class AppsPage(ReadAppList read, ReadAppCards cards) : Page
             var bad = AppPage.Bad(a);
             var colon = a.Result.IndexOf(':');
             var word = colon < 0 ? a.Result : a.Result[..colon];
-            new FoldLine(new Markup((ref Html w) => AppPage.CallTitle(ref w, a)),
+            new CardLine(new Markup((ref Html w) => AppPage.CallTitle(ref w, a)),
                 new Markup((ref Html w) =>
                 {
                     w.Ago(a.At);
@@ -156,6 +158,7 @@ public sealed class AppsPage(ReadAppList read, ReadAppCards cards) : Page
     public override void Define(PageBody page)
     {
         page.Title("nav.apps").Layout("stack");
+        if (_list.Apps.Items.Count > 0) page.CompactHead();
         page.Add(new ActionBar(null, null, new LinkButton("/apps/new", "ap.add", ButtonKind.Primary) { IconName = Ic.Plus }));
         if (_list.Blocked) page.Add(new Notice("warn", new T("ap.blocked")));
         for (var i = 0; i < _list.Apps.Items.Count; i++) page.Add(Card(_list.Apps.Items[i], _open[i]));

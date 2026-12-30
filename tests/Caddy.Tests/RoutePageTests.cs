@@ -71,7 +71,7 @@ public class RoutePageTests
         // the address of a route opens in a new tab, with its path; the paths stand under their host, with a key that says how many
         Assert.Contains("href=\"https://www.example.com/docs\" target=\"_blank\"", html);
         Assert.Contains($"href=\"/routes?closed={www}\"", html);
-        Assert.Contains("class=\"rt-host rt-d1\"", html);                                           // a path is indented, never a block of its own colour
+        Assert.Contains("class=\"tree-cell d1\"", html);                                           // a path is indented, never a block of its own colour
         Assert.DoesNotContain("t-child", html);
         var closed = (await kit.VisitAsync($"/routes?closed={www}", admin)).Html;                        // folded away: a real page, the other paths stay
         Assert.DoesNotContain($"action=\"/routes/{wwwPath}/active\"", closed);

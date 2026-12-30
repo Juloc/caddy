@@ -23,7 +23,7 @@ internal sealed class SignInsSection(SignInsData data, bool canWrite)
 {
     private static void Where(ref Html h, SignInView s)
     {
-        h.Open(Tag.Span); h.Class("pr-cut"u8); new MonoText(s.Host == SignIns.OwnHost ? new T("pr.si.own_host") : new Text(s.Host)).Write(ref h); h.Close(Tag.Span);
+        new CutText(new MonoText(s.Host == SignIns.OwnHost ? new T("pr.si.own_host") : new Text(s.Host))).Write(ref h);
     }
 
     private static void Hint(ref Html h, SignInView s)
@@ -46,7 +46,7 @@ internal sealed class SignInsSection(SignInsData data, bool canWrite)
     public IComponent Section() => new PageSection("signins", "pr.tab.signins",
         canWrite ? new LinkButton("/protection/signins/add", "pr.si.add", ButtonKind.Neutral) { IconName = Ic.Plus } : null,
         data.Rows.Count == 0 ? new EmptyRow(Ic.CheckCircle, "pr.si.none") : new Table<SignInView>(data.Rows, [
-            new("prot.address", static (ref Html h, SignInView s) => ProtectionWords.Flagged(ref h, s.Address, s.Country)),
+            new("prot.address", static (ref Html h, SignInView s) => ProtectionWords.Flagged(ref h, s.Address, s.Country)) { Width = ColumnWidth.Address },
             new("pr.si.where", static (ref Html h, SignInView s) => Where(ref h, s)) { From = ColumnFrom.M, PhoneHide = true },
             new("pr.si.seen", static (ref Html h, SignInView s) => Times(ref h, s)) { From = ColumnFrom.L, PhoneHide = true },
             new("pr.si.count", static (ref Html h, SignInView s) => h.Text(s.Count.ToString(System.Globalization.CultureInfo.InvariantCulture))) { Width = ColumnWidth.Small, From = ColumnFrom.L, End = true, PhoneHide = true },
@@ -56,6 +56,9 @@ internal sealed class SignInsSection(SignInsData data, bool canWrite)
             LabelKey = "pr.tab.signins",
             Explorer = true,
             Key = "pr-signins",
+            OneLineRows = true,
+            SideBySide = true,
+            ActionsWidth = ActionsWidth.WideKeys,
             Actions = canWrite ? Buttons : null,
             ShowActionsOnPhone = true,
         },
