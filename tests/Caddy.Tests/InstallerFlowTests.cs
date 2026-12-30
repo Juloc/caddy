@@ -99,9 +99,12 @@ public sealed class InstallerFlowTests : IClassFixture<TestDb>
         await Setup();
         await _t.Db.ExecAsync("insert into routes (id, domain_id, label, path_prefix, kind, enabled, cert_source, upstream_host, upstream_port) values ($1, $2, 'panel', '/', 'proxy', true, 'inherit', 'panel', 8080)", default, Ids.New(), _example);
         var source = new ProxySettingsSource(new SettingsStore(_t.Db), _t.Db, reaches: new TargetReaches(FakeResolver.Usual()));
-        Assert.Equal(["panel"], (await source.ReadAsync(default)).AppAliases);
+        var routes = await _t.Db.QueryAsync(ProxyStore.WantedRoutesSql, ProxyStore.ReadRoute, default);
+        Assert.Null((await source.ReadAsync(default)).AppAliases);   // a plain read (the gate does one for every request) looks no name up
+        var snapshot = new Snapshot([], [], routes);
+        Assert.Equal(["panel"], (await ApplyLogic.BuildSettingsAsync(snapshot, source, default)).AppAliases);
         // stored settings of an earlier revision keep theirs
-        Assert.Equal(["old", "panel"], (await source.WithAppAliasesAsync(new ProxySettings(AppAliases: ["old"]), await _t.Db.QueryAsync(ProxyStore.WantedRoutesSql, ProxyStore.ReadRoute, default), default)).AppAliases);
+        Assert.Equal(["old", "panel"], (await source.WithAppAliasesAsync(new ProxySettings(AppAliases: ["old"]), routes, default)).AppAliases);
     }
 
     [Fact]

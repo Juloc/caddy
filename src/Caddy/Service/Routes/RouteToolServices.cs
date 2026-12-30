@@ -329,7 +329,7 @@ public sealed class PreviewApplyStagedWithApproval(ProxyStore data, RevisionStor
     {
         var saved = await data.SnapshotAsync(c.Ct);
         var live = await revisions.LiveDataAsync(c.Ct);
-        var plan = ApplyLogic.Plan(saved, await settings.ReadAsync(c.Ct), live);
+        var plan = ApplyLogic.Plan(saved, await ApplyLogic.BuildSettingsAsync(saved, settings, c.Ct), live);
         if (!plan.Ok) return plan.Error!;
         return ApprovalPreviewBuilder.Build(live, saved, plan.Value.Digest, c.In.Expect, plan.Value.Changes, await reaches.ForAsync(GatedHosts.TargetHosts(live, saved), c.Ct));
     }

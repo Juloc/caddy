@@ -41,7 +41,6 @@ public sealed class ProxySettingsSource(SettingsStore store, NpgsqlDataSource db
         // the owner's own addresses (section 13): the fixed list of the Protection pages with the allow-list, canonical and sorted; part of what a revision keeps
         var fixedKeys = await db.QueryAsync("select key from fixed_addresses", r => r.GetString(0), ct);
         var settings = Complete(ProxySettingRules.Read(stored), fixedKeys, gateways);
-        if (reaches is not null) settings = await WithAppAliasesAsync(settings, await db.QueryAsync(ProxyStore.WantedRoutesSql, ProxyStore.ReadRoute, ct), ct);
         // the block lists and the country rule: the choice from the settings, the ranges from what is stored now (ARCHITECTURE.md, section 12)
         return shield is null ? settings : settings with { Shield = await shield.BuildAsync(Caddy.Shield.ShieldService.ChoiceFrom(stored), ct) };
     }

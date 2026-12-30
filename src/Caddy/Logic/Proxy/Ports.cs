@@ -46,7 +46,7 @@ public interface IProxySettingsSource
     /// <summary>The gateway addresses as they are now (found plus the owner's setting): an apply built from stored settings takes these and never the ones the stored settings carry.</summary>
     async Task<IReadOnlyList<string>?> GatewaysAsync(CancellationToken ct) => (await ReadAsync(ct)).Gateways;
 
-    /// <summary>The settings with the other names under which targets of these routes reach the app (<see cref="ProxySettings.AppAliases"/>): an apply asks for the routes it is about to build.</summary>
+    /// <summary>The settings with the other names under which targets of these routes reach the app (<see cref="ProxySettings.AppAliases"/>): asked by whoever builds, for the routes it is about to build (an apply and its previews).</summary>
     Task<ProxySettings> WithAppAliasesAsync(ProxySettings settings, IReadOnlyList<RouteData> routes, CancellationToken ct) => Task.FromResult(settings);
 }
 
