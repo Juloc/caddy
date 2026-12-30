@@ -353,7 +353,7 @@ public sealed partial class DnsPageTests
         var sub = (await kit.Store.CreateDomainAsync(new Caddy.Proxy.DomainData(Guid.Empty, "os.example.com", "single", true, "http", null, true))).Value.Id;
         var subTab = await kit.PageAsync($"/domains/{sub}", admin);
         Assert.Contains("DNS provider", subTab);
-        var inside = (await kit.Store.CreateDomainAsync(new Caddy.Proxy.DomainData(Guid.Empty, "lab.example.com", "single", true, "dns", (await kit.Store.ProvidersPageAsync(new Base.Core.PageRequest(10, null))).Items[0].Id, true))).Value.Id;
+        var inside = (await kit.Store.CreateDomainAsync(new Caddy.Proxy.DomainData(Guid.Empty, "lab.example.com", "single", true, "dns", (await kit.Store.ProvidersAsync())[0].Id, true))).Value.Id;
         var insideTab = await kit.PageAsync($"/domains/{inside}", admin);
         Assert.Contains("in the zone of the domain above it", insideTab);
         Assert.Contains($"href=\"/domains/{id}\"", insideTab);

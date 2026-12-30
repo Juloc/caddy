@@ -161,7 +161,7 @@ public sealed class AppFlowTests : IClassFixture<TestDb>
         Assert.False(await _t.Db.ScalarAsync<bool>("select enabled from routes where made_by = $1", default, grant.Id));                 // its routes are switched off with it
         Assert.True(await _store.SetEnabledAsync(grant.Id, true));
 
-        Assert.True(await _proxy.DeleteRouteAsync((await _proxy.RoutesAsync()).Single().Id));
+        Assert.True(await _t.Db.OwnerDeletesAsync((await _proxy.RoutesAsync()).Single().Id));
         Assert.True((await _store.DeleteAsync(grant.Id)).Value);
         Assert.Empty(await _store.GrantsAsync());
         Assert.False((await _store.DeleteAsync(grant.Id)).Value);
@@ -470,7 +470,7 @@ public sealed class AppFlowTests : IClassFixture<TestDb>
         Assert.Equal(201, (await _service.PutAsync(who, "site-a.example.com", false, default)).Status);
         Assert.Equal(AppRound.Applied, await _applier.RunRoundAsync(default));
         var route = (await _proxy.RoutesAsync()).Single();
-        Assert.True(await _proxy.DeleteRouteAsync(route.Id));
+        Assert.True(await _t.Db.OwnerDeletesAsync(route.Id));
         var state = (RouteAnswer)(await _service.GetAsync(who, "site-a.example.com", default)).Body!;
         Assert.Equal(("refused", "removed_by_owner"), (state.State, state.Reason));
         Assert.Equal(AppRound.Nothing, await _applier.RunRoundAsync(default));                                                                   // an owner's delete is the owner's apply, not the app's
@@ -708,9 +708,9 @@ public sealed class AppFlowTests : IClassFixture<TestDb>
         Assert.Empty((await _proxy.SnapshotAsync()).Routes);                                                       // nor one of a switched-off grant
         // even a route of the old data that says it is enabled and made by this grant
         var b = (await _proxy.RoutesAsync()).Single(r => r.Label == "b");
-        Assert.Empty(await _proxy.RestorableRoutesAsync([b with { Enabled = true }]));
+        Assert.Empty(ProxyStore.RestorableRoutes([b with { Enabled = true }], await _proxy.DisabledGrantsAsync()));
         await _store.SetEnabledAsync(grant.Id, true);
-        var restorable = Assert.Single(await _proxy.RestorableRoutesAsync([b]));
+        var restorable = Assert.Single(ProxyStore.RestorableRoutes([b], await _proxy.DisabledGrantsAsync()));
         Assert.Null(restorable.MadeBy);                                                                            // an old route is the owner's own, whatever today's grant says
     }
 

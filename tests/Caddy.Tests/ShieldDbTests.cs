@@ -315,6 +315,9 @@ public sealed class ShieldDbTests : IClassFixture<TestDb>, IDisposable
         Assert.Equal("not_found", (await _shield.StatusAsync(default)).Country.Error);
     }
 
+    /// <summary>The shield of the choice the settings hold now.</summary>
+    private async Task<Shield.Shield> Built() => await _shield.BuildAsync(ShieldService.ChoiceFrom(await _settings.GetInstanceAsync()), default);
+
     [Fact]
     public async Task A_choice_of_continents_and_countries_is_expanded_and_off_means_no_ranges()
     {
@@ -324,11 +327,11 @@ public sealed class ShieldDbTests : IClassFixture<TestDb>, IDisposable
         await _settings.SetInstanceAsync(ShieldService.CountryMode, "\"block\"");
         await _settings.SetInstanceAsync(ShieldService.CountryCodes, "[\"US\"]");
         await _settings.SetInstanceAsync(ShieldService.CountryContinents, "[\"OC\"]");
-        var s = await _shield.BuildFromSettingsAsync(default);
+        var s = await Built();
         Assert.Equal("block", s.CountryMode); Assert.Contains("AU", s.CountryCodes); Assert.Contains("US", s.CountryCodes); Assert.DoesNotContain("DE", s.CountryCodes);
         Assert.Equal(["1.0.0.0/24", "8.8.8.0/24"], s.CountryRanges);
         await _settings.SetInstanceAsync(ShieldService.CountryMode, "\"off\"");
-        Assert.Empty((await _shield.BuildFromSettingsAsync(default)).CountryRanges);
+        Assert.Empty((await Built()).CountryRanges);
         await _settings.SetInstanceAsync(ShieldService.CountryMode, "\"nonsense\"");
         Assert.Equal("off", ShieldService.ChoiceFrom(await _settings.GetInstanceAsync()).Mode);
     }
@@ -360,10 +363,10 @@ public sealed class ShieldDbTests : IClassFixture<TestDb>, IDisposable
 
     // ---------- the automatic apply
 
-    private sealed class Source(ShieldService shield) : IProxySettingsSource
+    private sealed class Source(ShieldService shield, SettingsStore settings) : IProxySettingsSource
     {
         public ProxySettings Value = new();
-        public async Task<ProxySettings> ReadAsync(CancellationToken ct) => Value with { Shield = await shield.BuildFromSettingsAsync(ct) };
+        public async Task<ProxySettings> ReadAsync(CancellationToken ct) => Value with { Shield = await shield.BuildAsync(ShieldService.ChoiceFrom(await settings.GetInstanceAsync(ct)), ct) };
     }
 
     private sealed class Rig
@@ -379,7 +382,7 @@ public sealed class ShieldDbTests : IClassFixture<TestDb>, IDisposable
     {
         await Setup();
         var gw = new FakeGateway(); var data = new FakeData { Data = Snap(Route("app")) };
-        var source = new Source(_shield);
+        var source = new Source(_shield, _settings);
         var engine = new ApplyEngine(gw, new FakeLock(), data, source, data, _memory) { UnknownWindow = TimeSpan.FromSeconds(1), UnknownInterval = TimeSpan.Zero, Delay = (_, _) => Task.CompletedTask };
         return new Rig { Gateway = gw, Revisions = _memory, Data = data, Engine = engine, Applier = new ShieldApplier(_shield, engine, _memory, null, _clock, NullLogger<ShieldApplier>.Instance) };
     }

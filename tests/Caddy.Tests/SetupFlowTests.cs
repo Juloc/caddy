@@ -210,7 +210,7 @@ public sealed class SetupFlowTests : IClassFixture<TestDb>, IDisposable
         Assert.Equal(("caddy-app", 8080), (routes.Single(r => r.Label == "caddy").UpstreamHost, routes.Single(r => r.Label == "caddy").UpstreamPort));
         Assert.Equal(["julos.local=julos:8080", "caddy.julos.local=caddy-app:8080", "docker.julos.local=docker-app:8080"], System.Text.Json.JsonSerializer.Deserialize<string[]>((await new SettingsStore(_t.Db).GetInstanceAsync())["proxy.bootRoutes"])!);
         // the owner deletes one: a restart does not make it again
-        await _proxy.DeleteRouteAsync(routes.Single(r => r.Label == "docker").Id);
+        await _t.Db.OwnerDeletesAsync(routes.Single(r => r.Label == "docker").Id);
         await FirstStartSettings.ApplyAsync(k => k == "CADDY_BOOT_ROUTES" ? text : null, _t.Db, NullLogger.Instance, default, _proxy);
         Assert.Equal(2, (await _proxy.RoutesAsync()).Count);
     }

@@ -372,8 +372,6 @@ public sealed class ShieldService(NpgsqlDataSource db, SettingsStore settings, O
         private HashSet<string> OwnerKeysOf() => OwnerAddresses.Compose(_owners.Items, _ddns.Items, _fixed.Items);
     }
 
-    public async Task<Shield> BuildFromSettingsAsync(CancellationToken ct) => await BuildAsync(ChoiceFrom(await settings.GetInstanceAsync(ct)), ct);
-
     // ---------- the page
 
     public async Task<ShieldStatus> StatusAsync(CancellationToken ct)

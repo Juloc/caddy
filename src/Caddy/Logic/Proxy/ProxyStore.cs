@@ -24,13 +24,6 @@ public sealed class ProxyStore(NpgsqlDataSource db, SecretBox box)
     public Task<List<ProviderView>> ProvidersAsync(CancellationToken ct = default) =>
         db.QueryAsync($"select {ProviderColumns} from dns_providers order by label", ReadProvider, ct);
 
-    public async Task<Page<ProviderView>> ProvidersPageAsync(PageRequest page, CancellationToken ct = default)
-    {
-        var after = Cursor.TryDecode(page.Cursor, 1, out var parts) ? parts[0] : null;
-        var rows = await db.QueryAsync($"select {ProviderColumns} from dns_providers where $1::text is null or label > $1 order by label limit $2", ReadProvider, ct, after, page.Limit + 1);
-        return Page<ProviderView>.From(rows, page.Limit, p => Cursor.Encode(p.Label));
-    }
-
     public Task<ProviderView?> FindProviderAsync(Guid id, CancellationToken ct = default) =>
         db.FirstAsync($"select {ProviderColumns} from dns_providers where id = $1", ReadProvider, ct, id);
 
@@ -174,22 +167,6 @@ public sealed class ProxyStore(NpgsqlDataSource db, SecretBox box)
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return Error.Conflict("route.duplicate", "A route for this host and prefix exists."); }
     }
 
-    /// <summary>
-    /// Deletes a route. One made by an app leaves a row in <c>app_removed</c> (reason removed_by_owner), so the app's next GET says so, unless the app itself had asked for
-    /// the removal. The two statements are one (DATA-01).
-    /// </summary>
-    public async Task<bool> DeleteRouteAsync(Guid id, CancellationToken ct = default) =>
-        await db.ScalarAsync<long>(
-            """
-            with d as (delete from routes where id = $1 returning made_by, removal_asked, domain_id, label, path_prefix),
-                 c as (delete from app_access_choices c using d r where r.made_by is not null and c.domain_id = r.domain_id and c.label = r.label and c.path_prefix = r.path_prefix),
-                 r as (insert into app_removed (grant_id, host, reason, at)
-                       select d.made_by, case when d.label = '' then dm.name else d.label || '.' || dm.name end, 'removed_by_owner', now()
-                       from d join domains dm on dm.id = d.domain_id where d.made_by is not null and not d.removal_asked
-                       on conflict (grant_id, host) do update set reason = excluded.reason, at = excluded.at)
-            select count(*) from d
-            """, ct, id) == 1;
-
     /// <summary>The shown name of the apps that made these routes (the route list marks them "made by").</summary>
     public async Task<Dictionary<Guid, string>> AppLabelsAsync(IEnumerable<Guid> grantIds, CancellationToken ct = default)
     {
@@ -223,9 +200,6 @@ public sealed class ProxyStore(NpgsqlDataSource db, SecretBox box)
     /// The routes of an older revision as they may be restored: a route an app made becomes the owner's own (the grant may have changed or be gone, and the old name was never
     /// checked against today's grant); a route of an app whose grant is switched off is left out.
     /// </summary>
-    public async Task<List<RouteData>> RestorableRoutesAsync(IEnumerable<RouteData> routes, CancellationToken ct = default) =>
-        RestorableRoutes(routes, await DisabledGrantsAsync(ct));
-
     public static List<RouteData> RestorableRoutes(IEnumerable<RouteData> routes, IReadOnlySet<Guid> disabledGrants) =>
         [.. routes.Where(r => r.MadeBy is not { } g || !disabledGrants.Contains(g)).Select(r => r with { MadeBy = null })];
 
