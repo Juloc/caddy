@@ -128,7 +128,7 @@ public class ProtectionRuleTests
         Assert.Equal(1795558532, e.At.ToUnixTimeSeconds());
         Assert.Null(Caddy.Statistics.AccessLine.TryParse("""{"msg":"x"}"""));
         Assert.Null(Caddy.Statistics.AccessLine.TryParse("not json")); Assert.Null(Caddy.Statistics.AccessLine.TryParse("""{"request":{"host":"h"},"status":200}"""));
-        Assert.Equal("", Caddy.Statistics.AccessLine.TryParse("""{"request":{"remote_ip":"203.0.113.1","uri":"/"},"status":200}""")!.UserAgent);
+        Assert.Equal(Caddy.Statistics.AccessLine.AgentNotLogged, Caddy.Statistics.AccessLine.TryParse("""{"request":{"remote_ip":"203.0.113.1","uri":"/"},"status":200}""")!.UserAgent);   // neither the field nor headers: nothing is known
         Assert.Equal("203.0.113.1", Caddy.Statistics.AccessLine.TryParse("""{"request":{"remote_ip":"203.0.113.1","uri":"/"},"status":200}""")!.Client);
     }
 }
