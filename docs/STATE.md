@@ -1,11 +1,16 @@
 # State
 
-As of 27 Dec 2026.
+As of 30 Dec 2026.
 
 ## What runs
 
-- v1.0.0-dev.25, since 26 Dec 2026.
+- Last release: v1.0.0-dev.40 (30 Dec), the version `deploy/stack` pins.
 - App and proxy container: domains and DNS, routes, protection, shield, sign-in gate, apps door, statistics, AI tools.
+
+## Built, not released
+
+- Logs of the proxy without headers and query; protected targets compared by what they reach; stricter identity headers and sign-out at protected hosts; all tests on GitHub, a weekly look for known holes (`CHANGELOG.md`).
+- After the release, on the server: pull both images; then "Apply" once (the overview asks for it); delete or rotate the old access logs and the old container log of the proxy, which still hold what was written before.
 
 ## Open, in this order
 
@@ -14,7 +19,12 @@ As of 27 Dec 2026.
 3. The route tools into base's part for AI changes.
 4. Renew the screenshots, then 1.0 with the owner's yes, the public repository from a fresh history after a scan.
 
+## Not seen
+
+- A published port of a container reached through the host's own LAN address is not recognised as that container (ARCHITECTURE.md, section 13).
+
 ## Not checked
 
 - Undo links and at-once apply in a real browser against a real proxy, Caddy inside a JulOS window.
 - A fresh install from the store (refused by design: the fixed addresses come from the running stack).
+- The configuration of the unreleased changes against a running proxy (no `dev/smoke*.sh` run since).

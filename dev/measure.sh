@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Development only: the numbers of the budget (docs/BUILD-PLAN.md phase 6, ARCHITECTURE.md section 6), measured on the test stack with made-up traffic. It prints PASS or FAIL per target.
+# Development only: the numbers of the budget (ARCHITECTURE.md, section 6), measured on the test stack with made-up traffic. It prints PASS or FAIL per target.
 #   docker compose -f docker-compose.yml -f dev/test-caddy.yml down -v && ... up -d --build     then   dev/measure.sh
 # Environment (this script only): IDLE=seconds of idle measurement (default 300), LIVE=seconds per live-stream window (default 120), RPS (default 100),
 #   LOAD=seconds of load (default 120), BACKLOG=lines (default 1000000).

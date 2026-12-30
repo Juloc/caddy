@@ -1,6 +1,6 @@
 # Route write tools (2026-12-03)
 
-Status: **built on `claude/deploy-tools`, not released, not deployed.** The chief's answers of 2026-12-03 are in (questions 1, 3, 4, 5, 6 as recommended; question 2: the owner said yes on 2026-12-03). Owner's decision of 2026-12-03 (JulOS `docs/DECISIONS.md`): Caddy gets tools to add, change and
+Status: **built and released.** The chief's answers of 2026-12-03 are in (questions 1, 3, 4, 5, 6 as recommended; question 2: the owner said yes on 2026-12-03). Owner's decision of 2026-12-03 (JulOS `docs/DECISIONS.md`): Caddy gets tools to add, change and
 remove routes and to apply them, with its own check; the owner frees them for the chief's agent key. Caddy is the owner's only way to
 the server (JulOS sits behind it), so **a bad apply must never cut him off**.
 

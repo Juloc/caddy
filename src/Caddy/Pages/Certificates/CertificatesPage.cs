@@ -10,7 +10,7 @@ namespace Caddy.Pages;
 /// All certificates of all domains on one page (a tab beside the domains): the name, the days left as a pill, until when it is valid, who issued it, its domain, when the proxy was last asked and what went wrong, and "Check now" (the same service as the tab of a domain).
 /// A column "Letzter Versuch" (the proxy's last attempt to get one) is there as soon as <see cref="ICertificateEvents"/> knows anything; the default knows nothing. On a phone the table is a list of rows of two lines.
 /// </summary>
-// Budget (PERF-04): the stores of the certificates and the routes open their own connections (docs/migration-1.0.md, Stopgaps), and base 1.0.2 counts every connection of a request.
+// Budget (PERF-04): the stores of the certificates and the routes open their own connections (docs/PLAN-STORES.md), and base 1.0.2 counts every connection of a request.
 [Budget(Trips = 12)]
 [Page("/certificates", "proxy.read", MaxBody = 4096)]
 public sealed class CertificatesPage(ReadAllCertificates read, CheckCertificates check, CountPending pending) : Page

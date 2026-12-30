@@ -11,7 +11,7 @@ namespace Caddy.Pages;
 /// the last 24 hours with "Undo", the ones whose result was not confirmed or whose DDNS value changed elsewhere flagged with "Resolve". Two service calls: the records and the rest (one trip to our database). A failure of the provider
 /// is a notice in the place of the table, not an error page.
 /// </summary>
-// Budget (PERF-04): the Execute services of the stores open their own connections (docs/migration-1.0.md, Stopgaps), and base 1.0.2 counts every connection of a request: the live records go through the provider and the store of the domain.
+// Budget (PERF-04): the Execute services of the stores open their own connections (docs/PLAN-STORES.md), and base 1.0.2 counts every connection of a request: the live records go through the provider and the store of the domain.
 // Ms: a part written into a page is cut off after ten times its Ms (else 2 s); "Read again" waits for the provider's login and list, so it gets 20 s. Without it nothing here waits for anybody.
 [Budget(Trips = 10, Ms = 2000)]
 [Part("/domains/{id:guid}/dns/records", "dns.read")]

@@ -11,7 +11,7 @@ namespace Caddy.Tests;
 
 /// <summary>
 /// SEC-03 on 1.0: every thing the app lets somebody do is a service, and each service says who may call it. The 0.x tests read the endpoints and the role each demanded; these read the services of the real host (the table of
-/// docs/migration-1.0.md) and the addresses the base maps for them. The framework checks the area and the permission before any service runs (its own tests cover that); what is tested here is what Caddy declared.
+/// docs/PLAN-STORES.md) and the addresses the base maps for them. The framework checks the area and the permission before any service runs (its own tests cover that); what is tested here is what Caddy declared.
 /// </summary>
 public sealed class ServiceTests : IDisposable
 {

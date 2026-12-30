@@ -14,7 +14,7 @@ namespace Caddy.Pages;
 /// After a sign-out at the protected host (<c>?ask=1</c>) the page only asks and makes no ticket.
 /// Never cached (every page is <c>no-store</c>); a ticket is in the page only for the person it was made for.
 /// </summary>
-// Budget (PERF-04): the Execute services of the stores open their own connections (docs/migration-1.0.md, Stopgaps), and base 1.0.2 counts every connection of a request: the ticket is made over the stores of the gate (the sessions, the apps and the settings), one connection each.
+// Budget (PERF-04): the Execute services of the stores open their own connections (docs/PLAN-STORES.md), and base 1.0.2 counts every connection of a request: the ticket is made over the stores of the gate (the sessions, the apps and the settings), one connection each.
 [Budget(Trips = 12)]
 [Page("/gate/{data}", Permissions.Session, MaxBody = 4096)]
 public sealed class GatePage(IssueGateTicket issue) : Page

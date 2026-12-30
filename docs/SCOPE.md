@@ -2,7 +2,7 @@
 
 One page, to keep us on track. **This file says what we build right now and wins whenever a wish and this page disagree.** A new idea goes into [IDEAS.md](IDEAS.md), not into code. Agreed with the owner on 2026-11-24 (asked one by one; his answers are at the end).
 
-Status: **scope agreed, nothing built.** The repository holds only the start project of the base. The next step is the design in `docs/ARCHITECTURE.md`; no feature code before it.
+Status: **built** (see [STATE.md](STATE.md)); the design is `docs/ARCHITECTURE.md`.
 
 ## What this app is
 
