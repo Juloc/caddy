@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased (1.0.0)
 
+- The icon of the app is the family's picture everywhere, and the bar over its window has the page's colour (base 2.0.1-dev.192)
 - The proxy is built without the ACME server; the log holds no keys, a protected app has no second door, signing out asks first
 - The log holds no keys, a protected app has no second door, signing out asks first, the proxy's modules are raised
 - Base 2.0.1-dev.189: whoever loses access loses every session and key at once; the gate counts an account whose access ended in the hub like a blocked one
