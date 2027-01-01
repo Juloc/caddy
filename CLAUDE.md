@@ -1,6 +1,6 @@
 # Caddy: rules of this repository
 
-Gives every service on the owner's home server a web address with a certificate, keeps strangers out and shows who knocks: a face for the Caddy web server. Built on the shared framework, base version: **2.0.1-dev.192**.
+Gives every service on the owner's home server a web address with a certificate, keeps strangers out and shows who knocks: a face for the Caddy web server. Built on the shared framework, base version: **2.0.1-dev.197**.
 
 `base/` is a copy and is never edited here; a fault or a missing part is mended in the base repository. How an app is built: [base/START.md](base/START.md). What runs and what is open: [docs/STATE.md](docs/STATE.md).
 
