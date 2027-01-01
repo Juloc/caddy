@@ -4,6 +4,10 @@
 #
 # Nothing in here talks to a real certificate authority, a real DNS provider or the real proxy. All ports are on 127.0.0.1.
 services:
+  # the real proxy of docker-compose.yml never runs in the test setup (it would take ports 80 and 443)
+  caddy:
+    profiles: [real]
+
   caddy-test:
     build:
       context: .
@@ -44,6 +48,8 @@ services:
 
   # the app: the shared folder with the test Caddy, the fixtures for the block lists
   caddy-app:
+    image: caddy-from-source
+    build: .
     environment:
       CADDY_DEVELOPMENT: "1"   # plain http to the fakes, documentation addresses believed (review of milestone 3, point 7)
       CADDY_SHIELD_FIXTURES: /fixtures/shield   # block lists and country data from small files, never from the internet (ARCHITECTURE.md, section 12); only counts together with CADDY_DEVELOPMENT

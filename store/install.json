@@ -24,5 +24,64 @@
     "julos-edge"
   ],
   "data_volume": "data",
-  "data_user": 1654
+  "data_user": 1654,
+  "category": "Netzwerk",
+  "icon": "docs/pictures/icon.svg",
+  "homepage": "https://github.com/Juloc/caddy",
+  "labels": {
+    "de": "Caddy",
+    "en": "Caddy"
+  },
+  "description": {
+    "de": "Eine richtige Adresse für alles auf deinem Server.",
+    "en": "A real web address for everything on your server."
+  },
+  "features": [
+    {
+      "de": "Neue Adresse in einer Minute, mit Schloss im Browser",
+      "en": "A new address in a minute, with the lock in the browser"
+    },
+    {
+      "de": "Zeigt jede Änderung, bevor sie gilt",
+      "en": "Shows every change before it applies"
+    },
+    {
+      "de": "Anmeldung davor oder nur im Heimnetz",
+      "en": "A sign-in in front, or only at home"
+    },
+    {
+      "de": "Sperrt Scanner und ganze Länder aus",
+      "en": "Shuts out scanners and whole countries"
+    },
+    {
+      "de": "Zeigt, wer deine Seiten besucht",
+      "en": "Shows who visits your sites"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "store/pictures/routen.webp",
+      "caption": "Deine Adressen"
+    },
+    {
+      "src": "store/pictures/uebersicht.webp",
+      "caption": "Alles auf einen Blick"
+    },
+    {
+      "src": "store/pictures/pruefen.webp",
+      "caption": "Erst prüfen, dann anwenden"
+    },
+    {
+      "src": "store/pictures/schutz.webp",
+      "caption": "Schutz"
+    },
+    {
+      "src": "store/pictures/statistik.webp",
+      "caption": "Wer dich besucht"
+    },
+    {
+      "src": "store/pictures/statistik-handy.webp",
+      "caption": "Am Handy"
+    }
+  ]
 }

@@ -1,0 +1,10 @@
+# Beside docker-compose.yml: builds Caddy from this folder instead of taking the finished images (for people who change the code).
+services:
+  caddy-app:
+    image: caddy-from-source
+    build: .
+  caddy:
+    image: caddy-proxy-from-source
+    build:
+      context: .
+      dockerfile: caddy/Dockerfile
